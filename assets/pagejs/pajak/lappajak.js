@@ -1,248 +1,173 @@
 /*
- * Created by PhpStorm.
- *  * User: FIKY-PC
- *  * Date: 12/2/20, 2:32 PM
- *  * Last Modified: 12/2/20, 2:32 PM.
- *  Developed By: Fiky Ashariza Powered By PhpStorm
- *  Copyright© 2020 .All rights reserved.
- *
+ * Laporan Pajak Transaksi (Pajak Masukan / Pajak Keluaran)
+ * User: FIKY-PC
+ * Developed By: Fiky Ashariza Powered By PhpStorm
+ * Copyright© 2020 .All rights reserved.
  */
 
-
-var save_method; //for save method string
 var table;
-var initTable;
-//"use strict";
-function tablePajakTrx(){
-    // var lg = languageDatatable;
-    var initTable = function () {
-        var table = $('#tablelappajakTrx');
-        table.DataTable({
-            "processing": true, //Feature control the processing indicator.
-            "serverSide": true, //Feature control DataTables' server-side processing mode.
-            "order": [], //Initial no order.
-            "language":  languageDatatable(),
-            "paging": false,
-            "lengthChange": false,
-            "searching": true,
-            "ordering": true,
-            "info": true,
-            "autoWidth": false,
-            "responsive": false,
-            "bFilter":true,
-            // "lengthMenu": [
-            //     [ 10, 25, 50, -1 ],
-            //     [ '10 rows', '25 rows', '50 rows', 'Show all' ]
-            // ],
-            "dom": 'Bfrtip',
-            "buttons": [
-                'excel'
-            ],
-            "ajax": {
-                "url": HOST_URL + 'pajak/transaksi/list_lappajak',
-                "type": "POST",
-                "data": function(data) {
-                    data.typefilter = $('#typefilter').val();
-                    data.tglrange = $('#tglrange').val();
-                },
-                "dataFilter": function(data) {
-                    var json = jQuery.parseJSON(data);
-                    
-                    // TAMPILKAN ke footer
-                    // var total_debit = json.dataTables.total_debit || 0;
-                    // var total_kredit = json.dataTables.total_kredit || 0;
-                    // $('#total_debit').html((total_debit));
-                    // $('#total_kredit').html((total_kredit));
+
+function lappajakNum(value) {
+    var n = parseFloat(value);
+    if (isNaN(n)) {
+        n = 0;
+    }
+    return n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+function lappajakSummaryRender(summary) {
+    if (!summary) {
+        return;
+    }
+
+    $('#wrapperSummary').removeClass('lappajak-hidden');
+
+    $('#sum-dpp').html(lappajakNum(summary.dpp));
+    $('#sum-pajak').html(lappajakNum(summary.pajak));
+    $('#sum-total').html(lappajakNum(summary.total));
+    $('#sum-baris').html(parseInt(summary.baris || 0, 10).toLocaleString('en-US'));
+
+    $('#foot-dpp').html(lappajakNum(summary.dpp));
+    $('#foot-pajak').html(lappajakNum(summary.pajak));
+    $('#foot-total').html(lappajakNum(summary.total));
+
+    /* Rekap per kelompok pajak */
+    var rekap = summary.rekap || [];
+    var html = '';
+
+    if (rekap.length === 0) {
+        html = '<tr><td colspan="5" class="text-center text-muted">Tidak ada transaksi berpajak pada periode ini.</td></tr>';
+    } else {
+        $.each(rekap, function (i, row) {
+            html += '<tr>'
+                + '<td>' + row.nmgrouptax + '</td>'
+                + '<td class="text-center">' + row.baris + '</td>'
+                + '<td class="text-right">' + lappajakNum(row.dpp) + '</td>'
+                + '<td class="text-right">' + lappajakNum(row.pajak) + '</td>'
+                + '<td class="text-right">' + lappajakNum(row.total) + '</td>'
+                + '</tr>';
+        });
+    }
+    $('#rekapBody').html(html);
+
+    /* Posisi PPN keluaran - masukan */
+    var posisi = summary.posisi || {};
+    var keluar = posisi.keluaran || {};
+    var masuk = posisi.masukan || {};
+
+    $('#ppn-kel-dpp').html(lappajakNum(keluar.dpp));
+    $('#ppn-kel-pajak').html(lappajakNum(keluar.pajak));
+    $('#ppn-mas-dpp').html(lappajakNum(masuk.dpp));
+    $('#ppn-mas-pajak').html(lappajakNum(masuk.pajak));
+
+    var selisih = parseFloat(posisi.selisih || 0);
+    $('#ppn-selisih').html(lappajakNum(selisih));
+
+    if (selisih < 0) {
+        $('#ppn-selisih-label').html('PPN Lebih Bayar');
+    } else {
+        $('#ppn-selisih-label').html('PPN Kurang Bayar');
+    }
+}
+
+function tablePajakTrx() {
+    table = $('#tablelappajakTrx').DataTable({
+        "processing": true,       //Feature control the processing indicator.
+        "serverSide": true,        //Feature control DataTables' server-side processing mode.
+        "order": [[1, 'desc']],    //Initial order (Tanggal).
+        "language": languageDatatable(),
+        "paging": false,
+        "lengthChange": false,
+        "searching": true,
+        "ordering": true,
+        "info": true,
+        "autoWidth": false,
+        "responsive": false,
+        "bFilter": true,
+        "dom": "<'row align-items-center mb-2'<'col-sm-6'B><'col-sm-6 text-right'f>>rt<'row mt-2'<'col-12'i>>",
+        "buttons": [
+            {
+                extend: 'excelHtml5',
+                text: '<i class="fa fa-file-excel-o"></i> Excel',
+                className: 'btn btn-success btn-sm'
+            }
+        ],
+        "ajax": {
+            "url": HOST_URL + 'pajak/transaksi/list_lappajak',
+            "type": "POST",
+            "data": function (data) {
+                data.typefilter = $('#typefilter').val();
+                data.tglrange = $('#tglrange').val();
+            },
+            "dataFilter": function (data) {
+                var json = null;
+
+                try {
+                    json = jQuery.parseJSON(data);
+                } catch (e) {
+                    return data;
+                }
+
+                if (json && json.dataTables) {
+                    lappajakSummaryRender(json.dataTables.summary);
+
                     json.draw = json.dataTables.draw;
                     json.recordsTotal = json.dataTables.recordsTotal;
                     json.recordsFiltered = json.dataTables.recordsFiltered;
                     json.data = json.dataTables.data;
-                    return JSON.stringify(json); // return JSON string
                 }
+
+                return JSON.stringify(json);
+            }
+        },
+
+        //Set column definition initialisation properties.
+        "columnDefs": [
+            {
+                "targets": [-1], //last column
+                "orderable": false //set not orderable
             },
+            {
+                "targets": [9, 13, 15, 16, 17, 18, 19],
+                "className": "text-right"
+            }
+        ]
+    });
 
-            //Set column definition initialisation properties.
-            "columnDefs": [
-                {
-                    "targets": [ -1 ], //last column
-                    "orderable": false, //set not orderable
-                },
-            ],
-
-        });
-
-    };
-
-
-    return initTable();
+    return table;
 }
 
-
-function reload_tablePajakTrx()
-{
-    var table = $('#tablelappajakTrx');
-    table.DataTable().ajax.reload(); //reload datatable ajax
-    //console.log('HALO HALO BANDUNG');
+function reload_tablePajakTrx() {
+    $('#tablelappajakTrx').DataTable().ajax.reload();
 }
 
-// let table;
-
-var table;
-
-$('#btn-filter').on('click', function(){
-
-    $('#wrapperTable').show();
+$(document).on('click', '#btn-filter', function () {
+    $('#wrapperSummary').removeClass('lappajak-hidden');
+    $('#wrapperTable').removeClass('lappajak-hidden');
 
     // CEK: sudah pernah init atau belum
     if (!$.fn.DataTable.isDataTable('#tablelappajakTrx')) {
-
-        tablePajakTrx()
-
+        tablePajakTrx();
     } else {
-
-        reload_tablePajakTrx()
-
+        reload_tablePajakTrx();
     }
-
 });
 
-// $('#btn-print').on('click', function () {
+$(document).on('click', '#btn-reset', function () {
+    $('#typefilter').val('PEMBELIAN');
+    $('#tglrange').val('');
 
-//     var tgl = $('#tglrange').val();
+    if ($.fn.DataTable.isDataTable('#tablelappajakTrx')) {
+        $('#tablelappajakTrx').DataTable().destroy();
+        $('#tablelappajakTrx tbody').empty();
+    }
 
-//     var tableHtml = $('#tablelappajakTrx').clone();
+    $('#rekapBody').html('<tr><td colspan="5" class="text-center text-muted">-</td></tr>');
+    $('#sum-dpp, #sum-pajak, #sum-total, #foot-dpp, #foot-pajak, #foot-total').html('0.00');
+    $('#sum-baris').html('0');
+    $('#ppn-kel-dpp, #ppn-kel-pajak, #ppn-mas-dpp, #ppn-mas-pajak, #ppn-selisih').html('0.00');
+    $('#ppn-selisih-label').html('PPN Kurang / (Lebih) Bayar');
 
-//     // hapus tbody border (opsional via class)
-//     var printWindow = window.open('', '', 'width=900,height=600');
-
-//     printWindow.document.write(`
-//         <html>
-//         <head>
-//             <title>Cetak Laporan</title>
-//             <style>
-//                 @media print {
-//                     @page {
-//                         size: A4 portrait;
-//                         margin: 15mm;
-//                         padding: 10px;
-//                     }
-
-//                     body {
-//                         font-family: Arial, sans-serif;
-//                         font-size: 12px;
-//                         counter-reset: page 1;
-//                     }
-
-//                     .header {
-//                         display: flex;
-//                         justify-content: space-between;
-//                         align-items: center;
-//                         margin-bottom: 10px;
-//                     }
-
-//                     .title {
-//                         background: #1f3a5f;
-//                         color: #1f3a5f;
-//                         padding: 8px 12px;
-//                         font-weight: bold;
-//                         font-size: 20px;
-//                         text-decoration: underline;
-//                         display: inline-block;
-//                     }
-
-//                     .periode {
-//                         margin-top: 5px;
-//                         font-size: 12px;
-//                     }
-
-//                     @page {
-//                         counter-reset: page 1;
-//                     }
-
-//                     .page-number:after {
-//                         content: "Hal " counter(page);
-//                     }
-
-//                     table {
-//                         width: 100%;
-//                         border-collapse: collapse;
-//                     }
-
-//                     thead th {
-//                         border-top: 1px solid black;
-//                         border-bottom: 1px solid black;
-//                         border-left: none;
-//                         border-right: none;
-//                         text-align: center;
-//                         padding: 5px;
-//                     }
-
-//                     tbody td {
-//                         border: none;
-//                         padding: 4px;
-//                         font-size: 12px;
-//                     }
-
-//                      /* KHUSUS DEBIT & KREDIT */
-//                     tbody td:nth-child(6),
-//                     tbody td:nth-child(7) {
-//                         text-align: right;
-//                     }
-
-//                     tfoot th {
-//                         border-top: 1px solid black;
-//                         border-bottom: 1px solid black;
-//                         border-left: none;
-//                         border-right: none;
-//                         padding: 5px;
-//                         font-size: 14px;
-//                     }
-
-//                     tfoot {
-//                         display: table-footer-group;
-//                     }
-
-//                     tfoot th:nth-child(2),
-//                     tfoot th:nth-child(3) {
-//                         text-align: right;
-//                     }
-
-//                     thead {
-//                         display: table-header-group;
-//                     }
-
-//                     tr {
-//                         page-break-inside: avoid;
-//                     }
-//                 }
-//             </style>
-//         </head>
-
-//         <body>
-
-//             <div class="header">
-//                 <div>
-//                     <div class="title">LAPORAN NOTA DEBIT KREDIT</div>
-//                     <div class="periode">Tanggal: ${tgl}</div>
-//                 </div>
-//                 <div class="page-number"></div>
-//             </div>
-
-//             ${tableHtml.prop('outerHTML')}
-
-//         </body>
-//         </html>
-//     `);
-
-//     printWindow.document.close();
-//     printWindow.focus();
-//     printWindow.print();
-// });
-
-
-$(document).ready(function() {
-
-//    tablePajakTrx()
-//     $('#wrapperTable').show();
-
+    $('#wrapperSummary').addClass('lappajak-hidden');
+    $('#wrapperTable').addClass('lappajak-hidden');
 });

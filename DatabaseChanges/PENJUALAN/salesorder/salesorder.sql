@@ -1,678 +1,236 @@
-
--- JALANKAN INI DULU
-
-DROP TABLE IF EXISTS sc_tmp.salesorder_dtl
-DROP TABLE IF EXISTS sc_trx.salesorder_dtl
-
-
-
-
-CREATE TABLE IF NOT EXISTS sc_tmp.salesorder
-(
-    idurut serial NOT NULL,
-    docno character(30) COLLATE pg_catalog."default" NOT NULL,
-    docdate character(20) COLLATE pg_catalog."default",
-    delivdate character(20) COLLATE pg_catalog."default",
-    cabang character (30 ) COLLATE pg_catalog."default",    
-    pemohon character(100) COLLATE pg_catalog."default",
-    kdcustomer character(30) COLLATE pg_catalog."default",
-    nmcustomer character(250) COLLATE pg_catalog."default",
-    alamatcustomer TEXT,
-    gradecustomer character(30),
-    kdsalesman character(10),
-    -- alamatkirim TEXT,
-    jthtempo numeric(18,2),
-    idtax character(20),
-    isinclusive character(6),
-    isopenprice character(6),
-    currcode character(3),
-    kurs numeric(18,2),
-    dpp numeric(18,2),
-    jumlahpajak numeric(18,2),
-    total numeric(18,2),
-    -- syarat TEXT,
-    pocust character(30),
-    nodp character(30),
-    status character(6) COLLATE pg_catalog."default",
-    keterangan TEXT,
-    inputby character varying(50) COLLATE pg_catalog."default",
-    inputdate timestamp without time zone,
-    updateby character varying(50) COLLATE pg_catalog."default",
-    updatedate timestamp without time zone,
-    printby character varying(50) COLLATE pg_catalog."default",
-    printdate timestamp without time zone,
-    docnotmp character(30) COLLATE pg_catalog."default",
-    CONSTRAINT pk_tmp_salesorder PRIMARY KEY (docno)
-)
-
-TABLESPACE pg_default;
-
-ALTER TABLE IF EXISTS sc_tmp.salesorder
-    OWNER to postgres;
-
-
-
-
-
-CREATE TABLE IF NOT EXISTS sc_trx.salesorder
-(
-    idurut serial NOT NULL,
-    docno character(30) COLLATE pg_catalog."default" NOT NULL,
-    docdate character(20) COLLATE pg_catalog."default",
-    delivdate character(20) COLLATE pg_catalog."default",
-    cabang character (30 ) COLLATE pg_catalog."default",    
-    pemohon character(100) COLLATE pg_catalog."default",
-    kdcustomer character(30) COLLATE pg_catalog."default",
-    nmcustomer character(250) COLLATE pg_catalog."default",
-    alamatcustomer TEXT,
-    gradecustomer character(30),
-    kdsalesman character(10),
-    -- alamatkirim TEXT,
-    jthtempo numeric(18,2),
-    idtax character(20),
-    isinclusive character(6),
-    isopenprice character(6),
-    currcode character(3),
-    kurs numeric(18,2),
-    dpp numeric(18,2),
-    jumlahpajak numeric(18,2),
-    total numeric(18,2),
-    -- syarat TEXT,
-    pocust character(30),
-    nodp character(30),
-    status character(6) COLLATE pg_catalog."default",
-    keterangan TEXT,
-    inputby character varying(50) COLLATE pg_catalog."default",
-    inputdate timestamp without time zone,
-    updateby character varying(50) COLLATE pg_catalog."default",
-    updatedate timestamp without time zone,
-    printby character varying(50) COLLATE pg_catalog."default",
-    printdate timestamp without time zone,
-    docnotmp character(30) COLLATE pg_catalog."default",
-    CONSTRAINT pk_trx_salesorder PRIMARY KEY (docno)
-)
-
-TABLESPACE pg_default;
-
-ALTER TABLE IF EXISTS sc_trx.salesorder
-    OWNER to postgres;
-
-
-
-CREATE TABLE IF NOT EXISTS sc_tmp.salesorder_dtl
-(
-    idurut SERIAL PRIMARY KEY,
-    docno CHARACTER(30) COLLATE pg_catalog."default" NOT NULL,
-    uniqueid VARCHAR(64),
-    idbarang CHARACTER(20) COLLATE pg_catalog."default",
-    nmbarang CHARACTER(150) COLLATE pg_catalog."default",
-    idprincipal CHARACTER(20) COLLATE pg_catalog."default",
-    idgudang CHARACTER(30) COLLATE pg_catalog."default",
-    idspec CHARACTER(30) COLLATE pg_catalog."default",
-    unit CHARACTER(20) COLLATE pg_catalog."default",
-    qty NUMERIC(18,2),
-    harga NUMERIC(18,2),
-    multidisc NUMERIC(18,2),
-    nilai NUMERIC(18,2),
-    bomdesc TEXT COLLATE pg_catalog."default",
-    status CHARACTER(6) COLLATE pg_catalog."default",
-    inputby CHARACTER VARYING(50) COLLATE pg_catalog."default",
-    inputdate TIMESTAMP WITHOUT TIME ZONE,
-    updateby CHARACTER VARYING(50) COLLATE pg_catalog."default",
-    updatedate TIMESTAMP WITHOUT TIME ZONE,
-    docnotmp character(30)
-)
-TABLESPACE pg_default;
-
-ALTER TABLE IF EXISTS sc_tmp.salesorder_dtl
-    OWNER TO postgres;
-
-
-
-
-CREATE TABLE IF NOT EXISTS sc_trx.salesorder_dtl
-(
-    idurut SERIAL PRIMARY KEY,
-    docno CHARACTER(30) COLLATE pg_catalog."default" NOT NULL,
-    uniqueid VARCHAR(64),
-    idbarang CHARACTER(20) COLLATE pg_catalog."default",
-    nmbarang CHARACTER(150) COLLATE pg_catalog."default",
-    idprincipal CHARACTER(20) COLLATE pg_catalog."default",
-    idgudang CHARACTER(30) COLLATE pg_catalog."default",
-    idspec CHARACTER(30) COLLATE pg_catalog."default",
-    unit CHARACTER(20) COLLATE pg_catalog."default",
-    qty NUMERIC(18,2),
-    harga NUMERIC(18,2),
-    multidisc NUMERIC(18,2),
-    nilai NUMERIC(18,2),
-    bomdesc TEXT COLLATE pg_catalog."default",
-    status CHARACTER(6) COLLATE pg_catalog."default",
-    inputby CHARACTER VARYING(50) COLLATE pg_catalog."default",
-    inputdate TIMESTAMP WITHOUT TIME ZONE,
-    updateby CHARACTER VARYING(50) COLLATE pg_catalog."default",
-    updatedate TIMESTAMP WITHOUT TIME ZONE,
-    docnotmp character(30)
-)
-TABLESPACE pg_default;
-
-ALTER TABLE IF EXISTS sc_trx.salesorder_dtl
-    OWNER TO postgres;
-
-
-
-
-
--- FUNCTION: sc_tmp.tr_salesorder_finalize()
-
--- DROP FUNCTION IF EXISTS sc_tmp.tr_salesorder_finalize();
-CREATE OR REPLACE FUNCTION sc_tmp.tr_salesorder_finalize()
-RETURNS trigger
-LANGUAGE plpgsql
-AS $BODY$
-DECLARE
-    v_docno     TEXT;
-    v_inputby   TEXT;
-    v_idurut    INTEGER;
-    v_prefix    TEXT;
-    v_num       TEXT;
-    v_num_int   INTEGER;
-    v_lock_key  BIGINT;
-    v_base_docno TEXT;
-    v_new_docno  TEXT;
-
-    v_client_ip TEXT;
-    v_uniqueid  VARCHAR(64);
-BEGIN
-
-    -- ===============================
-    -- AMBIL IP DARI sc_log.useronline
-    -- ===============================
-    v_client_ip := sc_log.fn_get_user_ip(NEW.inputby);
-    
-    IF OLD.status = 'E' AND NEW.status = 'F' AND COALESCE(NEW.docnotmp, '') = '' THEN
-
-        -- ===============================
-        -- NORMALISASI
-        v_docno := rtrim(NEW.docno);
-        v_inputby := NEW.inputby;
-        v_idurut  := NEW.idurut;
-        -- ambil base docno (tanpa angka belakang)
-        -- contoh:
-        -- 05M/2601/PA0001 -> 05M/2601/PA
-        -- PPB/2601/PT0025 -> PPB/2601/PT
-        v_base_docno := regexp_replace(v_docno, '[0-9]+$', '');
-
-        -- ===============================
-        -- ADVISORY LOCK (ANTI RACE CONDITION)
-        -- ===============================
-        PERFORM pg_advisory_xact_lock(hashtext(v_base_docno));
-
-        -- ===============================
-        -- AUTO INCREMENT JIKA SUDAH ADA
-        -- ===============================
-        v_new_docno := v_docno;
-
-        LOOP
-            EXIT WHEN NOT EXISTS (
-                SELECT 1
-                FROM sc_trx.salesorder
-                WHERE rtrim(docno) = v_new_docno
-            );
-
-            -- ambil angka terakhir (dinamis)
-            v_num := regexp_replace(v_new_docno, '.*?([0-9]+)$', '\1');
-            v_num_int := v_num::INTEGER + 1;
-
-            -- padding mengikuti panjang awal
-            v_new_docno := v_base_docno
-                        || lpad(v_num_int::TEXT, length(v_num), '0');
-        END LOOP;
-
-        -- gunakan docno final
-        v_docno := v_new_docno;
-
-
-        -- ===============================
-        -- INSERT HEADER
-        -- ===============================
-        INSERT INTO sc_trx.salesorder (
-            idurut, docno, cabang, docdate, pemohon, kdcustomer,
-            nmcustomer, alamatcustomer, jthtempo,
-            delivdate, isopenprice, pocust, nodp, kdsalesman, gradecustomer,
-            idtax,isinclusive, currcode, kurs, dpp, 
-            jumlahpajak, total,
-            keterangan, status, inputby, inputdate,
-            updateby, updatedate, printby, printdate, printcount
-        )
-        SELECT
-            idurut, v_docno, cabang, docdate, pemohon, kdcustomer,
-            nmcustomer, alamatcustomer, jthtempo,
-            delivdate, isopenprice, pocust, nodp, kdsalesman, gradecustomer,
-            idtax,isinclusive, currcode, kurs, dpp, 
-            jumlahpajak, total,
-            keterangan, 'F', inputby, inputdate,
-            updateby, updatedate, printby, printdate, printcount
-        FROM sc_tmp.salesorder
-        WHERE rtrim(docno) = rtrim(OLD.docno)
-            AND inputby = v_inputby
-            AND idurut = v_idurut;
-
-        -- ===============================
-        -- INSERT DETAIL
-        -- ===============================
-        INSERT INTO sc_trx.salesorder_dtl (
-            idurut, docno, idbarang, uniqueid,  nmbarang,
-            idprincipal, idgudang, idspec, unit, qty, 
-            harga, nilai, nilaikonversi, nilaipajak, qtypenjualan, qtyretur, qtydo,
-            kurs, idtax, currcode,
-            bomdesc, multidisc,
-            inputby, inputdate, status, updateby, updatedate
-        )
-        SELECT
-            idurut, v_docno, idbarang, uniqueid,  nmbarang,
-            idprincipal, idgudang, idspec, unit, qty, 
-            harga, nilai, nilaikonversi, nilaipajak, qtypenjualan, qtyretur, qtydo,
-            kurs, idtax, currcode,
-            bomdesc, multidisc,
-            inputby, inputdate, status, updateby, updatedate
-        FROM sc_tmp.salesorder_dtl
-        WHERE rtrim(docno) = rtrim(OLD.docno)
-            AND inputby = v_inputby;
-
-        -- ===============================
-        -- LOG: INSERT HEADER SO
-        -- ===============================
-        PERFORM sc_log.fn_log_transaction(
-            v_docno::CHAR(30),
-            NULL,
-            'I.S',                  -- kode module dari menuprg
-            'I.S.B.1',              -- kode menu untuk SO
-            'I',                    -- action: INPUT (1 huruf)
-            v_inputby,
-            v_client_ip,
-            v_inputby
-        );
-
-        -- -- ===============================
-        -- -- CLEANUP TMP
-        -- -- ===============================
-        DELETE FROM sc_tmp.salesorder
-        WHERE rtrim(docno) = rtrim(OLD.docno)
-            AND inputby = v_inputby
-            
-            AND idurut = v_idurut;
-
-        DELETE FROM sc_tmp.salesorder_dtl
-        WHERE rtrim(docno) = rtrim(OLD.docno)
-            AND inputby = v_inputby;
-
-    -- ===============================
-    -- DOCNOTMP FLOW (TETAP)
-    -- ===============================
-    ELSIF OLD.status = 'E' AND NEW.status = 'F' AND COALESCE(NEW.docnotmp, '') <> '' THEN
-
-        DELETE FROM sc_trx.salesorder WHERE docno = NEW.docnotmp;
-        DELETE FROM sc_trx.salesorder_dtl WHERE docno = NEW.docnotmp;
-
-        INSERT INTO sc_trx.salesorder_dtl
-        (idurut, docno, idbarang, uniqueid,  nmbarang,
-        idprincipal, idgudang, idspec, unit, qty, 
-        harga, nilai, nilaikonversi, nilaipajak, qtypenjualan, qtyretur, qtydo,
-        kurs, idtax, currcode,
-        bomdesc, multidisc,
-        inputby, inputdate, status, updateby, updatedate, docnotmp)
-        SELECT
-            idurut, NEW.docnotmp, idbarang, uniqueid,  nmbarang,
-            idprincipal, idgudang, idspec, unit, qty, 
-            harga, nilai, nilaikonversi, nilaipajak, qtypenjualan, qtyretur, qtydo,
-            kurs, idtax, currcode,
-            bomdesc, multidisc,
-            inputby, inputdate, status, updateby, updatedate, docnotmp
-        FROM sc_tmp.salesorder_dtl
-        WHERE rtrim(docno) = rtrim(NEW.docno);
-
-                -- ===============================
-        -- UPDATE STATUS PP MENJADI 'PO'
-        -- ===============================
-        -- UPDATE sc_trx.pp p
-        -- SET status = 'PO'
-        -- WHERE p.docno IN (
-        --     SELECT DISTINCT docnopp
-        --     FROM sc_tmp.salesorder_dtl
-        --     WHERE rtrim(docno) = rtrim(NEW.docno)
-        --         AND docnopp IS NOT NULL
-        --         AND docnopp <> ''
-        -- );
-
-
-        INSERT INTO sc_trx.salesorder
-        (idurut, docno, cabang, docdate, pemohon, kdcustomer,
-        nmcustomer, alamatcustomer, jthtempo,
-        delivdate, isopenprice, pocust, nodp, kdsalesman, gradecustomer,
-        idtax,isinclusive, currcode, kurs, dpp, 
-        jumlahpajak, total,
-        keterangan, status, inputby, inputdate,
-        updateby, updatedate, printby, printdate, printcount, docnotmp)
-        SELECT
-            idurut, NEW.docnotmp, cabang, docdate, pemohon, kdcustomer,
-            nmcustomer, alamatcustomer, jthtempo,
-            delivdate, isopenprice, pocust, nodp, kdsalesman, gradecustomer,
-            idtax,isinclusive, currcode, kurs, dpp, 
-            jumlahpajak, total,
-            keterangan, status, inputby, inputdate,
-            updateby, updatedate, printby, printdate, printcount, docnotmp
-        FROM sc_tmp.salesorder
-        WHERE rtrim(docno) = rtrim(NEW.docno);
-
-        PERFORM sc_log.fn_log_transaction(
-            NEW.docno,
-            NULL,
-            'I.S',                  -- kode module dari menuprg
-            'I.S.B.1',              -- kode menu untuk PP
-            'U',                    -- action: UPDATE (1 huruf)
-            COALESCE(NEW.updateby, NEW.inputby),
-            v_client_ip,
-            COALESCE(NEW.updateby, NEW.inputby)
-        );
-
-        DELETE FROM sc_tmp.salesorder WHERE rtrim(docno) = rtrim(NEW.docno);
-        DELETE FROM sc_tmp.salesorder_dtl WHERE rtrim(docno) = rtrim(NEW.docno);
-
-    ELSEIF (OLD.STATUS = 'E' AND NEW.STATUS = 'C') THEN
-        IF NEW.printby IS NOT NULL AND NEW.printby <> '' AND NEW.printdate IS NOT NULL THEN
-            UPDATE sc_trx.salesorder SET status = 'P' WHERE docno = NEW.docnotmp;
-        ELSE
-            UPDATE sc_trx.salesorder SET status = 'F' WHERE docno = NEW.docnotmp;
-        END IF;
-
-            
-        DELETE FROM sc_tmp.salesorder WHERE docno = NEW.docno;
-        DELETE FROM sc_tmp.salesorder_dtl WHERE docno = NEW.docno;
-    
-    END IF;
-
-    RETURN NEW;
-END;
-$BODY$;
-
-
-
-CREATE TRIGGER tr_salesorder_finalize
-    AFTER UPDATE ON sc_tmp.salesorder
-    FOR EACH ROW
-    EXECUTE FUNCTION sc_tmp.tr_salesorder_finalize();
-
-
-
-
-
-
-
--- DROP FUNCTION IF EXISTS sc_trx.tr_salesorder();
-
-CREATE OR REPLACE FUNCTION sc_trx.tr_salesorder()
-    RETURNS trigger
-    LANGUAGE 'plpgsql'
-    COST 100
-    VOLATILE NOT LEAKPROOF
-AS $BODY$
-
-DECLARE 
-	vr_nomor char(15); 
-	vr_cekprefix char(15);
-	vr_nowprefix char(15);  
-	vr_id_dtl numeric;
-	vr_lastdoc NUMERIC(18);
-    v_docno     TEXT;
-    v_client_ip TEXT;
-    v_inputby   TEXT;
-BEGIN		
-
-        -- ===============================
-        -- AMBIL IP DARI sc_log.useronline
-        -- ===============================
-        v_docno := rtrim(NEW.docno);
-        v_inputby := NEW.inputby;
-
-        v_client_ip := sc_log.fn_get_user_ip(v_inputby);
-
-        IF (OLD.STATUS='F' AND NEW.STATUS='C') THEN
-            -- ===============================
-            -- LOG: INSERT HEADER SO
-            -- ===============================
-            PERFORM sc_log.fn_log_transaction(
-                NEW.docno,
-                NULL,
-                'I.S',                  -- kode module dari menuprg
-                'I.S.B.1',              -- kode menu untuk SO
-                'C',                    -- action: UPDATE (1 huruf)
-                COALESCE(NEW.updateby, NEW.inputby),
-                v_client_ip,
-                COALESCE(NEW.updateby, NEW.inputby)
-            );
-
-        END IF;
-
-		IF (OLD.STATUS='F' AND NEW.STATUS='E') THEN
-			-- Insert into pp_dtl with new columns
-			INSERT INTO sc_tmp.salesorder_dtl
-			( idurut, docno, idbarang, uniqueid, nmbarang,
-            idprincipal, idgudang, idspec, unit, qty, 
-            harga, nilai, nilaikonversi, nilaipajak, qtypenjualan, qtyretur, qtydo,
-            kurs, idtax, currcode,
-            bomdesc, multidisc,
-            inputby, inputdate, status, updateby, updatedate, docnotmp)
-			SELECT idurut, NEW.docno, idbarang, uniqueid, nmbarang,
-            idprincipal, idgudang, idspec, unit, qty, 
-            harga, nilai, nilaikonversi, nilaipajak, qtypenjualan, qtyretur, qtydo,
-            kurs, idtax, currcode,
-            bomdesc, multidisc,
-            inputby, inputdate, status, updateby, updatedate, NEW.docno
-			FROM sc_trx.salesorder_dtl 
-			WHERE docno = NEW.docno;
-
-			-- Insert into pp with new columns
-			INSERT INTO sc_tmp.salesorder
-            (
-                idurut, docno, cabang, docdate, pemohon, kdcustomer,
-                nmcustomer, alamatcustomer, jthtempo,
-                delivdate, isopenprice, pocust, nodp, kdsalesman, gradecustomer,
-                idtax,isinclusive, currcode, kurs, dpp, 
-                jumlahpajak, total,
-                keterangan, status, inputby, inputdate, updateby, updatedate,
-                printby, printdate, printcount, docnotmp
-            )
-			SELECT  idurut, NEW.docno, cabang, docdate, pemohon, kdcustomer,
-            nmcustomer, alamatcustomer, jthtempo,
-            delivdate, isopenprice, pocust, nodp, kdsalesman, gradecustomer,
-            idtax,isinclusive, currcode, kurs, dpp, 
-            jumlahpajak, total,
-            keterangan, status , inputby, inputdate, updateby, updatedate,
-            printby, printdate, printcount, NEW.docno
-			FROM sc_trx.salesorder 
-			WHERE docno = NEW.docno;
-
-		END IF;	
-			
-		RETURN NEW;
-
-END;
-$BODY$;
-
-ALTER FUNCTION sc_trx.tr_salesorder()
-    OWNER TO postgres;
-
-
-    
-
--- FUNCTION: sc_trx.tr_salesorder()
--- Trigger: tr_salesorder
-
--- DROP TRIGGER IF EXISTS tr_salesorder ON sc_trx.salesorder;
-
-CREATE OR REPLACE TRIGGER tr_salesorder
-    AFTER UPDATE 
-    ON sc_trx.salesorder
-    FOR EACH ROW
-    EXECUTE FUNCTION sc_trx.tr_salesorder();
-
-
-
-
-
-
--- Tambahkan kolom di sc_trx.salesorder_dtl
-ALTER TABLE sc_trx.salesorder_dtl 
-ADD COLUMN idtax character(20),
-ADD COLUMN currcode character(3),
-ADD COLUMN kurs numeric(18,2),
-ADD COLUMN nilaikonversi numeric(18,2),
-ADD COLUMN nilaipajak numeric(18,2),
-ADD COLUMN IF NOT EXISTS qtypenjualan numeric(18,2) DEFAULT 0,
-ADD COLUMN IF NOT EXISTS qtyretur numeric(18,2) DEFAULT 0,
-ADD COLUMN IF NOT EXISTS qtydo numeric(18,2) DEFAULT 0;
-
--- Tambahkan kolom di sc_tmp.salesorder_dtl
-ALTER TABLE sc_tmp.salesorder_dtl 
-ADD COLUMN idtax character(20),
-ADD COLUMN currcode character(3),
-ADD COLUMN kurs numeric(18,2),
-ADD COLUMN nilaikonversi numeric(18,2),
-ADD COLUMN nilaipajak numeric(18,2),
-ADD COLUMN IF NOT EXISTS qtypenjualan numeric(18,2) DEFAULT 0,
-ADD COLUMN IF NOT EXISTS qtyretur numeric(18,2) DEFAULT 0,
-ADD COLUMN IF NOT EXISTS qtydo numeric(18,2) DEFAULT 0;
-
-
-
-
-
--- ALTER TABLE sc_tmp.salesorder_dtl
--- ADD COLUMN uniqueid VARCHAR(64)
-
--- ALTER TABLE sc_trx.salesorder_dtl
--- ADD COLUMN uniqueid VARCHAR(64)
-
-
-
-
--- =========== TAMBAHAN 24/8/26 ====================
--- docdate
-ALTER TABLE sc_trx.salesorder
-ALTER COLUMN docdate TYPE DATE
-USING TRIM(docdate)::DATE;
-ALTER TABLE sc_tmp.salesorder
-ALTER COLUMN docdate TYPE DATE
-USING TRIM(docdate)::DATE;
-
-
--- delivdate 
-ALTER TABLE sc_trx.salesorder
-ALTER COLUMN delivdate TYPE DATE
-USING TRIM(delivdate)::DATE;
-ALTER TABLE sc_tmp.salesorder
-ALTER COLUMN delivdate TYPE DATE
-USING TRIM(delivdate)::DATE;
-
--- printcount
-ALTER TABLE sc_tmp.salesorder
-ADD COLUMN printcount integer
-ALTER TABLE sc_trx.salesorder
-ADD COLUMN printcount integer
-
-
-
---####################################################### PATCHING 02 POSTGRESQL ###################################################################
-
-
---####################################################### PATCHING 02 POSTGRESQL ###################################################################
-
-
-
--- Tambahkan kolom di sc_trx.salesorder_dtl
-ALTER TABLE sc_trx.salesorder_dtl 
-ADD COLUMN IF NOT EXISTS etd date,
-ADD COLUMN IF NOT EXISTS eta date,
-ADD COLUMN IF NOT EXISTS description text;
-
--- Tambahkan kolom di sc_tmp.salesorder_dtl
-ALTER TABLE sc_tmp.salesorder_dtl 
-ADD COLUMN IF NOT EXISTS etd date,
-ADD COLUMN IF NOT EXISTS eta date,
-ADD COLUMN IF NOT EXISTS description text;
-
-/* ============================================================================
-   PATCH SALES ORDER - PostgreSQL
-   Tujuan:
-   - Memperbaiki function/trigger Sales Order tanpa DROP TABLE.
-   - Mencegah bentrok PRIMARY KEY idurut pada tabel detail.
-   - Memperkuat auto-number dokumen dengan advisory transaction lock.
-   - Mengubah seluruh kolom numerik Sales Order menjadi NUMERIC(18,4).
-   - Mempertahankan alur finalisasi, DOCNOTMP, revisi, cancel, dan logging.
-
-   PENTING:
-   - Jalankan terlebih dahulu pada database DEVELOPMENT / hasil backup.
-   - Script ini mengasumsikan kolom-kolom yang digunakan sudah tersedia,
-     sesuai struktur dan ALTER TABLE pada script sumber.
-   - Script tidak membuat/mengubah/menghapus tabel dan tidak menghapus data.
-   ============================================================================ */
+--##############################################################################
+-- PATCH SALES ORDER - POSTGRESQL  (REV 5)
+-- ONE-SHOT EXECUTION: DROP + CREATE ULANG + TRIGGER + FUNCTION
+--
+-- PERINGATAN:
+--   Script ini MENGHAPUS seluruh data:
+--     - sc_tmp.salesorder, sc_tmp.salesorder_dtl
+--     - sc_trx.salesorder, sc_trx.salesorder_dtl
+--   Jalankan HANYA pada database DEVELOPMENT / hasil backup.
+--   WAJIB backup sebelum eksekusi.
+--
+-- Perubahan REV 5 (dibanding REV 4):
+--   - Kolom detail `nameitem` DIGANTI NAMA menjadi `nameitemcust` CHAR(100)
+--     di sc_tmp.salesorder_dtl dan sc_trx.salesorder_dtl.
+--   - Semua INSERT...SELECT di function disesuaikan.
+--   - Header tetap: customerdestination, customerdestination_addr,
+--     trader, trader_addr, enduser, enduser_addr, ordernumber, ordernumber_ref
+--   - Detail tetap: grade, sizes, cutlhmm, unitlh, nameitemcust
+--
+-- Prasyarat object yang HARUS sudah ada:
+--   - sc_log.fn_get_user_ip(text)         -> text
+--   - sc_log.fn_log_transaction(...)      -> sesuai signature existing
+--##############################################################################
 
 BEGIN;
 
-/* --------------------------------------------------------------------------
-   PATCH NUMERIC SALES ORDER
-   Seluruh kolom numerik pada header dan detail sc_tmp/sc_trx menjadi
-   NUMERIC(18,4). Data lama tetap dipertahankan; nilai dibulatkan ke 4
-   angka desimal oleh PostgreSQL saat konversi tipe.
-   -------------------------------------------------------------------------- */
+-- ============================================================================
+-- 0. DROP OBJECTS
+-- ============================================================================
+DROP TRIGGER IF EXISTS tr_salesorder_finalize ON sc_tmp.salesorder;
+DROP TRIGGER IF EXISTS tr_salesorder          ON sc_trx.salesorder;
 
--- HEADER TEMPORARY
-ALTER TABLE sc_tmp.salesorder
-    ALTER COLUMN jthtempo    TYPE NUMERIC(18,4) USING jthtempo::NUMERIC(18,4),
-    ALTER COLUMN kurs        TYPE NUMERIC(18,4) USING kurs::NUMERIC(18,4),
-    ALTER COLUMN dpp         TYPE NUMERIC(18,4) USING dpp::NUMERIC(18,4),
-    ALTER COLUMN jumlahpajak TYPE NUMERIC(18,4) USING jumlahpajak::NUMERIC(18,4),
-    ALTER COLUMN total       TYPE NUMERIC(18,4) USING total::NUMERIC(18,4);
+DROP FUNCTION IF EXISTS sc_tmp.tr_salesorder_finalize();
+DROP FUNCTION IF EXISTS sc_trx.tr_salesorder();
 
--- HEADER TRANSAKSI
-ALTER TABLE sc_trx.salesorder
-    ALTER COLUMN jthtempo    TYPE NUMERIC(18,4) USING jthtempo::NUMERIC(18,4),
-    ALTER COLUMN kurs        TYPE NUMERIC(18,4) USING kurs::NUMERIC(18,4),
-    ALTER COLUMN dpp         TYPE NUMERIC(18,4) USING dpp::NUMERIC(18,4),
-    ALTER COLUMN jumlahpajak TYPE NUMERIC(18,4) USING jumlahpajak::NUMERIC(18,4),
-    ALTER COLUMN total       TYPE NUMERIC(18,4) USING total::NUMERIC(18,4);
+DROP TABLE IF EXISTS sc_tmp.salesorder_dtl CASCADE;
+DROP TABLE IF EXISTS sc_tmp.salesorder     CASCADE;
+DROP TABLE IF EXISTS sc_trx.salesorder_dtl CASCADE;
+DROP TABLE IF EXISTS sc_trx.salesorder     CASCADE;
 
--- DETAIL TEMPORARY
-ALTER TABLE sc_tmp.salesorder_dtl
-    ALTER COLUMN qty           TYPE NUMERIC(18,4) USING qty::NUMERIC(18,4),
-    ALTER COLUMN harga         TYPE NUMERIC(18,4) USING harga::NUMERIC(18,4),
-    ALTER COLUMN multidisc     TYPE NUMERIC(18,4) USING multidisc::NUMERIC(18,4),
-    ALTER COLUMN nilai         TYPE NUMERIC(18,4) USING nilai::NUMERIC(18,4),
-    ALTER COLUMN kurs          TYPE NUMERIC(18,4) USING kurs::NUMERIC(18,4),
-    ALTER COLUMN nilaikonversi TYPE NUMERIC(18,4) USING nilaikonversi::NUMERIC(18,4),
-    ALTER COLUMN nilaipajak    TYPE NUMERIC(18,4) USING nilaipajak::NUMERIC(18,4),
-    ALTER COLUMN qtypenjualan  TYPE NUMERIC(18,4) USING qtypenjualan::NUMERIC(18,4),
-    ALTER COLUMN qtyretur      TYPE NUMERIC(18,4) USING qtyretur::NUMERIC(18,4),
-    ALTER COLUMN qtydo         TYPE NUMERIC(18,4) USING qtydo::NUMERIC(18,4);
+-- ============================================================================
+-- 1. HEADER TEMPORARY
+-- ============================================================================
+CREATE TABLE sc_tmp.salesorder (
+    idurut                      SERIAL PRIMARY KEY,
+    idurut_view                 INTEGER,
+    docno                       VARCHAR(30) NOT NULL,
+    cabang                      VARCHAR(10),
+    docdate                     DATE,
+    pemohon                     VARCHAR(50),
+    kdcustomer                  VARCHAR(20),
+    nmcustomer                  VARCHAR(100),
+    alamatcustomer              TEXT,
+    customerdestination         CHARACTER(150),
+    customerdestination_addr    TEXT,
+    trader                      CHARACTER(150),
+    trader_addr                 TEXT,
+    enduser                     CHARACTER(150),
+    enduser_addr                TEXT,
+    jthtempo                    NUMERIC(18,4),
+    delivdate                   DATE,
+    isopenprice                 BOOLEAN DEFAULT FALSE,
+    pocust                      VARCHAR(50),
+    nodp                        VARCHAR(50),
+    ordernumber                 CHARACTER(20),
+    ordernumber_ref             CHARACTER(20),
+    kdsalesman                  VARCHAR(20),
+    gradecustomer               VARCHAR(20),
+    idtax                       VARCHAR(20),
+    isinclusive                 BOOLEAN DEFAULT FALSE,
+    currcode                    VARCHAR(10),
+    kurs                        NUMERIC(18,4),
+    dpp                         NUMERIC(18,4),
+    jumlahpajak                 NUMERIC(18,4),
+    total                       NUMERIC(18,4),
+    keterangan                  TEXT,
+    status                      CHAR(1) DEFAULT 'E',
+    inputby                     VARCHAR(50),
+    inputdate                   TIMESTAMP DEFAULT now(),
+    updateby                    VARCHAR(50),
+    updatedate                  TIMESTAMP,
+    printby                     VARCHAR(50),
+    printdate                   TIMESTAMP,
+    printcount                  INTEGER DEFAULT 0,
+    docnotmp                    VARCHAR(30),
+    CONSTRAINT uq_tmp_salesorder_docno UNIQUE (docno)
+);
 
--- DETAIL TRANSAKSI
-ALTER TABLE sc_trx.salesorder_dtl
-    ALTER COLUMN qty           TYPE NUMERIC(18,4) USING qty::NUMERIC(18,4),
-    ALTER COLUMN harga         TYPE NUMERIC(18,4) USING harga::NUMERIC(18,4),
-    ALTER COLUMN multidisc     TYPE NUMERIC(18,4) USING multidisc::NUMERIC(18,4),
-    ALTER COLUMN nilai         TYPE NUMERIC(18,4) USING nilai::NUMERIC(18,4),
-    ALTER COLUMN kurs          TYPE NUMERIC(18,4) USING kurs::NUMERIC(18,4),
-    ALTER COLUMN nilaikonversi TYPE NUMERIC(18,4) USING nilaikonversi::NUMERIC(18,4),
-    ALTER COLUMN nilaipajak    TYPE NUMERIC(18,4) USING nilaipajak::NUMERIC(18,4),
-    ALTER COLUMN qtypenjualan  TYPE NUMERIC(18,4) USING qtypenjualan::NUMERIC(18,4),
-    ALTER COLUMN qtyretur      TYPE NUMERIC(18,4) USING qtyretur::NUMERIC(18,4),
-    ALTER COLUMN qtydo         TYPE NUMERIC(18,4) USING qtydo::NUMERIC(18,4);
+-- ============================================================================
+-- 2. DETAIL TEMPORARY
+-- ============================================================================
+CREATE TABLE sc_tmp.salesorder_dtl (
+    idurut              SERIAL PRIMARY KEY,
+    idurut_view         INTEGER,
+    docno               VARCHAR(30) NOT NULL,
+    idbarang            VARCHAR(30),
+    uniqueid            VARCHAR(50),
+    nmbarang            VARCHAR(150),
+    nameitemcust        CHAR(100),                  -- REV 5 (rename dari nameitem)
+    idprincipal         VARCHAR(20),
+    idgudang            VARCHAR(20),
+    idspec              VARCHAR(50),
+    unit                VARCHAR(20),
+    grade               CHAR(50),
+    sizes               CHAR(50),
+    cutlhmm             NUMERIC(18,4),
+    unitlh              CHAR(20) DEFAULT 'MM',
+    qty                 NUMERIC(18,4),
+    harga               NUMERIC(18,4),
+    nilai               NUMERIC(18,4),
+    nilaikonversi       NUMERIC(18,4),
+    nilaipajak          NUMERIC(18,4),
+    qtypenjualan        NUMERIC(18,4),
+    qtyretur            NUMERIC(18,4),
+    qtydo               NUMERIC(18,4),
+    kurs                NUMERIC(18,4),
+    idtax               VARCHAR(20),
+    currcode            VARCHAR(10),
+    bomdesc             TEXT,
+    multidisc           NUMERIC(18,4),
+    inputby             VARCHAR(50),
+    inputdate           TIMESTAMP DEFAULT now(),
+    status              CHAR(1) DEFAULT 'F',
+    updateby            VARCHAR(50),
+    updatedate          TIMESTAMP,
+    docnotmp            VARCHAR(30),
+    etd                 DATE,
+    eta                 DATE,
+    description         TEXT
+);
 
+-- ============================================================================
+-- 3. HEADER TRANSAKSI
+-- ============================================================================
+CREATE TABLE sc_trx.salesorder (
+    idurut                      SERIAL PRIMARY KEY,
+    idurut_view                 INTEGER,
+    docno                       VARCHAR(30) NOT NULL,
+    cabang                      VARCHAR(10),
+    docdate                     DATE,
+    pemohon                     VARCHAR(50),
+    kdcustomer                  VARCHAR(20),
+    nmcustomer                  VARCHAR(100),
+    alamatcustomer              TEXT,
+    customerdestination         CHARACTER(150),
+    customerdestination_addr    TEXT,
+    trader                      CHARACTER(150),
+    trader_addr                 TEXT,
+    enduser                     CHARACTER(150),
+    enduser_addr                TEXT,
+    jthtempo                    NUMERIC(18,4),
+    delivdate                   DATE,
+    isopenprice                 BOOLEAN DEFAULT FALSE,
+    pocust                      VARCHAR(50),
+    nodp                        VARCHAR(50),
+    ordernumber                 CHARACTER(20),
+    ordernumber_ref             CHARACTER(20),
+    kdsalesman                  VARCHAR(20),
+    gradecustomer               VARCHAR(20),
+    idtax                       VARCHAR(20),
+    isinclusive                 BOOLEAN DEFAULT FALSE,
+    currcode                    VARCHAR(10),
+    kurs                        NUMERIC(18,4),
+    dpp                         NUMERIC(18,4),
+    jumlahpajak                 NUMERIC(18,4),
+    total                       NUMERIC(18,4),
+    keterangan                  TEXT,
+    status                      CHAR(1) DEFAULT 'F',
+    inputby                     VARCHAR(50),
+    inputdate                   TIMESTAMP DEFAULT now(),
+    updateby                    VARCHAR(50),
+    updatedate                  TIMESTAMP,
+    printby                     VARCHAR(50),
+    printdate                   TIMESTAMP,
+    printcount                  INTEGER DEFAULT 0,
+    docnotmp                    VARCHAR(30),
+    CONSTRAINT uq_trx_salesorder_docno UNIQUE (docno)
+);
 
-/* --------------------------------------------------------------------------
-   1. FUNCTION: sc_tmp.tr_salesorder_finalize()
-   Trigger: AFTER UPDATE ON sc_tmp.salesorder
-   -------------------------------------------------------------------------- */
+-- ============================================================================
+-- 4. DETAIL TRANSAKSI
+-- ============================================================================
+CREATE TABLE sc_trx.salesorder_dtl (
+    idurut              SERIAL PRIMARY KEY,
+    idurut_view         INTEGER,
+    docno               VARCHAR(30) NOT NULL,
+    idbarang            VARCHAR(30),
+    uniqueid            VARCHAR(50),
+    nmbarang            VARCHAR(150),
+    nameitemcust        CHAR(100),                  -- REV 5 (rename dari nameitem)
+    idprincipal         VARCHAR(20),
+    idgudang            VARCHAR(20),
+    idspec              VARCHAR(50),
+    unit                VARCHAR(20),
+    grade               CHAR(50),
+    sizes               CHAR(50),
+    cutlhmm             NUMERIC(18,4),
+    unitlh              CHAR(20) DEFAULT 'MM',
+    qty                 NUMERIC(18,4),
+    harga               NUMERIC(18,4),
+    nilai               NUMERIC(18,4),
+    nilaikonversi       NUMERIC(18,4),
+    nilaipajak          NUMERIC(18,4),
+    qtypenjualan        NUMERIC(18,4),
+    qtyretur            NUMERIC(18,4),
+    qtydo               NUMERIC(18,4),
+    kurs                NUMERIC(18,4),
+    idtax               VARCHAR(20),
+    currcode            VARCHAR(10),
+    bomdesc             TEXT,
+    multidisc           NUMERIC(18,4),
+    inputby             VARCHAR(50),
+    inputdate           TIMESTAMP DEFAULT now(),
+    status              CHAR(1) DEFAULT 'F',
+    updateby            VARCHAR(50),
+    updatedate          TIMESTAMP,
+    docnotmp            VARCHAR(30),
+    etd                 DATE,
+    eta                 DATE,
+    description         TEXT
+);
+
+-- ============================================================================
+-- 5. INDEX
+-- ============================================================================
+CREATE INDEX idx_tmp_so_view     ON sc_tmp.salesorder     (idurut_view);
+CREATE INDEX idx_tmp_so_dtl_view ON sc_tmp.salesorder_dtl (docno, idurut_view);
+CREATE INDEX idx_trx_so_view     ON sc_trx.salesorder     (idurut_view);
+CREATE INDEX idx_trx_so_dtl_view ON sc_trx.salesorder_dtl (docno, idurut_view);
+
+-- ============================================================================
+-- 6. FUNCTION: sc_tmp.tr_salesorder_finalize()
+-- ============================================================================
 CREATE OR REPLACE FUNCTION sc_tmp.tr_salesorder_finalize()
 RETURNS trigger
 LANGUAGE plpgsql
@@ -687,8 +245,8 @@ DECLARE
     v_new_docno   TEXT;
     v_client_ip   TEXT;
     v_docnotmp    TEXT;
+    v_new_view    INTEGER;
 BEGIN
-    -- Trigger hanya memproses transisi status yang memang ditangani.
     IF NOT (
         (OLD.status = 'E' AND NEW.status = 'F') OR
         (OLD.status = 'E' AND NEW.status = 'C')
@@ -702,14 +260,13 @@ BEGIN
     v_docnotmp  := NULLIF(BTRIM(NEW.docnotmp), '');
     v_client_ip := sc_log.fn_get_user_ip(v_inputby);
 
-    /* ========================= NORMAL FINALIZE E -> F ==================== */
+    -- ===================== NORMAL FINALIZE E -> F ========================
     IF OLD.status = 'E' AND NEW.status = 'F' AND v_docnotmp IS NULL THEN
 
         IF v_docno IS NULL OR v_docno = '' THEN
             RAISE EXCEPTION 'Nomor Sales Order tidak boleh kosong';
         END IF;
 
-        -- Nomor dokumen harus memiliki angka di bagian paling belakang.
         IF v_docno !~ '[0-9]+$' THEN
             RAISE EXCEPTION
                 'Format nomor Sales Order tidak valid (harus diakhiri angka): %',
@@ -717,18 +274,15 @@ BEGIN
         END IF;
 
         v_base_docno := regexp_replace(v_docno, '[0-9]+$', '');
-        v_num := substring(v_docno FROM '([0-9]+)$');
+        v_num        := substring(v_docno FROM '([0-9]+)$');
 
-        -- Kunci berdasarkan prefix agar dua proses finalisasi prefix sama
-        -- tidak menghasilkan nomor dokumen yang sama secara bersamaan.
         PERFORM pg_advisory_xact_lock(hashtextextended(v_base_docno, 0));
 
         v_new_docno := v_docno;
 
         LOOP
             EXIT WHEN NOT EXISTS (
-                SELECT 1
-                FROM sc_trx.salesorder so
+                SELECT 1 FROM sc_trx.salesorder so
                 WHERE BTRIM(so.docno) = v_new_docno
             );
 
@@ -737,7 +291,7 @@ BEGIN
                 RAISE EXCEPTION 'Tidak dapat membaca nomor urut dari dokumen: %', v_new_docno;
             END IF;
 
-            v_num_int := v_num::BIGINT + 1;
+            v_num_int   := v_num::BIGINT + 1;
             v_new_docno := v_base_docno || lpad(v_num_int::TEXT, length(v_num), '0');
 
             IF length(v_new_docno) > 30 THEN
@@ -747,24 +301,32 @@ BEGIN
 
         v_docno := v_new_docno;
 
-        -- Insert header. idurut header tetap mengikuti perilaku script awal.
+        SELECT COALESCE(MAX(idurut_view), 0) + 1 INTO v_new_view
+        FROM sc_trx.salesorder;
+
         INSERT INTO sc_trx.salesorder (
-            idurut, docno, cabang, docdate, pemohon, kdcustomer,
-            nmcustomer, alamatcustomer, jthtempo,
-            delivdate, isopenprice, pocust, nodp, kdsalesman, gradecustomer,
-            idtax, isinclusive, currcode, kurs, dpp,
-            jumlahpajak, total,
-            keterangan, status, inputby, inputdate,
-            updateby, updatedate, printby, printdate, printcount
+            idurut_view, docno, cabang, docdate, pemohon, kdcustomer,
+            nmcustomer, alamatcustomer,
+            customerdestination, customerdestination_addr,
+            trader, trader_addr, enduser, enduser_addr,
+            jthtempo, delivdate, isopenprice, pocust, nodp,
+            ordernumber, ordernumber_ref,
+            kdsalesman, gradecustomer, idtax, isinclusive,
+            currcode, kurs, dpp, jumlahpajak, total, keterangan,
+            status, inputby, inputdate, updateby, updatedate,
+            printby, printdate, printcount, docnotmp
         )
         SELECT
-            idurut, v_docno, cabang, docdate, pemohon, kdcustomer,
-            nmcustomer, alamatcustomer, jthtempo,
-            delivdate, isopenprice, pocust, nodp, kdsalesman, gradecustomer,
-            idtax, isinclusive, currcode, kurs, dpp,
-            jumlahpajak, total,
-            keterangan, 'F', inputby, inputdate,
-            updateby, updatedate, printby, printdate, printcount
+            v_new_view, v_docno, cabang, docdate, pemohon, kdcustomer,
+            nmcustomer, alamatcustomer,
+            customerdestination, customerdestination_addr,
+            trader, trader_addr, enduser, enduser_addr,
+            jthtempo, delivdate, isopenprice, pocust, nodp,
+            ordernumber, ordernumber_ref,
+            kdsalesman, gradecustomer, idtax, isinclusive,
+            currcode, kurs, dpp, jumlahpajak, total, keterangan,
+            'F', inputby, inputdate, updateby, updatedate,
+            printby, printdate, COALESCE(printcount, 0), docnotmp
         FROM sc_tmp.salesorder
         WHERE BTRIM(docno) = BTRIM(OLD.docno)
           AND inputby = v_inputby
@@ -776,12 +338,11 @@ BEGIN
                 OLD.docno, v_inputby, v_idurut;
         END IF;
 
-        -- Jangan menyalin idurut detail. SERIAL trx membuat ID baru
-        -- sehingga tidak terjadi duplicate primary key.
         INSERT INTO sc_trx.salesorder_dtl (
-            docno, idbarang, uniqueid, nmbarang,
-            idprincipal, idgudang, idspec, unit, qty,
-            harga, nilai, nilaikonversi, nilaipajak,
+            idurut_view, docno, idbarang, uniqueid, nmbarang, nameitemcust,
+            idprincipal, idgudang, idspec, unit,
+            grade, sizes, cutlhmm, unitlh,
+            qty, harga, nilai, nilaikonversi, nilaipajak,
             qtypenjualan, qtyretur, qtydo,
             kurs, idtax, currcode,
             bomdesc, multidisc,
@@ -789,66 +350,68 @@ BEGIN
             etd, eta, description
         )
         SELECT
-            v_docno, idbarang, uniqueid, nmbarang,
-            idprincipal, idgudang, idspec, unit, qty,
-            harga, nilai, nilaikonversi, nilaipajak,
+            ROW_NUMBER() OVER (
+                ORDER BY COALESCE(idurut_view, idurut), idurut
+            )::INTEGER,
+            v_docno, idbarang, uniqueid, nmbarang, nameitemcust,
+            idprincipal, idgudang, idspec, unit,
+            grade, sizes, cutlhmm, COALESCE(unitlh, 'MM'),
+            qty, harga, nilai, nilaikonversi, nilaipajak,
             qtypenjualan, qtyretur, qtydo,
             kurs, idtax, currcode,
             bomdesc, multidisc,
-            inputby, inputdate, status, updateby, updatedate,
+            inputby, inputdate, COALESCE(status, 'F'),
+            updateby, updatedate,
             etd, eta, description
         FROM sc_tmp.salesorder_dtl
         WHERE BTRIM(docno) = BTRIM(OLD.docno)
           AND inputby = v_inputby;
 
         PERFORM sc_log.fn_log_transaction(
-            v_docno::CHAR(30),
-            NULL,
-            'I.S',
-            'I.S.B.1',
-            'I',
-            v_inputby,
-            v_client_ip,
-            v_inputby
+            v_docno::CHAR(30), NULL, 'I.S', 'I.S.B.1', 'I',
+            v_inputby, v_client_ip, v_inputby
         );
 
         DELETE FROM sc_tmp.salesorder_dtl
-        WHERE BTRIM(docno) = BTRIM(OLD.docno)
-          AND inputby = v_inputby;
+        WHERE BTRIM(docno) = BTRIM(OLD.docno) AND inputby = v_inputby;
 
         DELETE FROM sc_tmp.salesorder
         WHERE BTRIM(docno) = BTRIM(OLD.docno)
           AND inputby = v_inputby
           AND idurut = v_idurut;
 
-    /* ========================= DOCNOTMP FLOW E -> F ====================== */
+    -- ===================== DOCNOTMP FLOW E -> F =========================
     ELSIF OLD.status = 'E' AND NEW.status = 'F' AND v_docnotmp IS NOT NULL THEN
 
-        -- Hapus detail lebih dahulu untuk menghindari masalah FK bila ada.
-        DELETE FROM sc_trx.salesorder_dtl
-        WHERE BTRIM(docno) = v_docnotmp;
+        DELETE FROM sc_trx.salesorder_dtl WHERE BTRIM(docno) = v_docnotmp;
+        DELETE FROM sc_trx.salesorder     WHERE BTRIM(docno) = v_docnotmp;
 
-        DELETE FROM sc_trx.salesorder
-        WHERE BTRIM(docno) = v_docnotmp;
+        SELECT COALESCE(MAX(idurut_view), 0) + 1 INTO v_new_view
+        FROM sc_trx.salesorder;
 
-        -- Header tujuan dibuat sebelum detail.
         INSERT INTO sc_trx.salesorder (
-            idurut, docno, cabang, docdate, pemohon, kdcustomer,
-            nmcustomer, alamatcustomer, jthtempo,
-            delivdate, isopenprice, pocust, nodp, kdsalesman, gradecustomer,
-            idtax, isinclusive, currcode, kurs, dpp,
-            jumlahpajak, total,
-            keterangan, status, inputby, inputdate,
-            updateby, updatedate, printby, printdate, printcount, docnotmp
+            idurut_view, docno, cabang, docdate, pemohon, kdcustomer,
+            nmcustomer, alamatcustomer,
+            customerdestination, customerdestination_addr,
+            trader, trader_addr, enduser, enduser_addr,
+            jthtempo, delivdate, isopenprice, pocust, nodp,
+            ordernumber, ordernumber_ref,
+            kdsalesman, gradecustomer, idtax, isinclusive,
+            currcode, kurs, dpp, jumlahpajak, total, keterangan,
+            status, inputby, inputdate, updateby, updatedate,
+            printby, printdate, printcount, docnotmp
         )
         SELECT
-            idurut, v_docnotmp, cabang, docdate, pemohon, kdcustomer,
-            nmcustomer, alamatcustomer, jthtempo,
-            delivdate, isopenprice, pocust, nodp, kdsalesman, gradecustomer,
-            idtax, isinclusive, currcode, kurs, dpp,
-            jumlahpajak, total,
-            keterangan, status, inputby, inputdate,
-            updateby, updatedate, printby, printdate, printcount, docnotmp
+            v_new_view, v_docnotmp, cabang, docdate, pemohon, kdcustomer,
+            nmcustomer, alamatcustomer,
+            customerdestination, customerdestination_addr,
+            trader, trader_addr, enduser, enduser_addr,
+            jthtempo, delivdate, isopenprice, pocust, nodp,
+            ordernumber, ordernumber_ref,
+            kdsalesman, gradecustomer, idtax, isinclusive,
+            currcode, kurs, dpp, jumlahpajak, total, keterangan,
+            status, inputby, inputdate, updateby, updatedate,
+            printby, printdate, COALESCE(printcount, 0), docnotmp
         FROM sc_tmp.salesorder
         WHERE BTRIM(docno) = BTRIM(NEW.docno);
 
@@ -856,11 +419,11 @@ BEGIN
             RAISE EXCEPTION 'Header temporary SO DOCNOTMP tidak ditemukan: %', NEW.docno;
         END IF;
 
-        -- ID detail dibuat baru oleh sequence sc_trx.
         INSERT INTO sc_trx.salesorder_dtl (
-            docno, idbarang, uniqueid, nmbarang,
-            idprincipal, idgudang, idspec, unit, qty,
-            harga, nilai, nilaikonversi, nilaipajak,
+            idurut_view, docno, idbarang, uniqueid, nmbarang, nameitemcust,
+            idprincipal, idgudang, idspec, unit,
+            grade, sizes, cutlhmm, unitlh,
+            qty, harga, nilai, nilaikonversi, nilaipajak,
             qtypenjualan, qtyretur, qtydo,
             kurs, idtax, currcode,
             bomdesc, multidisc,
@@ -868,65 +431,54 @@ BEGIN
             docnotmp, etd, eta, description
         )
         SELECT
-            v_docnotmp, idbarang, uniqueid, nmbarang,
-            idprincipal, idgudang, idspec, unit, qty,
-            harga, nilai, nilaikonversi, nilaipajak,
+            ROW_NUMBER() OVER (
+                ORDER BY COALESCE(idurut_view, idurut), idurut
+            )::INTEGER,
+            v_docnotmp, idbarang, uniqueid, nmbarang, nameitemcust,
+            idprincipal, idgudang, idspec, unit,
+            grade, sizes, cutlhmm, COALESCE(unitlh, 'MM'),
+            qty, harga, nilai, nilaikonversi, nilaipajak,
             qtypenjualan, qtyretur, qtydo,
             kurs, idtax, currcode,
             bomdesc, multidisc,
-            inputby, inputdate, status, updateby, updatedate,
+            inputby, inputdate, COALESCE(status, 'F'),
+            updateby, updatedate,
             docnotmp, etd, eta, description
         FROM sc_tmp.salesorder_dtl
         WHERE BTRIM(docno) = BTRIM(NEW.docno);
 
         PERFORM sc_log.fn_log_transaction(
-            NEW.docno,
-            NULL,
-            'I.S',
-            'I.S.B.1',
-            'U',
+            NEW.docno, NULL, 'I.S', 'I.S.B.1', 'U',
             COALESCE(NEW.updateby, NEW.inputby),
             v_client_ip,
             COALESCE(NEW.updateby, NEW.inputby)
         );
 
-        DELETE FROM sc_tmp.salesorder_dtl
-        WHERE BTRIM(docno) = BTRIM(NEW.docno);
+        DELETE FROM sc_tmp.salesorder_dtl WHERE BTRIM(docno) = BTRIM(NEW.docno);
+        DELETE FROM sc_tmp.salesorder     WHERE BTRIM(docno) = BTRIM(NEW.docno);
 
-        DELETE FROM sc_tmp.salesorder
-        WHERE BTRIM(docno) = BTRIM(NEW.docno);
-
-    /* ================================ CANCEL E -> C ===================== */
+    -- ============================ CANCEL E -> C =========================
     ELSIF OLD.status = 'E' AND NEW.status = 'C' THEN
 
         IF NEW.printby IS NOT NULL
            AND BTRIM(NEW.printby) <> ''
            AND NEW.printdate IS NOT NULL THEN
-            UPDATE sc_trx.salesorder
-            SET status = 'P'
-            WHERE BTRIM(docno) = v_docnotmp;
+            UPDATE sc_trx.salesorder SET status = 'P' WHERE BTRIM(docno) = v_docnotmp;
         ELSE
-            UPDATE sc_trx.salesorder
-            SET status = 'F'
-            WHERE BTRIM(docno) = v_docnotmp;
+            UPDATE sc_trx.salesorder SET status = 'F' WHERE BTRIM(docno) = v_docnotmp;
         END IF;
 
-        DELETE FROM sc_tmp.salesorder_dtl
-        WHERE BTRIM(docno) = BTRIM(NEW.docno);
-
-        DELETE FROM sc_tmp.salesorder
-        WHERE BTRIM(docno) = BTRIM(NEW.docno);
+        DELETE FROM sc_tmp.salesorder_dtl WHERE BTRIM(docno) = BTRIM(NEW.docno);
+        DELETE FROM sc_tmp.salesorder     WHERE BTRIM(docno) = BTRIM(NEW.docno);
     END IF;
 
     RETURN NEW;
 END;
 $BODY$;
 
-
-/* --------------------------------------------------------------------------
-   2. FUNCTION: sc_trx.tr_salesorder()
-   Trigger: AFTER UPDATE ON sc_trx.salesorder
-   -------------------------------------------------------------------------- */
+-- ============================================================================
+-- 7. FUNCTION: sc_trx.tr_salesorder()
+-- ============================================================================
 CREATE OR REPLACE FUNCTION sc_trx.tr_salesorder()
 RETURNS trigger
 LANGUAGE plpgsql
@@ -937,41 +489,64 @@ DECLARE
     v_client_ip TEXT;
     v_inputby   TEXT;
 BEGIN
-    -- Hindari kerja tambahan bila status tidak berubah.
     IF OLD.status IS NOT DISTINCT FROM NEW.status THEN
         RETURN NEW;
     END IF;
 
-    v_inputby := COALESCE(NEW.updateby, NEW.inputby);
+    v_inputby   := COALESCE(NEW.updateby, NEW.inputby);
     v_client_ip := sc_log.fn_get_user_ip(v_inputby);
 
-    /* ================================ F -> C ============================ */
     IF OLD.status = 'F' AND NEW.status = 'C' THEN
         PERFORM sc_log.fn_log_transaction(
-            NEW.docno,
-            NULL,
-            'I.S',
-            'I.S.B.1',
-            'C',
-            v_inputby,
-            v_client_ip,
-            v_inputby
+            NEW.docno, NULL, 'I.S', 'I.S.B.1', 'C',
+            v_inputby, v_client_ip, v_inputby
         );
     END IF;
 
-    /* ================================ F -> E ============================ */
     IF OLD.status = 'F' AND NEW.status = 'E' THEN
 
-        -- Bersihkan draft lama untuk dokumen ini agar tidak terjadi
-        -- duplicate idurut pada primary key detail temporary.
-        DELETE FROM sc_tmp.salesorder_dtl
-        WHERE BTRIM(docno) = BTRIM(NEW.docno);
+        DELETE FROM sc_tmp.salesorder_dtl WHERE BTRIM(docno) = BTRIM(NEW.docno);
+        DELETE FROM sc_tmp.salesorder     WHERE BTRIM(docno) = BTRIM(NEW.docno);
 
-        -- idurut detail tidak disalin; gunakan SERIAL temporary yang baru.
+        INSERT INTO sc_tmp.salesorder (
+            idurut_view, docno, cabang, docdate, pemohon, kdcustomer,
+            nmcustomer, alamatcustomer,
+            customerdestination, customerdestination_addr,
+            trader, trader_addr, enduser, enduser_addr,
+            jthtempo, delivdate, isopenprice, pocust, nodp,
+            ordernumber, ordernumber_ref,
+            kdsalesman, gradecustomer, idtax, isinclusive,
+            currcode, kurs, dpp, jumlahpajak, total, keterangan,
+            status, inputby, inputdate, updateby, updatedate,
+            printby, printdate, printcount, docnotmp
+        )
+        SELECT
+            COALESCE(so.idurut_view, so.idurut),
+            so.docno, so.cabang, so.docdate, so.pemohon, so.kdcustomer,
+            so.nmcustomer, so.alamatcustomer,
+            so.customerdestination, so.customerdestination_addr,
+            so.trader, so.trader_addr, so.enduser, so.enduser_addr,
+            so.jthtempo, so.delivdate, so.isopenprice, so.pocust, so.nodp,
+            so.ordernumber, so.ordernumber_ref,
+            so.kdsalesman, so.gradecustomer, so.idtax, so.isinclusive,
+            so.currcode, so.kurs, so.dpp, so.jumlahpajak, so.total, so.keterangan,
+            so.status, so.inputby, so.inputdate, so.updateby, so.updatedate,
+            so.printby, so.printdate, COALESCE(so.printcount, 0),
+            COALESCE(NULLIF(BTRIM(so.docnotmp), ''), NEW.docno)
+        FROM sc_trx.salesorder so
+        WHERE BTRIM(so.docno) = BTRIM(NEW.docno);
+
+        IF NOT FOUND THEN
+            RAISE EXCEPTION
+                'Header transaksi SO tidak ditemukan saat revisi F->E: %',
+                NEW.docno;
+        END IF;
+
         INSERT INTO sc_tmp.salesorder_dtl (
-            docno, idbarang, uniqueid, nmbarang,
-            idprincipal, idgudang, idspec, unit, qty,
-            harga, nilai, nilaikonversi, nilaipajak,
+            idurut_view, docno, idbarang, uniqueid, nmbarang, nameitemcust,
+            idprincipal, idgudang, idspec, unit,
+            grade, sizes, cutlhmm, unitlh,
+            qty, harga, nilai, nilaikonversi, nilaipajak,
             qtypenjualan, qtyretur, qtydo,
             kurs, idtax, currcode,
             bomdesc, multidisc,
@@ -979,70 +554,23 @@ BEGIN
             docnotmp, etd, eta, description
         )
         SELECT
-            NEW.docno, idbarang, uniqueid, nmbarang,
-            idprincipal, idgudang, idspec, unit, qty,
-            harga, nilai, nilaikonversi, nilaipajak,
-            qtypenjualan, qtyretur, qtydo,
-            kurs, idtax, currcode,
-            bomdesc, multidisc,
-            inputby, inputdate, status, updateby, updatedate,
-            NEW.docno, etd, eta, description
-        FROM sc_trx.salesorder_dtl
-        WHERE BTRIM(docno) = BTRIM(NEW.docno);
+            ROW_NUMBER() OVER (
+                ORDER BY COALESCE(d.idurut_view, d.idurut), d.idurut
+            )::INTEGER,
+            NEW.docno, d.idbarang, d.uniqueid, d.nmbarang, d.nameitemcust,
+            d.idprincipal, d.idgudang, d.idspec, d.unit,
+            d.grade, d.sizes, d.cutlhmm, COALESCE(d.unitlh, 'MM'),
+            d.qty, d.harga, d.nilai, d.nilaikonversi, d.nilaipajak,
+            d.qtypenjualan, d.qtyretur, d.qtydo,
+            d.kurs, d.idtax, d.currcode,
+            d.bomdesc, d.multidisc,
+            d.inputby, d.inputdate, COALESCE(d.status, 'F'),
+            d.updateby, d.updatedate,
+            COALESCE(NULLIF(BTRIM(d.docnotmp), ''), NEW.docno),
+            d.etd, d.eta, d.description
+        FROM sc_trx.salesorder_dtl d
+        WHERE BTRIM(d.docno) = BTRIM(NEW.docno);
 
-        -- Upsert draft header by docno. Preserve existing temporary
-        -- primary-key rule and refresh it from the transaction header.
-        INSERT INTO sc_tmp.salesorder (
-            idurut, docno, cabang, docdate, pemohon, kdcustomer,
-            nmcustomer, alamatcustomer, jthtempo,
-            delivdate, isopenprice, pocust, nodp, kdsalesman, gradecustomer,
-            idtax, isinclusive, currcode, kurs, dpp,
-            jumlahpajak, total,
-            keterangan, status, inputby, inputdate, updateby, updatedate,
-            printby, printdate, printcount, docnotmp
-        )
-        SELECT
-            idurut, NEW.docno, cabang, docdate, pemohon, kdcustomer,
-            nmcustomer, alamatcustomer, jthtempo,
-            delivdate, isopenprice, pocust, nodp, kdsalesman, gradecustomer,
-            idtax, isinclusive, currcode, kurs, dpp,
-            jumlahpajak, total,
-            keterangan, status, inputby, inputdate, updateby, updatedate,
-            printby, printdate, printcount, NEW.docno
-        FROM sc_trx.salesorder
-        WHERE BTRIM(docno) = BTRIM(NEW.docno)
-        ON CONFLICT (docno) DO UPDATE SET
-            idurut       = EXCLUDED.idurut,
-            cabang       = EXCLUDED.cabang,
-            docdate      = EXCLUDED.docdate,
-            pemohon      = EXCLUDED.pemohon,
-            kdcustomer   = EXCLUDED.kdcustomer,
-            nmcustomer   = EXCLUDED.nmcustomer,
-            alamatcustomer = EXCLUDED.alamatcustomer,
-            jthtempo     = EXCLUDED.jthtempo,
-            delivdate    = EXCLUDED.delivdate,
-            isopenprice  = EXCLUDED.isopenprice,
-            pocust       = EXCLUDED.pocust,
-            nodp         = EXCLUDED.nodp,
-            kdsalesman   = EXCLUDED.kdsalesman,
-            gradecustomer = EXCLUDED.gradecustomer,
-            idtax        = EXCLUDED.idtax,
-            isinclusive  = EXCLUDED.isinclusive,
-            currcode     = EXCLUDED.currcode,
-            kurs         = EXCLUDED.kurs,
-            dpp          = EXCLUDED.dpp,
-            jumlahpajak  = EXCLUDED.jumlahpajak,
-            total        = EXCLUDED.total,
-            keterangan   = EXCLUDED.keterangan,
-            status       = EXCLUDED.status,
-            inputby      = EXCLUDED.inputby,
-            inputdate    = EXCLUDED.inputdate,
-            updateby     = EXCLUDED.updateby,
-            updatedate   = EXCLUDED.updatedate,
-            printby      = EXCLUDED.printby,
-            printdate    = EXCLUDED.printdate,
-            printcount   = EXCLUDED.printcount,
-            docnotmp     = EXCLUDED.docnotmp;
     END IF;
 
     RETURN NEW;
@@ -1051,67 +579,84 @@ $BODY$;
 
 ALTER FUNCTION sc_trx.tr_salesorder() OWNER TO postgres;
 
-
-/* --------------------------------------------------------------------------
-   3. Pasang ulang trigger dengan nama yang sama.
-   Tidak mengubah tabel atau data transaksi.
-   -------------------------------------------------------------------------- */
-DROP TRIGGER IF EXISTS tr_salesorder_finalize ON sc_tmp.salesorder;
+-- ============================================================================
+-- 8. PASANG TRIGGER
+-- ============================================================================
 CREATE TRIGGER tr_salesorder_finalize
     AFTER UPDATE ON sc_tmp.salesorder
     FOR EACH ROW
     EXECUTE FUNCTION sc_tmp.tr_salesorder_finalize();
 
-DROP TRIGGER IF EXISTS tr_salesorder ON sc_trx.salesorder;
 CREATE TRIGGER tr_salesorder
     AFTER UPDATE ON sc_trx.salesorder
     FOR EACH ROW
     EXECUTE FUNCTION sc_trx.tr_salesorder();
 
-/* Sinkronisasi sequence detail. Script lama menyalin idurut secara eksplisit,
-   sehingga sequence SERIAL mungkin tertinggal dari MAX(idurut) saat ini. */
-DO $SYNC_SEQUENCE$
-BEGIN
-    PERFORM setval(
-        pg_get_serial_sequence('sc_tmp.salesorder_dtl', 'idurut')::regclass,
-        COALESCE((SELECT MAX(idurut) FROM sc_tmp.salesorder_dtl), 1),
-        (SELECT MAX(idurut) IS NOT NULL FROM sc_tmp.salesorder_dtl)
-    );
-
-    PERFORM setval(
-        pg_get_serial_sequence('sc_trx.salesorder_dtl', 'idurut')::regclass,
-        COALESCE((SELECT MAX(idurut) FROM sc_trx.salesorder_dtl), 1),
-        (SELECT MAX(idurut) IS NOT NULL FROM sc_trx.salesorder_dtl)
-    );
-END;
-$SYNC_SEQUENCE$;
-
 COMMIT;
 
-/* --------------------------------------------------------------------------
-   4. VERIFIKASI TRIGGER SETELAH PATCH
-   Jalankan SELECT ini setelah COMMIT.
-   -------------------------------------------------------------------------- */
--- SELECT n.nspname AS schema_name,
---        c.relname AS table_name,
---        t.tgname AS trigger_name,
---        pg_get_triggerdef(t.oid) AS trigger_definition
--- FROM pg_trigger t
--- JOIN pg_class c ON c.oid = t.tgrelid
--- JOIN pg_namespace n ON n.oid = c.relnamespace
--- WHERE NOT t.tgisinternal
---   AND n.nspname IN ('sc_tmp', 'sc_trx')
---   AND c.relname IN ('salesorder', 'salesorder_dtl')
--- ORDER BY n.nspname, c.relname, t.tgname;
+-- ============================================================================
+-- 9. VERIFIKASI
+-- ============================================================================
+-- SELECT table_schema, table_name, column_name, data_type, column_default
+-- FROM information_schema.columns
+-- WHERE column_name IN (
+--     'customerdestination','customerdestination_addr',
+--     'trader','trader_addr','enduser','enduser_addr',
+--     'ordernumber','ordernumber_ref')
+--   AND table_schema IN ('sc_tmp','sc_trx')
+--   AND table_name = 'salesorder'
+-- ORDER BY table_schema, column_name;
+--
+-- SELECT table_schema, table_name, column_name, data_type, column_default
+-- FROM information_schema.columns
+-- WHERE column_name IN ('grade','sizes','cutlhmm','unitlh','nameitemcust')
+--   AND table_schema IN ('sc_tmp','sc_trx')
+--   AND table_name = 'salesorder_dtl'
+-- ORDER BY table_schema, column_name;
 
-/* CATATAN PENTING:
-   1. Pastikan kolom printcount tersedia pada kedua tabel header.
-   2. Pastikan kolom berikut tersedia pada kedua tabel detail:
-      nilaikonversi, nilaipajak, qtypenjualan, qtyretur, qtydo,
-      kurs, idtax, currcode, etd, eta, description.
-   3. Script sumber menunjukkan kolom-kolom tersebut ditambahkan melalui
-      ALTER TABLE. Script patch ini sengaja tidak menjalankan ALTER TABLE.
-   4. Bila trigger/function sc_log.fn_get_user_ip atau
-      sc_log.fn_log_transaction tidak tersedia, proses akan gagal dan
-      transaksi akan rollback secara otomatis.
+
+--##############################################################################
+-- OPSI B (ALTER, TANPA DROP) - DATA AMAN
+-- Pakai blok ini HANYA jika tidak mau kehilangan data existing.
+-- Setelah ALTER, WAJIB replace kedua function di atas (bagian 6 & 7)
+-- agar kolom baru ikut ter-copy saat E->F / F->E.
+--##############################################################################
+/*
+BEGIN;
+
+ALTER TABLE sc_tmp.salesorder
+    ADD COLUMN IF NOT EXISTS customerdestination      CHARACTER(150),
+    ADD COLUMN IF NOT EXISTS customerdestination_addr TEXT,
+    ADD COLUMN IF NOT EXISTS trader                   CHARACTER(150),
+    ADD COLUMN IF NOT EXISTS trader_addr              TEXT,
+    ADD COLUMN IF NOT EXISTS enduser                  CHARACTER(150),
+    ADD COLUMN IF NOT EXISTS enduser_addr             TEXT,
+    ADD COLUMN IF NOT EXISTS ordernumber              CHARACTER(20),
+    ADD COLUMN IF NOT EXISTS ordernumber_ref          CHARACTER(20);
+
+ALTER TABLE sc_trx.salesorder
+    ADD COLUMN IF NOT EXISTS customerdestination      CHARACTER(150),
+    ADD COLUMN IF NOT EXISTS customerdestination_addr TEXT,
+    ADD COLUMN IF NOT EXISTS trader                   CHARACTER(150),
+    ADD COLUMN IF NOT EXISTS trader_addr              TEXT,
+    ADD COLUMN IF NOT EXISTS enduser                  CHARACTER(150),
+    ADD COLUMN IF NOT EXISTS enduser_addr             TEXT,
+    ADD COLUMN IF NOT EXISTS ordernumber              CHARACTER(20),
+    ADD COLUMN IF NOT EXISTS ordernumber_ref          CHARACTER(20);
+
+ALTER TABLE sc_tmp.salesorder_dtl
+    ADD COLUMN IF NOT EXISTS grade        CHAR(50),
+    ADD COLUMN IF NOT EXISTS sizes        CHAR(50),
+    ADD COLUMN IF NOT EXISTS cutlhmm      NUMERIC(18,4),
+    ADD COLUMN IF NOT EXISTS unitlh       CHAR(20) DEFAULT 'MM',
+    ADD COLUMN IF NOT EXISTS nameitemcust CHAR(100);
+
+ALTER TABLE sc_trx.salesorder_dtl
+    ADD COLUMN IF NOT EXISTS grade        CHAR(50),
+    ADD COLUMN IF NOT EXISTS sizes        CHAR(50),
+    ADD COLUMN IF NOT EXISTS cutlhmm      NUMERIC(18,4),
+    ADD COLUMN IF NOT EXISTS unitlh       CHAR(20) DEFAULT 'MM',
+    ADD COLUMN IF NOT EXISTS nameitemcust CHAR(100);
+
+COMMIT;
 */

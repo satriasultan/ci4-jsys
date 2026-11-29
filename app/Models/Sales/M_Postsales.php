@@ -266,8 +266,8 @@ class M_Postsales extends Model
     //WO TEMP
     /* WO DETAIL */
     var $t_salesorder_dtl_temp_view = "sc_tmp.salesorder_dtl";
-    var $t_salesorder_dtl_temp_view_column = array('idurut','idbarang','nmbarang','idspec','unit','qty','harga','nilai','etd','eta','idgudang','bomdesc');
-    var $t_salesorder_dtl_temp_view_colmap = [null,'idbarang','nmbarang','idspec','unit','qty','harga','nilai','etd','eta','idgudang','bomdesc',null];
+    var $t_salesorder_dtl_temp_view_column = array('idurut','idbarang','nmbarang','grade','sizes','cutlhmm','unitlh','nameitemcust','idspec','unit','qty','harga','nilai','etd','eta','idgudang','bomdesc');
+    var $t_salesorder_dtl_temp_view_colmap = [null,'idbarang','nmbarang','grade','sizes','cutlhmm','unitlh','nameitemcust','idspec','unit','qty','harga','nilai','etd','eta','idgudang','bomdesc',null];
     var $t_salesorder_dtl_temp_view_order = array("idurut_view" => 'asc', "idurut" => 'asc'); // urutan manual detail (▲▼)
     private function _get_query_t_salesorder_dtl_temp($docno)
     {
@@ -486,10 +486,174 @@ class M_Postsales extends Model
     }
 
 
+    /* =========================================================
+       LIST SALES ORDER (MONITORING) — satu baris per detail barang.
+       Harga (Rp)/Kg = Harga (USD)/MT x Kurs / 1000.
+       ========================================================= */
+    var $t_front_salesorder_line_view = "(select
+        h.docno, h.docdate, h.kdcustomer, h.nmcustomer, h.alamatcustomer,
+        h.customerdestination, h.trader, h.enduser,
+        h.pocust, h.ordernumber, h.gradecustomer,
+        h.kurs, h.delivdate, h.status, h.inputby, h.printby, h.printdate,
+        h.inputdate, h.keterangan, h.currcode, h.cabang, h.jthtempo, h.kdsalesman,
+        d.idurut as dtl_idurut, d.idbarang, d.nmbarang, d.idspec,
+        d.grade, d.sizes, d.cutlhmm, d.unitlh, d.qty, d.unit, d.harga, d.nilai,
+        ((coalesce(d.harga, 0) * coalesce(h.kurs, 0)) / 1000.0) as harga_rp_kg,
+        s.nmsalesman,
+        b.nmbranch,
+        z.uraian as status_desc
+    from sc_trx.salesorder h
+    left join sc_trx.salesorder_dtl d on btrim(d.docno) = btrim(h.docno)
+    left join sc_mst.branchjob b on h.cabang = b.idbranch
+    left join sc_mst.salesman s on h.kdsalesman = s.kdsalesman
+    left join sc_mst.trxtype z on h.status = z.kdtrx and z.jenistrx = 'I.S.B.1') as x";
+
+    var $t_front_salesorder_line_view_column = array(
+        'docno', 'docdate', 'nmcustomer', 'customerdestination', 'trader', 'enduser',
+        'pocust', 'ordernumber', 'gradecustomer', 'grade', 'sizes', 'cutlhmm',
+        'qty', 'harga', 'kurs', 'harga_rp_kg', 'delivdate', 'status_desc',
+        'nmbarang', 'idbarang', 'idspec'
+    );
+
+    var $t_front_salesorder_line_view_colmap = [
+        null, 'docno', 'nmcustomer', 'trader', 'enduser', 'docdate', 'pocust', 'ordernumber',
+        'grade', 'sizes', 'cutlhmm', 'qty', 'harga', 'kurs', 'harga_rp_kg', 'delivdate', 'status_desc'
+    ];
+
+    var $t_front_salesorder_line_view_order = array('inputdate' => 'desc', 'docno' => 'desc', 'dtl_idurut' => 'asc');
+
+    function get_t_front_salesorder_line_view()
+    {
+        $builder = $this->_get_query_front_salesorder_line();
+
+        if (isset($_POST['length']) && (int) $_POST['length'] !== -1) {
+            $builder->limit((int) $_POST['length'], isset($_POST['start']) ? (int) $_POST['start'] : 0);
+        }
+
+        return $builder->get()->getResult();
+    }
+
+    function t_front_salesorder_line_view_count_filtered()
+    {
+        return $this->_get_query_front_salesorder_line()->countAllResults(false);
+    }
+
+    public function t_front_salesorder_line_view_count_all()
+    {
+        return $this->_get_query_front_salesorder_line()->countAllResults();
+    }
 
 
 
 
+
+
+
+
+    private function _get_query_front_salesorder_line()
+    {
+        $this->session = \Config\Services::session();
+        $this->request = \Config\Services::request();
+
+        $builder = $this->db->table($this->t_front_salesorder_line_view);
+        $builder->select('x.*');
+
+        /* Filter Tanggal PO (range) */
+        $tglrange = $this->request->getPost('tglrange');
+        if (!empty($tglrange)) {
+            $dates = explode(' - ', $tglrange);
+
+            if (count($dates) == 2) {
+                $start = \DateTime::createFromFormat('d-m-Y', trim($dates[0]));
+                $end   = \DateTime::createFromFormat('d-m-Y', trim($dates[1]));
+
+                if ($start && $end) {
+                    $builder->where("x.docdate BETWEEN '" . $start->format('Y-m-d') . "' AND '" . $end->format('Y-m-d') . "'", null, false);
+                }
+            }
+        }
+
+        /* Filter status */
+        $status_filter = $this->request->getPost('status_filter');
+        if (!empty($status_filter) && $status_filter !== 'ALL') {
+            $builder->where('trim(x.status)', $status_filter);
+        } else if ($status_filter === 'ALL') {
+            $builder->where('trim(x.status) !=', 'C');
+        }
+
+        /* Filter kolom (modal Filter) */
+        $filters = [
+            'f_customer' => ["upper(coalesce(x.nmcustomer, ''))", "upper(coalesce(x.customerdestination, ''))"],
+            'f_trader'   => ["upper(coalesce(x.trader, ''))"],
+            'f_enduser'  => ["upper(coalesce(x.enduser, ''))"],
+            'f_pono'     => ["upper(coalesce(x.pocust, ''))"],
+            'f_jtsno'    => ["upper(coalesce(x.ordernumber, ''))"],
+            'f_grade'    => ["upper(coalesce(x.grade, ''))", "upper(coalesce(x.gradecustomer, ''))"],
+        ];
+
+        foreach ($filters as $postKey => $columns) {
+            $value = strtoupper(trim((string) $this->request->getPost($postKey)));
+
+            if ($value === '') {
+                continue;
+            }
+
+            $builder->groupStart();
+
+            foreach ($columns as $idx => $column) {
+                if ($idx === 0) {
+                    $builder->like($column, $value, 'both', false);
+                } else {
+                    $builder->orLike($column, $value, 'both', false);
+                }
+            }
+
+            $builder->groupEnd();
+        }
+
+        /* Pencarian global DataTables */
+        $i = 0;
+
+        foreach ($this->t_front_salesorder_line_view_column as $field) {
+            if (!empty($_POST['search']['value'])) {
+                if ($i === 0) {
+                    $builder->groupStart();
+                    $builder->like("upper(cast({$field} as varchar))", strtoupper($_POST['search']['value']));
+                } else {
+                    $builder->orLike("upper(cast({$field} as varchar))", strtoupper($_POST['search']['value']));
+                }
+
+                if (count($this->t_front_salesorder_line_view_column) - 1 === $i) {
+                    $builder->groupEnd();
+                }
+            }
+
+            $i++;
+        }
+
+        /* Urutan (klik header kolom) */
+        $orderField = null;
+        $orderDir   = 'asc';
+
+        if (isset($_POST['order'])) {
+            $orderColumn = isset($_POST['order'][0]['column']) ? (int) $_POST['order'][0]['column'] : -1;
+            $orderDir    = (isset($_POST['order'][0]['dir']) && strtolower($_POST['order'][0]['dir']) === 'desc') ? 'desc' : 'asc';
+            $orderField  = ($orderColumn >= 0 && isset($this->t_front_salesorder_line_view_colmap[$orderColumn])) ? $this->t_front_salesorder_line_view_colmap[$orderColumn] : null;
+        }
+
+        if ($orderField !== null && $orderField !== '') {
+            $builder->orderBy('x.' . $orderField, $orderDir);
+        }
+
+        /* Urutan default agar baris per dokumen konsisten */
+        foreach ($this->t_front_salesorder_line_view_order as $key => $dir) {
+            if ($key !== $orderField) {
+                $builder->orderBy('x.' . $key, $dir);
+            }
+        }
+
+        return $builder;
+    }
 
 
     var $t_front_salesorder_apprv_view = "(select a.*, 
@@ -527,6 +691,34 @@ class M_Postsales extends Model
         // );
         $builder->select("x.*");
         // $builder->where('inputby', $nama);
+
+        $this->request = \Config\Services::request();
+
+        /* Filter tanggal dokumen */
+        $tglrange = $this->request->getPost('tglrange');
+        if (!empty($tglrange)) {
+            $dates = explode(' - ', $tglrange);
+
+            if (count($dates) == 2) {
+                $start = \DateTime::createFromFormat('d-m-Y', trim($dates[0]));
+                $end   = \DateTime::createFromFormat('d-m-Y', trim($dates[1]));
+
+                if ($start && $end) {
+                    $builder->where("x.docdate BETWEEN '" . $start->format('Y-m-d') . "' AND '" . $end->format('Y-m-d') . "'", null, false);
+                }
+            }
+        }
+
+        /* Filter status (tab Belum Approve) */
+        $status_filter = $this->request->getPost('status_filter');
+
+        if (empty($status_filter)) {
+            $status_filter = $this->request->getPost('status');
+        }
+
+        if (!empty($status_filter) && strtoupper($status_filter) !== 'ALL') {
+            $builder->where('trim(x.status)', strtoupper($status_filter));
+        }
 
         $i = 0;
 

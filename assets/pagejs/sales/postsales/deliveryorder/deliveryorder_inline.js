@@ -59,20 +59,61 @@
         }
         var s = String(v).replace(/\s/g, '');
         if (s.indexOf(',') > -1 && s.indexOf('.') > -1) {
+            /* 16,250.21 -> koma = pemisah ribuan */
             s = s.replace(/,/g, '');
         } else if (s.indexOf(',') > -1) {
-            s = s.replace(/,/g, '.');
+            /* hanya koma: pola ribuan (16,250) -> hapus ; selain itu (1,5) -> desimal */
+            s = /^-?\d{1,3}(,\d{3})+$/.test(s) ? s.replace(/,/g, '') : s.replace(/,/g, '.');
         }
         var n = parseFloat(s);
         return isNaN(n) ? 0 : n;
     }
 
+    /* Angka tampil: nol di belakang koma tidak ditampilkan
+       (5.0000 -> 5 | 5.5000 -> 5.5 | 5.2100 -> 5.21) */
     function fmt(v, dec) {
         dec = (dec === undefined) ? 2 : dec;
         return num(v).toLocaleString('en-US', {
-            minimumFractionDigits: dec,
+            minimumFractionDigits: 0,
             maximumFractionDigits: dec
         });
+    }
+
+    /* =========================================================
+     * FORMAT ANGKA DO (NUMERIC 18,4) — sama dengan addSalesOrder
+     *   5.0000 -> 5 | 5.5000 -> 5.5 | 5.2100 -> 5.21
+     * Pemisah desimal = titik (.), pemisah ribuan = koma.
+     * Jatuh Tempo (jthtempo) = jumlah hari (bulat).
+     * ========================================================= */
+    var NUM_DECIMALS = 4;
+    var NUM_INTEGER_FIELDS = ['jthtempo'];
+
+    function doMaxDecimals(el) {
+        if (!el) { return NUM_DECIMALS; }
+        var key = String(el.id || $(el).attr('name') || '').trim().toLowerCase();
+        return NUM_INTEGER_FIELDS.indexOf(key) !== -1 ? 0 : NUM_DECIMALS;
+    }
+
+    function doFormatNumber(value, maxDec) {
+        var n = num(value);
+        if (!isFinite(n)) { return ''; }
+
+        if (maxDec <= 0) {
+            return Math.round(n).toLocaleString('en-US');
+        }
+
+        return n.toLocaleString('en-US', {
+            minimumFractionDigits: 0,
+            maximumFractionDigits: maxDec
+        });
+    }
+
+    /* Pemisah ribuan + batas desimal (pakai helper global bila tersedia) */
+    function doSeparator(el) {
+        if (!el) { return; }
+        if (typeof jaccseparator === 'function') {
+            jaccseparator(el, { maxDecimals: doMaxDecimals(el) });
+        }
     }
 
     /* Normalisasi hasil stok server jadi map idurut -> info stok.
@@ -465,7 +506,10 @@
             $('#nmcustomer').val($.trim(data.nmcustomer || ''));
             $('#alamatcustomer').val($.trim(data.alamat_kantor || ''));
             $('#gradecustomer').val($.trim(data.grade || ''));
-            $('#jthtempo').val($.trim(data.jthtempo || ''));
+
+            /* Jatuh tempo (hari): nol di belakang koma tidak ditampilkan */
+            var jt = (data.jthtempo === undefined || data.jthtempo === null) ? '' : $.trim(String(data.jthtempo));
+            $('#jthtempo').val(jt === '' ? '' : doFormatNumber(jt, 0));
 
             if (!$.trim($('#kdcustomerdeliv').val())) {
                 setOption('#kdcustomerdeliv', $.trim(data.kdcustomer || ''), $.trim(data.nmcustomer || ''));
@@ -527,7 +571,7 @@
             if (k <= 0) { return; }
 
             if (isIdr) { k = 1; }
-            $('#kurs').val(fmt(k, 4).replace(/,/g, ''));
+            $('#kurs').val(doFormatNumber(k, doMaxDecimals($('#kurs')[0])));
         });
     }
 
@@ -546,7 +590,7 @@
             nmcustomerdeliv: $.trim($('#nmcustomerdeliv').val()),
             alamatcustomerdeliv: $.trim($('#alamatcustomerdeliv').val()),
             kdsalesman: $.trim($('#kdsalesman').val()),
-            jthtempo: $.trim($('#jthtempo').val()),
+            jthtempo: num($('#jthtempo').val()),
             idtax: $.trim($('#idtax').val()),
             isinclusive: $('#isinclusive').is(':checked') ? 'true' : 'false',
             isopenprice: $('#isopenprice').is(':checked') ? 'true' : 'false',
@@ -593,7 +637,11 @@
         if (h.nmcustomer) { $('#nmcustomer').val($.trim(h.nmcustomer)); }
         if (h.alamatcustomer) { $('#alamatcustomer').val($.trim(h.alamatcustomer)); }
         if (h.gradecustomer) { $('#gradecustomer').val($.trim(h.gradecustomer)); }
-        if (h.jthtempo !== undefined && h.jthtempo !== null) { $('#jthtempo').val($.trim(String(h.jthtempo))); }
+        if (h.jthtempo !== undefined && h.jthtempo !== null) {
+            /* jumlah hari: bulat, nol di belakang koma tidak ditampilkan */
+            var jt = $.trim(String(h.jthtempo));
+            $('#jthtempo').val(jt === '' ? '' : doFormatNumber(jt, 0));
+        }
         if (h.nmcustomerdeliv) { $('#nmcustomerdeliv').val($.trim(h.nmcustomerdeliv)); }
         if (h.alamatcustomerdeliv) { $('#alamatcustomerdeliv').val($.trim(h.alamatcustomerdeliv)); }
         if (h.pemohon) { $('#pemohon').val($.trim(h.pemohon)); }
@@ -601,7 +649,9 @@
         if (h.idrev) { $('#idrev').val($.trim(h.idrev)); }
         if (h.keterangan) { $('#keterangan').val($.trim(h.keterangan)); }
         if (h.carabayar) { $('#carabayar').val($.trim(h.carabayar)); }
-        if (h.kurs !== undefined && h.kurs !== null) { $('#kurs').val(num(h.kurs)); }
+        if (h.kurs !== undefined && h.kurs !== null) {
+            $('#kurs').val(doFormatNumber(h.kurs, doMaxDecimals($('#kurs')[0])));
+        }
 
         if (h.isinclusive !== undefined) {
             $('#isinclusive').prop('checked', String(h.isinclusive).toLowerCase() === 'true');
@@ -867,7 +917,7 @@
             $(this).find('option:selected').removeAttr('data-nm');
             doResetUnits($tr);
             $spec.val(null).trigger('change');
-            $tr.find('.do-stok').text('0.00');
+            $tr.find('.do-stok').text(fmt(0));
         });
 
         $spec.select2({
@@ -984,11 +1034,12 @@
                 $tr.find('select.so-inline-gudang').append(new Option($.trim(row.idgudang), $.trim(row.idgudang), true, true));
             }
 
-            $tr.find('[data-field="qtyso"]').val(num(row.qtyso));
-            $tr.find('[data-field="qty"]').val(num(row.qty));
-            $tr.find('[data-field="harga"]').val(num(row.harga));
-            $tr.find('[data-field="hargasatuan"]').val(num(row.hargasatuan));
-            $tr.find('[data-field="multidisc"]').val(num(row.multidisc));
+            /* Angka dari server (NUMERIC 18,4): nol di belakang koma tidak ditampilkan */
+            $tr.find('[data-field="qtyso"]').val(row.qtyso === null || row.qtyso === undefined ? '' : doFormatNumber(row.qtyso, NUM_DECIMALS));
+            $tr.find('[data-field="qty"]').val(row.qty === null || row.qty === undefined ? '' : doFormatNumber(row.qty, doMaxDecimals($tr.find('[data-field="qty"]')[0])));
+            $tr.find('[data-field="harga"]').val(row.harga === null || row.harga === undefined ? '' : doFormatNumber(row.harga, doMaxDecimals($tr.find('[data-field="harga"]')[0])));
+            $tr.find('[data-field="hargasatuan"]').val(row.hargasatuan === null || row.hargasatuan === undefined ? '' : doFormatNumber(row.hargasatuan, NUM_DECIMALS));
+            $tr.find('[data-field="multidisc"]').val(row.multidisc === null || row.multidisc === undefined ? '' : doFormatNumber(row.multidisc, doMaxDecimals($tr.find('[data-field="multidisc"]')[0])));
             $tr.find('[data-field="description"]').val($.trim(row.description || ''));
             $tr.data('stok', num(row.stokakhir));
             $tr.find('.do-stok').text(fmt(row.stokakhir, 2));
@@ -1717,6 +1768,32 @@
     }
 
 
+    /* =========================================================
+     * Normalisasi angka header & grid DO
+     * - saat mengetik : pemisah ribuan otomatis (jaccseparator)
+     * - saat blur     : nol di belakang koma dibuang
+     *   Contoh: 16250.0000 -> 16,250 | 16250.2100 -> 16,250.21
+     * Hanya berlaku di form DO ini (menu lain tidak tersentuh).
+     * ========================================================= */
+    function bindNumberFormat() {
+        $(document)
+            .on('input', '#formDO .jaccseparator', function () {
+                doSeparator(this);
+            })
+            .on('blur change', '#formDO .jaccseparator', function () {
+                var raw = $.trim(this.value || '');
+                if (raw === '' || !/[0-9]/.test(raw)) { return; }
+
+                this.value = doFormatNumber(raw, doMaxDecimals(this));
+
+                /* hitung ulang baris input setelah angka diformat */
+                var $tr = $(this).closest('tr');
+                if ($tr.hasClass('so-inline-row') || $tr.hasClass('so-inline-edit')) {
+                    doRecalc($tr);
+                }
+            });
+    }
+
     /* ---------------- events ---------------- */
 
     function bindGrid() {
@@ -2025,6 +2102,7 @@
         initSalesman();
         initTax();
         initCurrency();
+        bindNumberFormat();
         bindGrid();
         bindToolbar();
 

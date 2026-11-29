@@ -149,6 +149,7 @@ $routes->group('/master/role', ["namespace" => "App\Controllers\Master"], functi
 $routes->group('/arap/report', ["namespace" => "App\Controllers\Arap"], function ($routes) {
     $routes->add('lapndk', 'Arap::lapndk');
     $routes->add('list_lapndk', 'Arap::list_lapndk');
+    $routes->post('export_lapndk', 'Arap::export_lapndk');
 });
 
 $routes->group('/arap/transaksi', ["namespace" => "App\Controllers\Arap"], function ($routes) {
@@ -593,6 +594,8 @@ $routes->group('/purchase/trans', ["namespace" => "App\Controllers\Purchase"], f
     $routes->add('getNextSuffixPP', 'Purchase::getNextSuffixPP');
     $routes->add('initPPHeader', 'Purchase::initPPHeader');
     $routes->add('savePPDetail', 'Purchase::savePPDetail');
+    // Pindah urutan detail draft PP (tombol ▲ / ▼) memakai idurut_view
+    $routes->add('movePPDetailOrder', 'Purchase::movePPDetailOrder');
     $routes->add("get_pp_detail(:any)", "Purchase::get_pp_detail$1");
     $routes->add("delete_pp_detail", "Purchase::delete_pp_detail");
 
@@ -641,6 +644,8 @@ $routes->group('/purchase/trans', ["namespace" => "App\Controllers\Purchase"], f
     $routes->add('detailPO', 'Purchase::detailPO');
     $routes->add('list_tmp_po_dtl', 'Purchase::list_tmp_po_dtl');
     $routes->add('list_tmp_po_dtl_grid', 'Purchase::list_tmp_po_dtl_grid');
+    // Pindah urutan detail draft PO (tombol ▲ / ▼) memakai idurut_view
+    $routes->add('movePODetailOrder', 'Purchase::movePODetailOrder');
     // $routes->add('showing_sikbsp_mst', 'Purchase::showing_sikbsp_mst');
 
     $routes->add('clearEntryPO', 'Purchase::clearEntryPO');
@@ -739,6 +744,8 @@ $routes->group('/purchase/trans', ["namespace" => "App\Controllers\Purchase"], f
     $routes->add('detailLPB', 'Purchase::detailLPB');
     $routes->add('list_tmp_lpb_dtl', 'Purchase::list_tmp_lpb_dtl');
     $routes->add('list_tmp_lpb_dtl_grid', 'Purchase::list_tmp_lpb_dtl_grid');
+    // Pindah urutan detail draft LPB (tombol ▲ / ▼) memakai idurut_view
+    $routes->add('moveLPBDetailOrder', 'Purchase::moveLPBDetailOrder');
     // $routes->add('showing_sikbsp_mst', 'Purchase::showing_sikbsp_mst');
 
     $routes->add('clearEntryLPB', 'Purchase::clearEntryLPB');
@@ -794,6 +801,7 @@ $routes->group('/purchase/trans', ["namespace" => "App\Controllers\Purchase"], f
     $routes->add('getBranchInfoReturBeli', 'Purchase::getBranchInfoReturBeli');
     $routes->add('getNextSuffixReturBeli', 'Purchase::getNextSuffixReturBeli');
     $routes->add('initReturBeliHeader', 'Purchase::initReturBeliHeader');
+    $routes->add('laporan_jurnal_transaksi_returbeli', 'Purchase::laporan_jurnal_transaksi_returbeli');
     $routes->add('saveReturBeliDetail', 'Purchase::saveReturBeliDetail');
     $routes->add("get_returbeli_detail(:any)", "Purchase::get_returbeli_detail$1");
     $routes->add("delete_returbeli_detail", "Purchase::delete_returbeli_detail");
@@ -873,18 +881,18 @@ $routes->group('/sales/postsales', ["namespace" => "App\Controllers\Sales"], fun
     $routes->add("get_deliveryorder_detail(:any)", "PostSales::get_deliveryorder_detail$1");
     $routes->add("delete_deliveryorder_detail", "PostSales::delete_deliveryorder_detail");
 // Delivery Order – inline entry (addDeliveryOrder)
-$routes->add('doLoadDeliveryOrder', 'PostSales::doLoadDeliveryOrder');
-$routes->add('doSaveDeliveryOrderHeader', 'PostSales::doSaveDeliveryOrderHeader');
-$routes->add('doSaveDeliveryOrderDraft', 'PostSales::doSaveDeliveryOrderDraft');
-$routes->add('doSaveDeliveryOrderRow', 'PostSales::doSaveDeliveryOrderRow');
-$routes->add('doDeleteDeliveryOrderRow', 'PostSales::doDeleteDeliveryOrderRow');
-$routes->add('doSwapDeliveryOrderRow', 'PostSales::doSwapDeliveryOrderRow');
-$routes->add('doListSO', 'PostSales::doListSO');
-$routes->add('doListSODetail', 'PostSales::doListSODetail');
-$routes->add('doPullSO', 'PostSales::doPullSO');
-$routes->add('doStokDeliveryOrder', 'PostSales::doStokDeliveryOrder');
-$routes->add('doStokDeliveryOrderRows', 'PostSales::doStokDeliveryOrderRows');
-$routes->add('doKursDeliveryOrder', 'PostSales::doKursDeliveryOrder');
+    $routes->add('doLoadDeliveryOrder', 'PostSales::doLoadDeliveryOrder');
+    $routes->add('doSaveDeliveryOrderHeader', 'PostSales::doSaveDeliveryOrderHeader');
+    $routes->add('doSaveDeliveryOrderDraft', 'PostSales::doSaveDeliveryOrderDraft');
+    $routes->add('doSaveDeliveryOrderRow', 'PostSales::doSaveDeliveryOrderRow');
+    $routes->add('doDeleteDeliveryOrderRow', 'PostSales::doDeleteDeliveryOrderRow');
+    $routes->add('doSwapDeliveryOrderRow', 'PostSales::doSwapDeliveryOrderRow');
+    $routes->add('doListSO', 'PostSales::doListSO');
+    $routes->add('doListSODetail', 'PostSales::doListSODetail');
+    $routes->add('doPullSO', 'PostSales::doPullSO');
+    $routes->add('doStokDeliveryOrder', 'PostSales::doStokDeliveryOrder');
+    $routes->add('doStokDeliveryOrderRows', 'PostSales::doStokDeliveryOrderRows');
+    $routes->add('doKursDeliveryOrder', 'PostSales::doKursDeliveryOrder');
 
 
 
@@ -1885,6 +1893,21 @@ $routes->group('/report/trans', ["namespace" => "App\Controllers\Report"], funct
     $routes->post('previewLaporanPosisiHutang', 'Report::previewLaporanPosisiHutang');
     $routes->post('downloadLaporanPosisiHutang', 'Report::downloadLaporanPosisiHutang');
 
+    /* BUKU PEMBANTU HUTANG (menu I.H.E.2) */
+    $routes->get('bukuhutang', 'Report::bukuhutang');
+    $routes->post('previewLaporanBukuHutang', 'Report::previewLaporanBukuHutang');
+    $routes->post('downloadLaporanBukuHutang', 'Report::downloadLaporanBukuHutang');
+
+    /* PROYEKSI HUTANG (menu I.H.E.3) */
+    $routes->get('proyeksihutang', 'Report::proyeksihutang');
+    $routes->post('previewLaporanProyeksiHutang', 'Report::previewLaporanProyeksiHutang');
+    $routes->post('downloadLaporanProyeksiHutang', 'Report::downloadLaporanProyeksiHutang');
+
+    /* PROYEKSI PIUTANG / AR COLLECTION (menu I.H.F.3) */
+    $routes->get('proyeksipiutang', 'Report::proyeksipiutang');
+    $routes->post('previewLaporanProyeksiPiutang', 'Report::previewLaporanProyeksiPiutang');
+    $routes->post('downloadLaporanProyeksiPiutang', 'Report::downloadLaporanProyeksiPiutang');
+
     $routes->get('umurhutang', 'Report::umurhutang');
     $routes->post('previewLaporanUmurHutang', 'Report::previewLaporanUmurHutang');
     $routes->post('downloadLaporanUmurHutang', 'Report::downloadLaporanUmurHutang');
@@ -1892,6 +1915,26 @@ $routes->group('/report/trans', ["namespace" => "App\Controllers\Report"], funct
     $routes->get('posisipiutang', 'Report::posisipiutang');
     $routes->post('previewLaporanPosisiPiutang', 'Report::previewLaporanPosisiPiutang');
     $routes->post('downloadLaporanPosisiPiutang', 'Report::downloadLaporanPosisiPiutang');
+
+    /* BUKU PEMBANTU PIUTANG (menu I.H.F.2) */
+    $routes->get('bukupiutang', 'Report::bukupiutang');
+    $routes->post('previewLaporanBukuPiutang', 'Report::previewLaporanBukuPiutang');
+    $routes->post('downloadLaporanBukuPiutang', 'Report::downloadLaporanBukuPiutang');
+
+    /* HISTORY NOTA PIUTANG (menu I.H.F.6) */
+    $routes->get('historynotapiutang', 'Report::historynotapiutang');
+    $routes->post('previewLaporanHistoryNotaPiutang', 'Report::previewLaporanHistoryNotaPiutang');
+    $routes->post('downloadLaporanHistoryNotaPiutang', 'Report::downloadLaporanHistoryNotaPiutang');
+
+    /* HISTORY NOTA HUTANG (menu I.H.E.5) */
+    $routes->get('historynotahutang', 'Report::historynotahutang');
+    $routes->post('previewLaporanHistoryNotaHutang', 'Report::previewLaporanHistoryNotaHutang');
+    $routes->post('downloadLaporanHistoryNotaHutang', 'Report::downloadLaporanHistoryNotaHutang');
+
+    /* UMUR PIUTANG GLOBAL (menu I.H.F.5) */
+    $routes->get('umurpiutangglobal', 'Report::umurpiutangglobal');
+    $routes->post('previewLaporanUmurPiutangGlobal', 'Report::previewLaporanUmurPiutangGlobal');
+    $routes->post('downloadLaporanUmurPiutangGlobal', 'Report::downloadLaporanUmurPiutangGlobal');
 
     $routes->get('umurpiutang', 'Report::umurpiutang');
     $routes->post('previewLaporanUmurPiutang', 'Report::previewLaporanUmurPiutang');
@@ -1902,6 +1945,21 @@ $routes->group('/report/trans', ["namespace" => "App\Controllers\Report"], funct
     $routes->add('bukubesar', 'Report::bukubesar');
     $routes->post('previewLaporanBukuBesarDetail', 'Report::previewLaporanBukuBesarDetail');
     $routes->post('downloadLaporanBukuBesarDetail', 'Report::downloadLaporanBukuBesarDetail');
+
+    /* NERACA SALDO - LEVEL (menu I.H.G.3) */
+    $routes->get('neracasaldo', 'Report::neracasaldo');
+    $routes->post('previewLaporanNeracaSaldo', 'Report::previewLaporanNeracaSaldo');
+    $routes->post('downloadLaporanNeracaSaldo', 'Report::downloadLaporanNeracaSaldo');
+
+    /* JURNAL TRANSAKSI (menu I.H.G.2) */
+    $routes->get('jurnaltransaksi', 'Report::jurnaltransaksi');
+    $routes->post('previewLaporanJurnalTransaksi', 'Report::previewLaporanJurnalTransaksi');
+    $routes->post('downloadLaporanJurnalTransaksi', 'Report::downloadLaporanJurnalTransaksi');
+
+    /* KAS & BANK DETAIL (menu I.H.G.5) */
+    $routes->get('kasbankdetail', 'Report::kasbankdetail');
+    $routes->post('previewLaporanKasBankDetail', 'Report::previewLaporanKasBankDetail');
+    $routes->post('downloadLaporanKasBankDetail', 'Report::downloadLaporanKasBankDetail');
 
     $routes->add('labarugi', 'Report::labarugi');
     $routes->post('previewLaporanLabaRugi', 'Report::previewLaporanLabaRugi');

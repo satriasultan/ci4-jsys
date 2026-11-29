@@ -146,9 +146,9 @@ class PreSales extends BaseController
 
             $row[] = '<span class="w-100 badge bg-' . $badgeClass . ' status-badge">' . $statusLabel . '</span>';
             $row[] = $lm->inputby;
-            $row[] = $lm->inputdate;
+            $row[] = !empty($lm->inputdate) ? date('d-m-Y H:i:s', strtotime($lm->inputdate)) : '';
             $row[] = $lm->updateby;
-            $row[] = $lm->updatedate;
+            $row[] = !empty($lm->updatedate) ? date('d-m-Y H:i:s', strtotime($lm->updatedate)) : '';
 
             $data[] = $row;
         }
@@ -524,7 +524,7 @@ class PreSales extends BaseController
 
             $row[] = $dropdownMenu;
             $row[] = $lm->docno;
-            $row[] = $lm->docdate;
+            $row[] = !empty($lm->docdate) ? date('d-m-Y', strtotime($lm->docdate)) : '';
             $row[] = '<span style="font-weight:bold" >' . $lm->rolejob . '</span>';
             $row[] = $lm->nmcust;
             $row[] = $lm->address;
@@ -1783,7 +1783,7 @@ class PreSales extends BaseController
 
             $row[] = $dropdownMenu;
             $row[] = $lm->docno;
-            $row[] = $lm->docdate;
+            $row[] = !empty($lm->docdate) ? date('d-m-Y', strtotime($lm->docdate)) : '';
             $row[] = '<span style="font-weight:bold">' . $lm->rolejob . '</span>';
             $row[] = $lm->jnsinvoice;
             $row[] = $lm->nmcust;

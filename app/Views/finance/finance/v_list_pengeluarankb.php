@@ -22,6 +22,30 @@
     div.dataTables_scrollBody table {
         margin-bottom: 0 !important;
     }
+
+    /* Kolom angka: rata kanan + tabular supaya digit sejajar */
+    #tablepengeluarankbTrx_wrapper th.text-end,
+    #tablepengeluarankbTrx_wrapper td.text-end,
+    #tablepengeluarankbTrx_wrapper .ratakanan {
+        text-align: right !important;
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap !important;
+    }
+
+    /* Kolom teks panjang: boleh turun baris agar tidak melebar berlebihan */
+    #tablepengeluarankbTrx_wrapper td.col-keterangan {
+        white-space: normal !important;
+        word-break: break-word;
+        min-width: 260px;
+        max-width: 420px;
+    }
+
+    #tablepengeluarankbTrx_wrapper td.col-alamat {
+        white-space: normal !important;
+        word-break: break-word;
+        min-width: 180px;
+        max-width: 280px;
+    }
 </style>
 <div class="content-header">
     <div class="container-fluid">
@@ -51,7 +75,8 @@
 <div class="row">
 	<div class="col-sm-12">
 		<div class="card">
-            <div class="card-header">
+            <div class="card-header d-flex justify-content-between align-items-center">
+                <h3 class="card-title mb-0">Daftar Pengeluaran Kas/Bank</h3>
                 <div class="btn-group">
                     <button type="button" class="btn btn-primary btn-sm dropdown-toggle dropdown-icon" data-bs-toggle="dropdown">
                         <?php echo 'Menu'; ?>
@@ -91,25 +116,25 @@
                     <div class="row">
                         <div class="col-md-12">
                             <div class="table-responsive"  style='overflow-x:auto;'>
-                                <table id="tablepengeluarankbTrx" class="table table-bordered table-striped"  style="width:100%;" cellspacing="0">
+                                <table id="tablepengeluarankbTrx" class="table table-bordered table-striped table-hover align-middle"  style="width:100%;" cellspacing="0">
                                     <thead class="text-center">
                                     <tr>
-                                        <th>No.</th>
-                                        <th>Action</th>
-                                        <th>Docno</th>
-                                        <th>Tanggal</th>
-                                        <th>Supplier</th>
-                                        <th>Nama Supplier</th>
-                                        <th>Alamat Supplier</th>
-                                        <th>Kota Supplier</th>
-                                        <th>Mata Uang</th>
-                                        <th>Kurs</th>
-                                        <th>Kode PRK</th>
-                                        <th>Nama PRK</th>
-                                        <th>Nilai</th>
-                                        <th>Keterangan</th>
-                                        <th>Cost Center</th>
-                                        <th>Status</th>
+                                        <th style="min-width:45px; text-align:center; vertical-align:middle;">No.</th>
+                                        <th style="min-width:60px; text-align:center; vertical-align:middle;">Action</th>
+                                        <th style="min-width:140px; text-align:center; vertical-align:middle;">Docno</th>
+                                        <th style="min-width:90px; text-align:center; vertical-align:middle;">Tanggal</th>
+                                        <th style="min-width:90px; text-align:center; vertical-align:middle;">Supplier</th>
+                                        <th style="min-width:150px; text-align:center; vertical-align:middle;">Nama Supplier</th>
+                                        <th style="min-width:200px; text-align:center; vertical-align:middle;">Alamat Supplier</th>
+                                        <th style="min-width:100px; text-align:center; vertical-align:middle;">Kota Supplier</th>
+                                        <th style="min-width:80px; text-align:center; vertical-align:middle;">Mata Uang</th>
+                                        <th class="text-end" style="min-width:100px; text-align:right; vertical-align:middle;">Kurs</th>
+                                        <th style="min-width:90px; text-align:center; vertical-align:middle;">Kode PRK</th>
+                                        <th style="min-width:160px; text-align:center; vertical-align:middle;">Nama PRK</th>
+                                        <th class="text-end" style="min-width:140px; text-align:right; vertical-align:middle;">Nilai</th>
+                                        <th style="min-width:280px; text-align:center; vertical-align:middle;">Keterangan</th>
+                                        <th style="min-width:120px; text-align:center; vertical-align:middle;">Cost Center</th>
+                                        <th style="min-width:100px; text-align:center; vertical-align:middle;">Status</th>
                                     </tr>
                                     </thead>
                                     <tbody></tbody>
@@ -175,7 +200,7 @@
 <!-- /.modal -->
 
 
-<script type="application/javascript" src="<?= base_url('assets/pagejs/finance/pengeluarankb.js') ?>"></script>
+<script type="application/javascript" src="<?= base_url('assets/pagejs/finance/pengeluarankb.js') ?>?v=<?= is_file(FCPATH . 'assets/pagejs/finance/pengeluarankb.js') ? filemtime(FCPATH . 'assets/pagejs/finance/pengeluarankb.js') : time() ?>"></script>
 <script type="text/javascript">
     $(function() {
         $("#example1").dataTable();

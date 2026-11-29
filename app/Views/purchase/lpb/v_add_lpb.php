@@ -5,7 +5,12 @@
                kerapian layout. Nama field, id, dan fungsi
                JavaScript tidak diubah.
 ========================================================== -->
-<link rel="stylesheet" href="<?= base_url('assets/pagejs/purchase/lpb/lpb_theme.css') ?>">
+<?php
+    /* cache-buster : agar perubahan theme (tombol urutan ▲ / ▼) langsung terpakai */
+    $lpb_theme_path = ROOTPATH . 'assets/pagejs/purchase/lpb/lpb_theme.css';
+    $lpb_theme_ver  = is_file($lpb_theme_path) ? filemtime($lpb_theme_path) : date('Ymd');
+?>
+<link rel="stylesheet" href="<?= base_url('assets/pagejs/purchase/lpb/lpb_theme.css') ?>?v=<?= $lpb_theme_ver ?>">
 <style>
     /* =========================================================
        CORPORATE THEME VARIABLES
@@ -2052,6 +2057,20 @@
                         <div class="row">
                             <div class="col-md-12">
                                 <div class="lpb-grid-toolbar">
+                                    <span class="lpb-dt-move">
+                                        <button type="button"
+                                                class="lpb-dt-btn lpb-dt-btn-up"
+                                                id="btnLPBMoveUp"
+                                                title="Naikkan urutan baris terpilih (centang 1 baris)">
+                                            <i class="fa fa-arrow-up"></i>
+                                        </button>
+                                        <button type="button"
+                                                class="lpb-dt-btn lpb-dt-btn-down"
+                                                id="btnLPBMoveDown"
+                                                title="Turunkan urutan baris terpilih (centang 1 baris)">
+                                            <i class="fa fa-arrow-down"></i>
+                                        </button>
+                                    </span>
                                     <label class="mr-2 mb-0">Search:</label>
                                     <input type="text" id="lpbGridSearch" class="form-control form-control-sm" style="width:280px;" placeholder="Cari PO / barang / batch / gudang..." autocomplete="off">
                                     <span class="ml-3"><i class="fa fa-list-ol"></i> Total: <strong id="lpbDetailTotalRow">0</strong> baris</span>

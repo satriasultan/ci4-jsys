@@ -167,7 +167,7 @@ class Purchase extends BaseController
                     TRIM(COALESCE(status, ''))      AS status
                FROM sc_trx.pp_dtl
               WHERE TRIM(docno) = TRIM(?)
-              ORDER BY idurut",
+              ORDER BY COALESCE(idurut_view, idurut), idurut",
             [$decoded_docno]
         )->getResultArray();
 
@@ -1004,6 +1004,16 @@ $data[] = $row;
 
             $uniqueid = hash('sha256', $rawUnique);
 
+            // urutan manual (idurut_view) awal = baris terakhir (append di bawah)
+            $maxViewRow = $db->query(
+                "SELECT COALESCE(MAX(COALESCE(idurut_view, idurut)), 0) AS max_view
+                   FROM sc_tmp.pp_dtl
+                  WHERE TRIM(inputby) = ?",
+                [$nama]
+            )->getRowArray();
+
+            $idurutView = ((int) ($maxViewRow['max_view'] ?? 0)) + 1;
+
             // 🔹 INSERT
             $builderDetail->insert([
                 'docno'       => $docno,
@@ -1018,7 +1028,8 @@ $data[] = $row;
                 'status'      => 'F',
                 'inputby'     => $nama,
                 'inputdate'   => date('Y-m-d H:i:s'),
-                'uniqueid'    => $uniqueid
+                'uniqueid'    => $uniqueid,
+                'idurut_view' => $idurutView
             ]);
         }
 
@@ -1247,6 +1258,130 @@ $data[] = $row;
         }
 
         return $this->response->setJSON(array('items' => $items));
+    }
+
+    /* ==========================================================
+     * PINDAH URUTAN DETAIL DRAFT PP (tombol ▲ / ▼)
+     * Memakai kolom idurut_view pada sc_tmp.pp_dtl (pola Sales Order),
+     * tanpa mengubah struktur database.
+     * ========================================================== */
+    public function movePPDetailOrder()
+    {
+        $nama = trim((string) $this->session->get('nama'));
+
+        if ($nama === '') {
+            return $this->response->setJSON([
+                'status'  => false,
+                'message' => 'Session login tidak ditemukan'
+            ]);
+        }
+
+        $idurut    = (int) $this->request->getPost('idurut');
+        $direction = strtolower(trim((string) $this->request->getPost('direction')));
+
+        if ($idurut <= 0 || ! in_array($direction, ['up', 'down'], true)) {
+            return $this->response->setJSON([
+                'status'  => false,
+                'message' => 'Parameter urutan tidak valid'
+            ]);
+        }
+
+        $rowDetail = $this->db->table('sc_tmp.pp_dtl')
+            ->select('idurut, docno')
+            ->where('idurut', $idurut)
+            ->where('inputby', $nama)
+            ->get()
+            ->getRowArray();
+
+        if (! $rowDetail) {
+            return $this->response->setJSON([
+                'status'  => false,
+                'message' => 'Data detail tidak ditemukan'
+            ]);
+        }
+
+        $docno = trim((string) $rowDetail['docno']);
+
+        $rowHeader = $this->db->table('sc_tmp.pp')
+            ->select('status')
+            ->where('docno', $docno)
+            ->where('inputby', $nama)
+            ->get()
+            ->getRowArray();
+
+        if ($rowHeader && in_array(strtoupper(trim((string) $rowHeader['status'])), ['F', 'P'], true)) {
+            return $this->response->setJSON([
+                'status'  => false,
+                'message' => 'Dokumen sudah final, urutan tidak dapat diubah'
+            ]);
+        }
+
+        $this->db->transBegin();
+
+        try {
+            $orderRow = $this->m_purchase->get_pp_dtl_temp_order($nama);
+
+            $ids = [];
+            foreach ($orderRow as $item) {
+                $ids[] = (int) $item['idurut'];
+            }
+
+            $index = array_search($idurut, $ids, true);
+
+            if ($index === false) {
+                $this->db->transRollback();
+
+                return $this->response->setJSON([
+                    'status'  => false,
+                    'message' => 'Data detail tidak ditemukan'
+                ]);
+            }
+
+            $target = ($direction === 'up') ? $index - 1 : $index + 1;
+
+            if ($target < 0 || $target >= count($ids)) {
+                $this->db->transRollback();
+
+                return $this->response->setJSON([
+                    'status'  => true,
+                    'changed' => false,
+                    'message' => 'Urutan sudah berada di batas'
+                ]);
+            }
+
+            // Tukar posisi baris terpilih dengan baris tetangganya
+            $swap         = $ids[$index];
+            $ids[$index]  = $ids[$target];
+            $ids[$target] = $swap;
+
+            // Tulis ulang idurut_view 1..N agar urutan konsisten
+            $seq = 1;
+            foreach ($ids as $id) {
+                $this->db->table('sc_tmp.pp_dtl')
+                    ->where('idurut', $id)
+                    ->where('inputby', $nama)
+                    ->update(['idurut_view' => $seq]);
+
+                $seq++;
+            }
+
+            $this->db->transCommit();
+
+            return $this->response->setJSON([
+                'status'  => true,
+                'changed' => true,
+                'message' => 'Urutan detail berhasil diubah'
+            ]);
+
+        } catch (\Throwable $e) {
+
+            $this->db->transRollback();
+
+            return $this->response->setJSON([
+                'status'  => false,
+                'message' => $e->getMessage()
+            ]);
+        }
     }
 
     function list_trx_pp_dtl(){
@@ -5028,6 +5163,130 @@ $data[] = $row;
         }
 
         return $this->response->setJSON(array('items' => $items));
+    }
+
+    /* ==========================================================
+     * PINDAH URUTAN DETAIL DRAFT PO (tombol ▲ / ▼)
+     * Memakai kolom idurut_view pada sc_tmp.po_dtl (pola Sales Order / PP),
+     * tanpa mengubah struktur database.
+     * ========================================================== */
+    public function movePODetailOrder()
+    {
+        $nama = trim((string) $this->session->get('nama'));
+
+        if ($nama === '') {
+            return $this->response->setJSON([
+                'status'  => false,
+                'message' => 'Session login tidak ditemukan'
+            ]);
+        }
+
+        $idurut    = (int) $this->request->getPost('idurut');
+        $direction = strtolower(trim((string) $this->request->getPost('direction')));
+
+        if ($idurut <= 0 || ! in_array($direction, ['up', 'down'], true)) {
+            return $this->response->setJSON([
+                'status'  => false,
+                'message' => 'Parameter urutan tidak valid'
+            ]);
+        }
+
+        $rowDetail = $this->db->table('sc_tmp.po_dtl')
+            ->select('idurut, docno')
+            ->where('idurut', $idurut)
+            ->where('inputby', $nama)
+            ->get()
+            ->getRowArray();
+
+        if (! $rowDetail) {
+            return $this->response->setJSON([
+                'status'  => false,
+                'message' => 'Data detail tidak ditemukan'
+            ]);
+        }
+
+        $docno = trim((string) $rowDetail['docno']);
+
+        $rowHeader = $this->db->table('sc_tmp.po')
+            ->select('status')
+            ->where('docno', $docno)
+            ->where('inputby', $nama)
+            ->get()
+            ->getRowArray();
+
+        if ($rowHeader && in_array(strtoupper(trim((string) $rowHeader['status'])), ['F', 'P'], true)) {
+            return $this->response->setJSON([
+                'status'  => false,
+                'message' => 'Dokumen sudah final, urutan tidak dapat diubah'
+            ]);
+        }
+
+        $this->db->transBegin();
+
+        try {
+            $orderRow = $this->m_purchase->get_po_dtl_temp_order($nama);
+
+            $ids = [];
+            foreach ($orderRow as $item) {
+                $ids[] = (int) $item['idurut'];
+            }
+
+            $index = array_search($idurut, $ids, true);
+
+            if ($index === false) {
+                $this->db->transRollback();
+
+                return $this->response->setJSON([
+                    'status'  => false,
+                    'message' => 'Data detail tidak ditemukan'
+                ]);
+            }
+
+            $target = ($direction === 'up') ? $index - 1 : $index + 1;
+
+            if ($target < 0 || $target >= count($ids)) {
+                $this->db->transRollback();
+
+                return $this->response->setJSON([
+                    'status'  => true,
+                    'changed' => false,
+                    'message' => 'Urutan sudah berada di batas'
+                ]);
+            }
+
+            // Tukar posisi baris terpilih dengan baris tetangganya
+            $swap         = $ids[$index];
+            $ids[$index]  = $ids[$target];
+            $ids[$target] = $swap;
+
+            // Tulis ulang idurut_view 1..N agar urutan konsisten
+            $seq = 1;
+            foreach ($ids as $id) {
+                $this->db->table('sc_tmp.po_dtl')
+                    ->where('idurut', $id)
+                    ->where('inputby', $nama)
+                    ->update(['idurut_view' => $seq]);
+
+                $seq++;
+            }
+
+            $this->db->transCommit();
+
+            return $this->response->setJSON([
+                'status'  => true,
+                'changed' => true,
+                'message' => 'Urutan detail berhasil diubah'
+            ]);
+
+        } catch (\Throwable $e) {
+
+            $this->db->transRollback();
+
+            return $this->response->setJSON([
+                'status'  => false,
+                'message' => $e->getMessage()
+            ]);
+        }
     }
 
     function list_tmp_po_dtl(){
@@ -9163,7 +9422,7 @@ $data[] = $row;
                     TRIM(COALESCE(status, ''))     AS status
                FROM sc_trx.lpb_dtl
               WHERE TRIM(docno) = TRIM(?)
-              ORDER BY idurut",
+              ORDER BY COALESCE(idurut_view, idurut), idurut",
             [$decoded_docno]
         )->getResultArray();
 
@@ -10227,6 +10486,16 @@ $data[] = $row;
             // 🔧 FIX: input batch dari POST (bukan idspec)
             $batchPost = strtoupper(trim($this->request->getPost('batch') ?? ''));
 
+            // urutan manual (idurut_view) awal untuk baris yang ditarik dari PO
+            $maxViewRow = $db->query(
+                "SELECT COALESCE(MAX(COALESCE(idurut_view, idurut)), 0) AS max_view
+                   FROM sc_tmp.lpb_dtl
+                  WHERE TRIM(inputby) = ?",
+                [$nama]
+            )->getRowArray();
+
+            $idurutView = ((int) ($maxViewRow['max_view'] ?? 0)) + 1;
+
             foreach ($poDetails as $row) {
 
                 $sisaQty = (float) $row->qty
@@ -10302,10 +10571,12 @@ $data[] = $row;
                     'etd'           => $row->etd      ?? null,
                     'etdnotes'      => $row->etdnotes ?? '',
                     'inputby'       => $nama,
-                    'inputdate'     => date('Y-m-d H:i:s')
+                    'inputdate'     => date('Y-m-d H:i:s'),
+                    'idurut_view'   => $idurutView
                 ]);
 
                 $insertCount++;
+                $idurutView++;
             }
 
             $message = $insertCount > 0
@@ -10858,6 +11129,130 @@ $data[] = $row;
         }
 
         return $this->response->setJSON(array('items' => $items));
+    }
+
+    /* ==========================================================
+     * PINDAH URUTAN DETAIL DRAFT LPB (tombol ▲ / ▼)
+     * Memakai kolom idurut_view pada sc_tmp.lpb_dtl (pola Sales Order),
+     * tanpa mengubah struktur database.
+     * ========================================================== */
+    public function moveLPBDetailOrder()
+    {
+        $nama = trim((string) $this->session->get('nama'));
+
+        if ($nama === '') {
+            return $this->response->setJSON([
+                'status'  => false,
+                'message' => 'Session login tidak ditemukan'
+            ]);
+        }
+
+        $idurut    = (int) $this->request->getPost('idurut');
+        $direction = strtolower(trim((string) $this->request->getPost('direction')));
+
+        if ($idurut <= 0 || ! in_array($direction, ['up', 'down'], true)) {
+            return $this->response->setJSON([
+                'status'  => false,
+                'message' => 'Parameter urutan tidak valid'
+            ]);
+        }
+
+        $rowDetail = $this->db->table('sc_tmp.lpb_dtl')
+            ->select('idurut, docno')
+            ->where('idurut', $idurut)
+            ->where('inputby', $nama)
+            ->get()
+            ->getRowArray();
+
+        if (! $rowDetail) {
+            return $this->response->setJSON([
+                'status'  => false,
+                'message' => 'Data detail tidak ditemukan'
+            ]);
+        }
+
+        $docno = trim((string) $rowDetail['docno']);
+
+        $rowHeader = $this->db->table('sc_tmp.lpb')
+            ->select('status')
+            ->where('docno', $docno)
+            ->where('inputby', $nama)
+            ->get()
+            ->getRowArray();
+
+        if ($rowHeader && strtoupper(trim((string) $rowHeader['status'])) === 'F') {
+            return $this->response->setJSON([
+                'status'  => false,
+                'message' => 'Dokumen sudah final, urutan tidak dapat diubah'
+            ]);
+        }
+
+        $this->db->transBegin();
+
+        try {
+            $orderRow = $this->m_purchase->get_lpb_dtl_temp_order($nama);
+
+            $ids = [];
+            foreach ($orderRow as $item) {
+                $ids[] = (int) $item['idurut'];
+            }
+
+            $index = array_search($idurut, $ids, true);
+
+            if ($index === false) {
+                $this->db->transRollback();
+
+                return $this->response->setJSON([
+                    'status'  => false,
+                    'message' => 'Data detail tidak ditemukan'
+                ]);
+            }
+
+            $target = ($direction === 'up') ? $index - 1 : $index + 1;
+
+            if ($target < 0 || $target >= count($ids)) {
+                $this->db->transRollback();
+
+                return $this->response->setJSON([
+                    'status'  => true,
+                    'changed' => false,
+                    'message' => 'Urutan sudah berada di batas'
+                ]);
+            }
+
+            // Tukar posisi baris terpilih dengan baris tetangganya
+            $swap         = $ids[$index];
+            $ids[$index]  = $ids[$target];
+            $ids[$target] = $swap;
+
+            // Tulis ulang idurut_view 1..N agar urutan konsisten
+            $seq = 1;
+            foreach ($ids as $id) {
+                $this->db->table('sc_tmp.lpb_dtl')
+                    ->where('idurut', $id)
+                    ->where('inputby', $nama)
+                    ->update(['idurut_view' => $seq]);
+
+                $seq++;
+            }
+
+            $this->db->transCommit();
+
+            return $this->response->setJSON([
+                'status'  => true,
+                'changed' => true,
+                'message' => 'Urutan detail berhasil diubah'
+            ]);
+
+        } catch (\Throwable $e) {
+
+            $this->db->transRollback();
+
+            return $this->response->setJSON([
+                'status'  => false,
+                'message' => $e->getMessage()
+            ]);
+        }
     }
 
     function list_tmp_lpb_dtl(){
@@ -11476,6 +11871,7 @@ $data[] = $row;
             $printBtn  = '';
             $approveBtn  = '';
             $disapproveBtn  = '';
+            $journalBtn = '';
 
             // =========================
             // Build button by access
@@ -11504,9 +11900,19 @@ $data[] = $row;
                 $printBtn = '
                 <a class="dropdown-item" 
                     style="background-color:#00ff8e;" 
-                    href="' . base_url('purchase/trans/show_po') . '/?id=' . $docnoHex . '&docno=' . $docnoHex . '" 
+                    href="' . base_url('purchase/trans/show_returbeli') . '/?id=' . $docnoHex . '&docno=' . $docnoHex . '" 
                     onclick="return guardPeriodeTutup(event) && confirm(\'Print Retur Pembelian : ' . $docno . '\')">
                     <i class="fa fa-print"></i> Print Retur Pembelian 
+                </a>';
+            }
+
+            // Detail + laporan jurnal transaksi retur
+            if ($canView) {
+                $journalBtn = '
+                <a class="dropdown-item"
+                    style="background-color:#e8eef5;"
+                    href="' . base_url('purchase/trans/detailReturBeli') . '/?id=' . $docnoHex . '&docno=' . $docnoHex . '#jurnal">
+                    <i class="fa fa-book"></i> Detail &amp; Jurnal Retur Pembelian
                 </a>';
             }
 
@@ -11530,6 +11936,8 @@ $data[] = $row;
                 if ($canView) {
                     $menuContent .= $detailBtn;
                     $menuContent .= $printBtn;
+                    $menuContent .= $journalBtn;
+
                 }
 
             } else {
@@ -11538,6 +11946,8 @@ $data[] = $row;
                 if ($canUpdate) $menuContent .= $updateBtn;
                 if ($canPrint)  $menuContent .= $printBtn;
                 if ($canView)   $menuContent .= $detailBtn;
+                if ($canView)   $menuContent .= $journalBtn;
+
                 if ($canApprove)   $menuContent .= $approveBtn;
                 if ($canApprove)   $menuContent .= $disapproveBtn;
             }
@@ -13231,6 +13641,45 @@ $data[] = $row;
 
         }
 
+    }
+
+    public function laporan_jurnal_transaksi_returbeli()
+    {
+        try {
+            $docno = trim((string) $this->request->getPost('docno'));
+
+            if ($docno === '') {
+                return $this->response->setJSON([
+                    'status'   => false,
+                    'messages' => 'Doc No Retur Pembelian tidak ditemukan',
+                    'data'     => []
+                ]);
+            }
+
+            // Jurnal retur memakai docno retur pada jurnal_hd.
+            // Supplier tetap terbaca dari LPB referensi (ref_docno).
+            $params = " AND TRIM(jh.docno) = " . $this->db->escape($docno);
+
+            $query = $this->m_purchase->q_laporan_jurnal_transaksi($params);
+            $data  = $query->getResultArray();
+
+            return $this->response->setJSON([
+                'status'   => true,
+                'messages' => 'Data berhasil diambil',
+                'data'     => $data
+            ]);
+        } catch (\Throwable $e) {
+            log_message(
+                'error',
+                'laporan_jurnal_transaksi_returbeli: ' . $e->getMessage()
+            );
+
+            return $this->response->setJSON([
+                'status'   => false,
+                'messages' => $e->getMessage(),
+                'data'     => []
+            ]);
+        }
     }
 
     /**

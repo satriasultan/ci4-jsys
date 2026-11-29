@@ -124,7 +124,7 @@
                     <div class="row">
                         <div class="col-md-3">
                             <div class="form-group">
-                                <label>Tanggal Dokumen</label>
+                                <label>Tanggal LPB (Kedatangan)</label>
                                 <input type="text" class="form-control" id="lapTglRange"
                                        name="tglrange" placeholder="dd-mm-yyyy - dd-mm-yyyy"
                                        autocomplete="off">
@@ -132,29 +132,46 @@
                         </div>
                         <div class="col-md-3">
                             <div class="form-group">
-                                <label>No. Dokumen LPB</label>
+                                <label>No. Dokumen (LPB / PO / PP)</label>
                                 <input type="text" name="docno" id="lapDocno"
                                        class="form-control"
                                        placeholder="Ketik No. Dokumen (boleh sebagian)"
                                        style="text-transform:uppercase;" autocomplete="off">
                             </div>
                         </div>
-                        <div class="col-md-3">
+                        <div class="col-md-2">
                             <div class="form-group">
                                 <label>Supplier</label>
                                 <select name="kdsupplier" id="lapKdsupplier"
                                         class="form-control select2" style="width:100%"></select>
                             </div>
                         </div>
-                        <div class="col-md-3">
+                        <div class="col-md-2">
                             <div class="form-group">
                                 <label>Cabang / Job</label>
                                 <select name="cabang" id="lapCabang"
                                         class="form-control select2" style="width:100%"></select>
                             </div>
                         </div>
+                        <div class="col-md-2">
+                            <div class="form-group">
+                                <label>Status Jurnal Hutang</label>
+                                <select name="statusJurnal" id="lapStatusJurnal" class="form-control">
+                                    <option value="POSTED" selected>Sudah Terjurnal (POSTED)</option>
+                                    <option value="BELUM">Belum Terjurnal</option>
+                                    <option value="ALL">Semua</option>
+                                </select>
+                            </div>
+                        </div>
                     </div>
                 </form>
+
+                <div class="alert alert-info py-2 px-3 mb-0 mt-2" style="font-size:12.5px;">
+                    <i class="fa fa-info-circle"></i>
+                    Laporan pembelian bersumber dari <b>LPB</b> (penerimaan barang) yang sudah diposting ke
+                    <b>jurnal hutang</b> (GRNREC / akun AP). Data PP, PO, No. Capex dan keterangan ditampilkan
+                    sebagai <i>outer join</i> untuk kebutuhan tracking. Jatuh tempo = tanggal LPB + termin hari.
+                </div>
             </div>
         </div>
     </div>
@@ -175,45 +192,47 @@
                     <table id="tblPreviewLPB" class="table table-bordered table-striped table-hover" style="width:100%">
                         <thead class="bg-primary text-white">
                             <tr>
+                                <th>No</th>
                                 <th>No. LPB</th>
-                                <th>Tanggal</th>
-                                <th>Cabang</th>
-                                <th>Kode Supplier</th>
-                                <th>Nama Supplier</th>
-                                <th>Alamat Supplier</th>
-                                <th>Pemohon</th>
+                                <th>Tgl LPB</th>
+                                <th>Jatuh Tempo</th>
                                 <th>No. PO</th>
+                                <th>Tgl PO</th>
                                 <th>No. PP</th>
-                                <th>ID Barang</th>
+                                <th>Tgl PP</th>
+                                <th>Supplier</th>
+                                <th>Job</th>
+                                <th>Kode Barang</th>
                                 <th>Nama Barang</th>
                                 <th>Satuan</th>
-                                <th>Qty</th>
-                                <th>Qty Bonus</th>
-                                <th>Qty PO</th>
                                 <th>Qty LPB</th>
-                                <th>Qty Void</th>
+                                <th>Qty PO</th>
+                                <th>Qty PP</th>
+                                <th>Qty Diterima</th>
+                                <th>Sisa PO</th>
                                 <th>Harga</th>
-                                <th>Disc</th>
-                                <th>Total Disc</th>
-                                <th>Jumlah</th>
-                                <th>PPN</th>
-                                <th>Nilai Konversi</th>
+                                <th>Curr</th>
                                 <th>Kurs</th>
-                                <th>Currcode</th>
-                                <th>Keterangan PO</th>
-                                <th>Keterangan PP</th>
-                                <th>No. Capex</th>
-                                <th>Batch</th>
-                                <th>ETD</th>
-                                <th>Ket. ETD</th>
-                                <th>Kategori</th>
+                                <th>Nilai Valas</th>
+                                <th>Nilai IDR</th>
                                 <th>No. Faktur</th>
                                 <th>No. SJ</th>
-                                <th>Keterangan LPB</th>
+                                <th>No. Capex (PP)</th>
+                                <th>Ket. Header PP</th>
+                                <th>Ket. Detail PP</th>
+                                <th>Ket. Header PO</th>
+                                <th>Ket. Detail PO</th>
+                                <th>Ket. Header LPB</th>
+                                <th>Ket. Detail LPB</th>
+                                <th>Akun Hutang</th>
+                                <th>Nama Akun Hutang</th>
+                                <th>Tgl Jurnal</th>
+                                <th>Nilai Hutang</th>
+                                <th>Status Jurnal</th>
                             </tr>
                         </thead>
                         <tbody id="tblPreviewLPBBody">
-                            <tr><td colspan="35" class="text-center text-muted">Belum ada data.</td></tr>
+                            <tr><td colspan="37" class="text-center text-muted">Belum ada data.</td></tr>
                         </tbody>
                     </table>
                 </div>

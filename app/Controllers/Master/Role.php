@@ -409,6 +409,11 @@ class Role extends BaseController
         $param = " and roleid = '$roleid'";
         $extract_role = $this->m_role->q_rolemaster($param)->getRowArray();
 
+        // Role tidak ditemukan (mis. sudah dihapus) -> kembali ke daftar role
+        if (empty($extract_role)) {
+            return redirect()->to(base_url("master/role"));
+        }
+
         /* CODE UNTUK VERSI*/
         $nama=trim($this->session->get('nama'));
         $kodemenu='I.M.A.13'; $versirelease='I.M.A.13/RELEASE.401'; $releasedate=date('2020-04-12 00:00:00');
@@ -439,7 +444,17 @@ class Role extends BaseController
             $data['title']='Akses Permission Programs & Module ';
             $data['rolename']=$extract_role['rolename'];
             $data['enc_id']=$this->fiky_encryption->sealed($extract_role['id']);
-            $data['akses']=$this->m_role->detail_user_akses($roleid,$kdmenu)->getRowArray();
+            // $message dipakai view untuk area notifikasi; wajib selalu terdefinisi
+            $data['message']='';
+
+            $dtl_akses = $this->m_role->detail_user_akses($roleid,$kdmenu)->getRowArray();
+
+            // Hak akses menu tidak ditemukan -> kembali ke daftar akses role
+            if (empty($dtl_akses)) {
+                return redirect()->to(base_url("master/role/list_access_permission/?id=".$data['enc_id']));
+            }
+
+            $data['akses']=$dtl_akses;
             return $this->template->render('master/role/v_edit_access_permissions',$data);
         }
     }

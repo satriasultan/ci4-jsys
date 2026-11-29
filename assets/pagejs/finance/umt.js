@@ -14,10 +14,52 @@ var table;
 var initTable;
 //"use strict";
 
+/* =========================================================
+ * KOMPATIBILITAS BOOTSTRAP 5
+ * Bootstrap 5 tidak lagi menyediakan plugin jQuery .modal().
+ * Shim kecil ini membuat pemanggilan .modal('hide'/'show')
+ * pada modul Uang Muka Titipan tetap aman (no-op bila elemen
+ * tidak ada). Tidak mengubah perilaku bila plugin sudah ada.
+ * ========================================================= */
+(function ($) {
+    if (!$ || $.fn.modal) {
+        return;
+    }
+
+    $.fn.modal = function (action) {
+        return this.each(function () {
+            if (!window.bootstrap || !bootstrap.Modal) {
+                return;
+            }
+
+            var instance = bootstrap.Modal.getOrCreateInstance(this);
+
+            if (action === 'hide') {
+                instance.hide();
+            } else if (action === 'show') {
+                instance.show();
+            } else if (action === 'toggle') {
+                instance.toggle();
+            }
+        });
+    };
+})(window.jQuery);
+
 function tableUMTTrx(){
     // var lg = languageDatatable;
     var initTable = function () {
         var table = $('#tableumtTrx');
+
+        // Halaman input (addUMT) memakai file JS yang sama tanpa tabel list.
+        if (!table.length) {
+            return;
+        }
+
+        // Hindari inisialisasi DataTable berulang
+        if ($.fn.DataTable.isDataTable('#tableumtTrx')) {
+            table.DataTable().destroy();
+        }
+
         table.DataTable({
             "processing": true, //Feature control the processing indicator.
             "serverSide": true, //Feature control DataTables' server-side processing mode.
@@ -29,6 +71,8 @@ function tableUMTTrx(){
             "ordering": true,
             "info": true,
             "autoWidth": false,
+            "scrollX": true, //agar kolom tidak wrap, tabel bisa di-scroll ke samping
+            "scrollCollapse": true,
             "responsive": false,
             "bFilter":true,
             "lengthMenu": [
@@ -66,6 +110,19 @@ function tableUMTTrx(){
                 },
             ],
 
+            "initComplete": function () {
+                var api = this.api();
+
+                // Pastikan lebar kolom dihitung ulang
+                setTimeout(function () {
+                    api.columns.adjust();
+                }, 100);
+            },
+
+            "drawCallback": function () {
+                this.api().columns.adjust();
+            }
+
         });
 
     };
@@ -76,8 +133,11 @@ function tableUMTTrx(){
 
 function reload_tableUMTTrx()
 {
-    var table = $('#tableumtTrx');
-    table.DataTable().ajax.reload(); //reload datatable ajax
+    if ($.fn.DataTable.isDataTable('#tableumtTrx')) {
+        $('#tableumtTrx').DataTable().ajax.reload(null, false); //reload datatable ajax
+    } else {
+        tableUMTTrx();
+    }
     //console.log('HALO HALO BANDUNG');
 }
 
@@ -106,6 +166,13 @@ function documentReadable(){
     // });
     var docno = $('[name="docno"]').val()
 
+    // Halaman list memuat file JS yang sama, tetapi tidak punya input docno.
+    // Lewati proses ini bila nomor dokumen belum tersedia.
+    if (docno === undefined || docno === null || String(docno).trim() === '') {
+        $("#loadMe").modal("hide");
+        return;
+    }
+
     $.ajax({
         type: 'GET',
         url: HOST_URL + 'ka/finance/showing_umttemp',
@@ -118,6 +185,12 @@ function documentReadable(){
             json.items = json.dataTables.items;
             json.incomplete_results = json.dataTables.incomplete_results;
 
+            // Tidak ada draft tersimpan untuk nomor dokumen ini.
+            if (!json.dataTables.items || json.dataTables.items.length === 0) {
+                $("#loadMe").modal("hide");
+                return;
+            }
+
             $('[name="docno"]').val(json.dataTables.items[0].docno).prop('readonly', true);
             var docnoData = json.dataTables.items[0].docno.trim();
             let prefixParts = docnoData.split('/'); // ["JTS", "PH", "25", "08"]
@@ -126,34 +199,51 @@ function documentReadable(){
             $('[name="sufix"]').val(prefixParts[2]).prop('readonly', true);
 
 
-            $.ajax({
-                type: 'GET',
-                url: HOST_URL + 'api/globalmodule/list_cust_and_supplier' + '?var=' + json.dataTables.items[0].kdsupplier,
-                dataType: 'json',
-                delay: 250,
-            }).then(function (datax) {
+            // ---- Tipe uang muka & pemohon -------------------------------------
+            var tipeUmData = $.trim(String(json.dataTables.items[0].tipe_um || 'P')).toUpperCase();
+            if (tipeUmData !== 'P') { tipeUmData = 'J'; }
+            $('[name="tipe_um"]').val(tipeUmData);
+            $('[name="pemohon"]').val(json.dataTables.items[0].pemohon || '');
+            applyTipeUM(true);
 
-            // Tambahkan data alamat dan phone ke object
-                var supplierData = datax.items[0];
-                supplierData.alamat = json.dataTables.items[0].alamatsupplier;
-                // supplierData.phone = data.phone;
-                
-                // create the option dan simpan data lengkap
-                var option = new Option(
-                    supplierData.nama,
-                    supplierData.kode,
-                    true,
-                    true
-                );
-                
-                $(option).data('supplier-data', supplierData); // Simpan data lengkap
-                
-                $('[name="kdsupplier"]').append(option).trigger('change');
-                
-                // Set alamat dan phone langsung
-                $("#alamatsupplier").val(json.dataTables.items[0].alamatsupplier).prop('readonly', true);
-                // $("#phone").val(data.phone).prop('readonly', true);
-            });
+            // ---- Supplier (tipe PEMBELIAN) / Customer (tipe PENJUALAN) --------
+            if (tipeUmData === 'P') {
+                $.ajax({
+                    type: 'GET',
+                    url: HOST_URL + 'api/globalmodule/list_cust_and_supplier' + '?var=' + $.trim(String(json.dataTables.items[0].kdsupplier || '')),
+                    dataType: 'json',
+                    delay: 250,
+                }).then(function (datax) {
+                    if (!datax.items || datax.items.length === 0) { return; }
+
+                    var supplierData = datax.items[0];
+                    var option = new Option(supplierData.nama, supplierData.kode, true, true);
+                    $(option).data('supplier-data', supplierData);
+
+                    $('[name="kdsupplier"]').append(option).trigger('change');
+
+                    $('#nmsupplier').val($.trim(String(json.dataTables.items[0].nmsupplier || supplierData.nama || '')));
+                    $('#infoAlamatSupplier').val(supplierData.alamat || '');
+                });
+            } else {
+                $.ajax({
+                    type: 'GET',
+                    url: HOST_URL + 'api/globalmodule/list_customer' + '?var=' + $.trim(String(json.dataTables.items[0].kdcustomer || '')),
+                    dataType: 'json',
+                    delay: 250,
+                }).then(function (datax) {
+                    if (!datax.items || datax.items.length === 0) { return; }
+
+                    var customerData = datax.items[0];
+                    var option = new Option(customerData.nmcustomer, customerData.kdcustomer, true, true);
+                    $(option).data('customer-data', customerData);
+
+                    $('[name="kdcustomer"]').append(option).trigger('change');
+
+                    $('#nmcustomer').val($.trim(String(json.dataTables.items[0].nmcustomer || customerData.nmcustomer || '')));
+                    $('#infoAlamatCustomer').val(customerData.alamat_kantor || '');
+                });
+            }
 
             //$('[name="idgroup"]').val(json.dataTables.items[0].idgroup);
             $.ajax({
@@ -163,8 +253,25 @@ function documentReadable(){
                 delay: 250,
             }).then(function (datax) {
                 // create the option and append to Select2
+                // Data draft sudah ada -> jangan hitung ulang nomor/tanggal dari cabang
+                skipRoleChange = true;
+
                 var option = new Option(datax.items[0].nmbranch, datax.items[0].idbranch, true, true);
-                $('[name="cabang"]').append(option).trigger('change').prop('disabled',true);
+                var $cabang = $('[name="cabang"]');
+                $cabang.append(option).trigger('change');
+
+                /* JANGAN prop('disabled', true): field disabled tidak ikut ter-submit,
+                   sehingga finalEntryUMT menerima cabang kosong saat edit dari transaksi.
+                   Kunci tampilan select2 saja, nilai tetap ikut POST. */
+                $cabang.prop('disabled', false)
+                       .attr('aria-disabled', 'true')
+                       .addClass('umt-branch-locked');
+                var $sel2Cabang = $cabang.next('.select2-container');
+                $sel2Cabang.css({ 'pointer-events': 'none', 'opacity': '0.9' });
+                $sel2Cabang.find('.select2-selection').css({
+                    'background-color': '#e9ecef',
+                    'cursor': 'not-allowed'
+                });
 
                 // manually trigger the `select2:select` event
                 $('[name="cabang"]').trigger({
@@ -219,7 +326,7 @@ function documentReadable(){
 
             $.ajax({
                 type: 'GET',
-                url: HOST_URL + 'api/globalmodule/list_coa' + '?var=' + json.dataTables.items[0].prkarap,
+                url: HOST_URL + 'api/globalmodule/list_coa' + '?var=' + json.dataTables.items[0].prkum,
                 dataType: 'json',
                 delay: 250,
             }).then(function (datax) {
@@ -231,7 +338,7 @@ function documentReadable(){
                 var option = new Option(datax.nmcoa, datax.idcoa, true, true);
                 $(option).data('coa-data', datax); // Simpan data lengkap
                 
-                $('[name="prkarap"]').append(option).trigger('change');
+                $('[name="prkum"]').append(option).trigger('change');
                 
             });
 
@@ -264,12 +371,13 @@ function documentReadable(){
                 'checked',
                 $.trim((json.dataTables.items[0].isinclusive || '')).toUpperCase() === 'YES'
             );
-            $('[name="dk"]').val(json.dataTables.items[0].dk.trim()).trigger('change')
-            $('[name="alamatsupplier"]').val(json.dataTables.items[0].alamatsupplier)
-            // $('[name="alamatkirim"]').val(json.dataTables.items[0].alamatkirim);
-            // $('[name="isinclusive"]').val(json.dataTables.items[0].isinclusive);
+            // Debit/Kredit tidak lagi diinput: dihitung dari tipe_um oleh trigger jurnal
             $('[name="keterangan"]').val(json.dataTables.items[0].keterangan)
-            $('[name="kdsupplier"]').val(json.dataTables.items[0].kdsupplier)
+            if (tipeUmData === 'P') {
+                $('[name="kdsupplier"]').val(json.dataTables.items[0].kdsupplier)
+            } else {
+                $('[name="kdcustomer"]').val(json.dataTables.items[0].kdcustomer)
+            }
             $('[name="idtax"]').val(json.dataTables.items[0].idtax)
             $('[name="currcode"]').val(json.dataTables.items[0].currcode)
             $('[name="isinclusive"]').val(json.dataTables.items[0].isinclusive)
@@ -687,9 +795,9 @@ function saveUMTDetail() {
 
 
 /* Modal Perkiraan */
-    $("#prkarap").select2({
+    $("#prkum").select2({
         // dropdownParent: $('#modalTaxDetail'), // WAJIB di modal
-        placeholder: "Pilih Perkiraan",
+        placeholder: "Pilih Perkiraan Uang Muka",
         allowClear: true,
         width:'100%',
         // maximumSelectionLength: 1,
@@ -712,12 +820,12 @@ function saveUMTDetail() {
                 };
             },
             processResults: function (data, params) {
-                var searchTerm = $("#prkarap").data("select2").$dropdown.find("input").val();
+                var searchTerm = $("#prkum").data("select2").$dropdown.find("input").val();
                 if (data.items.length === 1 && data.items[0].text === searchTerm) {
                     var option = new Option(data.items[0].idcoa, true, true);
-                    $('#prkarap').append(option).trigger('change').select2("close");
+                    $('#prkum').append(option).trigger('change').select2("close");
                     // manually trigger the `select2:select` event
-                    $('#prkarap').trigger({
+                    $('#prkum').trigger({
                         type: 'select2:select',
                         params: {
                             data: data
@@ -890,10 +998,140 @@ $("#kdsupplier").select2({
 }).on("select2:select", function (e) {
     if (e.params && e.params.data) {
         var selectedData = e.params.data;
-        $("#jthtempo").val(selectedData.jthtempo || '');
-        $("#alamatsupplier").val(selectedData.alamat || '').prop('readonly', true);
-        // $("#phone").val(selectedData.phone || '').prop('disabled', true);
+
+        // Nama supplier ikut disimpan ke header (kolom nmsupplier)
+        $("#nmsupplier").val(selectedData.nama || '');
+        $("#infoAlamatSupplier").val(selectedData.alamat || '');
+
+        // Default jatuh tempo dari master supplier (bila belum diisi)
+        if (!$("#jthtempo").val()) {
+            $("#jthtempo").val(selectedData.jthtempo || '');
+        }
     }
+}).on("select2:clear", function () {
+    $("#nmsupplier").val('');
+    $("#infoAlamatSupplier").val('');
+});
+
+
+/* ------------------- CUSTOMER (tipe PENJUALAN) ------------------- */
+function formatCustomer(repo) {
+    if (repo.loading) {
+        return repo.text;
+    }
+
+    return `
+        <div>
+            <strong>${repo.kdcustomer}</strong> - ${repo.nmcustomer}
+            <br>
+            <small>${repo.kota_kantor || ''}</small>
+        </div>
+    `;
+}
+
+function formatCustomerSelection(repo) {
+    return repo.nmcustomer || repo.text;
+}
+
+$("#kdcustomer").select2({
+    placeholder: "Ketik/Pilih Customer",
+    allowClear: true,
+    width: '100%',
+    ajax: {
+        url: HOST_URL + 'api/globalmodule/list_customer',
+        type: 'POST',
+        dataType: 'json',
+        delay: 250,
+        data: function(params) {
+            return {
+                _search_: params.term, // search term
+                _page_: params.page,
+                _draw_: true,
+                _start_: 1,
+                _perpage_: 2,
+                _paramglobal_: '',
+            };
+        },
+        processResults: function(data, params) {
+            params.page = params.page || 1;
+
+            return {
+                results: data.items,
+                pagination: {
+                    more: (params.page * 30) < data.total_count
+                }
+            };
+        },
+        cache: true
+    },
+    escapeMarkup: function(markup) {
+        return markup;
+    },
+    templateResult: formatCustomer,
+    templateSelection: formatCustomerSelection
+}).on("select2:select", function (e) {
+    if (e.params && e.params.data) {
+        var selectedData = e.params.data;
+
+        // Nama customer ikut disimpan ke header (kolom nmcustomer)
+        $("#nmcustomer").val(selectedData.nmcustomer || '');
+        $("#infoAlamatCustomer").val(selectedData.alamat_kantor || '');
+
+        // Default jatuh tempo dari master customer (bila belum diisi)
+        if (!$("#jthtempo").val()) {
+            $("#jthtempo").val(selectedData.jthtempo || '');
+        }
+    }
+}).on("select2:clear", function () {
+    $("#nmcustomer").val('');
+    $("#infoAlamatCustomer").val('');
+});
+
+/* =========================================================
+ * TIPE UANG MUKA
+ *   P = PEMBELIAN  -> input SUPPLIER (uang muka keluar / Debit)
+ *   J = PENJUALAN  -> input CUSTOMER (uang muka masuk / Kredit)
+ * ========================================================= */
+function applyTipeUM(keepValues) {
+    var tipe = ($("#tipe_um").val() || 'P').toString().toUpperCase();
+    if (tipe !== 'P') { tipe = 'J'; }
+
+    var isPembelian = (tipe === 'P');
+
+    $("#blockSupplier").toggle(isPembelian);
+    $("#blockCustomer").toggle(!isPembelian);
+
+    // required hanya pada sisi yang aktif
+    $("#kdsupplier").prop('required', isPembelian);
+    $("#kdcustomer").prop('required', !isPembelian);
+
+    // Keterangan input supplier / customer
+    $("#partyTitle").text(isPembelian
+        ? "Input Supplier (Uang Muka Pembelian)"
+        : "Input Customer (Uang Muka Penjualan)");
+
+    $("#dkInfo").html(isPembelian
+        ? "Uang muka keluar &mdash; Debit Uang Muka"
+        : "Uang muka masuk &mdash; Kredit Uang Muka");
+
+    if (keepValues === true) {
+        return;
+    }
+
+    // Bersihkan sisi yang tidak dipakai agar tidak ikut tersimpan
+    if (isPembelian) {
+        $("#kdcustomer").val(null).trigger('change');
+        $("#nmcustomer").val('');
+        $("#infoAlamatCustomer").val('');
+    } else {
+        $("#kdsupplier").val(null).trigger('change');
+        $("#nmsupplier").val('');
+        $("#infoAlamatSupplier").val('');
+    }
+}
+
+$("#tipe_um").on('change', function () {
+    applyTipeUM(false);
 });
 
 
@@ -1172,6 +1410,12 @@ $(document).ready(function() {
     // tablePOApprvTrx();
     // tableUMTDetail();
     //read_qrcode();
+
+    // Halaman input: sinkronkan blok Supplier/Customer dengan Tipe Uang Muka
+    if ($('#tipe_um').length) {
+        applyTipeUM(true);
+    }
+
     $('#checkboxnik').change(function() {
         // this will contain a reference to the checkbox
         if (this.checked) {

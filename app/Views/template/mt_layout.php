@@ -96,15 +96,15 @@ use App\Libraries\Fiky_encryption;
         }
     </style>
     <style>
-        /*#app-zoom {*/
-        /*    zoom: 0.75; */
-        /*    width: 100%; */
-        /*}*/
-
         #app-zoom {
-            zoom: 0.90;
+            zoom: 0.80;
             width: 100%;
         }
+
+        /*#app-zoom {*/
+        /*    zoom: 0.90;*/
+        /*    width: 100%;*/
+        /*}*/
 
         #app-zoom .modal {
             zoom: 1.333;

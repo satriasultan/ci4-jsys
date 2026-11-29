@@ -3,7 +3,12 @@
      Referensi tampilan : Master Item (master/item/v_input.php)
      Catatan : perubahan hanya pada font, warna, dan spacing.
 ========================================================== -->
-<link rel="stylesheet" href="<?= base_url('assets/pagejs/purchase/pp/pp_theme.css') ?>">
+<?php
+    /* cache-buster : agar perubahan theme (tombol urutan ▲ / ▼) langsung terpakai */
+    $pp_theme_path = ROOTPATH . 'assets/pagejs/purchase/pp/pp_theme.css';
+    $pp_theme_ver  = is_file($pp_theme_path) ? filemtime($pp_theme_path) : date('Ymd');
+?>
+<link rel="stylesheet" href="<?= base_url('assets/pagejs/purchase/pp/pp_theme.css') ?>?v=<?= $pp_theme_ver ?>">
 <div class="corp-form-container">
     <div class="content-header">
         <div class="container-fluid">
@@ -201,6 +206,20 @@
 
                     <div class="card-body">
                         <div class="pp-grid-toolbar">
+                            <span class="pp-dt-move">
+                                <button type="button"
+                                        class="pp-dt-btn pp-dt-btn-up"
+                                        id="btnPPMoveUp"
+                                        title="Naikkan urutan baris terpilih (centang 1 baris)">
+                                    <i class="fa fa-arrow-up"></i>
+                                </button>
+                                <button type="button"
+                                        class="pp-dt-btn pp-dt-btn-down"
+                                        id="btnPPMoveDown"
+                                        title="Turunkan urutan baris terpilih (centang 1 baris)">
+                                    <i class="fa fa-arrow-down"></i>
+                                </button>
+                            </span>
                             <label class="mr-2 mb-0">Search:</label>
                             <input type="text"
                                    id="ppGridSearch"

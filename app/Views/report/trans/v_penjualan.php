@@ -154,6 +154,14 @@
                                 <th>No</th>
                                 <th>No Invoice</th>
                                 <th>Tanggal</th>
+                                <th>No. SO</th>
+                                <th>Tgl SO</th>
+                                <th>No. DO</th>
+                                <th>Tgl DO</th>
+                                <th>No. Penerimaan</th>
+                                <th>Tgl Penerimaan</th>
+                                <th>Nilai Penerimaan</th>
+                                <th>Status</th>
                                 <th>Tgl JT</th>
                                 <th>Mata Uang</th>
                                 <th>Kurs</th>
@@ -166,22 +174,20 @@
                                 <th>Kode Barang</th>
                                 <th>Nama Barang</th>
                                 <th>Qty</th>
-                                <th>Qty Bonus</th>
-                                <th>Nilai Bonus</th>
+                                <th>Satuan</th>
+                                <th>Harga</th>
+                                <th>Disc</th>
                                 <th>Nilai Bruto</th>
-                                <th>Nilai Disc</th>
                                 <th>Nilai Pajak</th>
+                                <th>Nilai Neto</th>
                                 <th>Kode Job</th>
                                 <th>Nama Job</th>
-                                <th>Satuan</th>
                                 <th>NPWP</th>
                                 <th>Market</th>
-                                <th>Jenis Market</th>
                                 <th>Region</th>
                                 <th>Kode Gudang</th>
                                 <th>Nama Gudang</th>
                                 <th>No.Batch/Spec</th>
-                                <th>Expired Date</th>
                                 <th>Keterangan Barang</th>
                                 <th>Spec Barang</th>
                                 <th>Kode Principal</th>
@@ -196,7 +202,7 @@
                             </tr>
                         </thead>
                         <tbody id="tblPreviewPJBody">
-                            <tr><td colspan="42" class="text-center text-muted">Belum ada data.</td></tr>
+                            <tr><td colspan="48" class="text-center text-muted">Belum ada data.</td></tr>
                         </tbody>
                     </table>
                 </div>

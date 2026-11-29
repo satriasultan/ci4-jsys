@@ -25,7 +25,8 @@
 var PP_GRID = {
     rows: 'purchase/trans/list_tmp_pp_dtl_grid',
     save: 'purchase/trans/savePPDetail',
-    del: 'purchase/trans/delete_pp_detail'
+    del: 'purchase/trans/delete_pp_detail',
+    move: 'purchase/trans/movePPDetailOrder'
 };
 
 var ppGridState = {
@@ -38,6 +39,9 @@ var ppGridState = {
 };
 
 var ppGridLastKey = '';
+
+/* penjaga agar tombol ▲ / ▼ tidak mengirim request ganda saat diklik cepat */
+var ppGridMoveBusy = false;
 
 /* ------------------------------------------------------------------ */
 /* HELPER                                                             */
@@ -1812,6 +1816,15 @@ $(function () {
             ppGridApply();
         });
 
+    /* tombol urutan detail ▲ / ▼ (toolbar, pola Sales Order) */
+    $('#btnPPMoveUp').off('click.ppgridmove').on('click.ppgridmove', function () {
+        ppGridMoveDetail('up');
+    });
+
+    $('#btnPPMoveDown').off('click.ppgridmove').on('click.ppgridmove', function () {
+        ppGridMoveDetail('down');
+    });
+
     /* check all */
     $('#ppGrid thead').off('change.ppgrid', '#checkAll')
         .on('change.ppgrid', '#checkAll', function () {
@@ -1886,4 +1899,97 @@ $(function () {
     });
 });
 
+
+
+/* ------------------------------------------------------------------ */
+/* URUTAN DETAIL (▲ / ▼)                                              */
+/* Baris harus dicentang tepat satu; urutan disimpan pada idurut_view  */
+/* (pola sama dengan grid Sales Order).                               */
+/* ------------------------------------------------------------------ */
+function ppGridCheckedRowIds() {
+    return ppGridBody()
+        .find('tr.pp-row-saved .row-check:checked')
+        .map(function () {
+            return $.trim(String($(this).val()));
+        })
+        .get();
+}
+
+function ppGridMoveDetail(direction) {
+    if (!ppGridExists() || ppGridMoveBusy) {
+        return;
+    }
+
+    if (ppGridIsEditing()) {
+        ppGridAlert('Selesaikan atau batalkan baris yang sedang diedit sebelum memindahkan urutan.');
+        return;
+    }
+
+    var ids = ppGridCheckedRowIds();
+
+    if (ids.length === 0) {
+        ppGridAlert('Centang satu baris detail terlebih dahulu sebelum memindahkan urutan.');
+        return;
+    }
+
+    if (ids.length > 1) {
+        ppGridAlert('Pemindahan urutan hanya untuk satu baris.');
+        return;
+    }
+
+    ppGridMoveDetailOrder(ids[0], direction);
+}
+
+/* Pindahkan urutan baris detail PP memakai idurut_view (tombol ▲ / ▼) */
+function ppGridMoveDetailOrder(idurut, direction) {
+    if (!idurut || ppGridMoveBusy) {
+        return;
+    }
+
+    ppGridMoveBusy = true;
+
+    $.ajax({
+        url: HOST_URL + PP_GRID.move,
+        type: 'POST',
+        dataType: 'json',
+        data: {
+            idurut: idurut,
+            direction: direction
+        },
+        success: function (res) {
+            if (!res || !res.status) {
+                Swal.fire({
+                    icon: 'warning',
+                    title: 'Urutan tidak dapat diubah',
+                    text: (res && res.message) ? res.message : 'Terjadi kesalahan pada server'
+                });
+                return;
+            }
+
+            if (res.changed === false) {
+                ppGridAlert(res.message || 'Urutan sudah berada di batas.');
+                return;
+            }
+
+            /* tampilkan urutan manual (bukan hasil sort kolom) */
+            ppGridState.sort = { key: null, dir: 'asc' };
+
+            ppGridLoadRows(function () {
+                ppGridApply();
+            });
+        },
+        error: function (xhr) {
+            console.error(xhr.responseText);
+
+            Swal.fire({
+                icon: 'error',
+                title: 'Server Error',
+                text: 'Terjadi kesalahan pada server (500)'
+            });
+        },
+        complete: function () {
+            ppGridMoveBusy = false;
+        }
+    });
+}
 

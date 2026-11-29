@@ -6,198 +6,428 @@ use CodeIgniter\Model;
 
 class M_Pajak extends Model
 {
-    
-    // var $t_front_pajak_view = "(select a.*,
-    //     c.alamat as alamatsplr,
-    //     c.nmsupplier as nmsplr,
-    //     d.namakotakab AS nmkota,
-    //     b.nmbranch as nmbranch,
-    //     m.nmsalesman as nmsalesman,
-    //     c.nmsupplier
-    // from sc_trx.ndk a 
-    // left outer join sc_mst.branchjob b on a.cabang=b.idbranch
-    // left outer join sc_mst.mstsupplier c on a.kdsupplier=c.kdsupplier
-    // left outer join sc_mst.salesman m on a.kdsalesman=m.kdsalesman
-    // left outer join sc_mst.kotakab d on c.idkota=d.kodekotakab) as x";
-    var $t_front_pajak_view_column = array('docno','docdate','currcode','keterangan');
-    var $t_front_pajak_view_order = array('docdate' => 'desc'); // default order
-    private function _get_query_front_pajak()
+    /**
+     * LAPORAN PAJAK TRANSAKSI (Pajak Masukan / Pajak Keluaran)
+     *
+     * Kaidah ERP perpajakan yang diterapkan:
+     *  1. Hanya dokumen POSTED (status 'F'). Draft ('E') dan batal ('C') tidak diakui
+     *     karena belum/tidak menimbulkan kewajiban pajak.
+     *  2. Hanya baris yang benar-benar mengandung pajak
+     *     (idtax tidak kosong / bukan NON dan nilaipajak <> 0).
+     *  3. DPP = nilaikonversi (nilai barang/jasa setelah diskon, sebelum pajak, dalam IDR).
+     *  4. Pajak = nilaipajak (DPP x total tarif kelompok pajak / 100).
+     *  5. Kelompok pajak & tarif diambil dari master sc_mst.tax_dtl (PPN, PPH22, dst).
+     *  6. Nilai dilaporkan dalam IDR; mata uang asli & kurs tetap ditampilkan.
+     */
+
+    /* Urutan kolom laporan = urutan kolom DataTables (index 0 = No. Dokumen) */
+    var $t_front_pajak_view_column = array(
+        'docno',            // 0  No. Dokumen
+        'docdate',          // 1  Tanggal
+        'jthtempo',         // 2  Jatuh Tempo
+        'kdperusahaan',     // 3  Kode Perusahaan
+        'nmperusahaan',     // 4  Nama Perusahaan
+        'npwp',             // 5  NPWP
+        'alamat',           // 6  Alamat
+        'idbarang',         // 7  ID Barang
+        'nmbarang',         // 8  Nama Barang
+        'qty',              // 9  Qty
+        'unit',             // 10 Unit
+        'idtax',            // 11 Kode Pajak
+        'nmgrouptax',       // 12 Kelompok Pajak
+        'percentation',     // 13 Tarif (%)
+        'currcode',         // 14 Currency
+        'kurs',             // 15 Kurs
+        'harga',            // 16 Harga Satuan
+        'nilaikonversi',    // 17 DPP (IDR)
+        'nilaipajak',       // 18 Pajak (IDR)
+        'totalpajak',       // 19 Total (IDR)
+        'nofaktur',         // 20 No. Faktur Pajak
+    );
+
+    /* Kolom yang ikut pencarian bebas (global search DataTables) */
+    var $t_front_pajak_search_column = array(
+        'docno', 'nmperusahaan', 'npwp', 'idbarang', 'nmbarang',
+        'idtax', 'nmgrouptax', 'nofaktur', 'keterangan',
+    );
+
+    /* Pengurutan default */
+    var $t_front_pajak_view_order = array('docdate' => 'DESC', 'docno' => 'ASC');
+
+    /* Kolom yang pengurutannya memakai ekspresi khusus */
+    var $t_front_pajak_order_expr = array(
+        'jthtempo'   => '(x.docdate + CAST(x.jthtempo AS INTEGER))',
+        'totalpajak' => '(x.nilaikonversi + x.nilaipajak)',
+    );
+
+    private function _request()
     {
-        $this->session = \Config\Services::session();
-        $this->request = \Config\Services::request();
-        $type = $this->request->getPost('typefilter');
+        return \Config\Services::request();
+    }
 
-        if ($type == 'PEMBELIAN') {
+    /**
+     * Sub-query kelompok pajak & total tarif per kode pajak.
+     * Satu kode pajak dapat terdiri dari beberapa kelompok (mis. BBB11 = PPH22 + PPN).
+     */
+    private function _tax_group_source()
+    {
+        return "(SELECT BTRIM(idtax) AS idtax,
+                        STRING_AGG(DISTINCT BTRIM(nmgrouptax), '+' ORDER BY BTRIM(nmgrouptax)) AS nmgrouptax,
+                        SUM(COALESCE(percentation, 0)) AS percentation
+                   FROM sc_mst.tax_dtl
+                  WHERE COALESCE(BTRIM(status), '') <> 'C'
+                  GROUP BY BTRIM(idtax))";
+    }
 
-            $this->t_front_pajak_view = "(
+    /**
+     * Sumber data laporan per tipe transaksi.
+     * PEMBELIAN = Pajak Masukan (LPB), selain itu PENJUALAN = Pajak Keluaran (Invoice).
+     */
+    private function _front_pajak_source($type)
+    {
+        $tax = $this->_tax_group_source();
 
-                SELECT 
-                    a.docno,
-                    l.docdate,
-                    l.jthtempo,
-                    l.kdsupplier as kdperusahaan,
-                    s.nmsupplier as nmperusahaan,
-                    l.alamatsupplier as alamat,
-                    a.idbarang,
-                    a.nmbarang,
-                    a.descriptionpo as keterangan,
-                    a.nilai,
-                    a.harga,
-                    a.nilaikonversi,
-                    a.nilaipajak,
-                    a.currcode,
-                    a.kurs,
-                    a.idtax,
-                    a.qty,
-                    a.unit,
-                    '' as nmsalesman
+        if (strtoupper(trim((string) $type)) === 'PEMBELIAN') {
 
+            return "(
+                SELECT
+                    BTRIM(a.docno)                                     AS docno,
+                    l.docdate                                          AS docdate,
+                    COALESCE(l.jthtempo, 0)                            AS jthtempo,
+                    BTRIM(l.kdsupplier)                                AS kdperusahaan,
+                    COALESCE(NULLIF(BTRIM(s.nmsupplier), ''),
+                             NULLIF(BTRIM(l.nmsupplier), ''))           AS nmperusahaan,
+                    COALESCE(NULLIF(BTRIM(s.npwp), ''), '-')            AS npwp,
+                    COALESCE(NULLIF(BTRIM(l.alamatsupplier), ''),
+                             BTRIM(s.alamat))                           AS alamat,
+                    BTRIM(a.idbarang)                                   AS idbarang,
+                    BTRIM(a.nmbarang)                                   AS nmbarang,
+                    COALESCE(BTRIM(a.descriptionpo), '')                 AS keterangan,
+                    COALESCE(a.qty, 0)                                  AS qty,
+                    BTRIM(a.unit)                                       AS unit,
+                    BTRIM(a.idtax)                                      AS idtax,
+                    COALESCE(NULLIF(BTRIM(tx.nmgrouptax), ''), '-')     AS nmgrouptax,
+                    COALESCE(tx.percentation, 0)                        AS percentation,
+                    COALESCE(NULLIF(BTRIM(a.currcode), ''), 'IDR')      AS currcode,
+                    COALESCE(a.kurs, 1)                                 AS kurs,
+                    COALESCE(a.harga, 0)                                AS harga,
+                    COALESCE(a.nilaikonversi, 0)                        AS nilaikonversi,
+                    COALESCE(a.nilaipajak, 0)                           AS nilaipajak,
+                    COALESCE(a.nilaikonversi, 0) + COALESCE(a.nilaipajak, 0) AS totalpajak,
+                    COALESCE(BTRIM(l.nofaktur), '')                     AS nofaktur
                 FROM sc_trx.lpb_dtl a
-                left join sc_trx.lpb l on l.docno = a.docno
-                left join sc_mst.mstsupplier s on s.kdsupplier = l.kdsupplier
-
+                INNER JOIN sc_trx.lpb l ON BTRIM(l.docno) = BTRIM(a.docno)
+                LEFT JOIN sc_mst.mstsupplier s ON BTRIM(s.kdsupplier) = BTRIM(l.kdsupplier)
+                LEFT JOIN {$tax} tx ON tx.idtax = BTRIM(a.idtax)
+                WHERE COALESCE(BTRIM(l.status), '') = 'F'
+                  AND COALESCE(BTRIM(a.idtax), '') NOT IN ('', 'NON')
+                  AND COALESCE(a.nilaipajak, 0) <> 0
             ) as x";
-
-        } else {
-
-            $this->t_front_pajak_view = "(
-
-                SELECT 
-                    a.docno,
-                    p.docdate,
-                    p.jthtempo,
-                    p.kdcustomer as kdperusahaan,
-                    c.nmcustomer as nmperusahaan,
-                    p.alamatcustomer as alamat,
-                    a.idbarang,
-                    a.nmbarang,
-                    a.description as keterangan,
-                    a.nilaikonversi,
-                    a.nilaipajak,
-                    a.currcode,
-                    a.kurs,
-                    a.idtax,
-                    a.qty,
-                    a.unit,
-                    a.nilai,
-                    a.harga,
-                    '' as nmsalesman
-
-                FROM sc_trx.penjualan_dtl a
-                left join sc_trx.penjualan p on p.docno = a.docno
-                left join sc_mst.customer c on c.kdcustomer = p.kdcustomer
-
-            ) as x";
-
-        }
-       
-        $loccode=trim($this->session->get('loccode'));
-        $nama=trim($this->session->get('nama'));
-
-        $builder = $this->db->table($this->t_front_pajak_view);
-        // $builder->join(
-        //     "(SELECT DISTINCT ON (kdtrx) kdtrx, uraian 
-        //     FROM sc_mst.trxtype 
-        //     WHERE jenistrx = 'I.P.A.2' 
-        //     ORDER BY kdtrx, uraian DESC) AS trx", 
-        //     "COALESCE(x.status, '') = COALESCE(trx.kdtrx, '')", 
-        //     "left"
-        // );
-        $builder->select("x.*");
-        
-        $tglrange = $this->request->getPost('tglrange');
-        if (!empty($tglrange)) {
-            $dates = explode(' - ', $tglrange);
-
-            if (count($dates) == 2) {
-
-                $start = \DateTime::createFromFormat(
-                    'd-m-Y',
-                    trim($dates[0])
-                )->format('Y-m-d');
-
-                $end = \DateTime::createFromFormat(
-                    'd-m-Y',
-                    trim($dates[1])
-                )->format('Y-m-d');
-
-                $builder->where('docdate >=', $start . ' 00:00:00');
-                $builder->where('docdate <=', $end . ' 23:59:59');
-            }
         }
 
-        
-        // $builder->where('inputby', $nama);
+        return "(
+            SELECT
+                BTRIM(a.docno)                                       AS docno,
+                p.docdate                                            AS docdate,
+                COALESCE(p.jthtempo, 0)                              AS jthtempo,
+                BTRIM(p.kdcustomer)                                  AS kdperusahaan,
+                COALESCE(NULLIF(BTRIM(c.nmcustomer), ''),
+                         NULLIF(BTRIM(p.nmcustomer), ''))             AS nmperusahaan,
+                COALESCE(NULLIF(BTRIM(c.npwp), ''), '-')              AS npwp,
+                COALESCE(NULLIF(BTRIM(p.alamatcustomer), ''),
+                         BTRIM(c.alamat_kantor))                      AS alamat,
+                BTRIM(a.idbarang)                                     AS idbarang,
+                BTRIM(a.nmbarang)                                     AS nmbarang,
+                COALESCE(BTRIM(a.description), '')                     AS keterangan,
+                COALESCE(a.qty, 0)                                    AS qty,
+                BTRIM(a.unit)                                         AS unit,
+                BTRIM(a.idtax)                                        AS idtax,
+                COALESCE(NULLIF(BTRIM(tx.nmgrouptax), ''), '-')       AS nmgrouptax,
+                COALESCE(tx.percentation, 0)                          AS percentation,
+                COALESCE(NULLIF(BTRIM(a.currcode), ''), 'IDR')        AS currcode,
+                COALESCE(a.kurs, 1)                                   AS kurs,
+                COALESCE(a.harga, 0)                                  AS harga,
+                COALESCE(a.nilaikonversi, 0)                          AS nilaikonversi,
+                COALESCE(a.nilaipajak, 0)                             AS nilaipajak,
+                COALESCE(a.nilaikonversi, 0) + COALESCE(a.nilaipajak, 0) AS totalpajak,
+                ''                                                    AS nofaktur
+            FROM sc_trx.penjualan_dtl a
+            INNER JOIN sc_trx.penjualan p ON BTRIM(p.docno) = BTRIM(a.docno)
+            LEFT JOIN sc_mst.customer c ON BTRIM(c.kdcustomer) = BTRIM(p.kdcustomer)
+            LEFT JOIN {$tax} tx ON tx.idtax = BTRIM(a.idtax)
+            WHERE COALESCE(BTRIM(p.status), '') = 'F'
+              AND COALESCE(BTRIM(a.idtax), '') NOT IN ('', 'NON')
+              AND COALESCE(a.nilaipajak, 0) <> 0
+        ) as x";
+    }
 
-        $i = 0;
+    /** Rentang tanggal dokumen dari filter (format dd-mm-yyyy) */
+    private function _period()
+    {
+        $start = null;
+        $end   = null;
 
-        //$builder->where("docno = '$nama'");
-        foreach ($this->t_front_pajak_view_column as $mrpgroup)
-        {
-            if($_POST['search']['value']) // if datatable send POST for search
-            {
+        $tglrange = trim((string) $this->_request()->getPost('tglrange'));
 
-                if($i===0) // first loop
-                {
-                    $builder->groupStart(); // open bracket. query Where with OR clause better with bracket. because maybe can combine with other WHERE with AND.
-                    $builder->like("upper(cast(" . strtoupper($mrpgroup) . " as varchar))", strtoupper($_POST['search']['value']));
+        if ($tglrange !== '') {
+            $dates = array_map('trim', explode(' - ', $tglrange));
+            if (count($dates) === 2) {
+                $sd = \DateTime::createFromFormat('d-m-Y', $dates[0]);
+                $ed = \DateTime::createFromFormat('d-m-Y', $dates[1]);
+                if ($sd !== false && $ed !== false) {
+                    $start = $sd->format('Y-m-d');
+                    $end   = $ed->format('Y-m-d');
                 }
-                else
-                {
-                    $builder->orLike("upper(cast(" . strtoupper($mrpgroup) . " as varchar))", strtoupper($_POST['search']['value']));
+            }
+        }
+
+        return array($start, $end);
+    }
+
+    /**
+     * Builder dasar laporan.
+     * @param bool $withSearch terapkan pencarian bebas DataTables
+     * @param bool $withOrder  terapkan pengurutan DataTables
+     */
+    private function _get_query_front_pajak($withSearch = true, $withOrder = true)
+    {
+        $request = $this->_request();
+        $type    = $request->getPost('typefilter');
+
+        $builder = $this->db->table($this->_front_pajak_source($type));
+
+        list($start, $end) = $this->_period();
+        if ($start !== null) {
+            $builder->where('x.docdate >=', $start);
+            $builder->where('x.docdate <=', $end);
+        }
+
+        if ($withSearch) {
+            $search  = $request->getPost('search');
+            $keyword = is_array($search) ? trim((string) ($search['value'] ?? '')) : '';
+
+            if ($keyword !== '') {
+                $i = 0;
+                foreach ($this->t_front_pajak_search_column as $column) {
+                    $expr = "UPPER(CAST(x." . $column . " AS VARCHAR))";
+                    if ($i === 0) {
+                        $builder->groupStart();
+                        $builder->like($expr, strtoupper($keyword));
+                    } else {
+                        $builder->orLike($expr, strtoupper($keyword));
+                    }
+                    $i++;
                 }
-
-                if(count($this->t_front_pajak_view_column) - 1 == $i) //last loop
-                    $builder->groupEnd(); //close bracket
+                $builder->groupEnd();
             }
-            $i++;
         }
 
-        if(isset($_POST['order'])) // here order processing
-        {
-            if ($_POST['order']['0']['column']!= 0){ //diset klo post column 0
-                $builder->orderBy($this->t_front_pajak_view_column[$_POST['order']['0']['column']-1], $_POST['order']['0']['dir']);
+        $ordered = false;
+        if ($withOrder) {
+            $order = $request->getPost('order');
+            if (is_array($order) && isset($order[0]['column'])) {
+                $index = (int) $order[0]['column'];
+                $dir   = strtolower((string) ($order[0]['dir'] ?? 'asc')) === 'desc' ? 'DESC' : 'ASC';
+                if (isset($this->t_front_pajak_view_column[$index])) {
+                    $column = $this->t_front_pajak_view_column[$index];
+
+                    if (isset($this->t_front_pajak_order_expr[$column])) {
+                        $builder->orderBy($this->t_front_pajak_order_expr[$column], $dir, false);
+                    } else {
+                        $builder->orderBy('x.' . $column, $dir);
+                    }
+                    $ordered = true;
+                }
             }
         }
-        else if(isset($this->t_front_pajak_view_order))
-        {
-            $order = $this->t_front_pajak_view_order;
-            foreach ($order as $key => $mrpgroup){
-                $builder->orderBy($key, $mrpgroup);
+
+        if (!$ordered && $withOrder) {
+            foreach ($this->t_front_pajak_view_order as $key => $dir) {
+                $builder->orderBy('x.' . $key, $dir);
             }
         }
+
         return $builder;
     }
 
+    function get_t_front_pajak_view()
+    {
+        $builder = $this->_get_query_front_pajak(true, true);
+        $builder->select('x.*');
 
-    function get_t_front_pajak_view(){
-        $builder = $this->_get_query_front_pajak();
-        ////$this->_get_query_t_mstd_usage();
-        if($_POST['length'] != -1)
-            $builder->limit($_POST['length'],$_POST['start']);
-        $query = $builder->get();
-        return $query->getResult();
+        $length = isset($_POST['length']) ? (int) $_POST['length'] : -1;
+        $start  = isset($_POST['start']) ? (int) $_POST['start'] : 0;
+        if ($length > 0) {
+            $builder->limit($length, $start);
+        }
+
+        return $builder->get()->getResult();
     }
 
+    /** Jumlah baris pada periode terpilih, tanpa filter pencarian */
+    function t_front_pajak_view_count_all()
+    {
+        return $this->_get_query_front_pajak(false, false)->countAllResults();
+    }
 
+    /** Jumlah baris setelah filter pencarian */
     function t_front_pajak_view_count_filtered()
     {
-        $builder = $this->_get_query_front_pajak();
-        ////$this->_get_query_t_ndk();
-        $query = $builder->get();
-        return $query->getNumRows();
+        return $this->_get_query_front_pajak(true, false)->countAllResults();
     }
-    public function t_front_pajak_view_count_all()
+
+    /**
+     * Rekap pajak per kelompok pajak untuk periode & filter yang sedang aktif.
+     * Dipakai untuk kartu ringkasan dan tabel rekap.
+     */
+    public function get_pajak_summary()
     {
-        $builder = $this->_get_query_front_pajak();
-        return $builder->countAllResults();
+        $rows = $this->_get_query_front_pajak(true, false)
+            ->select(
+                "x.nmgrouptax AS nmgrouptax,
+                 COALESCE(SUM(x.nilaikonversi), 0) AS dpp,
+                 COALESCE(SUM(x.nilaipajak), 0) AS pajak,
+                 COUNT(*) AS baris",
+                false
+            )
+            ->groupBy('x.nmgrouptax')
+            ->orderBy('x.nmgrouptax', 'ASC')
+            ->get()
+            ->getResultArray();
+
+        $dpp   = 0;
+        $pajak = 0;
+        $baris = 0;
+
+        foreach ($rows as $key => $row) {
+            $rows[$key]['dpp']   = (float) $row['dpp'];
+            $rows[$key]['pajak'] = (float) $row['pajak'];
+            $rows[$key]['total'] = $rows[$key]['dpp'] + $rows[$key]['pajak'];
+
+            $dpp   += $rows[$key]['dpp'];
+            $pajak += $rows[$key]['pajak'];
+            $baris += (int) $row['baris'];
+        }
+
+        return array(
+            'rekap'  => $rows,
+            'dpp'    => $dpp,
+            'pajak'  => $pajak,
+            'total'  => $dpp + $pajak,
+            'baris'  => $baris,
+            'posisi' => $this->get_posisi_ppn(),
+        );
     }
-    public function get_t_front_pajak_view_by_id($id)
+
+    /**
+     * Posisi PPN masa: PPN Keluaran (penjualan) dikurangi PPN Masukan (pembelian).
+     * Pajak per kelompok dihitung proporsional terhadap tarif kode pajak
+     * sehingga kode pajak gabungan (mis. PPH22 + PPN) tidak salah kelompok.
+     */
+    public function get_posisi_ppn()
     {
-        $builder = $this->_get_query_front_pajak();
-        $builder->where('idmrpgroup',$id);
-        $query = $builder->get();
-        return $query->getRow();
+        list($start, $end) = $this->_period();
+
+        $dateSql = '';
+        $binds   = array();
+        if ($start !== null) {
+            $dateSql .= " AND h.docdate >= ? ";
+        }
+        if ($end !== null) {
+            $dateSql .= " AND h.docdate <= ? ";
+        }
+        // parameter diulang karena klausa tanggal dipakai pada 2 sumber (UNION ALL)
+        for ($i = 0; $i < 2; $i++) {
+            if ($start !== null) {
+                $binds[] = $start;
+            }
+            if ($end !== null) {
+                $binds[] = $end;
+            }
+        }
+
+        $sql = "
+            WITH taxpct AS (
+                SELECT BTRIM(idtax) AS idtax,
+                       SUM(COALESCE(percentation, 0)) AS totpercent
+                  FROM sc_mst.tax_dtl
+                 WHERE COALESCE(BTRIM(status), '') <> 'C'
+                 GROUP BY BTRIM(idtax)
+            ),
+            lines AS (
+                SELECT 'PENJUALAN' AS jenis,
+                       BTRIM(d.idtax) AS idtax,
+                       COALESCE(d.nilaikonversi, 0) AS dpp,
+                       COALESCE(d.nilaipajak, 0) AS pajak,
+                       COALESCE(t.totpercent, 0) AS totpercent
+                  FROM sc_trx.penjualan_dtl d
+                  INNER JOIN sc_trx.penjualan h ON BTRIM(h.docno) = BTRIM(d.docno)
+                  LEFT JOIN taxpct t ON t.idtax = BTRIM(d.idtax)
+                 WHERE COALESCE(BTRIM(h.status), '') = 'F'
+                   AND COALESCE(BTRIM(d.idtax), '') NOT IN ('', 'NON')
+                   AND COALESCE(d.nilaipajak, 0) <> 0
+                   {$dateSql}
+                UNION ALL
+                SELECT 'PEMBELIAN',
+                       BTRIM(d.idtax),
+                       COALESCE(d.nilaikonversi, 0),
+                       COALESCE(d.nilaipajak, 0),
+                       COALESCE(t.totpercent, 0)
+                  FROM sc_trx.lpb_dtl d
+                  INNER JOIN sc_trx.lpb h ON BTRIM(h.docno) = BTRIM(d.docno)
+                  LEFT JOIN taxpct t ON t.idtax = BTRIM(d.idtax)
+                 WHERE COALESCE(BTRIM(h.status), '') = 'F'
+                   AND COALESCE(BTRIM(d.idtax), '') NOT IN ('', 'NON')
+                   AND COALESCE(d.nilaipajak, 0) <> 0
+                   {$dateSql}
+            )
+            SELECT l.jenis AS jenis,
+                   BTRIM(td.idgrouptax) AS idgrouptax,
+                   COALESCE(SUM(l.dpp), 0) AS dpp,
+                   COALESCE(SUM(
+                       CASE WHEN l.totpercent = 0 THEN 0
+                            ELSE l.pajak * (COALESCE(td.percentation, 0) / l.totpercent)
+                       END
+                   ), 0) AS pajak
+              FROM lines l
+              INNER JOIN sc_mst.tax_dtl td ON BTRIM(td.idtax) = l.idtax
+             WHERE COALESCE(BTRIM(td.status), '') <> 'C'
+             GROUP BY 1, 2
+             ORDER BY 1, 2";
+
+        $rows = $this->db->query($sql, $binds)->getResultArray();
+
+        $posisi = array(
+            'keluaran' => array('dpp' => 0, 'pajak' => 0),
+            'masukan'  => array('dpp' => 0, 'pajak' => 0),
+            'lain'     => array(),
+        );
+
+        foreach ($rows as $row) {
+            $group = strtoupper(trim((string) $row['idgrouptax']));
+            $jenis = strtoupper(trim((string) $row['jenis']));
+
+            $leg = null;
+            if (strpos($group, 'PPN') !== false) {
+                $leg = ($jenis === 'PENJUALAN') ? 'keluaran' : 'masukan';
+            }
+
+            if ($leg !== null) {
+                $posisi[$leg]['dpp']   += (float) $row['dpp'];
+                $posisi[$leg]['pajak'] += (float) $row['pajak'];
+            } else {
+                $posisi['lain'][] = array(
+                    'jenis'      => $jenis,
+                    'idgrouptax' => trim((string) $row['idgrouptax']),
+                    'dpp'        => (float) $row['dpp'],
+                    'pajak'      => (float) $row['pajak'],
+                );
+            }
+        }
+
+        $posisi['selisih'] = $posisi['keluaran']['pajak'] - $posisi['masukan']['pajak'];
+
+        return $posisi;
     }
 
 }

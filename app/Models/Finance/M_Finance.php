@@ -573,39 +573,19 @@ class M_Finance extends Model
 
     /* UNTUK LIST DEPAN */
     // var $t_front_umt_view = "sc_trx.umt";
-    var $t_front_umt_view = "(select a.*, 
-    c.alamat as alamatsplr,
-    c.nama as nmsplr,
+    var $t_front_umt_view = "(select a.*,
+    coalesce(s.nmsupplier, c.nmcustomer) as nmsplr,
+    coalesce(s.alamat, c.alamat_kantor) as alamatsplr,
     b.nmbranch,
-    c.tipe,
     d.namakotakab AS nmkota,
     z.uraian as status_desc
-    from sc_trx.umt a 
+    from sc_trx.umt a
     left outer join sc_mst.branchjob b on a.cabang=b.idbranch
-    left outer join (
-        select
-            trim(kdsupplier) as kode,
-            trim(nmsupplier) as nama,
-            trim(alamat) as alamat,
-            trim(idkota) as idkota,
-            'SUPPLIER' as tipe
-        from sc_mst.mstsupplier
-
-        union all
-
-        select
-            trim(kdcustomer) as kode,
-            trim(nmcustomer) as nama,
-            trim(alamat_kantor) as alamat,
-            trim(kota_kantor) as idkota,
-            'CUSTOMER' as tipe
-        from sc_mst.customer
-
-    ) c
-        on trim(a.kdsupplier) = trim(c.kode)
-    left outer join sc_mst.kotakab d on c.idkota=d.kodekotakab
+    left outer join sc_mst.mstsupplier s on trim(a.kdsupplier)=trim(s.kdsupplier)
+    left outer join sc_mst.customer c on trim(a.kdcustomer)=trim(c.kdcustomer)
+    left outer join sc_mst.kotakab d on coalesce(s.idkota, c.kota_kantor)=d.kodekotakab
     left outer join sc_mst.trxtype z on a.status=z.kdtrx and z.jenistrx='I.P.A.3') as x";
-    var $t_front_umt_view_column = array('docno', 'docdate', 'status_desc', 'kdsupplier', 'nmsplr', 'alamatsplr', 'nmkota', 'currcode', 'jthtempo', 'keterangan', 'nmbranch');
+    var $t_front_umt_view_column = array('docno', 'docdate', 'status_desc', 'tipe_um', 'kdsupplier', 'kdcustomer', 'nmsplr', 'alamatsplr', 'nmkota', 'currcode', 'jthtempo', 'keterangan', 'nmbranch');
     var $t_front_umt_view_order = array('inputdate' => 'desc'); // default order
 
     private function _get_query_front_umt()

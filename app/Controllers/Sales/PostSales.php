@@ -196,7 +196,7 @@ class PostSales extends BaseController
 
             $row[] = $dropdownMenu;
             $row[] = $lm->docno;
-            $row[] = $lm->docdate;
+            $row[] = !empty($lm->docdate) ? date('d-m-Y', strtotime($lm->docdate)) : '';
             $row[] = '<span style="font-weight:bold" >' . $lm->rolejob . '</span>';
             $row[] = $lm->nmcust;
             $row[] = $lm->address;
@@ -1554,7 +1554,8 @@ class PostSales extends BaseController
     }
 
     function list_salesorder(){
-        $list = $this->m_postsales->get_t_front_salesorder_view();
+        /* Monitoring SO: satu baris per detail barang (header + detail) */
+        $list = $this->m_postsales->get_t_front_salesorder_line_view();
         $data = array();
         $no = isset($_POST['start']) ? (int) $_POST['start'] : 0;
 
@@ -1693,14 +1694,49 @@ class PostSales extends BaseController
                 $dropdownMenu = '';
             }
 
-            $row[] = $no;
             $row[] = $dropdownMenu;
+            $row[] = trim((string) $lm->docno);
 
-            $row[] = $lm->docno;
-            $row[] = date(
-                'd/m/Y',
-                strtotime(trim($lm->docdate))
-            );
+            /* Customer / Destination */
+            $custName = trim((string) $lm->nmcustomer);
+            $custCode = trim((string) $lm->kdcustomer);
+            $destName = trim((string) $lm->customerdestination);
+
+            $custHtml = '<div class="so-list-cust"><b>' . htmlspecialchars($custName !== '' ? $custName : $custCode, ENT_QUOTES, 'UTF-8') . '</b>';
+
+            if ($destName !== '' && strtoupper($destName) !== strtoupper($custName)) {
+                $custHtml .= '<div class="so-list-sub">' . htmlspecialchars($destName, ENT_QUOTES, 'UTF-8') . '</div>';
+            }
+
+            $custHtml .= '</div>';
+
+            $row[] = $custHtml;
+            $row[] = trim((string) $lm->trader);
+            $row[] = trim((string) $lm->enduser);
+
+            /* Tanggal PO */
+            $row[] = !empty(trim((string) $lm->docdate)) ? date('d-m-Y', strtotime(trim($lm->docdate))) : '';
+
+            $row[] = trim((string) $lm->pocust);
+            $row[] = trim((string) $lm->ordernumber);
+
+            $grade = trim((string) $lm->grade);
+            $row[] = $grade !== '' ? $grade : trim((string) $lm->gradecustomer);
+            $row[] = trim((string) $lm->sizes);
+
+            $row[] = '<div class="ratakanan">' . $this->soFormatGridNumber($lm->cutlhmm) . '</div>';
+
+            $qtyUnit = strtoupper(trim((string) $lm->unit));
+            $row[] = '<div class="ratakanan">' . $this->soFormatGridNumber($lm->qty)
+                . ($qtyUnit !== '' ? ' <small class="text-muted">' . htmlspecialchars($qtyUnit, ENT_QUOTES, 'UTF-8') . '</small>' : '')
+                . '</div>';
+
+            $row[] = '<div class="ratakanan">' . $this->soFormatGridNumber($lm->harga) . '</div>';
+            $row[] = '<div class="ratakanan">' . $this->soFormatGridNumber($lm->kurs) . '</div>';
+            $row[] = '<div class="ratakanan">' . $this->soFormatGridNumber($lm->harga_rp_kg) . '</div>';
+
+            /* Delivery Date */
+            $row[] = !empty(trim((string) $lm->delivdate)) ? date('d-m-Y', strtotime(trim($lm->delivdate))) : '';
             $status = $lm->status_desc ?? $lm->status;
             $badgeClass = 'badge-secondary'; // Default
 
@@ -1732,36 +1768,6 @@ class PostSales extends BaseController
             }
 
 
-            $row[] = $lm->kdcustomer;
-            $row[] = $lm->nmcustomer;
-            $row[] = $lm->alamatcustomer;
-            $row[] = $lm->nmkota;
-            $row[] = $lm->currcode;
-            // $row[] = date(
-            //     'd/m/Y',
-            //     strtotime(trim($lm->senddate))
-            // );
-            $docdate  = trim($lm->docdate);
-            $jthtempo = (int) $lm->jthtempo;
-
-            if (!empty($docdate)) {
-
-                $date = new \DateTime(trim($lm->docdate));
-                $date->modify("+{$jthtempo} days");
-
-                $jatuhTempo = $date->format('d/m/Y');
-
-            } else {
-                $jatuhTempo = '';
-            }
-
-            $row[] = $jatuhTempo;
-
-            $row[] = $lm->nmsalesman;
-            $row[] = $lm->pocust;
-            $row[] = $lm->keterangan;
-
-            $row[] = $lm->nmbranch;
             $row[] = '<div class="text-center"><span style="font-size:12px" class="badge ' . $badgeClass . ' w-100">' . htmlspecialchars($status) . '</span></div>';
 
 
@@ -1770,8 +1776,8 @@ class PostSales extends BaseController
 
         $output = array(
             "draw" => isset($_POST['draw']) ? (int) $_POST['draw'] : 0,
-            "recordsTotal" => $this->m_postsales->t_front_salesorder_view_count_all(),
-            "recordsFiltered" => $this->m_postsales->t_front_salesorder_view_count_filtered(),
+            "recordsTotal" => $this->m_postsales->t_front_salesorder_line_view_count_all(),
+            "recordsFiltered" => $this->m_postsales->t_front_salesorder_line_view_count_filtered(),
             "data" => $data,
         );
         echo $this->fiky_encryption->jDatatable($output);
@@ -1905,7 +1911,7 @@ class PostSales extends BaseController
 
             $row[] = $lm->docno;
             $row[] = date(
-                'd/m/Y',
+                'd-m-Y',
                 strtotime(trim($lm->docdate))
             );
             $status = $lm->status_desc ?? $lm->status;
@@ -1936,7 +1942,7 @@ class PostSales extends BaseController
             $row[] = $lm->nmkota;
             $row[] = $lm->currcode;
             // $row[] = date(
-            //     'd/m/Y',
+            //     'd-m-Y',
             //     strtotime(trim($lm->senddate))
             // );
             $docdate  = trim($lm->docdate);
@@ -1947,7 +1953,7 @@ class PostSales extends BaseController
                 $date = new \DateTime(trim($lm->docdate));
                 $date->modify("+{$jthtempo} days");
 
-                $jatuhTempo = $date->format('d/m/Y');
+                $jatuhTempo = $date->format('d-m-Y');
 
             } else {
                 $jatuhTempo = '';
@@ -2317,6 +2323,9 @@ class PostSales extends BaseController
                     'nmcustomer'    => $this->soClip(strtoupper((string) $this->request->getPost('nmcustomer')), 100),
                     'alamatcustomer'    => strtoupper((string) $this->request->getPost('alamatcustomer')),
                     // 'alamatkirim'    => strtoupper($this->request->getPost('alamatkirim')),
+                    'customerdestination'      => $this->soClip(strtoupper((string) $this->request->getPost('customerdestination')), 150),
+                    'trader'                   => $this->soClip(strtoupper((string) $this->request->getPost('trader')), 150),
+                    'enduser'                  => $this->soClip(strtoupper((string) $this->request->getPost('enduser')), 150),
                     'idtax'    => $this->soClip(strtoupper((string) $this->request->getPost('idtax')), 20),
                     'kdsalesman'    => $this->soClip($this->request->getPost('kdsalesman'), 20),
                     'gradecustomer'    => $gradecustomer,
@@ -2324,6 +2333,7 @@ class PostSales extends BaseController
                     'kurs'    => $this->soToNumber($this->request->getPost('kurs')),
                     'keterangan'    => strtoupper((string) $this->request->getPost('keterangan')),
                     'pocust'    => $this->soClip(strtoupper((string) $this->request->getPost('pocust')), 50),
+                    'ordernumber' => $this->soClip(strtoupper((string) $this->request->getPost('ordernumber')), 20),
                     'nodp'    => $this->soClip(strtoupper((string) $this->request->getPost('nodp')), 50),
                     'status'    => 'E',
                     'inputby'   => $this->soClip($nama, 50),
@@ -2425,6 +2435,30 @@ class PostSales extends BaseController
                 'updatedate'   => date('Y-m-d H:i:s')
             ];
 
+            /* Grade / Sizes / Cut L / Unit L / Nama Item Cust hanya diperbarui
+               bila dikirim form (modal detail lama tidak memiliki field ini). */
+            $soOptionalTextFields = [
+                'grade'        => 50,
+                'sizes'        => 50,
+                'unitlh'       => 20,
+                'nameitemcust' => 100,
+            ];
+
+            foreach ($soOptionalTextFields as $soField => $soLen) {
+                if ($this->request->getPost($soField) !== null) {
+                    $updateDetail[$soField] = $this->soClip(strtoupper((string) $this->request->getPost($soField)), $soLen);
+                }
+            }
+
+            /* Unit L selalu diisi MM (input readonly di form). */
+            if (isset($updateDetail['unitlh']) && $updateDetail['unitlh'] === '') {
+                $updateDetail['unitlh'] = 'MM';
+            }
+
+            if ($this->request->getPost('cutlhmm') !== null) {
+                $updateDetail['cutlhmm'] = $this->soToNumber($this->request->getPost('cutlhmm'));
+            }
+
             // ETD / ETA hanya diperbarui bila dikirim form (modal update tidak memilikinya)
             if ($this->request->getPost('etd') !== null) {
                 $updateDetail['etd'] = $this->soNormalizeDate($this->request->getPost('etd'));
@@ -2463,6 +2497,14 @@ class PostSales extends BaseController
             $idbarang    = $this->soClip($this->request->getPost('idbarang'), 30);
             $nmbarang    = $this->soClip(strtoupper((string) $this->request->getPost('nmbarang')), 150);
             $unit        = $this->soClip(strtoupper((string) $this->request->getPost('unit')), 20);
+            $grade       = $this->soClip(strtoupper((string) $this->request->getPost('grade')), 50);
+            $sizes       = $this->soClip(strtoupper((string) $this->request->getPost('sizes')), 50);
+            $cutlhmm     = $this->soToNumber($this->request->getPost('cutlhmm'));
+            $unitlh      = $this->soClip(strtoupper((string) $this->request->getPost('unitlh')), 20);
+            if ($unitlh === '') {
+                $unitlh = 'MM';
+            }
+            $nameitemcust = $this->soClip(strtoupper((string) $this->request->getPost('nameitemcust')), 100);
             $qty         = $this->request->getPost('qty');
             $harga       = $this->request->getPost('harga') ?: 0;
             $multidisc   = $this->request->getPost('multidisc') ?: 0;
@@ -2539,6 +2581,11 @@ class PostSales extends BaseController
                     'docno'       => $this->soClip($docno, 30),
                     'idbarang'    => $this->soClip($idbarang, 30),
                     'nmbarang'    => $this->soClip($nmbarang, 150),
+                    'grade'       => $grade,
+                    'sizes'       => $sizes,
+                    'cutlhmm'     => $cutlhmm,
+                    'unitlh'      => $unitlh,
+                    'nameitemcust' => $nameitemcust,
                     'unit'        => $this->soClip($unit, 20),
                     'qty'         => $qty,
                     'multidisc'         => $multidisc,
@@ -2623,13 +2670,28 @@ class PostSales extends BaseController
         $total = $dpp + $jumlahPajak;
 
         // Update header SalesOrder
-        $builderHeader->where('docno', $docno)->where('inputby', $nama)->update([
+        $headerUpdate = [
             'dpp' => number_format($dpp, 4, '.', ''),
             'jumlahpajak' => number_format($jumlahPajak, 4, '.', ''),
             'total' => number_format($total, 4, '.', ''),
             'updateby' => $nama,
             'updatedate' => date('Y-m-d H:i:s')
-        ]);
+        ];
+
+        /* Customer Destination / Trader / End User hanya ikut diupdate bila
+           dikirim oleh form (halaman detail memakai form terpisah). */
+        foreach (['customerdestination', 'trader', 'enduser'] as $soField) {
+            if ($this->request->getPost($soField) !== null) {
+                $headerUpdate[$soField] = $this->soClip(strtoupper((string) $this->request->getPost($soField)), 150);
+            }
+        }
+
+        /* Order Number (header) hanya diupdate bila dikirim oleh form. */
+        if ($this->request->getPost('ordernumber') !== null) {
+            $headerUpdate['ordernumber'] = $this->soClip(strtoupper((string) $this->request->getPost('ordernumber')), 20);
+        }
+
+        $builderHeader->where('docno', $docno)->where('inputby', $nama)->update($headerUpdate);
 
         $db->transComplete();
 
@@ -3312,6 +3374,11 @@ class PostSales extends BaseController
             // $row[] = $lm->docnopo;
             $row[] = $lm->idbarang;
             $row[] = $lm->nmbarang;
+            $row[] = trim((string) $lm->grade);
+            $row[] = trim((string) $lm->sizes);
+            $row[] = '<div class="ratakanan">'. $this->soFormatGridNumber($lm->cutlhmm) . '</div>';
+            $row[] = trim((string) $lm->unitlh) !== '' ? trim((string) $lm->unitlh) : 'MM';
+            $row[] = trim((string) $lm->nameitemcust);
             $row[] = $lm->idspec;
             $row[] = $lm->unit;
             $row[] = '<div class="ratakanan">'. $this->soFormatGridNumber($lm->qty) . '</div>';
@@ -3473,6 +3540,10 @@ class PostSales extends BaseController
             $keterangan   = strtoupper(trim($this->request->getPost('keterangan')));
             $nodp   = trim($this->request->getPost('nodp'));
             $pocust   = trim($this->request->getPost('pocust'));
+            $ordernumber = trim((string) $this->request->getPost('ordernumber'));
+            $customerdestination = strtoupper(trim((string) $this->request->getPost('customerdestination')));
+            $trader              = strtoupper(trim((string) $this->request->getPost('trader')));
+            $enduser             = strtoupper(trim((string) $this->request->getPost('enduser')));
             $isinclusive = $this->request->getPost('isinclusive') ? 'YES' : 'NO';
             /* Open price mengikuti grade customer (sc_mst.gradecust.isopenprice) */
             $isopenprice = $this->m_postsales->getGradeOpenPrice($gradecustomer) ? 'YES' : 'NO';
@@ -3508,6 +3579,9 @@ class PostSales extends BaseController
                 // 'nmcustomer'     => strtoupper($nmcustomer),
                 'alamatcustomer' => strtoupper($alamatcustomer),
                 'gradecustomer' => strtoupper($gradecustomer),
+                'customerdestination' => $this->soClip($customerdestination, 150),
+                'trader' => $this->soClip($trader, 150),
+                'enduser' => $this->soClip($enduser, 150),
                 // 'alamatkirim'    => strtoupper($alamatkirim),
                 'dpp'     => $dpp_clean,
                 'jumlahpajak'     => $jumlahpajak_clean,
@@ -3522,6 +3596,7 @@ class PostSales extends BaseController
                 'idtax'          => strtoupper($idtax),
                 // 'keterangan'         => strtoupper($keterangan),
                 'pocust'         => strtoupper($pocust),
+                'ordernumber'    => $this->soClip(strtoupper($ordernumber), 20),
                 'nodp'         => strtoupper($nodp),
                 // 'pemohon'       => $pemohon (jika masih diperlukan nanti bisa ditambahkan)
             ];
@@ -4007,7 +4082,7 @@ class PostSales extends BaseController
 
             $row[] = $lm->docno;
             $row[] = date(
-                'd/m/Y',
+                'd-m-Y',
                 strtotime(trim($lm->docdate))
             );
             $status = $lm->status_desc ?? $lm->status;
@@ -4056,7 +4131,7 @@ class PostSales extends BaseController
             $row[] = $lm->nmkotadeliv;
             // $row[] = $lm->currcode;
             // $row[] = date(
-            //     'd/m/Y',
+            //     'd-m-Y',
             //     strtotime(trim($lm->senddate))
             // );
             // $docdate  = trim($lm->docdate);
@@ -4067,7 +4142,7 @@ class PostSales extends BaseController
             //     $date = new \DateTime(trim($lm->docdate));
             //     $date->modify("+{$jthtempo} days");
 
-            //     $jatuhTempo = $date->format('d/m/Y');
+            //     $jatuhTempo = $date->format('d-m-Y');
 
             // } else {
             //     $jatuhTempo = '';
@@ -4224,7 +4299,7 @@ class PostSales extends BaseController
 
             $row[] = $lm->docno;
             $row[] = date(
-                'd/m/Y',
+                'd-m-Y',
                 strtotime(trim($lm->docdate))
             );
             $status = $lm->status_desc ?? $lm->status;
@@ -4260,7 +4335,7 @@ class PostSales extends BaseController
             $row[] = $lm->nmkotadeliv;
             $row[] = $lm->currcode;
             // $row[] = date(
-            //     'd/m/Y',
+            //     'd-m-Y',
             //     strtotime(trim($lm->senddate))
             // );
             $docdate  = trim($lm->docdate);
@@ -4271,7 +4346,7 @@ class PostSales extends BaseController
                 $date = new \DateTime(trim($lm->docdate));
                 $date->modify("+{$jthtempo} days");
 
-                $jatuhTempo = $date->format('d/m/Y');
+                $jatuhTempo = $date->format('d-m-Y');
 
             } else {
                 $jatuhTempo = '';
@@ -5519,8 +5594,8 @@ class PostSales extends BaseController
                     $stokKurang[] = trim((string) ($dRow['idbarang'] ?? ''))
                         . ' / ' . trim((string) ($dRow['idgudang'] ?? ''))
                         . ' / ' . (trim((string) ($dRow['idspec'] ?? '')) !== '' ? trim((string) $dRow['idspec']) : '-')
-                        . ' : stok ' . number_format($stok, 4, '.', ',')
-                        . ', butuh ' . number_format($qty, 4, '.', ',');
+                        . ' : stok ' . $this->soFormatGridNumber($stok)
+                        . ', butuh ' . $this->soFormatGridNumber($qty);
                 }
             }
         }
@@ -6102,7 +6177,7 @@ class PostSales extends BaseController
 
             $row[] = $lm->docno;
             $row[] = date(
-                'd/m/Y',
+                'd-m-Y',
                 strtotime(trim($lm->docdate))
             );
             $status = $lm->status_desc ?? $lm->status;
@@ -6138,7 +6213,7 @@ class PostSales extends BaseController
             $row[] = $lm->nmkotadeliv;
             // $row[] = $lm->currcode;
             // $row[] = date(
-            //     'd/m/Y',
+            //     'd-m-Y',
             //     strtotime(trim($lm->senddate))
             // );
             // $docdate  = trim($lm->docdate);
@@ -6149,7 +6224,7 @@ class PostSales extends BaseController
             //     $date = new \DateTime(trim($lm->docdate));
             //     $date->modify("+{$jthtempo} days");
 
-            //     $jatuhTempo = $date->format('d/m/Y');
+            //     $jatuhTempo = $date->format('d-m-Y');
 
             // } else {
             //     $jatuhTempo = '';
@@ -6306,7 +6381,7 @@ class PostSales extends BaseController
 
             $row[] = $lm->docno;
             $row[] = date(
-                'd/m/Y',
+                'd-m-Y',
                 strtotime(trim($lm->docdate))
             );
             $status = $lm->status_desc ?? $lm->status;
@@ -6342,7 +6417,7 @@ class PostSales extends BaseController
             $row[] = $lm->nmkotadeliv;
             $row[] = $lm->currcode;
             // $row[] = date(
-            //     'd/m/Y',
+            //     'd-m-Y',
             //     strtotime(trim($lm->senddate))
             // );
             $docdate  = trim($lm->docdate);
@@ -6353,7 +6428,7 @@ class PostSales extends BaseController
                 $date = new \DateTime(trim($lm->docdate));
                 $date->modify("+{$jthtempo} days");
 
-                $jatuhTempo = $date->format('d/m/Y');
+                $jatuhTempo = $date->format('d-m-Y');
 
             } else {
                 $jatuhTempo = '';
@@ -7758,7 +7833,7 @@ class PostSales extends BaseController
 
             $row[] = $lm->docno;
             $row[] = date(
-                'd/m/Y',
+                'd-m-Y',
                 strtotime(trim($lm->docdate))
             );
             $status = $lm->status_desc ?? $lm->status;
@@ -7793,7 +7868,7 @@ class PostSales extends BaseController
             $row[] = $lm->nmkotadeliv;
             $row[] = $lm->currcode;
             // $row[] = date(
-            //     'd/m/Y',
+            //     'd-m-Y',
             //     strtotime(trim($lm->senddate))
             // );
             $docdate  = trim($lm->docdate);
@@ -7804,7 +7879,7 @@ class PostSales extends BaseController
                 $date = new \DateTime(trim($lm->docdate));
                 $date->modify("+{$jthtempo} days");
 
-                $jatuhTempo = $date->format('d/m/Y');
+                $jatuhTempo = $date->format('d-m-Y');
 
             } else {
                 $jatuhTempo = '';
@@ -7960,7 +8035,7 @@ class PostSales extends BaseController
 
             $row[] = $lm->docno;
             $row[] = date(
-                'd/m/Y',
+                'd-m-Y',
                 strtotime(trim($lm->docdate))
             );
             $status = $lm->status_desc ?? $lm->status;
@@ -7995,7 +8070,7 @@ class PostSales extends BaseController
             $row[] = $lm->nmkotadeliv;
             $row[] = $lm->currcode;
             // $row[] = date(
-            //     'd/m/Y',
+            //     'd-m-Y',
             //     strtotime(trim($lm->senddate))
             // );
             $docdate  = trim($lm->docdate);
@@ -8006,7 +8081,7 @@ class PostSales extends BaseController
                 $date = new \DateTime(trim($lm->docdate));
                 $date->modify("+{$jthtempo} days");
 
-                $jatuhTempo = $date->format('d/m/Y');
+                $jatuhTempo = $date->format('d-m-Y');
 
             } else {
                 $jatuhTempo = '';
@@ -10942,7 +11017,7 @@ class PostSales extends BaseController
 
             $row[] = $dropdownMenu;
             $row[] = $lm->docno;
-            $row[] = $lm->docdate;
+            $row[] = !empty($lm->docdate) ? date('d-m-Y', strtotime($lm->docdate)) : '';
             $row[] = '<span style="font-weight:bold" >' . $lm->rolejob . '</span>';
             $row[] = $lm->nmcust;
             $row[] = $lm->po;

@@ -30,7 +30,7 @@ function getMode() {
             type:       'LPB',
             previewUrl: HOST_URL + 'report/trans/previewLaporanLPB',
             bodyId:     'tblPreviewLPBBody',
-            colspan:    35        // ✅ 35 kolom — sama dengan $headers / $rowData di downloadLaporanLPB
+            colspan:    37        // No + 36 data (LPB -> PO -> PP -> jurnal hutang)
         };
     }
     if (jenis === 'void_po') {
@@ -72,7 +72,7 @@ function getMode() {
             type:       'SO',
             previewUrl: HOST_URL + 'report/trans/previewLaporanSalesOrder',
             bodyId:     'tblPreviewSOBody',
-            colspan:    22   // No + 21 data
+            colspan:    23   // No + 22 data (balance order)
         };
     }
 
@@ -82,7 +82,7 @@ function getMode() {
             type:       'PJ',
             previewUrl: HOST_URL + 'report/trans/previewLaporanPenjualan',
             bodyId:     'tblPreviewPJBody',
-            colspan:    42   // No + 41 data
+            colspan:    48   // No + 47 data (SO -> DO -> Penjualan -> Penerimaan KB)
         };
     }
 
@@ -153,7 +153,7 @@ function getMode() {
             type:       'UH',
             previewUrl: HOST_URL + 'report/trans/previewLaporanUmurHutang',
             bodyId:     'tblPreviewUHBody',
-            colspan:    28        // ✅ No + 27 data
+            colspan:    28        // ✅ No + 27 data (detail LPB + status + aging + progress)
         };
     }
     if (jenis === 'umurpiutang') {
@@ -161,7 +161,26 @@ function getMode() {
             type:       'UP',
             previewUrl: HOST_URL + 'report/trans/previewLaporanUmurPiutang',
             bodyId:     'tblPreviewUPBody',
-            colspan:    24
+            colspan:    25        // No + 24 data (aging piutang per invoice)
+        };
+    }
+    if (jenis === 'umurpiutangglobal') {
+        return {
+            type:       'UPG',
+            previewUrl: HOST_URL + 'report/trans/previewLaporanUmurPiutangGlobal',
+            bodyId:     'tblPreviewUPGBody',
+            colspan:    16        // No + 15 data (aging global per customer, IDR)
+        };
+    }
+
+    if (jenis === 'historynotapiutang' || jenis === 'historynotahutang') {
+        return {
+            type:       'HN',
+            previewUrl: HOST_URL + 'report/trans/' + (jenis === 'historynotapiutang'
+                            ? 'previewLaporanHistoryNotaPiutang'
+                            : 'previewLaporanHistoryNotaHutang'),
+            bodyId:     'tblPreviewHNBody',
+            colspan:    20        // No + 19 data (nota + riwayat pelunasan)
         };
     }
 
@@ -178,7 +197,39 @@ function getMode() {
             type: 'PSP',
             previewUrl: HOST_URL + 'report/trans/previewLaporanPosisiPiutang',
             bodyId: 'tblPreviewPSPBody',
-            colspan: 9
+            colspan: 10
+        };
+    }
+    if (jenis === 'bukuhutang') {
+        return {
+            type: 'BH',
+            previewUrl: HOST_URL + 'report/trans/previewLaporanBukuHutang',
+            bodyId: 'tblPreviewBHBody',
+            colspan: 17       // No + 16 data (saldo awal + mutasi + saldo berjalan)
+        };
+    }
+    if (jenis === 'bukupiutang') {
+        return {
+            type: 'BP',
+            previewUrl: HOST_URL + 'report/trans/previewLaporanBukuPiutang',
+            bodyId: 'tblPreviewBPBody',
+            colspan: 17       // No + 16 data (saldo awal + mutasi + saldo berjalan)
+        };
+    }
+    if (jenis === 'proyeksihutang') {
+        return {
+            type: 'PRJ',
+            previewUrl: HOST_URL + 'report/trans/previewLaporanProyeksiHutang',
+            bodyId: 'tblPreviewPRJBody',
+            colspan: 15       // No + 14 data (proyeksi bayar per periode)
+        };
+    }
+    if (jenis === 'proyeksipiutang') {
+        return {
+            type: 'ARP',
+            previewUrl: HOST_URL + 'report/trans/previewLaporanProyeksiPiutang',
+            bodyId: 'tblPreviewPRJBody',
+            colspan: 15       // No + 14 data (proyeksi terima per periode)
         };
     }
     /* ====== LAPORAN WO ====== */
@@ -198,6 +249,36 @@ function getMode() {
             previewUrl: HOST_URL + 'report/trans/previewLaporanBukuBesarDetail',
             bodyId:     'tblPreviewBBBody',
             colspan:    9
+        };
+    }
+
+    /* ====== KAS & BANK DETAIL ====== */
+    if (jenis === 'kasbankdetail') {
+        return {
+            type:       'KB',
+            previewUrl: HOST_URL + 'report/trans/previewLaporanKasBankDetail',
+            bodyId:     'tblPreviewKBBody',
+            colspan:    13       // No + 12 data (saldo awal + mutasi + saldo berjalan)
+        };
+    }
+
+    /* ====== NERACA SALDO - LEVEL ====== */
+    if (jenis === 'neracasaldo') {
+        return {
+            type:       'NS',
+            previewUrl: HOST_URL + 'report/trans/previewLaporanNeracaSaldo',
+            bodyId:     'tblPreviewNSBody',
+            colspan:    11       // No + 10 data (saldo awal + mutasi + saldo akhir D/K)
+        };
+    }
+
+    /* ====== JURNAL TRANSAKSI ====== */
+    if (jenis === 'jurnaltransaksi') {
+        return {
+            type:       'JT',
+            previewUrl: HOST_URL + 'report/trans/previewLaporanJurnalTransaksi',
+            bodyId:     'tblPreviewJTBody',
+            colspan:    16       // No + 15 data (jurnal + baris COA + cek balance)
         };
     }
 
@@ -244,11 +325,12 @@ function tarikData(page) {
     var filterKhusus = (mode.type === 'PP') ? idbarang
                     : (mode.type === 'SO' || mode.type === 'PJ') ? kdcust
                     : (mode.type === 'MB' || mode.type === 'AM' || mode.type === 'KS' || mode.type === 'PB') ? idbarang
-                    : (mode.type === 'MC' || mode.type === 'UP' || mode.type === 'PSP') ? kdcust
+                    : (mode.type === 'MC' || mode.type === 'UP' || mode.type === 'PSP' || mode.type === 'BP' || mode.type === 'ARP' || mode.type === 'UPG') ? kdcust
+                    : (mode.type === 'HN') ? (kdcust || kdsupp)
                     : (mode.type === 'MS' || mode.type === 'PH' || mode.type === 'UH' || mode.type === 'PSH') ? kdsupp
                     : kdsupp;
 
-    var modeBolehKosong = (mode.type === 'MB' || mode.type === 'MS' || mode.type === 'MC');
+    var modeBolehKosong = (mode.type === 'MB' || mode.type === 'MS' || mode.type === 'MC' || mode.type === 'UH' || mode.type === 'UP' || mode.type === 'UPG' || mode.type === 'HN');
 
 // validasi khusus LR: tanggal wajib
     if (mode.type === 'LR' && !tgl) {
@@ -280,7 +362,14 @@ function tarikData(page) {
             idbarang:     idbarang,
             kdsupplier:   kdsupp,
             kdprk:     $('#lapKdprk').val(),
+            jenisKasBank: $('#lapJenisKasBank').val() || '',
             interval:  $('#lapInterval').val() || 30,
+            horizon:   $('#lapHorizon').val() || 30,
+            status_hutang: $('#lapStatusHutang').val() || 'OUTSTANDING',
+            status_nota:  $('#lapStatusNota').val() || 'SEMUA',
+            statusJurnal:  $('#lapStatusJurnal').val() || 'POSTED',
+            journalType:   $('#lapJournalType').val() || '',
+            levelNeraca:   $('#lapLevelNeraca').val() || 5,
             cabang:       cabang,
             pemohon:      pemohon,
             kdcustomer:   kdcust,
@@ -300,6 +389,39 @@ function tarikData(page) {
 
             renderPreview(res.data, res.page, res.perpage, mode);
             renderPager(res.page, res.total_page);
+            if (mode.type === 'UH') {
+                renderRingkasanUH(res.ringkasan);
+            }
+            if (mode.type === 'UP') {
+                renderRingkasanUP(res.ringkasan);
+            }
+            if (mode.type === 'UPG') {
+                renderRingkasanUPG(res.ringkasan);
+            }
+            if (mode.type === 'HN') {
+                renderRingkasanHN(res.ringkasan);
+            }
+            if (mode.type === 'BH') {
+                renderRingkasanBH(res.ringkasan);
+            }
+            if (mode.type === 'BP') {
+                renderRingkasanBP(res.ringkasan);
+            }
+            if (mode.type === 'KB') {
+                renderRingkasanKB(res.ringkasan);
+            }
+            if (mode.type === 'NS') {
+                renderRingkasanNS(res.ringkasan);
+            }
+            if (mode.type === 'JT') {
+                renderRingkasanJT(res.ringkasan);
+            }
+            if (mode.type === 'PRJ') {
+                renderRingkasanPRJ(res.ringkasan, res.periode);
+            }
+            if (mode.type === 'ARP') {
+                renderRingkasanARP(res.ringkasan, res.periode);
+            }
             $('#previewInfo').text(
                 'Total ' + res.total.toLocaleString('id-ID') + ' baris — ' +
                 'halaman ' + res.page + ' dari ' + (res.total_page || 1)
@@ -333,48 +455,68 @@ function renderPreview(rows, page, perpage, mode) {
     }
 
     var startNo = ((page - 1) * perpage) + 1;
+    var kbNo    = startNo - 1;   // nomor baris mutasi kas/bank (baris saldo awal tanpa nomor)
     var html = '';
 
     rows.forEach(function (r, i) {
         
         if (mode.type === 'LPB') {
-        /* ---------- LPB: 35 kolom — 1:1 dengan $headers / $rowData ---------- */
+        /* ---------- PEMBELIAN / PENERIMAAN BARANG: 36 kolom ---------- */
+        var supplier = $.trim(r.kdsupplier || '');
+        var nmSupp   = $.trim(r.nmsupplier || '');
+
+        if (nmSupp !== '') {
+            supplier = supplier !== '' ? supplier + ' - ' + nmSupp : nmSupp;
+        }
+
+        var job  = $.trim(r.job || '');
+        var nmJob = $.trim(r.nmjob || '');
+        if (nmJob !== '') {
+            job = job !== '' ? job + ' - ' + nmJob : nmJob;
+        }
+
+        var badgeJurnal = (r.status_jurnal === 'POSTED')
+            ? '<span class="badge badge-success">POSTED</span>'
+            : '<span class="badge badge-secondary">BELUM TERJURNAL</span>';
+
         html += '<tr>' +
-            '<td>' + escapeHtml(r.docno) + '</td>' +
-            '<td>' + escapeHtml(r.docdate) + '</td>' +
-            '<td>' + escapeHtml(r.cabang) + '</td>' +
-            '<td>' + escapeHtml(r.kdsupplier) + '</td>' +
-            '<td>' + escapeHtml(r.nmsupplier) + '</td>' +
-            '<td>' + escapeHtml(r.alamatsupplier) + '</td>' +
-            '<td>' + escapeHtml(r.pemohon) + '</td>' +
+            '<td>' + (startNo + i) + '</td>' +
+            '<td>' + escapeHtml(r.docnolpb) + '</td>' +
+            '<td>' + escapeHtml(r.tgl_lpb) + '</td>' +
+            '<td>' + escapeHtml(r.jthtempo) + '</td>' +
             '<td>' + escapeHtml(r.docnopo) + '</td>' +
+            '<td>' + escapeHtml(r.tgl_po) + '</td>' +
             '<td>' + escapeHtml(r.docnopp) + '</td>' +
+            '<td>' + escapeHtml(r.tgl_pp) + '</td>' +
+            '<td>' + escapeHtml(supplier) + '</td>' +
+            '<td>' + escapeHtml(job) + '</td>' +
             '<td>' + escapeHtml(r.idbarang) + '</td>' +
             '<td>' + escapeHtml(r.nmbarang) + '</td>' +
             '<td>' + escapeHtml(r.unit) + '</td>' +
-            '<td class="text-right">' + fmtNum(r.qty) + '</td>' +
-            '<td class="text-right">' + fmtNum(r.qtybonus) + '</td>' +
-            '<td class="text-right">' + fmtNum(r.qtypo) + '</td>' +
-            '<td class="text-right">' + fmtNum(r.qtylpb) + '</td>' +
-            '<td class="text-right">' + fmtNum(r.qtyvoid) + '</td>' +
+            '<td class="text-right">' + fmtNum(r.qty_lpb) + '</td>' +
+            '<td class="text-right">' + ((r.qty_po === null || r.qty_po === undefined) ? '-' : fmtNum(r.qty_po)) + '</td>' +
+            '<td class="text-right">' + ((r.qty_pp === null || r.qty_pp === undefined) ? '-' : fmtNum(r.qty_pp)) + '</td>' +
+            '<td class="text-right">' + fmtNum(r.qty_diterima) + '</td>' +
+            '<td class="text-right' + (Number(r.sisa_po) > 0 ? ' text-danger' : '') + '">' + ((r.sisa_po === null || r.sisa_po === undefined) ? '-' : fmtNum(r.sisa_po)) + '</td>' +
             '<td class="text-right">' + fmtNum(r.harga) + '</td>' +
-            '<td class="text-right">' + fmtNum(r.multidisc) + '</td>' +
-            '<td class="text-right">' + fmtNum(r.totaldiscount) + '</td>' +
-            '<td class="text-right">' + fmtNum(r.nilai) + '</td>' +
-            '<td class="text-right">' + fmtNum(r.nilaipajak) + '</td>' +
-            '<td class="text-right">' + fmtNum(r.nilaikonversi) + '</td>' +
+            '<td>' + escapeHtml(r.currcode) + '</td>' +
             '<td class="text-right">' + fmtNum(r.kurs) + '</td>' +
-            '<td>' + escapeHtml(r.currcode_po) + '</td>' +
-            '<td>' + escapeHtml(r.descriptionpo) + '</td>' +
-            '<td>' + escapeHtml(r.descriptionpp) + '</td>' +
-            '<td>' + escapeHtml(r.capexno) + '</td>' +
-            '<td>' + escapeHtml(r.batch) + '</td>' +
-            '<td>' + escapeHtml(r.etd) + '</td>' +
-            '<td>' + escapeHtml(r.etdnotes) + '</td>' +
-            '<td>' + escapeHtml(r.category) + '</td>' +
+            '<td class="text-right">' + fmtNum(r.nilai_valas) + '</td>' +
+            '<td class="text-right">' + fmtNum(r.nilai_idr) + '</td>' +
             '<td>' + escapeHtml(r.nofaktur) + '</td>' +
             '<td>' + escapeHtml(r.nosj) + '</td>' +
-            '<td>' + escapeHtml(r.keterangan_lpb) + '</td>' +
+            '<td>' + escapeHtml(r.capexno) + '</td>' +
+            '<td>' + escapeHtml(r.ket_pp) + '</td>' +
+            '<td>' + escapeHtml(r.ket_ppdtl) + '</td>' +
+            '<td>' + escapeHtml(r.ket_po) + '</td>' +
+            '<td>' + escapeHtml(r.ket_podtl) + '</td>' +
+            '<td>' + escapeHtml(r.ket_lpb) + '</td>' +
+            '<td>' + escapeHtml(r.ket_lpbdtl) + '</td>' +
+            '<td>' + escapeHtml(r.idcoa_hutang) + '</td>' +
+            '<td>' + escapeHtml(r.nmcoa_hutang) + '</td>' +
+            '<td>' + escapeHtml(r.tgl_jurnal) + '</td>' +
+            '<td class="text-right">' + fmtNum(r.nilai_hutang) + '</td>' +
+            '<td class="text-center">' + badgeJurnal + '</td>' +
         '</tr>';
     } else if (mode.type === 'VPO') {
             /* ---------- VOID PO: 19 kolom ---------- */
@@ -484,37 +626,53 @@ function renderPreview(rows, page, perpage, mode) {
                 '<td><span class="badge badge-' + badge + '">' + escapeHtml(st) + '</span></td>' +
             '</tr>';
         } else if (mode.type === 'SO') {
-            /* ---------- SALES ORDER: 22 kolom ---------- */
+            /* ---------- BALANCE ORDER: 23 kolom ---------- */
+            var custDest = $.trim(r.nmcustomer || '');
+            var destName = $.trim(r.customerdestination || '');
+
+            if (destName !== '' && destName.toUpperCase() !== custDest.toUpperCase()) {
+                custDest += (custDest !== '' ? ' / ' : '') + destName;
+            }
+
             html += '<tr>' +
                 '<td>' + (startNo + i) + '</td>' +
                 '<td>' + escapeHtml(r.docno) + '</td>' +
                 '<td>' + escapeHtml(r.docdate) + '</td>' +
-                '<td>' + escapeHtml(r.kdcustomer) + '</td>' +
-                '<td>' + escapeHtml(r.nmcustomer) + '</td>' +
-                '<td>' + escapeHtml(r.alamatcustomer) + '</td>' +
-                '<td>' + escapeHtml(r.desa) + '</td>' +
-                '<td>' + escapeHtml(r.kecamatan) + '</td>' +
-                '<td>' + escapeHtml(r.nmkota) + '</td>' +
-                '<td>' + escapeHtml(r.kdsalesman) + '</td>' +
-                '<td>' + escapeHtml(r.nmsalesman) + '</td>' +
+                '<td>' + escapeHtml(custDest) + '</td>' +
+                '<td>' + escapeHtml(r.trader) + '</td>' +
+                '<td>' + escapeHtml(r.enduser) + '</td>' +
+                '<td>' + escapeHtml(r.pocust) + '</td>' +
+                '<td>' + escapeHtml(r.ordernumber) + '</td>' +
                 '<td>' + escapeHtml(r.idbarang) + '</td>' +
                 '<td>' + escapeHtml(r.nmbarang) + '</td>' +
-                '<td class="text-right">' + fmtNum(r.qty) + '</td>' +
+                '<td>' + escapeHtml(r.grade) + '</td>' +
+                '<td>' + escapeHtml(r.sizes) + '</td>' +
+                '<td class="text-right">' + fmtNum(r.cutlhmm) + '</td>' +
                 '<td>' + escapeHtml(r.unit) + '</td>' +
+                '<td class="text-right">' + fmtNum(r.qty_so) + '</td>' +
+                '<td class="text-right">' + fmtNum(r.qty_do) + '</td>' +
+                '<td class="text-right">' + fmtNum(r.qty_pjo) + '</td>' +
+                '<td class="text-right">' + fmtNum(r.qty_realisasi) + '</td>' +
+                '<td class="text-right' + (Number(r.balance) < 0 ? ' text-danger' : '') + '">' + fmtNum(r.balance) + '</td>' +
                 '<td class="text-right">' + fmtNum(r.harga) + '</td>' +
-                '<td class="text-right">' + fmtNum(r.nilaibruto) + '</td>' +
-                '<td class="text-right">' + fmtNum(r.nilaidisc) + '</td>' +
-                '<td class="text-right">' + fmtNum(r.nilaipajak) + '</td>' +
                 '<td class="text-right">' + fmtNum(r.nilai) + '</td>' +
                 '<td>' + escapeHtml(r.job) + '</td>' +
                 '<td>' + escapeHtml(r.namajob) + '</td>' +
             '</tr>';
         } else if (mode.type === 'PJ') {
-            /* ---------- PENJUALAN: 42 kolom ---------- */
+            /* ---------- PENJUALAN: 48 kolom (SO -> DO -> Penjualan -> Penerimaan KB) ---------- */
             html += '<tr>' +
                 '<td>' + (startNo + i) + '</td>' +
                 '<td>' + escapeHtml(r.docno) + '</td>' +
                 '<td>' + escapeHtml(r.docdate) + '</td>' +
+                '<td>' + escapeHtml(r.docnoso) + '</td>' +
+                '<td>' + escapeHtml(r.docdate_so) + '</td>' +
+                '<td>' + escapeHtml(r.docnodo) + '</td>' +
+                '<td>' + escapeHtml(r.docdate_do) + '</td>' +
+                '<td>' + escapeHtml(r.docno_penerimaan) + '</td>' +
+                '<td>' + escapeHtml(r.tgl_penerimaan) + '</td>' +
+                '<td class="text-right">' + fmtNum(r.nilai_penerimaan) + '</td>' +
+                '<td>' + escapeHtml(r.status) + '</td>' +
                 '<td>' + escapeHtml(r.tgljt) + '</td>' +
                 '<td>' + escapeHtml(r.currcode) + '</td>' +
                 '<td class="text-right">' + fmtNum(r.kurs) + '</td>' +
@@ -527,22 +685,20 @@ function renderPreview(rows, page, perpage, mode) {
                 '<td>' + escapeHtml(r.idbarang) + '</td>' +
                 '<td>' + escapeHtml(r.nmbarang) + '</td>' +
                 '<td class="text-right">' + fmtNum(r.qty) + '</td>' +
-                '<td class="text-right">' + fmtNum(r.qtybonus) + '</td>' +
-                '<td class="text-right">' + fmtNum(r.nilaibonus) + '</td>' +
-                '<td class="text-right">' + fmtNum(r.nilaibruto) + '</td>' +
+                '<td>' + escapeHtml(r.unit) + '</td>' +
+                '<td class="text-right">' + fmtNum(r.harga) + '</td>' +
                 '<td class="text-right">' + fmtNum(r.nilaidisc) + '</td>' +
+                '<td class="text-right">' + fmtNum(r.nilaibruto) + '</td>' +
                 '<td class="text-right">' + fmtNum(r.nilaipajak) + '</td>' +
+                '<td class="text-right">' + fmtNum(r.nilai) + '</td>' +
                 '<td>' + escapeHtml(r.job) + '</td>' +
                 '<td>' + escapeHtml(r.namajob) + '</td>' +
-                '<td>' + escapeHtml(r.unit) + '</td>' +
                 '<td>' + escapeHtml(r.npwp) + '</td>' +
                 '<td>' + escapeHtml(r.market) + '</td>' +
-                '<td>' + escapeHtml(r.jenismarket) + '</td>' +
                 '<td>' + escapeHtml(r.region) + '</td>' +
                 '<td>' + escapeHtml(r.idgudang) + '</td>' +
                 '<td>' + escapeHtml(r.nmgudang) + '</td>' +
                 '<td>' + escapeHtml(r.idspec) + '</td>' +
-                '<td>' + escapeHtml(r.expdate) + '</td>' +
                 '<td>' + escapeHtml(r.keteranganbarang) + '</td>' +
                 '<td>' + escapeHtml(r.specbarang) + '</td>' +
                 '<td>' + escapeHtml(r.idprincipal) + '</td>' +
@@ -742,38 +898,75 @@ function renderPreview(rows, page, perpage, mode) {
                 '<td>' + escapeHtml(r.senddate) + '</td>' +
             '</tr>';
         } else if (mode.type === 'UH') {
-            html += '<tr>' +
+            /* ---------- UMUR HUTANG: detail LPB + status + bucket aging ---------- */
+            var umur = parseInt(r.umur, 10);
+            if (isNaN(umur)) umur = 0;
+
+            var sisa = parseFloat(r.sisa);
+            if (isNaN(sisa)) sisa = 0;
+
+            var pct = parseFloat(r.progress);
+            if (isNaN(pct) || pct < 0) pct = 0;
+            if (pct > 100) pct = 100;
+
+            var rowClass = 'uh-row-safe';
+            if (sisa <= 0.005)        rowClass = 'uh-row-lunas';
+            else if (umur > 0)        rowClass = 'uh-row-overdue';
+            else if (umur >= -7)      rowClass = 'uh-row-soon';
+
+            var badgeBayar = 'uh-badge uh-badge-warning';
+            if (r.status_bayar === 'LUNAS')          badgeBayar = 'uh-badge uh-badge-success';
+            else if (r.status_bayar === 'SEBAGIAN')  badgeBayar = 'uh-badge uh-badge-info';
+
+            var badgeJt = 'uh-badge uh-badge-secondary';
+            if (sisa <= 0.005)          badgeJt = 'uh-badge uh-badge-success';
+            else if (umur > 0)          badgeJt = 'uh-badge uh-badge-danger';
+            else if (umur >= -7)        badgeJt = 'uh-badge uh-badge-warning';
+
+            var barClass = 'uh-progress-bar';
+            if (sisa <= 0.005)      barClass = 'uh-progress-bar uh-progress-green';
+            else if (umur > 0)      barClass = 'uh-progress-bar uh-progress-red';
+
+            var tglBayar = uhDate(r.tgl_bayar);
+
+            html += '<tr class="' + rowClass + '">' +
                 '<td>' + (startNo + i) + '</td>' +
-                '<td>' + escapeHtml(r.docno) + '</td>' +
+                '<td>' + escapeHtml(r.nobukti) + '</td>' +
+                '<td>' + escapeHtml(uhDate(r.tgl_doc)) + '</td>' +
+                '<td>' + escapeHtml(r.nofaktur) + '</td>' +
                 '<td>' + escapeHtml(r.kdsupplier) + '</td>' +
                 '<td>' + escapeHtml(r.nmsupplier) + '</td>' +
+                '<td class="uh-wrap">' + escapeHtml(r.alamatsupplier) + '</td>' +
                 '<td>' + escapeHtml(r.kdprk) + '</td>' +
                 '<td>' + escapeHtml(r.nmprk) + '</td>' +
-                '<td>' + escapeHtml(r.docdate) + '</td>' +
-                '<td class="text-right">' + fmtNum(r.jthtempo) + '</td>' +
-                '<td>' + escapeHtml(r.tgljt_supplier) + '</td>' +
-                '<td>' + escapeHtml(r.tgljt) + '</td>' +
-                '<td class="text-center">' + escapeHtml(r.status_tt) + '</td>' +
-                '<td>' + escapeHtml(r.no_tt) + '</td>' +
-                '<td>' + escapeHtml(r.tgl_tt) + '</td>' +
-                '<td class="text-center">' + escapeHtml(r.dk) + '</td>' +
-                '<td>' + escapeHtml(r.keterangan) + '</td>' +
                 '<td class="text-center">' + escapeHtml(r.currcode) + '</td>' +
                 '<td class="text-right">' + fmtNum(r.kurs) + '</td>' +
-                '<td class="text-right">' + fmtNum(r.nilai) + '</td>' +
-                '<td class="text-right">' + fmtNum(r.nilai_belum_jt) + '</td>' +
+                '<td class="text-right">' + fmtNum(r.nilai_hutang) + '</td>' +
+                '<td class="text-right">' + fmtNum(r.nilai_bayar) + '</td>' +
+                '<td class="text-right"><b>' + fmtNum(r.sisa) + '</b></td>' +
+                '<td>' + uhProgressHtml(pct, barClass) + '</td>' +
+                '<td>' + escapeHtml(uhDate(r.tgl_jt_supplier)) + '</td>' +
+                '<td>' + escapeHtml(uhDate(r.tgl_jt)) + '</td>' +
+                '<td class="text-center"><span class="' + badgeBayar + '">' +
+                    escapeHtml(r.status_bayar) + '</span></td>' +
+                '<td class="text-center"><span class="' + badgeJt + '">' +
+                    escapeHtml(r.status_jt) + '</span></td>' +
+                '<td class="text-right">' + umur + '</td>' +
+                '<td class="text-right">' + fmtNum(r.belum_jt) + '</td>' +
                 '<td class="text-right">' + fmtNum(r.nilai_jt_1) + '</td>' +
                 '<td class="text-right">' + fmtNum(r.nilai_jt_2) + '</td>' +
                 '<td class="text-right">' + fmtNum(r.nilai_jt_3) + '</td>' +
                 '<td class="text-right">' + fmtNum(r.nilai_jt_4) + '</td>' +
-                '<td class="text-right">' + fmtNum(r.umur) + '</td>' +
-                '<td>' + escapeHtml(r.kodejob) + '</td>' +
-                '<td>' + escapeHtml(r.namajob) + '</td>' +
-                '<td>' + escapeHtml(r.alamatsupplier) + '</td>' +
-                '<td>' + escapeHtml(r.kotasupplier) + '</td>' +
+                '<td>' + escapeHtml(r.no_bukti) + '</td>' +
+                '<td>' + escapeHtml(tglBayar) + '</td>' +
+                '<td class="uh-wrap">' + escapeHtml(r.keterangan) + '</td>' +
                 '</tr>';
         } else if (mode.type === 'UP') {
-            html += '<tr>' +
+            var umurUP = parseInt(r.umur, 10);
+            if (isNaN(umurUP)) umurUP = 0;
+            var rowClsUP = (umurUP > 0) ? 'up-row-late' : '';
+
+            html += '<tr' + (rowClsUP ? ' class="' + rowClsUP + '"' : '') + '>' +
                 '<td>' + (startNo + i) + '</td>' +
                 '<td>' + escapeHtml(r.docno) + '</td>' +
                 '<td>' + escapeHtml(r.kdcustomer) + '</td>' +
@@ -800,6 +993,63 @@ function renderPreview(rows, page, perpage, mode) {
                 '<td>' + escapeHtml(r.kdsalesman) + '</td>' +
                 '<td>' + escapeHtml(r.nmsalesman) + '</td>' +
             '</tr>';
+        } else if (mode.type === 'HN') {
+            /* ---------- HISTORY NOTA (AR/AP): nota + riwayat pelunasan ---------- */
+            var stHN = (r.status_nota || '').toUpperCase();
+            var rowClsHN = '';
+            if (stHN === 'LUNAS') rowClsHN = 'hn-row-lunas';
+            else if (stHN === 'BELUM') rowClsHN = 'hn-row-belum';
+
+            var badgeHN = 'uh-badge uh-badge-secondary';
+            if (stHN === 'LUNAS')         badgeHN = 'uh-badge uh-badge-success';
+            else if (stHN === 'SEBAGIAN') badgeHN = 'uh-badge uh-badge-info';
+            else if (stHN === 'BELUM')    badgeHN = 'uh-badge uh-badge-danger';
+
+            html += '<tr' + (rowClsHN ? ' class="' + rowClsHN + '"' : '') + '>' +
+                '<td>' + (startNo + i) + '</td>' +
+                '<td>' + escapeHtml(r.nobukti) + '</td>' +
+                '<td>' + escapeHtml(uhDate(r.tgl_nota)) + '</td>' +
+                '<td>' + escapeHtml(r.nofaktur) + '</td>' +
+                '<td>' + escapeHtml(r.kdparty) + '</td>' +
+                '<td>' + escapeHtml(r.nmparty) + '</td>' +
+                '<td>' + escapeHtml(r.kdprk) + '</td>' +
+                '<td>' + escapeHtml(r.nmprk) + '</td>' +
+                '<td class="text-center">' + escapeHtml(r.currcode) + '</td>' +
+                '<td class="text-right">' + fmtNum(r.kurs) + '</td>' +
+                '<td class="text-right">' + fmtNum(r.nilai_nota) + '</td>' +
+                '<td class="text-right">' + fmtNum(r.nilai_bayar) + '</td>' +
+                '<td class="text-right"><b>' + fmtNum(r.sisa) + '</b></td>' +
+                '<td>' + escapeHtml(uhDate(r.tgl_jt)) + '</td>' +
+                '<td class="text-right">' + escapeHtml(r.umur) + '</td>' +
+                '<td class="text-center"><span class="' + badgeHN + '">' + escapeHtml(r.status_nota) + '</span></td>' +
+                '<td>' + escapeHtml(uhDate(r.tgl_bayar)) + '</td>' +
+                '<td>' + escapeHtml(r.bukti_bayar) + '</td>' +
+                '<td>' + escapeHtml(r.cabang) + '</td>' +
+                '<td>' + escapeHtml(r.namajob) + '</td>' +
+            '</tr>';
+        } else if (mode.type === 'UPG') {
+            /* ---------- UMUR PIUTANG GLOBAL: per customer (IDR) ---------- */
+            var telatUPG = parseFloat(r.terlambat || 0);
+            var rowClsUPG = (telatUPG > 0) ? 'upg-row-late' : '';
+
+            html += '<tr' + (rowClsUPG ? ' class="' + rowClsUPG + '"' : '') + '>' +
+                '<td>' + (startNo + i) + '</td>' +
+                '<td>' + escapeHtml(r.kdcustomer) + '</td>' +
+                '<td>' + escapeHtml(r.nmcustomer) + '</td>' +
+                '<td>' + escapeHtml(r.alamatcustomer) + '</td>' +
+                '<td>' + escapeHtml(r.kotacustomer) + '</td>' +
+                '<td>' + escapeHtml(r.nmsalesman) + '</td>' +
+                '<td class="text-right">' + uhInt(r.jml_nota) + '</td>' +
+                '<td class="text-right">' + fmtNum(r.belum_jt) + '</td>' +
+                '<td class="text-right">' + fmtNum(r.jt_1) + '</td>' +
+                '<td class="text-right">' + fmtNum(r.jt_2) + '</td>' +
+                '<td class="text-right">' + fmtNum(r.jt_3) + '</td>' +
+                '<td class="text-right">' + fmtNum(r.jt_4) + '</td>' +
+                '<td class="text-right"><b>' + fmtNum(r.total_sisa) + '</b></td>' +
+                '<td class="text-right">' + fmtNum(r.terlambat) + '</td>' +
+                '<td class="text-right">' + escapeHtml(r.umur_maks) + '</td>' +
+                '<td class="text-right">' + fmtNum(r.pct_total) + '%</td>' +
+            '</tr>';
         } else if (mode.type === 'PSH') {
             html += '<tr>' +
                 '<td>' + (startNo + i) + '</td>' +
@@ -812,17 +1062,157 @@ function renderPreview(rows, page, perpage, mode) {
                 '<td class="text-right">' + fmtNum(r.kredit) + '</td>' +
                 '<td class="text-right">' + fmtNum(r.saldo_akhir) + '</td>' +
             '</tr>';
+        } else if (mode.type === 'PRJ') {
+            /* ---------- PROYEKSI HUTANG: jadwal bayar per periode ---------- */
+            var pke  = parseInt(r.periode_ke, 10);
+            if (isNaN(pke)) pke = 99;
+            var umur = parseInt(r.umur, 10);
+            if (isNaN(umur)) umur = 0;
+
+            var rowCls = '';
+            if (pke === 0)      rowCls = 'prj-row-late';
+            else if (pke === 1) rowCls = 'prj-row-soon';
+
+            var prioritas = (r.prioritas || '').toUpperCase();
+            var badgeCls = 'prj-badge prj-badge-rencana';
+            if (prioritas === 'KRITIS')      badgeCls = 'prj-badge prj-badge-kritis';
+            else if (prioritas === 'TINGGI') badgeCls = 'prj-badge prj-badge-tinggi';
+            else if (prioritas === 'SEGERA') badgeCls = 'prj-badge prj-badge-segera';
+
+            var rentang = '';
+            if (r.periode_mulai && r.periode_selesai) {
+                rentang = uhDate(r.periode_mulai) + ' s/d ' + uhDate(r.periode_selesai);
+            } else if (r.periode_selesai) {
+                rentang = 's/d ' + uhDate(r.periode_selesai);
+            }
+
+            html += '<tr' + (rowCls ? ' class="' + rowCls + '"' : '') + '>' +
+                '<td>' + (startNo + i) + '</td>' +
+                '<td>' + escapeHtml(r.kdsupplier) + '</td>' +
+                '<td>' + escapeHtml(r.nmsupplier) + '</td>' +
+                '<td>' + escapeHtml(r.nobukti) + '</td>' +
+                '<td>' + escapeHtml(r.nofaktur) + '</td>' +
+                '<td>' + escapeHtml(uhDate(r.tgl_doc)) + '</td>' +
+                '<td>' + escapeHtml(uhDate(r.tgl_jt)) + '</td>' +
+                '<td class="text-right">' + umur + '</td>' +
+                '<td class="text-right">' + fmtNum(r.nilai_hutang) + '</td>' +
+                '<td class="text-right">' + fmtNum(r.nilai_bayar) + '</td>' +
+                '<td class="text-right"><b>' + fmtNum(r.sisa) + '</b></td>' +
+                '<td class="text-right">' + fmtNum(r.sisa_idr) + '</td>' +
+                '<td title="' + escapeHtml(rentang) + '">' + escapeHtml(r.periode_label) +
+                    (rentang ? '<br><small class="text-muted">' + escapeHtml(rentang) + '</small>' : '') + '</td>' +
+                '<td class="text-center"><span class="' + badgeCls + '">' +
+                    escapeHtml(r.prioritas) + '</span></td>' +
+                '<td>' + escapeHtml(r.cabang) + '</td>' +
+                '</tr>';
+        } else if (mode.type === 'ARP') {
+            /* ---------- PROYEKSI PIUTANG: jadwal terima per periode ---------- */
+            var pkeA = parseInt(r.periode_ke, 10);
+            if (isNaN(pkeA)) pkeA = 99;
+            var umurA = parseInt(r.umur, 10);
+            if (isNaN(umurA)) umurA = 0;
+
+            var rowClsA = '';
+            if (pkeA === 0)      rowClsA = 'prj-row-late';
+            else if (pkeA === 1) rowClsA = 'prj-row-soon';
+
+            var priorA = (r.prioritas || '').toUpperCase();
+            var badgeA = 'prj-badge prj-badge-rencana';
+            if (priorA === 'KRITIS')      badgeA = 'prj-badge prj-badge-kritis';
+            else if (priorA === 'TINGGI') badgeA = 'prj-badge prj-badge-tinggi';
+            else if (priorA === 'SEGERA') badgeA = 'prj-badge prj-badge-segera';
+
+            var rentangA = '';
+            if (r.periode_mulai && r.periode_selesai) {
+                rentangA = uhDate(r.periode_mulai) + ' s/d ' + uhDate(r.periode_selesai);
+            } else if (r.periode_selesai) {
+                rentangA = 's/d ' + uhDate(r.periode_selesai);
+            }
+
+            html += '<tr' + (rowClsA ? ' class="' + rowClsA + '"' : '') + '>' +
+                '<td>' + (startNo + i) + '</td>' +
+                '<td>' + escapeHtml(r.kdcustomer) + '</td>' +
+                '<td>' + escapeHtml(r.nmcustomer) + '</td>' +
+                '<td>' + escapeHtml(r.nobukti) + '</td>' +
+                '<td>' + escapeHtml(r.nofaktur) + '</td>' +
+                '<td>' + escapeHtml(uhDate(r.tgl_doc)) + '</td>' +
+                '<td>' + escapeHtml(uhDate(r.tgl_jt)) + '</td>' +
+                '<td class="text-right">' + umurA + '</td>' +
+                '<td class="text-right">' + fmtNum(r.nilai_piutang) + '</td>' +
+                '<td class="text-right">' + fmtNum(r.nilai_bayar) + '</td>' +
+                '<td class="text-right"><b>' + fmtNum(r.sisa) + '</b></td>' +
+                '<td class="text-right">' + fmtNum(r.sisa_idr) + '</td>' +
+                '<td title="' + escapeHtml(rentangA) + '">' + escapeHtml(r.periode_label) +
+                    (rentangA ? '<br><small class="text-muted">' + escapeHtml(rentangA) + '</small>' : '') + '</td>' +
+                '<td class="text-center"><span class="' + badgeA + '">' +
+                    escapeHtml(r.prioritas) + '</span></td>' +
+                '<td>' + escapeHtml(r.cabang) + '</td>' +
+                '</tr>';
+        } else if (mode.type === 'BH') {
+            /* ---------- BUKU PEMBANTU HUTANG: saldo awal + mutasi + saldo ---------- */
+            var isAwal = (parseInt(r.is_awal, 10) === 0);
+            var rowCls = '';
+            if (isAwal) rowCls = 'bh-row-awal';
+            else if ((r.jenis || '').toUpperCase() === 'PELUNASAN') rowCls = 'bh-row-bayar';
+
+            html += '<tr' + (rowCls ? ' class="' + rowCls + '"' : '') + '>' +
+                '<td>' + (startNo + i) + '</td>' +
+                '<td>' + (isAwal ? '' : escapeHtml(uhDate(r.tgl))) + '</td>' +
+                '<td>' + escapeHtml(r.kdsupplier) + '</td>' +
+                '<td>' + escapeHtml(r.nmsupplier) + '</td>' +
+                '<td>' + escapeHtml(r.kdprk) + '</td>' +
+                '<td>' + escapeHtml(r.nmprk) + '</td>' +
+                '<td class="text-center">' + escapeHtml(r.jenis) + '</td>' +
+                '<td>' + escapeHtml(r.bukti) + '</td>' +
+                '<td>' + escapeHtml(r.nofaktur) + '</td>' +
+                '<td class="bh-wrap">' + escapeHtml(r.keterangan) + '</td>' +
+                '<td class="text-center">' + escapeHtml(r.currcode) + '</td>' +
+                '<td class="text-right">' + fmtNum(r.kurs) + '</td>' +
+                '<td>' + escapeHtml(uhDate(r.tgl_jt)) + '</td>' +
+                '<td class="text-right">' + fmtNum(r.debet) + '</td>' +
+                '<td class="text-right">' + fmtNum(r.kredit) + '</td>' +
+                '<td class="text-right"><b>' + fmtNum(r.saldo) + '</b></td>' +
+                '<td>' + escapeHtml(r.cabang) + '</td>' +
+                '</tr>';
+        } else if (mode.type === 'BP') {
+            /* ---------- BUKU PEMBANTU PIUTANG: saldo awal + mutasi + saldo ---------- */
+            var isAwalBP = (parseInt(r.is_awal, 10) === 0);
+            var rowClsBP = '';
+            if (isAwalBP) rowClsBP = 'bp-row-awal';
+            else if ((r.jenis || '').toUpperCase() === 'PENERIMAAN') rowClsBP = 'bp-row-bayar';
+
+            html += '<tr' + (rowClsBP ? ' class="' + rowClsBP + '"' : '') + '>' +
+                '<td>' + (startNo + i) + '</td>' +
+                '<td>' + (isAwalBP ? '' : escapeHtml(uhDate(r.tgl))) + '</td>' +
+                '<td>' + escapeHtml(r.kdcustomer) + '</td>' +
+                '<td>' + escapeHtml(r.nmcustomer) + '</td>' +
+                '<td>' + escapeHtml(r.kdprk) + '</td>' +
+                '<td>' + escapeHtml(r.nmprk) + '</td>' +
+                '<td class="text-center">' + escapeHtml(r.jenis) + '</td>' +
+                '<td>' + escapeHtml(r.bukti) + '</td>' +
+                '<td>' + escapeHtml(r.nofaktur) + '</td>' +
+                '<td class="bp-wrap">' + escapeHtml(r.keterangan) + '</td>' +
+                '<td class="text-center">' + escapeHtml(r.currcode) + '</td>' +
+                '<td class="text-right">' + fmtNum(r.kurs) + '</td>' +
+                '<td>' + escapeHtml(uhDate(r.tgl_jt)) + '</td>' +
+                '<td class="text-right">' + fmtNum(r.debet) + '</td>' +
+                '<td class="text-right">' + fmtNum(r.kredit) + '</td>' +
+                '<td class="text-right"><b>' + fmtNum(r.saldo) + '</b></td>' +
+                '<td>' + escapeHtml(r.cabang) + '</td>' +
+                '</tr>';
         } else if (mode.type === 'PSP') {
+            /* ---------- POSISI PIUTANG (AR): 10 kolom ---------- */
             html += '<tr>' +
                 '<td>' + (startNo + i) + '</td>' +
                 '<td>' + escapeHtml(r.kdprk) + '</td>' +
                 '<td>' + escapeHtml(r.nmprk) + '</td>' +
+                '<td>' + escapeHtml(r.currcode) + '</td>' +
                 '<td>' + escapeHtml(r.kdcustomer) + '</td>' +
                 '<td>' + escapeHtml(r.nmcustomer) + '</td>' +
                 '<td class="text-right">' + fmtNum(r.saldo_awal) + '</td>' +
                 '<td class="text-right">' + fmtNum(r.debet) + '</td>' +
                 '<td class="text-right">' + fmtNum(r.kredit) + '</td>' +
-                '<td class="text-right">' + fmtNum(r.saldo_akhir) + '</td>' +
+                '<td class="text-right"><b>' + fmtNum(r.saldo_akhir) + '</b></td>' +
             '</tr>';
         }  else if (mode.type === 'WO') {
             /* ---------- LAPORAN WO: 16 kolom ---------- */
@@ -874,6 +1264,78 @@ function renderPreview(rows, page, perpage, mode) {
                 '<td class="text-right">' + fmtNum(r.debet) + '</td>' +
                 '<td class="text-right">' + fmtNum(r.kredit) + '</td>' +
                 '<td>' + escapeHtml(r.namajobchild) + '</td>' +
+                '</tr>';
+        } else if (mode.type === 'KB') {
+            /* ---------- KAS & BANK DETAIL: 13 kolom ---------- */
+            var isAwalKB = (parseInt(r.is_awal, 10) === 0);
+            var rowClsKB = '';
+            if (isAwalKB) rowClsKB = 'kb-row-awal';
+            else if (Number(r.debet || 0) > 0) rowClsKB = 'kb-row-masuk';
+
+            if (!isAwalKB) kbNo++;
+
+            html += '<tr' + (rowClsKB ? ' class="' + rowClsKB + '"' : '') + '>' +
+                '<td class="text-center">' + (isAwalKB ? '' : kbNo) + '</td>' +
+                '<td>' + escapeHtml(r.kdprk) + '</td>' +
+                '<td>' + escapeHtml(r.nmprk) + '</td>' +
+                '<td class="text-center">' + escapeHtml(r.currcode) + '</td>' +
+                '<td class="text-center">' + escapeHtml(uhDate(r.tgl)) + '</td>' +
+                '<td>' + escapeHtml(r.docno) + '</td>' +
+                '<td>' + escapeHtml(r.journal_type) + '</td>' +
+                '<td>' + escapeHtml(r.ref_docno) + '</td>' +
+                '<td class="kb-wrap">' + escapeHtml(r.keterangan) + '</td>' +
+                '<td class="text-right">' + fmtNum(r.debet) + '</td>' +
+                '<td class="text-right">' + fmtNum(r.kredit) + '</td>' +
+                '<td class="text-right"><b>' + fmtNum(r.saldo) + '</b></td>' +
+                '<td>' + escapeHtml(r.cabang) + '</td>' +
+                '</tr>';
+        } else if (mode.type === 'NS') {
+            /* ---------- NERACA SALDO - LEVEL: 11 kolom ---------- */
+            var lvlNS = parseInt(r.level, 10) || 0;
+            var rowClsNS = '';
+            if (lvlNS > 0 && lvlNS <= 2)            rowClsNS = 'ns-row-group';
+            else if (r.kelompok === 'LABA RUGI')    rowClsNS = 'ns-row-laba-rugi';
+
+            html += '<tr' + (rowClsNS ? ' class="' + rowClsNS + '"' : '') + '>' +
+                '<td>' + (startNo + i) + '</td>' +
+                '<td>' + escapeHtml(r.idcoa) + '</td>' +
+                '<td class="ns-wrap">' + escapeHtml(r.nmcoa) + '</td>' +
+                '<td class="text-center">' + lvlNS + '</td>' +
+                '<td>' + escapeHtml(r.kelompok) + '</td>' +
+                '<td class="text-right">' + fmtNum(r.saldo_awal_debet) + '</td>' +
+                '<td class="text-right">' + fmtNum(r.saldo_awal_kredit) + '</td>' +
+                '<td class="text-right">' + fmtNum(r.mutasi_debet) + '</td>' +
+                '<td class="text-right">' + fmtNum(r.mutasi_kredit) + '</td>' +
+                '<td class="text-right"><b>' + fmtNum(r.saldo_akhir_debet) + '</b></td>' +
+                '<td class="text-right"><b>' + fmtNum(r.saldo_akhir_kredit) + '</b></td>' +
+                '</tr>';
+        } else if (mode.type === 'JT') {
+            /* ---------- JURNAL TRANSAKSI: 16 kolom ---------- */
+            var statusJT = (r.status || '').toUpperCase();
+            var rowClsJT = '';
+            if (statusJT === 'CANCELLED')                       rowClsJT = 'jt-row-cancelled';
+            else if (r.cek_balance === 'TIDAK BALANCE')          rowClsJT = 'jt-row-unbalance';
+
+            var cekClsJT = (r.cek_balance === 'BALANCE') ? 'text-success' : 'text-danger';
+            var stsClsJT = (statusJT === 'POSTED') ? 'text-success' : 'text-danger';
+
+            html += '<tr' + (rowClsJT ? ' class="' + rowClsJT + '"' : '') + '>' +
+                '<td>' + (startNo + i) + '</td>' +
+                '<td class="text-center">' + escapeHtml(r.jurnal_id) + '</td>' +
+                '<td class="text-center">' + escapeHtml(uhDate(r.tgl)) + '</td>' +
+                '<td>' + escapeHtml(r.docno) + '</td>' +
+                '<td>' + escapeHtml(r.journal_type) + '</td>' +
+                '<td>' + escapeHtml(r.module) + '</td>' +
+                '<td>' + escapeHtml(r.ref_docno) + '</td>' +
+                '<td>' + escapeHtml(r.idcoa) + '</td>' +
+                '<td>' + escapeHtml(r.nmcoa) + '</td>' +
+                '<td class="jt-wrap">' + escapeHtml(r.keterangan) + '</td>' +
+                '<td class="text-right">' + fmtNum(r.debet) + '</td>' +
+                '<td class="text-right">' + fmtNum(r.kredit) + '</td>' +
+                '<td>' + escapeHtml(r.cabang) + '</td>' +
+                '<td class="text-center">' + escapeHtml(r.currcode) + '</td>' +
+                '<td class="' + stsClsJT + '"><b>' + escapeHtml(r.status) + '</b></td>' +
+                '<td class="' + cekClsJT + '"><b>' + escapeHtml(r.cek_balance) + '</b></td>' +
                 '</tr>';
         } else if (mode.type === 'LR') {
             /* ---------- LABA RUGI: 7 kolom ---------- */
@@ -989,6 +1451,296 @@ function fmtNum(v) {
 }
 
 /* =========================================================
+   UMUR HUTANG — PROGRESS BAR & KARTU RINGKASAN (REMINDER)
+   ========================================================= */
+function uhNum(v) {
+    var n = parseFloat(v);
+    if (isNaN(n)) n = 0;
+    return n.toLocaleString('id-ID', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+function uhInt(v) {
+    var n = parseInt(v, 10);
+    if (isNaN(n)) n = 0;
+    return n.toLocaleString('id-ID');
+}
+
+function uhDate(v) {
+    if (!v) return '';
+    var s = String(v).substring(0, 10);
+    var p = s.split('-');
+    if (p.length === 3) return p[2] + '-' + p[1] + '-' + p[0];
+    return s;
+}
+
+function uhProgressHtml(pct, barClass) {
+    var p = parseFloat(pct);
+    if (isNaN(p) || p < 0) p = 0;
+    if (p > 100) p = 100;
+    return '<div class="uh-progress" title="' + p.toFixed(2) + '%">' +
+               '<div class="' + barClass + '" style="width:' + p + '%"></div>' +
+           '</div>' +
+           '<small class="uh-progress-text">' + p.toFixed(2) + '%</small>';
+}
+
+function renderRingkasanPRJ(ring, periode) {
+    if (!ring) return;
+
+    $('#prjTotalSisa').text(uhNum(ring.total_sisa_idr));
+    $('#prjTotalSisaSub').text(
+        uhInt(ring.jml_buku) + ' buku · ' + uhInt(ring.jml_supplier) + ' supplier'
+    );
+
+    $('#prjTerlambat').text(uhNum(ring.total_terlambat));
+    $('#prjDalamHorizon').text(uhNum(ring.total_dalam_horizon));
+    $('#prjLuarHorizon').text(uhNum(ring.total_luar_horizon));
+
+    $('#prjDalamHorizonSub').text('jatuh tempo ≤ horizon');
+    $('#prjLuarHorizonSub').text('belum masuk rencana bayar');
+
+    /* pita periode */
+    var html = '';
+    if (periode && periode.length) {
+        $.each(periode, function (idx, p) {
+            var cls = 'prj-periode-item';
+            if (parseInt(p.periode_ke, 10) === 0) cls += ' late';
+            else if (parseInt(p.periode_ke, 10) === 1) cls += ' warn';
+            else if (String(p.periode_label).toUpperCase().indexOf('LUAR') !== -1) cls += ' over';
+
+            var rentang = '';
+            if (p.periode_mulai && p.periode_selesai) {
+                rentang = uhDate(p.periode_mulai) + ' s/d ' + uhDate(p.periode_selesai);
+            } else if (p.periode_selesai) {
+                rentang = 's/d ' + uhDate(p.periode_selesai);
+            }
+
+            html += '<div class="' + cls + '">' +
+                        '<span>' + escapeHtml(p.periode_label) + '</span>' +
+                        '<b>' + uhNum(p.sisa_idr) + '</b>' +
+                        '<small>' + uhInt(p.jml_buku) + ' buku' +
+                            (rentang ? ' · ' + escapeHtml(rentang) : '') + '</small>' +
+                    '</div>';
+        });
+    }
+    $('#prjPeriode').html(html);
+
+    $('#prjRingkasan').slideDown(150);
+}
+
+function renderRingkasanARP(ring, periode) {
+    if (!ring) return;
+
+    $('#prjTotalSisa').text(uhNum(ring.total_sisa_idr));
+    $('#prjTotalSisaSub').text(
+        uhInt(ring.jml_invoice) + ' invoice · ' + uhInt(ring.jml_customer) + ' customer'
+    );
+
+    $('#prjTerlambat').text(uhNum(ring.total_terlambat));
+    $('#prjDalamHorizon').text(uhNum(ring.total_dalam_horizon));
+    $('#prjLuarHorizon').text(uhNum(ring.total_luar_horizon));
+
+    $('#prjDalamHorizonSub').text('jatuh tempo ≤ horizon');
+    $('#prjLuarHorizonSub').text('belum masuk rencana terima');
+
+    /* pita periode */
+    var html = '';
+    if (periode && periode.length) {
+        $.each(periode, function (idx, p) {
+            var cls = 'prj-periode-item';
+            if (parseInt(p.periode_ke, 10) === 0) cls += ' late';
+            else if (parseInt(p.periode_ke, 10) === 1) cls += ' warn';
+            else if (String(p.periode_label).toUpperCase().indexOf('LUAR') !== -1) cls += ' over';
+
+            var rentang = '';
+            if (p.periode_mulai && p.periode_selesai) {
+                rentang = uhDate(p.periode_mulai) + ' s/d ' + uhDate(p.periode_selesai);
+            } else if (p.periode_selesai) {
+                rentang = 's/d ' + uhDate(p.periode_selesai);
+            }
+
+            html += '<div class="' + cls + '">' +
+                        '<span>' + escapeHtml(p.periode_label) + '</span>' +
+                        '<b>' + uhNum(p.sisa_idr) + '</b>' +
+                        '<small>' + uhInt(p.jml_buku) + ' invoice' +
+                            (rentang ? ' · ' + escapeHtml(rentang) : '') + '</small>' +
+                    '</div>';
+        });
+    }
+    $('#prjPeriode').html(html);
+
+    $('#prjRingkasan').slideDown(150);
+}
+
+
+function renderRingkasanHN(ring) {
+    if (!ring) return;
+
+    $('#hnTotalNilai').text(uhNum(ring.total_nilai));
+    $('#hnTotalBayar').text(uhNum(ring.total_bayar));
+    $('#hnTotalSisa').text(uhNum(ring.total_sisa));
+    $('#hnStatus').text(
+        'Lunas ' + uhInt(ring.jml_lunas) +
+        ' / Sebagian ' + uhInt(ring.jml_sebagian) +
+        ' / Belum ' + uhInt(ring.jml_belum)
+    );
+    $('#hnJml').text(uhInt(ring.jml_nota));
+
+    $('#hnRingkasan').slideDown(150);
+}
+
+
+function renderRingkasanBH(ring) {
+
+    if (!ring) return;
+
+    $('#bhSaldoAwal').text(uhNum(ring.total_saldo_awal));
+    $('#bhTotalDebet').text(uhNum(ring.total_debet));
+    $('#bhTotalKredit').text(uhNum(ring.total_kredit));
+    $('#bhSaldoAkhir').text(uhNum(ring.total_saldo_akhir));
+    $('#bhJml').text(uhInt(ring.jml_supplier) + ' / ' + uhInt(ring.jml_baris));
+
+    $('#bhRingkasan').slideDown(150);
+}
+
+function renderRingkasanBP(ring) {
+    if (!ring) return;
+
+    $('#bpSaldoAwal').text(uhNum(ring.total_saldo_awal));
+    $('#bpTotalDebet').text(uhNum(ring.total_debet));
+    $('#bpTotalKredit').text(uhNum(ring.total_kredit));
+    $('#bpSaldoAkhir').text(uhNum(ring.total_saldo_akhir));
+    $('#bpJml').text(uhInt(ring.jml_customer) + ' / ' + uhInt(ring.jml_baris));
+
+    $('#bpRingkasan').slideDown(150);
+}
+
+function renderRingkasanKB(ring) {
+    if (!ring) return;
+
+    $('#kbSaldoAwal').text(uhNum(ring.total_saldo_awal));
+    $('#kbTotalDebet').text(uhNum(ring.total_debet));
+    $('#kbTotalKredit').text(uhNum(ring.total_kredit));
+    $('#kbSaldoAkhir').text(uhNum(ring.total_saldo_akhir));
+    $('#kbJml').text(uhInt(ring.jml_akun) + ' / ' + uhInt(ring.jml_baris));
+
+    $('#kbRingkasan').slideDown(150);
+}
+
+function renderRingkasanJT(ring) {
+    if (!ring) return;
+
+    $('#jtTotalDebet').text(uhNum(ring.total_debet));
+    $('#jtTotalKredit').text(uhNum(ring.total_kredit));
+    $('#jtSelisih').text(uhNum(ring.selisih));
+    $('#jtJurnal').text(uhInt(ring.jml_jurnal));
+    $('#jtBaris').text(uhInt(ring.jml_baris));
+    $('#jtTidakBalance').text(uhInt(ring.jml_tidak_balance));
+
+    var balance = (typeof ring.jurnal_balance !== 'undefined')
+                ? !!ring.jurnal_balance
+                : ((Math.abs(parseFloat(ring.selisih) || 0) < 0.005)
+                    && (parseInt(ring.jml_tidak_balance, 10) || 0) === 0);
+    $('#jtStatus')
+        .text(balance ? 'BALANCE' : 'TIDAK BALANCE')
+        .removeClass('text-success text-danger')
+        .addClass(balance ? 'text-success' : 'text-danger');
+
+    $('#jtRingkasan').slideDown(150);
+}
+
+function renderRingkasanNS(ring) {
+    if (!ring) return;
+
+    $('#nsAwalDebet').text(uhNum(ring.total_saldo_awal_debet));
+    $('#nsAwalKredit').text(uhNum(ring.total_saldo_awal_kredit));
+    $('#nsMutasiDebet').text(uhNum(ring.total_mutasi_debet));
+    $('#nsMutasiKredit').text(uhNum(ring.total_mutasi_kredit));
+    $('#nsAkhirDebet').text(uhNum(ring.total_saldo_akhir_debet));
+    $('#nsAkhirKredit').text(uhNum(ring.total_saldo_akhir_kredit));
+    $('#nsSelisih').text(uhNum(ring.selisih_akhir));
+
+    var balance = (Math.abs(parseFloat(ring.selisih_akhir) || 0) < 0.005);
+    $('#nsStatus')
+        .text(balance ? 'BALANCE' : 'TIDAK BALANCE')
+        .removeClass('text-success text-danger')
+        .addClass(balance ? 'text-success' : 'text-danger');
+
+    $('#nsJml').text(
+        uhInt(ring.jml_akun) + ' akun · ' +
+        uhInt(ring.jml_belum_klasifikasi) + ' belum klasifikasi'
+    );
+
+    $('#nsRingkasan').slideDown(150);
+}
+
+function renderRingkasanUH(ring) {
+    if (!ring) return;
+
+    var pct = parseFloat(ring.progress);
+    if (isNaN(pct)) pct = 0;
+    if (pct > 100) pct = 100;
+    if (pct < 0) pct = 0;
+
+    var bukuOutstanding = parseInt(ring.jml_buku || 0, 10) - parseInt(ring.jml_lunas || 0, 10);
+    if (bukuOutstanding < 0) bukuOutstanding = 0;
+
+    $('#uhTotalHutang').text(uhNum(ring.total_hutang));
+    $('#uhTotalHutangSub').text(uhInt(ring.jml_buku) + ' buku · IDR ' + uhNum(ring.total_hutang_idr));
+
+    $('#uhTotalBayar').text(uhNum(ring.total_bayar));
+    $('#uhBarBayar').css('width', pct + '%');
+    $('#uhTotalBayarSub').text(pct.toFixed(2) + '% dari total hutang');
+
+    $('#uhTotalSisa').text(uhNum(ring.total_sisa_idr));
+    $('#uhTotalSisaSub').text('IDR · ' + uhInt(bukuOutstanding) + ' buku outstanding');
+
+    $('#uhTerlambat').text(uhNum(ring.total_terlambat));
+    $('#uhTerlambatSub').text(
+        uhInt(ring.jml_terlambat) + ' buku · maks ' + uhInt(ring.umur_maks) + ' hari'
+    );
+
+    $('#uhBucket0').text(uhNum(ring.total_belum_jt));
+    $('#uhBucket1').text(uhNum(ring.total_jt_1));
+    $('#uhBucket2').text(uhNum(ring.total_jt_2));
+    $('#uhBucket3').text(uhNum(ring.total_jt_3));
+    $('#uhBucket4').text(uhNum(ring.total_jt_4));
+
+    $('#uhRingkasan').slideDown(150);
+}
+
+function renderRingkasanUP(ring) {
+    if (!ring) return;
+
+    $('#upTotalSisa').text(uhNum(ring.total_sisa));
+    $('#upBelumJt').text(uhNum(ring.total_belum_jt));
+    $('#upJt1').text(uhNum(ring.total_jt_1));
+    $('#upJt2').text(uhNum(ring.total_jt_2));
+    $('#upJt3').text(uhNum(ring.total_jt_3));
+    $('#upJt4').text(uhNum(ring.total_jt_4));
+    $('#upJml').text(
+        uhInt(ring.jml_invoice) + ' / ' + uhInt(ring.jml_customer) + ' / ' + uhInt(ring.umur_maks)
+    );
+
+    $('#upRingkasan').slideDown(150);
+}
+
+function renderRingkasanUPG(ring) {
+    if (!ring) return;
+
+    $('#upgTotalSisa').text(uhNum(ring.total_sisa));
+    $('#upgBelumJt').text(uhNum(ring.total_belum_jt));
+    $('#upgJt1').text(uhNum(ring.total_jt_1));
+    $('#upgJt2').text(uhNum(ring.total_jt_2));
+    $('#upgJt3').text(uhNum(ring.total_jt_3));
+    $('#upgJt4').text(uhNum(ring.total_jt_4));
+    $('#upgTerlambat').text(uhNum(ring.total_terlambat));
+    $('#upgJml').text(uhInt(ring.jml_customer) + ' / ' + uhInt(ring.jml_nota));
+
+    $('#upgRingkasan').slideDown(150);
+}
+
+
+/* =========================================================
    SUBMIT EXCEL
    ========================================================= */
 function submitLaporan() {
@@ -1044,7 +1796,25 @@ function resetLaporanParam() {
     $('#lapIdlocation').val(null).trigger('change');
     $('#lapDocno').val('');
     $('#lapKdprk').val(null).trigger('change');
+    // Kembalikan rentang tanggal default (jika view menyediakan)
+    var defaultRange = $('#lapTglRange').data('default') || '';
+    if (defaultRange) $('#lapTglRange').val(defaultRange);
+    $('#lapJenisKasBank').val('');
     $('#lapInterval').val('30');
+    $('#lapStatusHutang').val('OUTSTANDING');
+    $('#lapStatusJurnal').val('POSTED');
+    $('#uhRingkasan').hide();
+    $('#upRingkasan').hide();
+    $('#upgRingkasan').hide();
+    $('#bhRingkasan').hide();
+    $('#bpRingkasan').hide();
+    $('#hnRingkasan').hide();
+    $('#kbRingkasan').hide();
+    $('#nsRingkasan').hide();
+    $('#jtRingkasan').hide();
+    $('#lapLevelNeraca').val('5');
+    $('#lapJournalType').val('');
+    $('#prjRingkasan').hide();
 
     // Reset state
     lapState = { page: 1, perpage: 25, totalPage: 0, total: 0, inited: false };
@@ -1135,7 +1905,7 @@ $(function () {
     /* =====================================================
     Select2 Supplier — untuk PO & VOID PO
     ===================================================== */
-    if ((isPO || isVPO || isLPB || jenis === 'mastersupplier' || jenis === 'poharian' || jenis === 'umurhutang' || jenis === 'posisihutang') && $('#lapKdsupplier').length) {
+    if ((isPO || isVPO || isLPB || jenis === 'mastersupplier' || jenis === 'poharian' || jenis === 'umurhutang' || jenis === 'posisihutang' || jenis === 'bukuhutang' || jenis === 'proyeksihutang' || jenis === 'historynotahutang') && $('#lapKdsupplier').length) {
         var defaultInitialSupplier = '';
         $('#lapKdsupplier').select2({
             dropdownParent: $(document.body),
@@ -1179,7 +1949,7 @@ $(function () {
     /* =====================================================
     Select2 Customer — untuk Sales Order
     ===================================================== */
-    if ((jenis === 'salesorder' || jenis === 'penjualan' || jenis === 'mastercustomer' || jenis === 'umurpiutang' || jenis === 'posisipiutang') && $('#lapKdcustomer').length) {
+    if ((jenis === 'salesorder' || jenis === 'penjualan' || jenis === 'mastercustomer' || jenis === 'umurpiutang' || jenis === 'umurpiutangglobal' || jenis === 'posisipiutang' || jenis === 'bukupiutang' || jenis === 'proyeksipiutang' || jenis === 'historynotapiutang') && $('#lapKdcustomer').length) {
         var defaultInitialCustomer = '';
         $('#lapKdcustomer').select2({
             dropdownParent: $(document.body),
@@ -1221,7 +1991,7 @@ $(function () {
     /* =====================================================
     Select2 COA — untuk Umur Hutang & Umur Piutang
     ===================================================== */
-    if ((jenis === 'umurhutang' || jenis === 'umurpiutang' || jenis === 'posisihutang' || jenis === 'posisipiutang' || jenis === 'bukubesar') && $('#lapKdprk').length) {
+    if ((jenis === 'umurhutang' || jenis === 'umurpiutang' || jenis === 'umurpiutangglobal' || jenis === 'posisihutang' || jenis === 'posisipiutang' || jenis === 'bukubesar' || jenis === 'kasbankdetail' || jenis === 'jurnaltransaksi' || jenis === 'bukuhutang' || jenis === 'bukupiutang' || jenis === 'proyeksihutang' || jenis === 'proyeksipiutang' || jenis === 'historynotapiutang' || jenis === 'historynotahutang') && $('#lapKdprk').length) {
         var defaultInitialCOA = '';
         $('#lapKdprk').select2({
             dropdownParent: $(document.body),

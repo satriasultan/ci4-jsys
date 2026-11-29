@@ -71,78 +71,62 @@ class Pajak extends BaseController
     function list_lappajak(){
         $list = $this->m_pajak->get_t_front_pajak_view();
         $data = array();
-        $no = $_POST['start'];
 
-
-        $kmenu = 'I.J.A.1';
-        $nama=trim($this->session->get('nama'));
-        $role=trim($this->session->get('roleid'));
-
-        $datadtl['dtl_akses'] = $this->m_role->detail_user_akses($role, $kmenu)->getRowArray();
-        $dataanu['userinfo'] = $this->m_user->getUser(" and username='$nama'")->getRowArray();
-
-        // $canUpdate = isset($datadtl['dtl_akses']['a_update']) && trim($datadtl['dtl_akses']['a_update']) === 't';
-        // $canPrint = isset($datadtl['dtl_akses']['a_rendkrt']) && trim($datadtl['dtl_akses']['a_rendkrt']) === 't';
-        // $canView = isset($datadtl['dtl_akses']['a_view']) && trim($datadtl['dtl_akses']['a_view']) === 't';
-        // $canApprove = isset($datadtl['dtl_akses']['a_approve1']) && trim($datadtl['dtl_akses']['a_approve1']) === 't';
-        // $total_debit = 0;
-        // $total_kredit = 0;
         foreach ($list as $lm) {
-            $no++;
             $row = array();
 
-            $row[] = $lm->docno;
+            /* Dokumen & tanggal (format dd-mm-yyyy) */
+            $row[] = esc(trim((string) $lm->docno));
 
-            $row[] = date(
-                'd/m/Y',
-                strtotime(trim($lm->docdate))
-            );
-            $docdate  = trim($lm->docdate);
-            $jthtempo = (int) $lm->jthtempo;
-            if (!empty($docdate)) {
+            $docdate = trim((string) $lm->docdate);
+            $row[] = ($docdate !== '') ? date('d-m-Y', strtotime($docdate)) : '';
 
-                $date = new \DateTime(trim($lm->docdate));
+            $jthtempo   = (int) $lm->jthtempo;
+            $jatuhTempo = '';
+            if ($docdate !== '') {
+                $date = new \DateTime($docdate);
                 $date->modify("+{$jthtempo} days");
-
-                $jatuhTempo = $date->format('d/m/Y');
-
-            } else {
-                $jatuhTempo = '';
+                $jatuhTempo = $date->format('d-m-Y');
             }
             $row[] = $jatuhTempo;
 
-            $row[] = $lm->kdperusahaan;
-            $row[] = $lm->nmperusahaan;
-            $row[] = $lm->alamat;
-            $row[] = $lm->idbarang;
-            $row[] = $lm->nmbarang;
-            $row[] = $lm->qty;
-            $row[] = $lm->unit;
+            /* Pihak lawan transaksi (wajib pajak) */
+            $row[] = esc(trim((string) $lm->kdperusahaan));
+            $row[] = esc(trim((string) $lm->nmperusahaan));
+            $row[] = esc(trim((string) $lm->npwp));
+            $row[] = nl2br(esc(trim((string) $lm->alamat)));
 
-            $row[] = $lm->currcode;
-            $row[] = '<div class="ratakanan">' . number_format($lm->kurs, 2, '.', ',') . '</div>';
-            $row[] = $lm->idtax;
-            $row[] = '<div class="ratakanan">' . number_format($lm->harga, 2, '.', ',') . '</div>';
+            /* Barang / jasa */
+            $row[] = esc(trim((string) $lm->idbarang));
+            $row[] = esc(trim((string) $lm->nmbarang));
+            $row[] = '<div class="ratakanan">' . number_format((float) $lm->qty, 2, '.', ',') . '</div>';
+            $row[] = esc(trim((string) $lm->unit));
 
-            // nilai total bruto
-            $row[] = '<div class="ratakanan">' . number_format($lm->nilai, 2, '.', ',') . '</div>';
-                        
-            // nilai pajak
-            $row[] = '<div class="ratakanan">' . number_format($lm->nilaipajak, 2, '.', ',') . '</div>';
+            /* Perpajakan */
+            $row[] = esc(trim((string) $lm->idtax));
+            $row[] = esc(trim((string) $lm->nmgrouptax));
+            $row[] = '<div class="ratakanan">' . number_format((float) $lm->percentation, 2, '.', ',') . '</div>';
 
-            // nilai konversi
-            $row[] = '<div class="ratakanan">' . number_format($lm->nilaikonversi, 2, '.', ',') . '</div>';
+            /* Nilai (IDR) */
+            $row[] = esc(trim((string) $lm->currcode));
+            $row[] = '<div class="ratakanan">' . number_format((float) $lm->kurs, 2, '.', ',') . '</div>';
+            $row[] = '<div class="ratakanan">' . number_format((float) $lm->harga, 2, '.', ',') . '</div>';
+            $row[] = '<div class="ratakanan">' . number_format((float) $lm->nilaikonversi, 2, '.', ',') . '</div>';
+            $row[] = '<div class="ratakanan">' . number_format((float) $lm->nilaipajak, 2, '.', ',') . '</div>';
+            $row[] = '<div class="ratakanan">' . number_format((float) $lm->totalpajak, 2, '.', ',') . '</div>';
 
-            $row[] = $lm->nmsalesman;
+            /* Nomor faktur pajak (pembelian) */
+            $row[] = esc(trim((string) $lm->nofaktur));
 
             $data[] = $row;
         }
 
         $output = array(
-            "draw" => $_POST['draw'],
+            "draw" => isset($_POST['draw']) ? (int) $_POST['draw'] : 1,
             "recordsTotal" => $this->m_pajak->t_front_pajak_view_count_all(),
             "recordsFiltered" => $this->m_pajak->t_front_pajak_view_count_filtered(),
-            "data" => $data
+            "data" => $data,
+            "summary" => $this->m_pajak->get_pajak_summary(),
         );
         echo $this->fiky_encryption->jDatatable($output);
     }

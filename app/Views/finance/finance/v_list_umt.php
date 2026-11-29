@@ -1,3 +1,28 @@
+<!-- v_list_umt.php - Corporate Style (referensi: v_list_penerimaankb.php) -->
+<style>
+    #tableumtTrx {
+        width: 100% !important;
+    }
+
+    #tableumtTrx th,
+    #tableumtTrx td {
+        white-space: nowrap !important;
+        vertical-align: middle;
+    }
+
+    #tableumtTrx_wrapper {
+        width: 100%;
+    }
+
+    .dataTables_scrollBody {
+        overflow-x: auto !important;
+    }
+
+    div.dataTables_scrollHead table,
+    div.dataTables_scrollBody table {
+        margin-bottom: 0 !important;
+    }
+</style>
 <div class="content-header">
     <div class="container-fluid">
         <div class="row mb-2">
@@ -34,7 +59,7 @@
                         <?php if (isset($dtl_akses['a_input']) && trim($dtl_akses['a_input']) === 't'): ?>
                             <a class="dropdown-item" href="<?= base_url('ka/finance/addUMT') ?>"><i class="fa fa-plus"></i><?php echo '   Input'; ?> </a>
                         <?php endif; ?>
-                            <!-- <a class="dropdown-item disabled" data-bs-toggle="modal" data-bs-target="#filter"  href="#"><i class="fa fa-filter"></i><?php echo '   Filter'; ?></a> -->
+                            <a class="dropdown-item" data-bs-toggle="modal" data-bs-target="#filter" href="#"><i class="fa fa-filter"></i><?php echo '   Filter'; ?></a>
                         <a class="dropdown-item" href="#"  onclick="reload_tableUMTTrx()"><i class="fa fa-refresh"></i><?php echo '    Reload'; ?> </a>
                     </div>
                 </div>
@@ -74,10 +99,11 @@
                                         <th style="min-width:100px; text-align:center; vertical-align:middle;">Docno</th>
                                         <th style="min-width:100px; text-align:center; vertical-align:middle;">Tanggal</th>
                                         <th style="min-width:80px; text-align:center; vertical-align:middle;">Status</th>
-                                        <th style="min-width:50px; text-align:center; vertical-align:middle;">Kode Supplier</th>
-                                        <th style="min-width:350px; text-align:center; vertical-align:middle;">Nama Supplier</th>
-                                        <th style="min-width:150px; text-align:center; vertical-align:middle;">Alamat Supplier</th>
-                                        <th style="min-width:100px; text-align:center; vertical-align:middle;">Kota Supplier</th>
+                                        <th style="min-width:110px; text-align:center; vertical-align:middle;">Tipe Uang Muka</th>
+                                        <th style="min-width:90px; text-align:center; vertical-align:middle;">Kode Supplier / Customer</th>
+                                        <th style="min-width:300px; text-align:center; vertical-align:middle;">Nama Supplier / Customer</th>
+                                        <th style="min-width:150px; text-align:center; vertical-align:middle;">Alamat</th>
+                                        <th style="min-width:100px; text-align:center; vertical-align:middle;">Kota</th>
                                         <th style="min-width:100px; text-align:center; vertical-align:middle;">Currency</th>
                                         <!-- <th style="min-width:100px; text-align:center; vertical-align:middle;">Tanggal Kirim</th> -->
                                         <th style="min-width:100px; text-align:center; vertical-align:middle;">Tanggal Jatuh Tempo</th>
@@ -137,8 +163,8 @@
                     </div>
                 </div>
                 <div class="modal-footer justify-content-between">
-                    <button type="button" id="btn-reset" class="btn btn-default">Reset</button>
-                    <button type="button" id="btn-filter" class="btn btn-primary">Filter</button>
+                    <button type="button" id="btn-reset-tx" class="btn btn-default">Reset</button>
+                    <button type="button" id="btn-filter-tx" class="btn btn-primary">Filter</button>
 
                 </div>
             </form>
@@ -150,7 +176,7 @@
 <!-- /.modal -->
 
 
-<script type="application/javascript" src="<?= base_url('assets/pagejs/finance/umt.js') ?>"></script>
+<script type="application/javascript" src="<?= base_url('assets/pagejs/finance/umt.js') ?>?v=20261130b"></script>
 <script type="text/javascript">
     $(function() {
         $("#example1").dataTable();

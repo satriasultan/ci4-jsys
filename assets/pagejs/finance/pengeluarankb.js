@@ -71,6 +71,26 @@ function tablePengeluaranKBTrx() {
                 {
                     targets: -1,
                     orderable: false
+                },
+                {
+                    targets: [0, 1, 3, 8, 14, 15],
+                    className: 'text-center'
+                },
+                {
+                    targets: 9,
+                    className: 'text-end'
+                },
+                {
+                    targets: 12,
+                    className: 'text-end'
+                },
+                {
+                    targets: 6,
+                    className: 'col-alamat'
+                },
+                {
+                    targets: 13,
+                    className: 'col-keterangan'
                 }
             ],
 
@@ -532,12 +552,24 @@ function documentReadable() {
             $('#pp').val(clean(data.pp));
             $('#keterangan').val(clean(data.keterangan));
 
-            // Total
-            if (typeof setReadableNumber === 'function') {
-                setReadableNumber('#total', data.total);
-            } else {
-                $('#total').val(data.total == null ? '' : data.total);
+            // Nilai header: dpp = nilai yang harus dialokasikan.
+            // Fallback ke total untuk data lama yang belum punya dpp.
+            var headerTotal = pengeluaranKBNumber(data.dpp);
+
+            if (headerTotal <= 0) {
+                headerTotal = pengeluaranKBNumber(data.total);
             }
+
+            if (typeof setJtsValue === 'function') {
+                setJtsValue('#total', headerTotal);
+            } else if (typeof setReadableNumber === 'function') {
+                setReadableNumber('#total', headerTotal);
+            } else {
+                $('#total').val(headerTotal > 0 ? headerTotal : '');
+            }
+
+            $('#dpp').val(headerTotal > 0 ? headerTotal : '');
+            $('#balance').val(data.balance == null ? '' : data.balance);
 
             // Select2 dimuat secara asynchronous.
             loadBranch(data.cabang);
@@ -596,6 +628,10 @@ function documentReadable() {
             updatePengeluaranKBTotalAlokasi(
                 response.data.detail || []
             );
+
+            if (typeof window.pengeluaranKBRenderBalance === 'function') {
+                window.pengeluaranKBRenderBalance();
+            }
             // Jika fungsi reload detail tersedia di file JS, panggil sesuai
             // implementasi modul setelah header berhasil dimuat.
         },
@@ -1011,6 +1047,12 @@ function finalPengeluaranKB() {
         return Number.isFinite(result) ? result : NaN;
     }
 
+    // Pastikan total alokasi & balance memakai data detail terbaru
+    // sebelum validasi finalisasi.
+    if (typeof window.pengeluaranKBRefreshBalance === 'function') {
+        window.pengeluaranKBRefreshBalance();
+    }
+
     const rawHeader = $('#total').val();
     const rawAlokasi = $('#totalalokasi').val();
 
@@ -1039,6 +1081,17 @@ function finalPengeluaranKB() {
             title: 'Nilai Tidak Valid',
             text: 'Total Pengeluaran atau Total Alokasi bukan angka yang valid.'
         });
+        return;
+    }
+
+    if (!(totalHeader > 0)) {
+        Swal.fire({
+            icon: 'warning',
+            title: 'Nilai Belum Diisi',
+            text: 'Total Pengeluaran Kas/Bank wajib diisi dan lebih besar dari 0.'
+        });
+
+        $('#total').trigger('focus');
         return;
     }
 
@@ -1110,7 +1163,8 @@ function finalPengeluaranKB() {
             dataType: 'json',
             data: {
                 idurut: idurut,
-                docno: docno
+                docno: docno,
+                dpp: convertToDbNumber($('#dpp').val() || $('#total').val())
             },
 
             success: function (res) {
@@ -1183,6 +1237,11 @@ $(document)
         }
 
         e.preventDefault();
+
+        // Sinkronkan total alokasi terbaru dari tabel detail.
+        if (typeof window.pengeluaranKBRefreshBalance === 'function') {
+            window.pengeluaranKBRefreshBalance();
+        }
 
         const docno = $.trim($('#docno').val() || [
             $('#prefix').val(), $('#infix').val(), $('#suffix').val()
@@ -1456,17 +1515,53 @@ function savePengeluaranKBDetail() {
 
     // ==========================================
     // 3. VALIDASI TOTAL
-    // ATURAN: TOTAL ALOKASI + NILAI <= TOTAL
+    // Total setelah simpan dihitung dari detail tersimpan,
+    // dikurangi nilai lama (mode edit) lalu ditambah nilai baru.
     // ==========================================
+    if (typeof window.pengeluaranKBRefreshBalance === 'function') {
+        window.pengeluaranKBRefreshBalance();
+    }
+
     const totalHeader = pengeluaranKBNumber($('#total').val());
     const totalAlokasi = pengeluaranKBNumber($('#totalalokasi').val());
     const tolerance = 0.005;
 
-    const totalSetelahSimpan = totalAlokasi + nilai;
+    function detailSign(dkValue) {
+        const dkUpper = String(dkValue || '').trim().toUpperCase();
+
+        return ['K', 'KREDIT', 'CREDIT', 'CR'].indexOf(dkUpper) !== -1 ? -1 : 1;
+    }
+
+    let totalAlokasiDasar = totalAlokasi;
+
+    if (isEdit && editUniqueid) {
+        const $table = $('#tabpengeluarankbdtl');
+
+        if ($.fn.DataTable && $.fn.DataTable.isDataTable($table)) {
+            $table.DataTable().rows().every(function () {
+                const row = this.data();
+
+                if (
+                    Array.isArray(row) &&
+                    String(row[0] || '').trim() === editUniqueid
+                ) {
+                    const oldNilai = pengeluaranKBNumber(
+                        $('<div>').html(row[6] || '').text()
+                    );
+
+                    totalAlokasiDasar -= detailSign(row[4]) * oldNilai;
+                }
+            });
+        }
+    }
+
+    const totalSetelahSimpan =
+        totalAlokasiDasar + detailSign(dk) * nilai;
 
     console.log('Validasi Pengeluaran Kas/Bank:', {
         totalHeader: totalHeader,
         totalAlokasi: totalAlokasi,
+        totalAlokasiDasar: totalAlokasiDasar,
         nilaiBaru: nilai,
         totalSetelahSimpan: totalSetelahSimpan,
         isEdit: isEdit
@@ -1477,28 +1572,28 @@ function savePengeluaranKBDetail() {
             icon: 'warning',
             title: 'Nilai Tidak Imbang',
             html:
-                'Total Alokasi: <b>' +
+                'Total Alokasi Tersimpan: <b>' +
                 totalAlokasi.toLocaleString('en-US', {
                     minimumFractionDigits: 2,
                     maximumFractionDigits: 2
                 }) +
-                '</b><br>Nilai Baru: <b>' +
-                nilai.toLocaleString('en-US', {
+                '</b><br>Total Setelah Simpan: <b>' +
+                totalSetelahSimpan.toLocaleString('en-US', {
                     minimumFractionDigits: 2,
                     maximumFractionDigits: 2
                 }) +
-                '</b><br>Total Pengeluaran: <b>' +
+                '</b><br>Nilai Pengeluaran: <b>' +
                 totalHeader.toLocaleString('en-US', {
                     minimumFractionDigits: 2,
                     maximumFractionDigits: 2
                 }) +
-                '</b><br><br>Total Alokasi + Nilai Baru melebihi Total Pengeluaran.'
+                '</b><br><br>Total alokasi setelah simpan melebihi Nilai Pengeluaran.'
         });
 
         return;
     }
 
-    // Jika total setelah ditambah nilai <= total header,
+    // Jika total setelah simpan <= total header,
     // proses penyimpanan diperbolehkan.
 
     // ==========================================
@@ -1561,6 +1656,7 @@ function savePengeluaranKBDetail() {
         formData.set('prkkas', $('#prkkas').val() || '');
         formData.set('nmprkkas', $('#nmprkkas').val() || '');
         formData.set('total', convertToDbNumber($('#total').val()));
+        formData.set('dpp', convertToDbNumber($('#dpp').val() || $('#total').val()));
 
         // Identitas detail
         formData.set('idurut_detail', editIdurut);
@@ -2454,6 +2550,17 @@ function addDetailPengeluaranKB() {
         );
         return;
     }
+
+    if (!(pengeluaranKBNumber(header.total) > 0)) {
+        Swal.fire(
+            'Peringatan',
+            'Nilai Pengeluaran Kas/Bank wajib diisi dan lebih besar dari 0.',
+            'warning'
+        );
+
+        $('#total').trigger('focus');
+        return;
+    }
     var prkkas = $('#prkkas').val();
 
     if (!prkkas || prkkas.trim() === '') {
@@ -2802,6 +2909,10 @@ $('#perkiraan').select2({
     // =====================================================
     $('#nilai').val(tterimaFormatNumber(nilaiModal));
     $('#dk').val(dk).trigger('change');
+
+    if (typeof window.pengeluaranKBPreviewDetailBalance === 'function') {
+        window.pengeluaranKBPreviewDetailBalance();
+    }
 
     console.log('TOTAL:', total);
     console.log('TOTAL ALOKASI:', totalAlokasi);
@@ -3442,9 +3553,11 @@ function updatePengeluaranKBTotalAlokasi(response) {
         let dk;
 
         if (Array.isArray(row)) {
-            // Format array dari endpoint DataTable
-            dk = row[5];
-            nilai = row[8];
+            // Format array dari endpoint DataTable:
+            // 0 uniqueid, 1 nobukti, 2 COA, 3 remarks, 4 dk,
+            // 5 cabang, 6 nilai (HTML), ...
+            dk = row[4];
+            nilai = $('<div>').html(row[6] ?? '').text();
         } else {
             // Format object dari response.data.detail
             dk = row.dk;
@@ -3477,6 +3590,10 @@ function updatePengeluaranKBTotalAlokasi(response) {
     );
     console.log('Data untuk Total Alokasi:', rows);
     console.log('Hasil Total Alokasi:', total);
+
+    if (typeof window.pengeluaranKBRenderBalance === 'function') {
+        window.pengeluaranKBRenderBalance();
+    }
 
     return total;
 }

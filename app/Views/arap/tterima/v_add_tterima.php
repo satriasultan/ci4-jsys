@@ -1,3 +1,13 @@
+<?php
+    /* =====================================================
+     * AUTOFILL INPUT AWAL CABANG / JOB (SESSION USER LOGIN)
+     * Cabang default mengikuti session user yang sedang login
+     * (PT JATIM TAMAN STEEL / PLANT), tetap bisa dipilih lain.
+     * Sama dengan pola modul ARAP lainnya (mis. addNDK).
+     * ===================================================== */
+    $sessionBranchId   = trim((string) session()->get('idbranchjob'));
+    $sessionBranchName = strtoupper(trim((string) session()->get('nmbranchjob')));
+?>
 
 <style>
     /* =========================================================
@@ -1011,8 +1021,14 @@
                                 <select name="cabang"
                                         id="cabang"
                                         class="form-select"
+                                        data-session-branch-id="<?= esc($sessionBranchId) ?>"
+                                        data-session-branch-name="<?= esc($sessionBranchName) ?>"
                                         required>
-
+                                    <?php if ($typeform === 'INPUT' && $sessionBranchId !== '' && empty($dtldata['docno'])) : ?>
+                                        <option value="<?= esc($sessionBranchId) ?>" selected><?= esc($sessionBranchName !== '' ? $sessionBranchName : $sessionBranchId) ?></option>
+                                    <?php elseif (!empty($dtldata['cabang'])) : ?>
+                                        <option value="<?= esc($dtldata['cabang']) ?>" selected><?= esc($dtldata['cabang']) ?></option>
+                                    <?php endif; ?>
                                 </select>
 
                             </div>
@@ -2742,3 +2758,9 @@
 </script>
 
 <script src="<?= base_url('assets/pagejs/arap/tterima.js'); ?>"></script>
+<?php
+    $arapAutofillPath = FCPATH . 'assets/pagejs/arap/arap_branch_autofill.js';
+    $ttAutofillPath   = FCPATH . 'assets/pagejs/arap/tterima_branch_autofill.js';
+?>
+<script src="<?= base_url('assets/pagejs/arap/arap_branch_autofill.js') ?>?v=<?= is_file($arapAutofillPath) ? filemtime($arapAutofillPath) : time() ?>"></script>
+<script src="<?= base_url('assets/pagejs/arap/tterima_branch_autofill.js') ?>?v=<?= is_file($ttAutofillPath) ? filemtime($ttAutofillPath) : time() ?>"></script>

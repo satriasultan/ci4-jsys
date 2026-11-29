@@ -154,29 +154,30 @@
                                 <th>No</th>
                                 <th>No. SO</th>
                                 <th>Tanggal</th>
-                                <th>Kode Customer</th>
-                                <th>Nama Customer</th>
-                                <th>Alamat Customer</th>
-                                <th>Desa</th>
-                                <th>Kecamatan</th>
-                                <th>Kota Customer</th>
-                                <th>Kode Salesman</th>
-                                <th>Nama Salesman</th>
+                                <th>Customer/Destination</th>
+                                <th>Trader</th>
+                                <th>End User</th>
+                                <th>PO No.</th>
+                                <th>Order Number</th>
                                 <th>Kode Barang</th>
                                 <th>Nama Barang</th>
-                                <th>Qty</th>
+                                <th>Grade</th>
+                                <th>Size</th>
+                                <th>Cut Length (MM)</th>
                                 <th>Satuan</th>
+                                <th>Qty SO</th>
+                                <th>Qty DO</th>
+                                <th>Qty Penjualan</th>
+                                <th>Qty Realisasi</th>
+                                <th>Balance</th>
                                 <th>Harga</th>
-                                <th>Nilai Bruto</th>
-                                <th>Nilai Disc</th>
-                                <th>Nilai Pajak</th>
                                 <th>Nilai</th>
                                 <th>Job</th>
                                 <th>Nama Job</th>
                             </tr>
                         </thead>
                         <tbody id="tblPreviewSOBody">
-                            <tr><td colspan="22" class="text-center text-muted">Belum ada data.</td></tr>
+                            <tr><td colspan="23" class="text-center text-muted">Belum ada data.</td></tr>
                         </tbody>
                     </table>
                 </div>

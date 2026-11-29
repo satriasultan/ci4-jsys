@@ -26,14 +26,14 @@
         background: linear-gradient(135deg, #60a5fa, #3b82f6);
         color: #fff; transform: translateY(-2px);
     }
-    #tblPreviewPSH_wrapper { overflow-x: auto; }
-    #tblPreviewPSH { font-size: 12.5px; }
-    #tblPreviewPSH thead th {
+    #tblPreviewPSP_wrapper { overflow-x: auto; }
+    #tblPreviewPSP { font-size: 12.5px; }
+    #tblPreviewPSP thead th {
         white-space: nowrap;
         background: linear-gradient(135deg, #1f2937, #374151) !important;
         color: #fff;
     }
-    #tblPreviewPSH tbody td { white-space: nowrap; }
+    #tblPreviewPSP tbody td { white-space: nowrap; }
 </style>
 
 <!-- content-header: sama seperti biasanya -->
@@ -100,8 +100,9 @@
                                 <th>No</th>
                                 <th>Kode Prk</th>
                                 <th>Nama Prk</th>
-                                <th>Kode Supplier</th>
-                                <th>Nama Supplier</th>
+                                <th>Mata Uang</th>
+                                <th>Kode Customer</th>
+                                <th>Nama Customer</th>
                                 <th>Saldo Awal</th>
                                 <th>Debet</th>
                                 <th>Kredit</th>
@@ -109,7 +110,7 @@
                             </tr>
                         </thead>
                         <tbody id="tblPreviewPSPBody">
-                            <tr><td colspan="9" class="text-center text-muted">Belum ada data.</td></tr>
+                            <tr><td colspan="10" class="text-center text-muted">Belum ada data.</td></tr>
                         </tbody>
                     </table>
                 </div>
@@ -133,4 +134,5 @@
 </div>
 
 <iframe name="downloadFrame" style="display:none;"></iframe>
-<script src="<?= base_url('assets/pagejs/' . $pagejs) ?>"></script>
+<?php $jsPath = FCPATH . 'assets/pagejs/report/report.js'; ?>
+<script src="<?= base_url('assets/pagejs/report/report.js') ?>?v=<?= is_file($jsPath) ? filemtime($jsPath) : time() ?>"></script>

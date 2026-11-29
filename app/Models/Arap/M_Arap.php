@@ -437,6 +437,215 @@ class M_Arap extends Model
         return $query->getRow();
     }
 
+    /* =====================================================================
+     * LAPORAN NOTA DEBIT / KREDIT (REGISTER NDK)
+     * ---------------------------------------------------------------------
+     * Sumber data ERP:
+     *  - sc_trx.ndk          : dokumen NDK (header)
+     *  - sc_trx.jurnal_hd    : jurnal POSTED bertipe NDKAPD / NDKAPK /
+     *                          NDKARD / NDKARK
+     *  - sc_mst.coa          : nama perkiraan utama & perkiraan lawan
+     *  - sc_mst.branchjob    : nama cabang / job
+     *
+     * Sisi akuntansi (mengikuti sc_mst.journal_type_coa):
+     *  - dk = D (NDKAPD/NDKARD) : ACCOUNT = DEBET, COUNTER_ACCOUNT = KREDIT
+     *  - dk = K (NDKAPK/NDKARK) : ACCOUNT = KREDIT, COUNTER_ACCOUNT = DEBET
+     * ===================================================================== */
+    private function _lapndk_register_query(array $filter = [])
+    {
+        $binds = [];
+        $where = [];
+
+        $tglAwal  = trim((string) ($filter['tgl_awal'] ?? ''));
+        $tglAkhir = trim((string) ($filter['tgl_akhir'] ?? ''));
+
+        $where[] = "a.docdate BETWEEN ? AND ?";
+        $binds[] = $tglAwal;
+        $binds[] = $tglAkhir;
+
+        if (!empty($filter['cabang'])) {
+            $where[] = "TRIM(a.cabang) = ?";
+            $binds[] = trim((string) $filter['cabang']);
+        }
+
+        if (!empty($filter['partner'])) {
+            $where[] = "TRIM(a.kdsupplier) = ?";
+            $binds[] = trim((string) $filter['partner']);
+        }
+
+        $dk = strtoupper(trim((string) ($filter['dk'] ?? '')));
+        if (in_array($dk, ['D', 'K'], true)) {
+            $where[] = "UPPER(TRIM(a.dk)) = ?";
+            $binds[] = $dk;
+        }
+
+        $status = strtoupper(trim((string) ($filter['status'] ?? '')));
+        if ($status !== '' && $status !== 'ALL') {
+            $where[] = "UPPER(TRIM(a.status)) = ?";
+            $binds[] = $status;
+        }
+
+        $keyword = trim((string) ($filter['keyword'] ?? ''));
+        if ($keyword !== '') {
+            $kw = '%' . strtoupper($keyword) . '%';
+            $where[] = "(UPPER(TRIM(a.docno)) LIKE ?
+                        OR UPPER(TRIM(a.kdsupplier)) LIKE ?
+                        OR UPPER(TRIM(a.nmsupplier)) LIKE ?
+                        OR UPPER(TRIM(a.keterangan)) LIKE ?
+                        OR UPPER(TRIM(COALESCE(j.docno, ''))) LIKE ?)";
+            array_push($binds, $kw, $kw, $kw, $kw, $kw);
+        }
+
+        $sql = "
+            WITH ndk_reg AS (
+                SELECT
+                    TRIM(a.docno)                                          AS docno,
+                    a.docdate                                              AS docdate,
+                    TRIM(a.cabang)                                         AS cabang,
+                    COALESCE(NULLIF(TRIM(b.nmbranch), ''), TRIM(a.cabang)) AS nmcabang,
+                    TRIM(a.kdsupplier)                                     AS kdsupplier,
+                    TRIM(a.nmsupplier)                                     AS nmsupplier,
+                    UPPER(TRIM(a.dk))                                      AS dk,
+                    CASE UPPER(TRIM(a.dk))
+                        WHEN 'D' THEN 'DEBIT'
+                        WHEN 'K' THEN 'KREDIT'
+                        ELSE UPPER(TRIM(a.dk)) END                         AS tipe,
+                    COALESCE(
+                        NULLIF(ja.debit_accounts, ''),
+                        CASE WHEN UPPER(TRIM(a.dk)) = 'D'
+                             THEN TRIM(a.perkiraanarap) || CASE WHEN COALESCE(TRIM(ca.nmcoa), '') <> '' THEN ' - ' || TRIM(ca.nmcoa) ELSE '' END
+                             WHEN UPPER(TRIM(a.dk)) = 'K'
+                             THEN TRIM(a.perkiraanlawan) || CASE WHEN COALESCE(TRIM(cl.nmcoa), '') <> '' THEN ' - ' || TRIM(cl.nmcoa) ELSE '' END
+                             ELSE '' END
+                    )                                                      AS debit_accounts,
+                    COALESCE(
+                        NULLIF(ja.credit_accounts, ''),
+                        CASE WHEN UPPER(TRIM(a.dk)) = 'K'
+                             THEN TRIM(a.perkiraanarap) || CASE WHEN COALESCE(TRIM(ca.nmcoa), '') <> '' THEN ' - ' || TRIM(ca.nmcoa) ELSE '' END
+                             WHEN UPPER(TRIM(a.dk)) = 'D'
+                             THEN TRIM(a.perkiraanlawan) || CASE WHEN COALESCE(TRIM(cl.nmcoa), '') <> '' THEN ' - ' || TRIM(cl.nmcoa) ELSE '' END
+                             ELSE '' END
+                    )                                                      AS credit_accounts,
+                    COALESCE(a.total, 0)                                   AS total,
+                    COALESCE(a.dpp, 0)                                     AS dpp,
+                    COALESCE(a.jumlahpajak, 0)                             AS jumlahpajak,
+                    TRIM(a.currcode)                                       AS currcode,
+                    COALESCE(a.kurs, 1)                                    AS kurs,
+                    TRIM(a.keterangan)                                     AS keterangan,
+                    UPPER(TRIM(a.status))                                  AS status,
+                    TRIM(j.docno)                                          AS jurnal_docno,
+                    TRIM(j.journal_type)                                   AS journal_type
+                FROM sc_trx.ndk a
+                LEFT JOIN sc_mst.branchjob b
+                    ON TRIM(b.idbranch) = TRIM(a.cabang)
+                LEFT JOIN sc_mst.coa ca
+                    ON TRIM(ca.idcoa) = TRIM(a.perkiraanarap)
+                LEFT JOIN sc_mst.coa cl
+                    ON TRIM(cl.idcoa) = TRIM(a.perkiraanlawan)
+                LEFT JOIN LATERAL (
+                    SELECT jh.id AS jurnal_id, jh.docno, jh.journal_type
+                    FROM sc_trx.jurnal_hd jh
+                    WHERE (TRIM(jh.docno) = TRIM(a.docno)
+                           OR TRIM(jh.ref_docno) = TRIM(a.docno))
+                      AND TRIM(jh.journal_type) LIKE 'NDK%'
+                      AND UPPER(TRIM(jh.status)) = 'POSTED'
+                    ORDER BY jh.id DESC
+                    LIMIT 1
+                ) j ON TRUE
+                LEFT JOIN LATERAL (
+                    SELECT
+                        string_agg(
+                            CASE WHEN COALESCE(jd.debet, 0) <> 0
+                                 THEN TRIM(jd.idcoa) || CASE WHEN COALESCE(TRIM(c.nmcoa), '') <> '' THEN ' - ' || TRIM(c.nmcoa) ELSE '' END
+                            END,
+                            '; ' ORDER BY jd.seq, jd.id
+                        ) AS debit_accounts,
+                        string_agg(
+                            CASE WHEN COALESCE(jd.kredit, 0) <> 0
+                                 THEN TRIM(jd.idcoa) || CASE WHEN COALESCE(TRIM(c.nmcoa), '') <> '' THEN ' - ' || TRIM(c.nmcoa) ELSE '' END
+                            END,
+                            '; ' ORDER BY jd.seq, jd.id
+                        ) AS credit_accounts
+                    FROM sc_trx.jurnal_dt jd
+                    LEFT JOIN sc_mst.coa c
+                        ON TRIM(c.idcoa) = TRIM(jd.idcoa)
+                    WHERE jd.jurnal_id = j.jurnal_id
+                      AND UPPER(TRIM(jd.status)) = 'POSTED'
+                ) ja ON TRUE
+                WHERE " . implode("\n                  AND ", $where) . "
+            )
+            SELECT
+                docno,
+                docdate,
+                cabang,
+                nmcabang,
+                kdsupplier,
+                nmsupplier,
+                dk,
+                tipe,
+                debit_accounts,
+                credit_accounts,
+                total,
+                dpp,
+                jumlahpajak,
+                currcode,
+                kurs,
+                keterangan,
+                status,
+                jurnal_docno,
+                journal_type,
+                CASE WHEN dk = 'D' THEN total ELSE 0 END AS debit,
+                CASE WHEN dk = 'K' THEN total ELSE 0 END AS kredit
+            FROM ndk_reg
+        ";
+
+        return [$sql, $binds];
+    }
+
+    public function q_lapndk_register(array $filter = [], $limit = null, $offset = 0)
+    {
+        [$sql, $binds] = $this->_lapndk_register_query($filter);
+
+        $sql .= " ORDER BY docdate ASC, docno ASC";
+
+        if ($limit !== null && (int) $limit > 0) {
+            $sql .= " LIMIT " . (int) $limit . " OFFSET " . max(0, (int) $offset);
+        }
+
+        return $this->db->query($sql, $binds);
+    }
+
+    public function q_lapndk_register_count(array $filter = [])
+    {
+        [$sql, $binds] = $this->_lapndk_register_query($filter);
+
+        $row = $this->db->query(
+            "SELECT COUNT(*) AS total FROM (" . $sql . ") x",
+            $binds
+        )->getRowArray();
+
+        return (int) ($row['total'] ?? 0);
+    }
+
+    public function q_lapndk_register_summary_currency(array $filter = [])
+    {
+        [$sql, $binds] = $this->_lapndk_register_query($filter);
+
+        return $this->db->query(
+            "SELECT
+                COALESCE(NULLIF(TRIM(currcode), ''), 'IDR') AS currcode,
+                COUNT(*)                                    AS total_nota,
+                COALESCE(SUM(debit), 0)                     AS total_debit,
+                COALESCE(SUM(kredit), 0)                    AS total_kredit,
+                COALESCE(SUM(dpp), 0)                       AS total_dpp,
+                COALESCE(SUM(jumlahpajak), 0)               AS total_pajak
+             FROM (" . $sql . ") x
+             GROUP BY COALESCE(NULLIF(TRIM(currcode), ''), 'IDR')
+             ORDER BY 1",
+            $binds
+        )->getResultArray();
+    }
+
     function q_laporan_jurnal_transaksi_ndk($params = '')
     {
         return $this->db->query("

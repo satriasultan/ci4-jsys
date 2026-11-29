@@ -18,7 +18,8 @@
 var PO_GRID = {
     rows: 'purchase/trans/list_tmp_po_dtl_grid',
     save: 'purchase/trans/savePODetail',
-    del: 'purchase/trans/delete_po_detail'
+    del: 'purchase/trans/delete_po_detail',
+    move: 'purchase/trans/movePODetailOrder'
 };
 
 var poGridState = {
@@ -31,6 +32,9 @@ var poGridState = {
 };
 
 var poGridLastKey = '';
+
+/* penjaga agar tombol ▲ / ▼ tidak mengirim request ganda saat diklik cepat */
+var poGridMoveBusy = false;
 
 /* ------------------------------------------------------------------ */
 /* HELPER                                                             */
@@ -1825,6 +1829,15 @@ $(function () {
         poGridDeleteChecked();
     });
 
+    /* tombol urutan detail ▲ / ▼ (toolbar, pola Sales Order) */
+    $('#btnPOMoveUp').off('click.vppgridmove').on('click.vppgridmove', function () {
+        poGridMoveDetail('up');
+    });
+
+    $('#btnPOMoveDown').off('click.vppgridmove').on('click.vppgridmove', function () {
+        poGridMoveDetail('down');
+    });
+
     if (window.bootstrap && window.bootstrap.Tooltip) {
         $('.header-actions [data-bs-toggle="tooltip"]').each(function () {
             if (!window.bootstrap.Tooltip.getInstance(this)) {
@@ -1944,5 +1957,102 @@ $(function () {
         poGridRefreshSummary();
     });
 });
+
+
+/* ------------------------------------------------------------------ */
+/* URUTAN DETAIL (▲ / ▼)                                              */
+/* Baris harus dicentang tepat satu; urutan disimpan pada idurut_view  */
+/* (pola sama dengan grid Sales Order / PP).                          */
+/* ------------------------------------------------------------------ */
+function poGridCheckedRowIds() {
+    return poGridBody()
+        .find('tr.po-row-saved .row-check:checked')
+        .map(function () {
+            return $.trim(String($(this).val()));
+        })
+        .get();
+}
+
+function poGridMoveDetail(direction) {
+    if (!poGridExists() || poGridMoveBusy) {
+        return;
+    }
+
+    if (poGridIsEditing()) {
+        poGridAlert('Selesaikan atau batalkan baris yang sedang diedit sebelum memindahkan urutan.');
+        return;
+    }
+
+    var ids = poGridCheckedRowIds();
+
+    if (ids.length === 0) {
+        poGridAlert('Centang satu baris detail terlebih dahulu sebelum memindahkan urutan.');
+        return;
+    }
+
+    if (ids.length > 1) {
+        poGridAlert('Pemindahan urutan hanya untuk satu baris.');
+        return;
+    }
+
+    poGridMoveDetailOrder(ids[0], direction);
+}
+
+/* Pindahkan urutan baris detail PO memakai idurut_view (tombol ▲ / ▼) */
+function poGridMoveDetailOrder(idurut, direction) {
+    if (!idurut || poGridMoveBusy) {
+        return;
+    }
+
+    poGridMoveBusy = true;
+
+    $.ajax({
+        url: HOST_URL + PO_GRID.move,
+        type: 'POST',
+        dataType: 'json',
+        data: {
+            idurut: idurut,
+            direction: direction
+        },
+        success: function (res) {
+            if (!res || !res.status) {
+                Swal.fire({
+                    icon: 'warning',
+                    title: 'Urutan tidak dapat diubah',
+                    text: (res && res.message) ? res.message : 'Terjadi kesalahan pada server'
+                });
+                return;
+            }
+
+            if (res.changed === false) {
+                poGridAlert(res.message || 'Urutan sudah berada di batas.');
+                return;
+            }
+
+            /* tampilkan urutan manual (bukan hasil sort kolom) */
+            poGridState.sort = { key: null, dir: 'asc' };
+
+            poGridLoadRows(function () {
+                poGridApply();
+
+                if (typeof poGridRefreshSummary === 'function') {
+                    poGridRefreshSummary();
+                }
+            });
+        },
+        error: function (xhr) {
+            console.error(xhr.responseText);
+
+            Swal.fire({
+                icon: 'error',
+                title: 'Server Error',
+                text: 'Terjadi kesalahan pada server (500)'
+            });
+        },
+        complete: function () {
+            poGridMoveBusy = false;
+        }
+    });
+}
 
 

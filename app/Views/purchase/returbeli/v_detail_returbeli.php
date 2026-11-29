@@ -1,3 +1,8 @@
+<?php
+    $returThemePath = FCPATH . 'assets/pagejs/purchase/lpb/lpb_theme.css';
+    $returThemeVer  = is_file($returThemePath) ? filemtime($returThemePath) : date('Ymd');
+?>
+<link rel="stylesheet" href="<?= base_url('assets/pagejs/purchase/lpb/lpb_theme.css') ?>?v=<?= $returThemeVer ?>">
 <style>
     
     .section-block {
@@ -92,6 +97,7 @@
     $isIT = isset($userinfo['rolename']) && trim($userinfo['rolename']) === 'IT';
     $disabled = $isIT ? '' : 'disabled';
 ?>
+<div class="corp-form-container">
 <div class="row">
     <!-- left column -->
     <form action="<?= base_url('purchase/trans/finalEntryReturBeli') ?>" method="post" id="formPO">
@@ -514,6 +520,12 @@
                         <i class="fa fa-arrow-left mr-2"></i>
                         Kembali
                     </a>
+
+                    <button type="button"
+                            id="btnLaporanJurnalRetur"
+                            class="btn btn-primary btn-lg ms-2">
+                        <i class="fa fa-book"></i> Laporan Jurnal Transaksi
+                    </button>
                 </div>
                 
             </div>
@@ -527,6 +539,7 @@
     </div>
     <!--/.col (right) -->
 </div>
+</div><!-- /.corp-form-container -->
 
 
 
@@ -815,7 +828,110 @@
 
 
 
-<script type="application/javascript" src="<?= base_url('assets/pagejs/purchase/returbeli_detail.js') ?>"></script>
+<style>
+    #modalLaporanJurnalRetur .modal-content {
+        border: none;
+        border-radius: 10px;
+        overflow: hidden;
+        box-shadow: 0 10px 35px rgba(15, 23, 42, .25);
+    }
+
+    #modalLaporanJurnalRetur .modal-header {
+        background: #1e3a5f;
+        color: #ffffff;
+        border-bottom: none;
+    }
+
+    #modalLaporanJurnalRetur .modal-title {
+        font-size: 15px;
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: .3px;
+    }
+
+    #tableLaporanJurnalRetur {
+        margin-bottom: 0;
+    }
+
+    #tableLaporanJurnalRetur thead th {
+        background: #1e3a5f;
+        color: #ffffff;
+        font-size: 11.5px;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: .3px;
+        vertical-align: middle;
+        white-space: nowrap;
+    }
+
+    #tableLaporanJurnalRetur tbody td {
+        font-size: 12.5px;
+        vertical-align: middle;
+    }
+
+    #tableLaporanJurnalRetur td.text-right {
+        text-align: right;
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+    }
+</style>
+
+<div class="modal fade"
+     id="modalLaporanJurnalRetur"
+     tabindex="-1"
+     aria-labelledby="modalLaporanJurnalReturLabel"
+     aria-hidden="true">
+
+    <div class="modal-dialog modal-xl modal-dialog-scrollable">
+        <div class="modal-content">
+
+            <div class="modal-header">
+                <h5 class="modal-title" id="modalLaporanJurnalReturLabel">
+                    <i class="fa fa-book"></i>
+                    Laporan Jurnal Transaksi Retur Pembelian
+                </h5>
+
+                <button type="button"
+                        class="btn-close btn-close-white"
+                        data-bs-dismiss="modal"
+                        aria-label="Close">
+                </button>
+            </div>
+
+            <div class="modal-body">
+                <div class="table-responsive">
+                    <table id="tableLaporanJurnalRetur"
+                           class="table table-bordered table-striped table-hover w-100">
+                        <thead>
+                        <tr>
+                            <th>No</th>
+                            <th>Tanggal</th>
+                            <th>Doc No</th>
+                            <th>Supplier</th>
+                            <th>COA</th>
+                            <th>Nama Perkiraan</th>
+                            <th class="text-end">Debet</th>
+                            <th class="text-end">Kredit</th>
+                        </tr>
+                        </thead>
+                        <tbody></tbody>
+                    </table>
+                </div>
+            </div>
+
+            <div class="modal-footer">
+                <button type="button"
+                        class="btn btn-secondary"
+                        data-bs-dismiss="modal">
+                    Close
+                </button>
+            </div>
+
+        </div>
+    </div>
+</div>
+
+<script type="application/javascript" src="<?= base_url('assets/pagejs/purchase/returbeli_detail.js') ?>?v=<?= is_file(FCPATH . 'assets/pagejs/purchase/returbeli_detail.js') ? filemtime(FCPATH . 'assets/pagejs/purchase/returbeli_detail.js') : time() ?>"></script>
 <script type="text/javascript">
     $(function() {
         $("#example1").dataTable();
@@ -911,4 +1027,149 @@
 
     });
 
+</script>
+<script type="text/javascript">
+    $(function () {
+        var tableReturJurnal = null;
+
+        function returJurnalNumber(value) {
+            var number = Number(value || 0);
+
+            return number.toLocaleString('en-US', {
+                minimumFractionDigits: 2,
+                maximumFractionDigits: 2
+            });
+        }
+
+        $('#btnLaporanJurnalRetur').on('click', function () {
+            var docno = $.trim($('#docno').val() || '');
+
+            if (docno === '') {
+                Swal.fire({
+                    icon: 'warning',
+                    title: 'Retur Pembelian belum dipilih',
+                    text: 'Silahkan buka transaksi Retur Pembelian terlebih dahulu.'
+                });
+                return;
+            }
+
+            $('#modalLaporanJurnalRetur').modal('show');
+
+            if ($.fn.DataTable.isDataTable('#tableLaporanJurnalRetur')) {
+                $('#tableLaporanJurnalRetur').DataTable().destroy();
+            }
+
+            $('#tableLaporanJurnalRetur tbody').html(
+                '<tr><td colspan="8" class="text-center">' +
+                '<i class="fa fa-spinner fa-spin"></i> Loading...' +
+                '</td></tr>'
+            );
+
+            $.ajax({
+                url: HOST_URL + 'purchase/trans/laporan_jurnal_transaksi_returbeli',
+                type: 'POST',
+                dataType: 'json',
+                data: { docno: docno }
+            }).done(function (response) {
+                if (!response.status) {
+                    Swal.fire({
+                        icon: 'error',
+                        title: 'Gagal',
+                        text: response.messages || 'Laporan jurnal tidak dapat diambil.'
+                    });
+                    return;
+                }
+
+                tableReturJurnal = $('#tableLaporanJurnalRetur').DataTable({
+                    data: response.data,
+                    destroy: true,
+                    paging: false,
+                    searching: false,
+                    ordering: false,
+                    info: false,
+                    columns: [
+                        {
+                            data: null,
+                            render: function (data, type, row, meta) {
+                                return row.urutan == 1 ? '' : meta.row + 1;
+                            }
+                        },
+                        {
+                            data: 'trxdate',
+                            render: function (data) {
+                                return data || '';
+                            }
+                        },
+                        {
+                            data: 'docno',
+                            render: function (data) {
+                                return data || '';
+                            }
+                        },
+                        {
+                            data: 'nmsupplier',
+                            render: function (data, type, row) {
+                                return row.urutan == 1 ? '' : (data || '');
+                            }
+                        },
+                        {
+                            data: 'idcoa',
+                            render: function (data, type, row) {
+                                return row.urutan == 1 ? '' : (data || '');
+                            }
+                        },
+                        {
+                            data: 'nmcoa',
+                            render: function (data, type, row) {
+                                return row.urutan == 1
+                                    ? '<b style="font-size:16px">TOTAL</b>'
+                                    : (data || '');
+                            }
+                        },
+                        {
+                            data: 'debet',
+                            className: 'text-right',
+                            render: function (data) {
+                                return returJurnalNumber(data);
+                            }
+                        },
+                        {
+                            data: 'kredit',
+                            className: 'text-right',
+                            render: function (data) {
+                                return returJurnalNumber(data);
+                            }
+                        }
+                    ],
+                    createdRow: function (row, data) {
+                        if (data.urutan == 1) {
+                            $(row).css({
+                                'font-weight': 'bold',
+                                'background-color': '#f1f1f1'
+                            });
+                        }
+                    }
+                });
+
+                setTimeout(function () {
+                    tableReturJurnal.columns.adjust();
+                }, 300);
+            }).fail(function (xhr) {
+                console.error('laporan_jurnal_transaksi_returbeli:', xhr.responseText);
+
+                Swal.fire({
+                    icon: 'error',
+                    title: 'Error',
+                    text: 'Gagal mengambil laporan jurnal Retur Pembelian.'
+                });
+            });
+        });
+
+        // Dari list: detailReturBeli?...&docno=...#jurnal
+        if (window.location.hash === '#jurnal') {
+            setTimeout(function () {
+                $('#btnLaporanJurnalRetur').trigger('click');
+            }, 600);
+        }
+    });
 </script>

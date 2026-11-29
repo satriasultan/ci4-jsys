@@ -2021,7 +2021,7 @@ class Arap extends BaseController
 
     public function lapndk()
     {
-        $data['title']="Lap. Nota Debit/Kredit";
+        $data['title'] = "Laporan Nota Debit / Kredit";
         $dtlbranch=$this->m_global->q_branch()->getRowArray();
         $branch=$dtlbranch['branch'];
         /* CODE UNTUK VERSI*/
@@ -2080,74 +2080,329 @@ class Arap extends BaseController
 
 
 
-    function list_lapndk(){
-        $list = $this->m_arap->get_t_front_ndk_view();
-        $data = array();
-        $no = $_POST['start'];
+    /* =========================================================
+       FILTER & FORMAT LAPORAN NOTA DEBIT / KREDIT
+       ========================================================= */
+    private function _lapndk_filter()
+    {
+        $tglrange = trim((string) $this->request->getPost('tglrange'));
+        $tglAwal  = '';
+        $tglAkhir = '';
 
-
-        $kmenu = 'I.L.A.2';
-        $nama=trim($this->session->get('nama'));
-        $role=trim($this->session->get('roleid'));
-
-        $datadtl['dtl_akses'] = $this->m_role->detail_user_akses($role, $kmenu)->getRowArray();
-        $dataanu['userinfo'] = $this->m_user->getUser(" and username='$nama'")->getRowArray();
-
-        // $canUpdate = isset($datadtl['dtl_akses']['a_update']) && trim($datadtl['dtl_akses']['a_update']) === 't';
-        // $canPrint = isset($datadtl['dtl_akses']['a_rendkrt']) && trim($datadtl['dtl_akses']['a_rendkrt']) === 't';
-        // $canView = isset($datadtl['dtl_akses']['a_view']) && trim($datadtl['dtl_akses']['a_view']) === 't';
-        // $canApprove = isset($datadtl['dtl_akses']['a_approve1']) && trim($datadtl['dtl_akses']['a_approve1']) === 't';
-        $total_debit = 0;
-        $total_kredit = 0;
-        foreach ($list as $lm) {
-            $no++;
-            $row = array();
-
-            $docno  = trim($lm->docno);
-            $docnoHex = bin2hex($docno);
-
-            
-            
-
-
-            $row[] = $lm->docno;
-            
-            // $row[] = $lm->kdsupplier;
-            $row[] = date(
-                'd/m/Y',
-                strtotime(trim($lm->docdate))
-            );
-            $row[] = $lm->kdsupplier;
-            $row[] = $lm->nmsupplier;
-            // $row[] = $lm->alamatsupplier;
-            $row[] = $lm->keterangan;
-            // $row[] = $lm->nmkota;
-            // $row[] = $lm->docnohp;
-            if(trim($lm->dk) == 'DEBIT'){
-                $total_debit += $lm->total;
-                $row[] = '<div class="ratakanan">'. number_format($lm->total, 2, '.', ',') . '</div>';
-                $row[] = '<div class="ratakanan">' . '0'. '</div>';
-            } else {
-                $total_kredit += $lm->total;
-                $row[] = '<div class="ratakanan">' . '0'. '</div>';
-                $row[] = '<div class="ratakanan">'. number_format($lm->total, 2, '.', ',') . '</div>';
+        if ($tglrange !== '') {
+            $parts = array_map('trim', explode(' - ', $tglrange));
+            if (count($parts) === 2) {
+                $d1 = \DateTime::createFromFormat('d-m-Y', $parts[0]);
+                $d2 = \DateTime::createFromFormat('d-m-Y', $parts[1]);
+                if ($d1 && $d2) {
+                    $tglAwal  = $d1->format('Y-m-d');
+                    $tglAkhir = $d2->format('Y-m-d');
+                }
             }
+        }
 
-            $row[] = $lm->nmsalesman;
-            
+        $status = strtoupper(trim((string) $this->request->getPost('status')));
+        if (!in_array($status, ['F', 'E', 'C', 'ALL'], true)) {
+            $status = 'F';
+        }
+
+        $dk = strtoupper(trim((string) $this->request->getPost('dk')));
+        if (!in_array($dk, ['D', 'K'], true)) {
+            $dk = '';
+        }
+
+        return [
+            'tgl_awal'  => $tglAwal,
+            'tgl_akhir' => $tglAkhir,
+            'cabang'    => trim((string) $this->request->getPost('cabang')),
+            'partner'   => trim((string) $this->request->getPost('partner')),
+            'dk'        => $dk,
+            'status'    => $status,
+            'keyword'   => trim((string) $this->request->getPost('keyword')),
+        ];
+    }
+
+    private function _lapndk_status_label($status)
+    {
+        switch (strtoupper(trim((string) $status))) {
+            case 'F':
+                return 'POSTED';
+            case 'E':
+                return 'ENTRY';
+            case 'C':
+                return 'CANCELLED';
+            default:
+                return trim((string) $status);
+        }
+    }
+
+    function list_lapndk()
+    {
+        $filter = $this->_lapndk_filter();
+
+        if ($filter['tgl_awal'] === '' || $filter['tgl_akhir'] === '') {
+            return $this->response->setJSON([
+                'status'  => 'error',
+                'message' => 'Tanggal laporan wajib diisi (dd-mm-yyyy - dd-mm-yyyy).',
+            ]);
+        }
+
+        $page    = max(1, (int) ($this->request->getPost('page') ?? 1));
+        $perpage = (int) ($this->request->getPost('perpage') ?? 25);
+
+        $all = in_array($perpage, [0, -1], true);
+        if (!$all && ($perpage < 1 || $perpage > 500)) {
+            $perpage = 25;
+        }
+
+        $total      = $this->m_arap->q_lapndk_register_count($filter);
+        $byCurrency = $this->m_arap->q_lapndk_register_summary_currency($filter);
+
+        $summaryByCurrency = [];
+        foreach ($byCurrency as $s) {
+            $debit  = (float) ($s['total_debit'] ?? 0);
+            $kredit = (float) ($s['total_kredit'] ?? 0);
+
+            $summaryByCurrency[] = [
+                'currcode'     => trim((string) ($s['currcode'] ?? 'IDR')) ?: 'IDR',
+                'total_nota'   => (int) ($s['total_nota'] ?? 0),
+                'total_debit'  => $debit,
+                'total_kredit' => $kredit,
+                'total_dpp'    => (float) ($s['total_dpp'] ?? 0),
+                'total_pajak'  => (float) ($s['total_pajak'] ?? 0),
+                'selisih'      => $debit - $kredit,
+            ];
+        }
+
+        $offset = $all ? 0 : ($page - 1) * $perpage;
+        $limit  = $all ? null : $perpage;
+
+        $rows = $this->m_arap->q_lapndk_register($filter, $limit, $offset)->getResultArray();
+
+        $data = [];
+        $no   = $offset;
+
+        foreach ($rows as $row) {
+            $no++;
+
+            $row['no']           = $no;
+            $row['docdate_fmt']  = !empty($row['docdate'])
+                ? date('d-m-Y', strtotime($row['docdate']))
+                : '';
+            $row['total']        = (float) $row['total'];
+            $row['dpp']          = (float) $row['dpp'];
+            $row['jumlahpajak']  = (float) $row['jumlahpajak'];
+            $row['kurs']         = (float) $row['kurs'];
+            $row['debit']        = (float) $row['debit'];
+            $row['kredit']       = (float) $row['kredit'];
+            $row['tipe_label']   = ($row['dk'] === 'K')
+                ? 'KREDIT'
+                : (($row['dk'] === 'D') ? 'DEBIT' : '-');
+            $row['status_label'] = $this->_lapndk_status_label($row['status']);
 
             $data[] = $row;
         }
 
-        $output = array(
-            "draw" => $_POST['draw'],
-            "recordsTotal" => $this->m_arap->t_front_ndk_view_count_all(),
-            "recordsFiltered" => $this->m_arap->t_front_ndk_view_count_filtered(),
-            "data" => $data,
-            "total_debit" => '<div class="ratakanan">'. number_format($total_debit,2,'.',',') . '</div>',
-            "total_kredit" => '<div class="ratakanan">'. number_format($total_kredit,2,'.',',') . '</div>'
-        );
-        echo $this->fiky_encryption->jDatatable($output);
+        $totalPage = $all ? 1 : (int) ceil($total / max(1, $perpage));
+
+        return $this->response->setJSON([
+            'status'     => 'ok',
+            'data'       => $data,
+            'page'       => $all ? 1 : $page,
+            'perpage'    => $all ? 0 : $perpage,
+            'total'      => $total,
+            'total_page' => $totalPage,
+            'summary'    => [
+                'total_nota'  => $total,
+                'by_currency' => $summaryByCurrency,
+            ],
+        ]);
+    }
+
+    /* =========================================================
+       EXPORT EXCEL LAPORAN NOTA DEBIT / KREDIT
+       ========================================================= */
+    public function export_lapndk()
+    {
+        $filter = $this->_lapndk_filter();
+
+        if ($filter['tgl_awal'] === '' || $filter['tgl_akhir'] === '') {
+            exit('Tanggal laporan wajib diisi.');
+        }
+
+        ini_set('memory_limit', '512M');
+        set_time_limit(0);
+        if (ob_get_length()) {
+            ob_end_clean();
+        }
+
+        $rows    = $this->m_arap->q_lapndk_register($filter, null, 0)->getResultArray();
+        $summary = $this->m_arap->q_lapndk_register_summary_currency($filter);
+
+        $periode = date('d-m-Y', strtotime($filter['tgl_awal']))
+                 . ' s/d ' . date('d-m-Y', strtotime($filter['tgl_akhir']));
+
+        $infoFilter = 'Cabang : ' . ($filter['cabang'] !== '' ? $filter['cabang'] : 'SEMUA')
+            . '   |   Partner : ' . ($filter['partner'] !== '' ? $filter['partner'] : 'SEMUA')
+            . '   |   Tipe : ' . ($filter['dk'] === '' ? 'SEMUA' : ($filter['dk'] === 'D' ? 'DEBIT' : 'KREDIT'))
+            . '   |   Status : ' . ($filter['status'] === 'ALL' ? 'SEMUA' : $this->_lapndk_status_label($filter['status']))
+            . '   |   Pencarian : ' . ($filter['keyword'] !== '' ? $filter['keyword'] : '-');
+
+        $spreadsheet = new \PhpOffice\PhpSpreadsheet\Spreadsheet();
+        $sheet = $spreadsheet->getActiveSheet();
+        $sheet->setTitle('Nota Debit Kredit');
+
+        $sheet->setCellValue('A1', 'LAPORAN NOTA DEBIT / KREDIT');
+        $sheet->mergeCells('A1:O1');
+        $sheet->getStyle('A1')->getFont()->setBold(true)->setSize(14);
+        $sheet->getStyle('A1')->getAlignment()->setHorizontal('center');
+
+        $sheet->setCellValue('A2', 'Periode : ' . $periode);
+        $sheet->mergeCells('A2:O2');
+        $sheet->setCellValue('A3', $infoFilter);
+        $sheet->mergeCells('A3:O3');
+        $sheet->setCellValue('A4', 'Jumlah Nota : ' . count($rows)
+            . '   |   Dicetak : ' . date('d-m-Y H:i:s')
+            . '   |   Sumber : NDK + jurnal POSTED (NDKAPD/NDKAPK/NDKARD/NDKARK)');
+        $sheet->mergeCells('A4:O4');
+
+        $headers = [
+            'No', 'No. NDK', 'Tanggal', 'Cabang', 'Tipe', 'No. Jurnal',
+            'Kode Partner', 'Nama Partner', 'Perkiraan Debit', 'Perkiraan Kredit',
+            'Keterangan', 'Curr', 'Debit', 'Kredit', 'Status',
+        ];
+        $sheet->fromArray($headers, null, 'A6');
+        $sheet->getStyle('A6:O6')->applyFromArray([
+            'font'      => ['bold' => true, 'color' => ['argb' => 'FFFFFFFF']],
+            'fill'      => [
+                'fillType'   => \PhpOffice\PhpSpreadsheet\Style\Fill::FILL_SOLID,
+                'startColor' => ['argb' => 'FF1F2937'],
+            ],
+            'alignment' => ['horizontal' => 'center', 'vertical' => 'center'],
+            'borders'   => [
+                'allBorders' => [
+                    'borderStyle' => \PhpOffice\PhpSpreadsheet\Style\Border::BORDER_THIN,
+                    'color'       => ['argb' => 'FF9CA3AF'],
+                ],
+            ],
+        ]);
+
+        $rowNum = 7;
+        $no     = 0;
+
+        foreach ($rows as $r) {
+            $no++;
+
+            $dk = strtoupper(trim((string) ($r['dk'] ?? '')));
+            $tipe = $dk === 'K' ? 'KREDIT' : ($dk === 'D' ? 'DEBIT' : '-');
+            $cabang = trim((string) ($r['cabang'] ?? ''));
+            $nmcabang = trim((string) ($r['nmcabang'] ?? ''));
+
+            $sheet->fromArray([
+                $no,
+                trim((string) ($r['docno'] ?? '')),
+                !empty($r['docdate']) ? date('d-m-Y', strtotime($r['docdate'])) : '',
+                $cabang . ($nmcabang !== '' ? ' - ' . $nmcabang : ''),
+                $tipe,
+                trim((string) ($r['jurnal_docno'] ?? '')),
+                trim((string) ($r['kdsupplier'] ?? '')),
+                trim((string) ($r['nmsupplier'] ?? '')),
+                trim((string) ($r['debit_accounts'] ?? '')),
+                trim((string) ($r['credit_accounts'] ?? '')),
+                trim((string) ($r['keterangan'] ?? '')),
+                trim((string) ($r['currcode'] ?? '')),
+                (float) ($r['debit'] ?? 0),
+                (float) ($r['kredit'] ?? 0),
+                $this->_lapndk_status_label($r['status'] ?? ''),
+            ], null, 'A' . $rowNum, true);
+
+            if ($no % 2 === 1) {
+                $sheet->getStyle('A' . $rowNum . ':O' . $rowNum)->getFill()
+                    ->setFillType(\PhpOffice\PhpSpreadsheet\Style\Fill::FILL_SOLID)
+                    ->getStartColor()->setARGB('FFF9FAFB');
+            }
+
+            $rowNum++;
+        }
+
+        $lastData = max(7, $rowNum - 1);
+
+        $totalRows = [];
+
+        if ($no === 0) {
+            $sheet->setCellValue('A7', 'Tidak ada data untuk filter yang dipilih.');
+            $sheet->mergeCells('A7:O7');
+            $rowNum = 8;
+        } else {
+            foreach ($summary as $s) {
+                $curr = trim((string) ($s['currcode'] ?? 'IDR')) ?: 'IDR';
+
+                $sheet->mergeCells('A' . $rowNum . ':L' . $rowNum);
+                $sheet->setCellValue('A' . $rowNum, 'GRAND TOTAL (' . $curr . ')');
+                $sheet->setCellValue('M' . $rowNum, (float) ($s['total_debit'] ?? 0));
+                $sheet->setCellValue('N' . $rowNum, (float) ($s['total_kredit'] ?? 0));
+                $sheet->setCellValue('O' . $rowNum, (int) ($s['total_nota'] ?? 0) . ' NOTA');
+                $sheet->getStyle('A' . $rowNum . ':O' . $rowNum)->applyFromArray([
+                    'font'      => ['bold' => true],
+                    'fill'      => [
+                        'fillType'   => \PhpOffice\PhpSpreadsheet\Style\Fill::FILL_SOLID,
+                        'startColor' => ['argb' => 'FFFFF2CC'],
+                    ],
+                    'alignment' => ['horizontal' => 'right'],
+                ]);
+
+                $totalRows[] = $rowNum;
+                $rowNum++;
+            }
+        }
+
+        $sheet->setCellValue('A' . $rowNum, 'Catatan: kolom Debit/Kredit mengikuti sisi dokumen NDK '
+            . '(D = Debit, K = Kredit) dan dinyatakan dalam mata uang dokumen (kolom Curr); '
+            . 'total dihitung per valuta. Perkiraan Debit/Kredit diambil dari baris jurnal POSTED '
+            . '(termasuk pajak bila ada).');
+        $sheet->mergeCells('A' . $rowNum . ':O' . $rowNum);
+        $sheet->getStyle('A' . $rowNum)->getFont()->setItalic(true);
+
+        $sheet->getStyle('A6:O' . $lastData)->getBorders()->getAllBorders()
+            ->setBorderStyle(\PhpOffice\PhpSpreadsheet\Style\Border::BORDER_THIN)
+            ->getColor()->setARGB('FFE5E7EB');
+
+        if ($no > 0) {
+            $sheet->getStyle('M7:N' . $lastData)->getNumberFormat()->setFormatCode('#,##0.00');
+
+            foreach ($totalRows as $totalRow) {
+                $sheet->getStyle('M' . $totalRow . ':N' . $totalRow)
+                    ->getNumberFormat()->setFormatCode('#,##0.00');
+            }
+
+            $sheet->setAutoFilter('A6:O' . $lastData);
+        }
+
+        $widths = [
+            'A' => 6, 'B' => 22, 'C' => 12, 'D' => 34, 'E' => 10, 'F' => 22,
+            'G' => 14, 'H' => 34, 'I' => 40, 'J' => 40, 'K' => 40, 'L' => 8,
+            'M' => 16, 'N' => 16, 'O' => 12,
+        ];
+        foreach ($widths as $col => $w) {
+            $sheet->getColumnDimension($col)->setWidth($w);
+        }
+
+        $sheet->getStyle('I7:J' . $lastData)->getAlignment()
+            ->setWrapText(true)
+            ->setVertical('top');
+
+        $sheet->freezePane('A7');
+
+        $namaFile = 'Laporan_Nota_Debit_Kredit_' . date('Ymd_His') . '.xlsx';
+        $writer = new \PhpOffice\PhpSpreadsheet\Writer\Xlsx($spreadsheet);
+        header('Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+        header('Content-Disposition: attachment; filename="' . $namaFile . '"');
+        header('Cache-Control: max-age=0');
+        header('Pragma: public');
+        $writer->save('php://output');
+        $spreadsheet->disconnectWorksheets();
+        unset($spreadsheet);
+        exit;
     }
 
     public function laporan_jurnal_transaksi_ndk()
@@ -2487,10 +2742,12 @@ class Arap extends BaseController
 
         $data['typeform'] = 'INPUT';
         $data['userlogin'] = $nama;
-        $param = " and trim(inputby)='$nama'";
-        $data['dtldata'] = $this->m_purchase->q_po_master_temp($param)->getRowArray();
-        $logindate  = trim($this->session->get('logindate'));
-        $ts    = strtotime($logindate);
+
+        // Catatan: header draft Tanda Terima sudah diambil dari
+        // sc_tmp.tterima_hd (status E) di atas. Jangan menimpanya
+        // dengan data temp modul lain (sebelumnya keliru memakai
+        // sc_tmp.po) karena akan mengisi #docno dengan nomor PO
+        // dan membuat cabang session tidak pernah dipakai.
 
         $pterror = " and userid='$nama'";
         $this->m_trxerror->q_deltrxerror($pterror);

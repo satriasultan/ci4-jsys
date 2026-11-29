@@ -1,319 +1,448 @@
+-- =============================================================================
+-- ONE SHOT REBUILD: MODUL UANG MUKA (PEMBELIAN & PENJUALAN) - FIXED
+-- =============================================================================
+-- PENTING: Script ini akan menghapus tabel lama.
 
--- JALANKAN INI DULU
+-- 1. DROP OBJECTS LAMA
+DROP TRIGGER IF EXISTS tr_umt_finalize ON sc_tmp.umt;
+DROP TRIGGER IF EXISTS tr_umt ON sc_trx.umt;
+DROP FUNCTION IF EXISTS sc_tmp.tr_umt_finalize();
+DROP FUNCTION IF EXISTS sc_trx.tr_umt();
+DROP TABLE IF EXISTS sc_tmp.umt CASCADE;
+DROP TABLE IF EXISTS sc_trx.umt CASCADE;
 
-DROP TABLE IF EXISTS sc_tmp.umt
-DROP TABLE IF EXISTS sc_trx.umt
-
-
-
-
-CREATE TABLE IF NOT EXISTS sc_tmp.umt
+-- =============================================================================
+-- 2. CREATE TABLE TMP (STAGING AREA)
+-- =============================================================================
+CREATE TABLE sc_tmp.umt
 (
-    idurut serial NOT NULL,
-    docno character(30) COLLATE pg_catalog."default" NOT NULL,
-    docdate character(20) COLLATE pg_catalog."default",
-    -- senddate character(20) COLLATE pg_catalog."default",
-    cabang character (30 ) COLLATE pg_catalog."default",    
-    pemohon character(100) COLLATE pg_catalog."default",
-    kdsupplier character(30) COLLATE pg_catalog."default",
-    nmsupplier character(250) COLLATE pg_catalog."default",
-    alamatsupplier TEXT,
-    -- alamatkirim TEXT,
-    dk character(20),
-    jthtempo numeric(18,2),
-    prkarap character(20),
-    prkkas character(20),
-    idtax character(20),
-    isinclusive character(6),
-    currcode character(3),
-    kurs numeric(18,2),
-    dpp numeric(18,2),
-    jumlahpajak numeric(18,2),
-    total numeric(18,2),
-    -- syarat TEXT,
-    status character(6) COLLATE pg_catalog."default",
+    idurut SERIAL NOT NULL,
+    docno CHARACTER(30) NOT NULL,
+    docdate DATE, -- FIX: Ubah ke DATE agar tidak perlu cast manual dan aman
+    tipe_um CHARACTER(1) NOT NULL DEFAULT 'P',
+    cabang CHARACTER(30),
+    pemohon CHARACTER(100),
+    kdsupplier CHARACTER(30),
+    nmsupplier CHARACTER(250),
+    kdcustomer CHARACTER(30),
+    nmcustomer CHARACTER(250),
+    prkkas CHARACTER(20),
+    prkum CHARACTER(20),
+    idtax CHARACTER(20),
+    isinclusive CHARACTER(6),
+    currcode CHARACTER(3),
+    kurs NUMERIC(18,6),
+    dpp NUMERIC(18,6),
+    jumlahpajak NUMERIC(18,6),
+    total NUMERIC(18,6),
+    jthtempo DATE, -- FIX: Ubah ke DATE
     keterangan TEXT,
-    inputby character varying(50) COLLATE pg_catalog."default",
-    inputdate timestamp without time zone,
-    updateby character varying(50) COLLATE pg_catalog."default",
-    updatedate timestamp without time zone,
-    printby character varying(50) COLLATE pg_catalog."default",
-    printdate timestamp without time zone,
-    docnotmp character(30) COLLATE pg_catalog."default",
+    status CHARACTER(6),
+    inputby VARCHAR(50),
+    inputdate TIMESTAMP WITHOUT TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    updateby VARCHAR(50),
+    updatedate TIMESTAMP WITHOUT TIME ZONE,
+    docnotmp CHARACTER(30),
     CONSTRAINT pk_tmp_umt PRIMARY KEY (docno)
-)
+);
 
-TABLESPACE pg_default;
-
-ALTER TABLE IF EXISTS sc_tmp.umt
-    OWNER to postgres;
-
-
-
-
-
-CREATE TABLE IF NOT EXISTS sc_trx.umt
+-- =============================================================================
+-- 3. CREATE TABLE TRX (FINAL AREA)
+-- =============================================================================
+CREATE TABLE sc_trx.umt
 (
-    idurut serial NOT NULL,
-    docno character(30) COLLATE pg_catalog."default" NOT NULL,
-    docdate character(20) COLLATE pg_catalog."default",
-    -- senddate character(20) COLLATE pg_catalog."default",
-    cabang character (30 ) COLLATE pg_catalog."default",    
-    pemohon character(100) COLLATE pg_catalog."default",
-    kdsupplier character(30) COLLATE pg_catalog."default",
-    nmsupplier character(250) COLLATE pg_catalog."default",
-    alamatsupplier TEXT,
-    -- alamatkirim TEXT,
-    dk character(20),
-    prkarap character(20),
-    prkkas character(20),
-    jthtempo numeric(18,2),
-    -- biayavol numeric(18,2),
-    -- biayavol2 numeric(18,2),
-    idtax character(20),
-    isinclusive character(6),
-    currcode character(3),
-    kurs numeric(18,2),
-    -- nofaktur character(30),
-    -- nosj character(30),
-    dpp numeric(18,2),
-    jumlahpajak numeric(18,2),
-    total numeric(18,2),
-    -- syarat TEXT,
-    status character(6) COLLATE pg_catalog."default",
+    idurut SERIAL NOT NULL,
+    docno CHARACTER(30) NOT NULL,
+    docdate DATE, -- FIX: Ubah ke DATE
+    tipe_um CHARACTER(1) NOT NULL DEFAULT 'P',
+    cabang CHARACTER(30),
+    pemohon CHARACTER(100),
+    kdsupplier CHARACTER(30),
+    nmsupplier CHARACTER(250),
+    kdcustomer CHARACTER(30),
+    nmcustomer CHARACTER(250),
+    prkkas CHARACTER(20),
+    prkum CHARACTER(20),
+    idtax CHARACTER(20),
+    isinclusive CHARACTER(6),
+    currcode CHARACTER(3),
+    kurs NUMERIC(18,6),
+    dpp NUMERIC(18,6),
+    jumlahpajak NUMERIC(18,6),
+    total NUMERIC(18,6),
+    jthtempo DATE, -- FIX: Ubah ke DATE
     keterangan TEXT,
-    inputby character varying(50) COLLATE pg_catalog."default",
-    inputdate timestamp without time zone,
-    updateby character varying(50) COLLATE pg_catalog."default",
-    updatedate timestamp without time zone,
-    printby character varying(50) COLLATE pg_catalog."default",
-    printdate timestamp without time zone,
-    docnotmp character(30) COLLATE pg_catalog."default",
+    status CHARACTER(6),
+    inputby VARCHAR(50),
+    inputdate TIMESTAMP WITHOUT TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+    updateby VARCHAR(50),
+    updatedate TIMESTAMP WITHOUT TIME ZONE,
+    docnotmp CHARACTER(30),
     CONSTRAINT pk_trx_umt PRIMARY KEY (docno)
-)
+);
 
-TABLESPACE pg_default;
-
-ALTER TABLE IF EXISTS sc_trx.umt
-    OWNER to postgres;
-
-
-
-
-
-
-
--- FUNCTION: sc_tmp.tr_umt_finalize()
-
--- DROP FUNCTION IF EXISTS sc_tmp.tr_umt_finalize();
+-- =============================================================================
+-- 4. TRIGGER FINALIZE TMP -> TRX & POSTING KE TRANSACTION_DT (JURNAL)
+-- =============================================================================
 CREATE OR REPLACE FUNCTION sc_tmp.tr_umt_finalize()
-RETURNS trigger
-LANGUAGE plpgsql
-AS $BODY$
+RETURNS TRIGGER LANGUAGE plpgsql AS $$
 DECLARE
-    v_docno     TEXT;
-    v_inputby   TEXT;
-    v_idurut    INTEGER;
-    v_prefix    TEXT;
-    v_num       TEXT;
-    v_num_int   INTEGER;
-    v_lock_key  BIGINT;
+    v_docno      TEXT;
     v_base_docno TEXT;
     v_new_docno  TEXT;
+    v_num        TEXT;
+    v_num_int    INTEGER;
+    v_journal_type CHAR(6) := 'UMTITP';
+    v_uniqueid   TEXT;
 BEGIN
-    IF OLD.status = 'E' AND NEW.status = 'F' AND COALESCE(NEW.docnotmp, '') = '' THEN
-
-        -- ===============================
-        -- NORMALISASI
+    -- Hanya proses jika status berubah dari 'E' (Entry) ke 'F' (Final)
+    IF OLD.status = 'E' AND NEW.status = 'F' THEN
+        
         v_docno := rtrim(NEW.docno);
-        v_inputby := NEW.inputby;
-        v_idurut  := NEW.idurut;
-        -- ambil base docno (tanpa angka belakang)
-        -- contoh:
-        -- 05M/2601/PA0001 -> 05M/2601/PA
-        -- PPB/2601/PT0025 -> PPB/2601/PT
+        
+        -- 1. GENERATE NOMOR DOKUMEN BARU (Anti Race Condition)
         v_base_docno := regexp_replace(v_docno, '[0-9]+$', '');
-
-        -- ===============================
-        -- ADVISORY LOCK (ANTI RACE CONDITION)
-        -- ===============================
         PERFORM pg_advisory_xact_lock(hashtext(v_base_docno));
-
-        -- ===============================
-        -- AUTO INCREMENT JIKA SUDAH ADA
-        -- ===============================
+        
         v_new_docno := v_docno;
-
         LOOP
-            EXIT WHEN NOT EXISTS (
-                SELECT 1
-                FROM sc_trx.umt
-                WHERE rtrim(docno) = v_new_docno
-            );
-
-            -- ambil angka terakhir (dinamis)
+            EXIT WHEN NOT EXISTS (SELECT 1 FROM sc_trx.umt WHERE rtrim(docno) = v_new_docno);
             v_num := regexp_replace(v_new_docno, '.*?([0-9]+)$', '\1');
             v_num_int := v_num::INTEGER + 1;
-
-            -- padding mengikuti panjang awal
-            v_new_docno := v_base_docno
-                        || lpad(v_num_int::TEXT, length(v_num), '0');
+            v_new_docno := v_base_docno || lpad(v_num_int::TEXT, length(v_num), '0');
         END LOOP;
 
-        -- gunakan docno final
-        v_docno := v_new_docno;
+        -- Buat uniqueid untuk transaction_dt
+        v_uniqueid := md5(v_new_docno || '|UMT|' || clock_timestamp()::text);
 
-
-        -- ===============================
-        -- INSERT HEADER
-        -- ===============================
+        -- 2. INSERT KE TABEL FINAL (sc_trx.umt)
         INSERT INTO sc_trx.umt (
-            idurut, docno, cabang, docdate, pemohon, kdsupplier,
-            nmsupplier, alamatsupplier, jthtempo
-            ,idtax,isinclusive, currcode, kurs, dpp, 
-            jumlahpajak, total, prkarap,prkkas, dk,
-            keterangan, status, inputby, inputdate,
-            updateby, updatedate, printby, printdate
-        )
-        SELECT
-            idurut, v_docno, cabang, docdate, pemohon, kdsupplier,
-            nmsupplier, alamatsupplier, jthtempo
-            ,idtax,isinclusive, currcode, kurs, dpp, 
-            jumlahpajak, total, prkarap,prkkas, dk,
-            keterangan, 'F', inputby, inputdate,
-            updateby, updatedate, printby, printdate
-        FROM sc_tmp.umt
-        WHERE rtrim(docno) = rtrim(OLD.docno)
-            AND inputby = v_inputby
-            AND idurut = v_idurut;
+            idurut, docno, docdate, tipe_um, cabang, pemohon, 
+            kdsupplier, nmsupplier, kdcustomer, nmcustomer,
+            prkkas, prkum, idtax, isinclusive, currcode, kurs, 
+            dpp, jumlahpajak, total, jthtempo, keterangan, status, 
+            inputby, inputdate, updateby, updatedate, docnotmp
+        ) VALUES (
+            NEW.idurut, v_new_docno, NEW.docdate, NEW.tipe_um, NEW.cabang, NEW.pemohon,
+            NEW.kdsupplier, NEW.nmsupplier, NEW.kdcustomer, NEW.nmcustomer,
+            NEW.prkkas, NEW.prkum, NEW.idtax, NEW.isinclusive, NEW.currcode, NEW.kurs,
+            NEW.dpp, NEW.jumlahpajak, NEW.total, NEW.jthtempo, NEW.keterangan, 'F',
+            NEW.inputby, NEW.inputdate, NEW.updateby, NEW.updatedate, NEW.docnotmp
+        );
 
-        -- -- ===============================
-        -- -- CLEANUP TMP
-        -- -- ===============================
-        DELETE FROM sc_tmp.umt
-        WHERE rtrim(docno) = rtrim(OLD.docno)
-            AND inputby = v_inputby
-            
-            AND idurut = v_idurut;
+        -- 3. POSTING KE TRANSACTION_DT (Untuk Jurnal)
+        BEGIN
+            INSERT INTO sc_trx.transaction_dt (
+                uniqueid, docno, doctype, journal_type, docdate, idbranch, cabang,
+                type_in_out, kdsupplier, nsupplier, kdcustomer, ncustomer,
+                idcoa, counter_idcoa, debet_kredit, dpp, pajak, total, 
+                currcode, kurs, nilai, keterangan, createdby, createddate
+            ) VALUES (
+                v_uniqueid, v_new_docno, 'UMT', v_journal_type, NEW.docdate, 
+                COALESCE(NEW.cabang, ''), COALESCE(NEW.cabang, ''),
+                CASE WHEN NEW.tipe_um = 'P' THEN 'OUT' ELSE 'IN' END, 
+                NEW.kdsupplier, NEW.nmsupplier, NEW.kdcustomer, NEW.nmcustomer,
+                NEW.prkum,    
+                NEW.prkkas,   
+                CASE WHEN NEW.tipe_um = 'P' THEN 'D' ELSE 'K' END, 
+                NEW.dpp, NEW.jumlahpajak, NEW.total,
+                COALESCE(NEW.currcode, 'IDR'), COALESCE(NEW.kurs, 1), COALESCE(NEW.total, 0), 
+                NEW.keterangan, NEW.inputby, CURRENT_TIMESTAMP
+            );
+        EXCEPTION WHEN OTHERS THEN
+            -- Jika gagal insert ke jurnal, batalkan semua dan beri pesan error yang jelas
+            RAISE EXCEPTION 'Gagal posting ke transaction_dt: % (SQLSTATE: %)', SQLERRM, SQLSTATE;
+        END;
 
+        -- 4. CLEANUP TMP
+        DELETE FROM sc_tmp.umt WHERE rtrim(docno) = rtrim(OLD.docno) AND idurut = NEW.idurut;
 
-    -- ===============================
-    -- DOCNOTMP FLOW (TETAP)
-    -- ===============================
-    ELSIF OLD.status = 'E' AND NEW.status = 'F' AND COALESCE(NEW.docnotmp, '') <> '' THEN
-
-        DELETE FROM sc_trx.umt WHERE docno = NEW.docnotmp;
-
-
-        INSERT INTO sc_trx.umt
-        (idurut, docno, cabang, docdate, pemohon, kdsupplier,
-        nmsupplier, alamatsupplier, jthtempo
-        ,idtax,isinclusive, currcode, kurs, dpp, 
-        jumlahpajak, total, prkarap,prkkas, dk,
-        keterangan, status, inputby, inputdate,
-        updateby, updatedate, printby, printdate, docnotmp)
-        SELECT
-            idurut, NEW.docnotmp, cabang, docdate, pemohon, kdsupplier,
-            nmsupplier, alamatsupplier, jthtempo
-            ,idtax,isinclusive, currcode, kurs, dpp, 
-            jumlahpajak, total, prkarap,prkkas, dk,
-            keterangan, status, inputby, inputdate,
-            updateby, updatedate, printby, printdate, docnotmp
-        FROM sc_tmp.umt
-        WHERE rtrim(docno) = rtrim(NEW.docno);
-
-        DELETE FROM sc_tmp.umt WHERE rtrim(docno) = rtrim(NEW.docno);
-        
-    ELSEIF (OLD.STATUS = 'E' AND NEW.STATUS = 'C') THEN
-        IF NEW.printby IS NOT NULL AND NEW.printby <> '' AND NEW.printdate IS NOT NULL THEN
-            UPDATE sc_trx.umt SET status = 'P' WHERE docno = NEW.docnotmp;
-        ELSE
-            UPDATE sc_trx.umt SET status = 'F' WHERE docno = NEW.docnotmp;
-        END IF;
-
-            
-        DELETE FROM sc_tmp.umt WHERE docno = NEW.docno;
-    
     END IF;
 
     RETURN NEW;
 END;
-$BODY$;
-
-
+$$;
 
 CREATE TRIGGER tr_umt_finalize
     AFTER UPDATE ON sc_tmp.umt
     FOR EACH ROW
     EXECUTE FUNCTION sc_tmp.tr_umt_finalize();
 
-
-
-
-
-
-
--- DROP FUNCTION IF EXISTS sc_trx.tr_umt();
-
+-- =============================================================================
+-- 5. TRIGGER UNPOST (REVERSAL) DARI TRX KE TMP
+-- =============================================================================
 CREATE OR REPLACE FUNCTION sc_trx.tr_umt()
-    RETURNS trigger
-    LANGUAGE 'plpgsql'
-    COST 100
-    VOLATILE NOT LEAKPROOF
-AS $BODY$
-
-DECLARE 
-	vr_nomor char(15); 
-	vr_cekprefix char(15);
-	vr_nowprefix char(15);
-	vr_lastdoc NUMERIC(18);
-BEGIN		
-
-		IF (OLD.STATUS='F' AND NEW.STATUS='E') THEN
-
-			-- Insert into pp with new columns
-			INSERT INTO sc_tmp.umt
-            (
-                idurut, docno, cabang, docdate, pemohon, kdsupplier,
-                nmsupplier, alamatsupplier, jthtempo,
-                idtax,isinclusive, currcode, kurs, dpp, 
-                jumlahpajak, total, prkarap,prkkas, dk,
-                keterangan, status, inputby, inputdate, updateby, updatedate,
-                printby, printdate, docnotmp
-            )
-			SELECT  idurut, NEW.docno, cabang, docdate, pemohon, kdsupplier,
-            nmsupplier, alamatsupplier, jthtempo
-            ,idtax,isinclusive, currcode, kurs, dpp, 
-            jumlahpajak, total, prkarap,prkkas, dk,
-            keterangan, status , inputby, inputdate, updateby, updatedate,
-            printby, printdate, NEW.docno
-			FROM sc_trx.umt 
-			WHERE docno = NEW.docno;
-
-		END IF;	
-			
-		RETURN NEW;
-
-END;
-$BODY$;
-
-ALTER FUNCTION sc_trx.tr_umt()
-    OWNER TO postgres;
-
-
+RETURNS TRIGGER LANGUAGE plpgsql AS $$
+BEGIN
+    IF (OLD.status = 'F' AND NEW.status = 'E') THEN
+        INSERT INTO sc_tmp.umt (
+            idurut, docno, docdate, tipe_um, cabang, pemohon, 
+            kdsupplier, nmsupplier, kdcustomer, nmcustomer,
+            prkkas, prkum, idtax, isinclusive, currcode, kurs, 
+            dpp, jumlahpajak, total, jthtempo, keterangan, status, 
+            inputby, inputdate, updateby, updatedate, docnotmp
+        ) VALUES (
+            NEW.idurut, NEW.docno, NEW.docdate, NEW.tipe_um, NEW.cabang, NEW.pemohon,
+            NEW.kdsupplier, NEW.nmsupplier, NEW.kdcustomer, NEW.nmcustomer,
+            NEW.prkkas, NEW.prkum, NEW.idtax, NEW.isinclusive, NEW.currcode, NEW.kurs,
+            NEW.dpp, NEW.jumlahpajak, NEW.total, NEW.jthtempo, NEW.keterangan, 'E',
+            NEW.inputby, NEW.inputdate, NEW.updateby, NEW.updatedate, NEW.docno
+        );
+        
+        -- Hapus jurnal jika di-unpost agar tidak double
+        DELETE FROM sc_trx.transaction_dt WHERE docno = rtrim(NEW.docno) AND doctype = 'UMT';
+    END IF;
     
+    RETURN NEW;
+END;
+$$;
 
--- FUNCTION: sc_trx.tr_umt()
--- Trigger: tr_umt
-
--- DROP TRIGGER IF EXISTS tr_umt ON sc_trx.umt;
-
-CREATE OR REPLACE TRIGGER tr_umt
-    AFTER UPDATE 
-    ON sc_trx.umt
+CREATE TRIGGER tr_umt
+    AFTER UPDATE ON sc_trx.umt
     FOR EACH ROW
     EXECUTE FUNCTION sc_trx.tr_umt();
+	
+	
+	
+/* PATCH 2 */	
 
+-- =============================================================================
+-- PATCH MODUL UANG MUKA (UMT) - FINAL
+-- Mengadopsi pola PMK BRNG: Guard Trigger, Edit (docnotmp), Cancel, Unpost
+-- =============================================================================
 
+BEGIN;
 
+-- =============================================================================
+-- 1. FUNCTION FINALIZE (TMP -> TRX + POSTING JURNAL)
+-- =============================================================================
+CREATE OR REPLACE FUNCTION sc_tmp.tr_umt_finalize()
+RETURNS TRIGGER LANGUAGE plpgsql AS $$
+DECLARE
+    v_docno       TEXT;
+    v_inputby     TEXT;
+    v_idurut      INTEGER;
+    v_base_docno  TEXT;
+    v_new_docno   TEXT;
+    v_num         TEXT;
+    v_num_int     INTEGER;
+    v_journal_type CHAR(6) := 'UMTITP';
+    v_uniqueid    TEXT;
+    v_doctype     TEXT;
+BEGIN
+    v_doctype := UPPER(TRIM(COALESCE(NEW.tipe_um, 'UMT')));
+    v_inputby := NEW.inputby;
+    v_idurut  := NEW.idurut;
 
+    -- FLOW 1: FINALISASI BARU (Tanpa docnotmp)
+    IF OLD.status = 'E' AND NEW.status = 'F' AND COALESCE(BTRIM(NEW.docnotmp), '') = '' THEN
+        
+        v_docno := TRIM(NEW.docno);
+
+        -- Cek duplikasi
+        IF EXISTS (
+            SELECT 1 FROM sc_trx.umt
+            WHERE idurut = v_idurut AND TRIM(COALESCE(inputby, '')) = TRIM(COALESCE(v_inputby, ''))
+        ) THEN
+            DELETE FROM sc_tmp.umt WHERE TRIM(docno) = TRIM(OLD.docno) AND idurut = v_idurut;
+            RETURN NEW;
+        END IF;
+
+        -- Generate Docno
+        v_base_docno := regexp_replace(v_docno, '[0-9]+$', '');
+        PERFORM pg_advisory_xact_lock(hashtext(v_base_docno));
+        
+        v_new_docno := v_docno;
+        LOOP
+            EXIT WHEN NOT EXISTS (SELECT 1 FROM sc_trx.umt WHERE TRIM(docno) = TRIM(v_new_docno));
+            v_num := regexp_replace(v_new_docno, '.*?([0-9]+)$', '\1');
+            IF COALESCE(v_num, '') = '' THEN
+                RAISE EXCEPTION 'Format DOCNO UMT tidak valid: %', v_new_docno;
+            END IF;
+            v_num_int := v_num::INTEGER + 1;
+            v_new_docno := v_base_docno || lpad(v_num_int::TEXT, length(v_num), '0');
+        END LOOP;
+        v_docno := v_new_docno;
+
+        v_uniqueid := md5(v_docno || '|UMT|' || clock_timestamp()::text);
+
+        -- Insert Header
+        INSERT INTO sc_trx.umt (
+            idurut, docno, docdate, tipe_um, cabang, pemohon, 
+            kdsupplier, nmsupplier, kdcustomer, nmcustomer,
+            prkkas, prkum, idtax, isinclusive, currcode, kurs, 
+            dpp, jumlahpajak, total, jthtempo, keterangan, status, 
+            inputby, inputdate, updateby, updatedate, docnotmp
+        ) VALUES (
+            NEW.idurut, v_docno, NEW.docdate, NEW.tipe_um, NEW.cabang, NEW.pemohon,
+            NEW.kdsupplier, NEW.nmsupplier, NEW.kdcustomer, NEW.nmcustomer,
+            NEW.prkkas, NEW.prkum, NEW.idtax, NEW.isinclusive, NEW.currcode, NEW.kurs,
+            NEW.dpp, NEW.jumlahpajak, NEW.total, NEW.jthtempo, NEW.keterangan, 'F',
+            NEW.inputby, NEW.inputdate, NEW.updateby, NEW.updatedate, NEW.docnotmp
+        );
+
+        -- Posting Jurnal
+        INSERT INTO sc_trx.transaction_dt (
+            uniqueid, docno, doctype, journal_type, docdate, idbranch, cabang,
+            type_in_out, kdsupplier, nsupplier, kdcustomer, ncustomer,
+            idcoa, counter_idcoa, debet_kredit, dpp, pajak, total, 
+            currcode, kurs, nilai, keterangan, createdby, createddate
+        ) VALUES (
+            v_uniqueid, v_docno, 'UMT', v_journal_type, COALESCE(NEW.docdate, CURRENT_DATE), 
+            COALESCE(NEW.cabang, ''), COALESCE(NEW.cabang, ''),
+            CASE WHEN NEW.tipe_um = 'P' THEN 'OUT' ELSE 'IN' END, 
+            NEW.kdsupplier, NEW.nmsupplier, NEW.kdcustomer, NEW.nmcustomer,
+            NEW.prkum, NEW.prkkas, 
+            CASE WHEN NEW.tipe_um = 'P' THEN 'D' ELSE 'K' END, 
+            NEW.dpp, NEW.jumlahpajak, NEW.total,
+            COALESCE(NEW.currcode, 'IDR'), COALESCE(NEW.kurs, 1), COALESCE(NEW.total, 0), 
+            NEW.keterangan, NEW.inputby, CURRENT_TIMESTAMP
+        );
+
+        -- Cleanup TMP
+        DELETE FROM sc_tmp.umt WHERE TRIM(docno) = TRIM(OLD.docno) AND idurut = v_idurut;
+
+    -- FLOW 2: EDIT DATA YANG SUDAH FINAL (Ada docnotmp)
+    ELSIF OLD.status = 'E' AND NEW.status = 'F' AND COALESCE(BTRIM(NEW.docnotmp), '') <> '' THEN
+
+        -- 1. Hapus jurnal lama
+        DELETE FROM sc_trx.transaction_dt WHERE TRIM(docno) = TRIM(NEW.docnotmp) AND doctype = 'UMT';
+
+        -- 2. Hapus header lama
+        DELETE FROM sc_trx.umt WHERE TRIM(docno) = TRIM(NEW.docnotmp);
+
+        -- 3. Insert Header Baru (dengan docnotmp)
+        INSERT INTO sc_trx.umt (
+            idurut, docno, docdate, tipe_um, cabang, pemohon, 
+            kdsupplier, nmsupplier, kdcustomer, nmcustomer,
+            prkkas, prkum, idtax, isinclusive, currcode, kurs, 
+            dpp, jumlahpajak, total, jthtempo, keterangan, status, 
+            inputby, inputdate, updateby, updatedate, docnotmp
+        )
+        SELECT 
+            idurut, NEW.docnotmp, docdate, tipe_um, cabang, pemohon, 
+            kdsupplier, nmsupplier, kdcustomer, nmcustomer,
+            prkkas, prkum, idtax, isinclusive, currcode, kurs, 
+            dpp, jumlahpajak, total, jthtempo, keterangan, 'F', 
+            inputby, inputdate, updateby, updatedate, docnotmp
+        FROM sc_tmp.umt WHERE TRIM(docno) = TRIM(NEW.docno);
+
+        -- 4. Posting Jurnal Baru
+        INSERT INTO sc_trx.transaction_dt (
+            uniqueid, docno, doctype, journal_type, docdate, idbranch, cabang,
+            type_in_out, kdsupplier, nsupplier, kdcustomer, ncustomer,
+            idcoa, counter_idcoa, debet_kredit, dpp, pajak, total, 
+            currcode, kurs, nilai, keterangan, createdby, createddate
+        ) VALUES (
+            md5(NEW.docnotmp || '|UMT|' || clock_timestamp()::text), 
+            NEW.docnotmp, 'UMT', v_journal_type, COALESCE(NEW.docdate, CURRENT_DATE), 
+            COALESCE(NEW.cabang, ''), COALESCE(NEW.cabang, ''),
+            CASE WHEN NEW.tipe_um = 'P' THEN 'OUT' ELSE 'IN' END, 
+            NEW.kdsupplier, NEW.nmsupplier, NEW.kdcustomer, NEW.nmcustomer,
+            NEW.prkum, NEW.prkkas, 
+            CASE WHEN NEW.tipe_um = 'P' THEN 'D' ELSE 'K' END, 
+            NEW.dpp, NEW.jumlahpajak, NEW.total,
+            COALESCE(NEW.currcode, 'IDR'), COALESCE(NEW.kurs, 1), COALESCE(NEW.total, 0), 
+            NEW.keterangan, NEW.inputby, CURRENT_TIMESTAMP
+        );
+
+        -- Cleanup TMP
+        DELETE FROM sc_tmp.umt WHERE TRIM(docno) = TRIM(NEW.docno);
+
+    -- FLOW 3: PEMBATALAN ENTRY (E -> C)
+    ELSIF OLD.status = 'E' AND NEW.status = 'C' THEN
+        DELETE FROM sc_tmp.umt WHERE TRIM(docno) = TRIM(NEW.docno);
+    END IF;
+
+    RETURN NEW;
+END;
+$$;
+
+-- =============================================================================
+-- 2. FUNCTION UNPOST / PEMBATALAN (TRX -> TMP)
+-- =============================================================================
+CREATE OR REPLACE FUNCTION sc_trx.tr_umt()
+RETURNS TRIGGER LANGUAGE plpgsql AS $$
+BEGIN
+    -- FLOW 1: UNPOST (F -> E) - Untuk Revisi
+    IF (OLD.status = 'F' AND NEW.status = 'E') THEN
+        
+        -- Hapus jurnal lama agar tidak double saat disimpan ulang
+        DELETE FROM sc_trx.transaction_dt WHERE TRIM(docno) = TRIM(NEW.docno) AND doctype = 'UMT';
+
+        -- Pindahkan Header ke TMP
+        INSERT INTO sc_tmp.umt (
+            idurut, docno, docdate, tipe_um, cabang, pemohon, 
+            kdsupplier, nmsupplier, kdcustomer, nmcustomer,
+            prkkas, prkum, idtax, isinclusive, currcode, kurs, 
+            dpp, jumlahpajak, total, jthtempo, keterangan, status, 
+            inputby, inputdate, updateby, updatedate, docnotmp
+        ) VALUES (
+            NEW.idurut, NEW.docno, NEW.docdate, NEW.tipe_um, NEW.cabang, NEW.pemohon,
+            NEW.kdsupplier, NEW.nmsupplier, NEW.kdcustomer, NEW.nmcustomer,
+            NEW.prkkas, NEW.prkum, NEW.idtax, NEW.isinclusive, NEW.currcode, NEW.kurs,
+            NEW.dpp, NEW.jumlahpajak, NEW.total, NEW.jthtempo, NEW.keterangan, 'E',
+            NEW.inputby, NEW.inputdate, NEW.updateby, NEW.updatedate, NEW.docno
+        );
+    END IF;
+
+    -- FLOW 2: PEMBATALAN FINAL (F -> C)
+    IF (OLD.status = 'F' AND NEW.status = 'C') THEN
+        -- Hapus jurnal jika dokumen dibatalkan
+        DELETE FROM sc_trx.transaction_dt WHERE TRIM(docno) = TRIM(NEW.docno) AND doctype = 'UMT';
+    END IF;
+    
+    RETURN NEW;
+END;
+$$;
+
+-- =============================================================================
+-- 3. PASANG TRIGGER DENGAN GUARD (Aman dijalankan berulang)
+-- =============================================================================
+DO $$
+BEGIN
+    -- Trigger TMP -> TRX
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_trigger
+        WHERE tgname = 'tr_umt_finalize'
+          AND tgrelid = 'sc_tmp.umt'::regclass
+    ) THEN
+        CREATE TRIGGER tr_umt_finalize
+        AFTER UPDATE ON sc_tmp.umt
+        FOR EACH ROW
+        EXECUTE FUNCTION sc_tmp.tr_umt_finalize();
+    END IF;
+
+    -- Trigger TRX -> TMP (Unpost/Batal)
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_trigger
+        WHERE tgname = 'tr_umt'
+          AND tgrelid = 'sc_trx.umt'::regclass
+    ) THEN
+        CREATE TRIGGER tr_umt
+        AFTER UPDATE ON sc_trx.umt
+        FOR EACH ROW
+        EXECUTE FUNCTION sc_trx.tr_umt();
+    END IF;
+END;
+$$;
+
+-- =============================================================================
+-- 4. VERIFIKASI
+-- =============================================================================
+DO $$
+DECLARE
+    v_ok INTEGER := 0;
+BEGIN
+    IF to_regprocedure('sc_tmp.tr_umt_finalize()') IS NOT NULL THEN v_ok := v_ok + 1; END IF;
+    IF to_regprocedure('sc_trx.tr_umt()') IS NOT NULL THEN v_ok := v_ok + 1; END IF;
+
+    RAISE NOTICE '=========================================================';
+    RAISE NOTICE 'MODUL UANG MUKA (UMT) : PATCH SELESAI';
+    RAISE NOTICE '  Fungsi terpasang : % / 2', v_ok;
+    RAISE NOTICE '  Fitur: Add, Edit (docnotmp), Cancel, Unpost';
+    RAISE NOTICE '=========================================================';
+END;
+$$;
+
+COMMIT;

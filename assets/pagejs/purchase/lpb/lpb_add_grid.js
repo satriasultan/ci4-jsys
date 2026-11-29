@@ -18,7 +18,8 @@
 var LPB_GRID = {
     rows: 'purchase/trans/list_tmp_lpb_dtl_grid',
     save: 'purchase/trans/saveLPBDetail',
-    del: 'purchase/trans/delete_lpb_detail'
+    del: 'purchase/trans/delete_lpb_detail',
+    move: 'purchase/trans/moveLPBDetailOrder'
 };
 
 var lpbGridState = {
@@ -1939,6 +1940,15 @@ $(function () {
             lpbGridApply();
         });
 
+    /* tombol urutan detail ▲ / ▼ (toolbar, pola Sales Order) */
+    $('#btnLPBMoveUp').off('click.vppgridmove').on('click.vppgridmove', function () {
+        lpbGridMoveDetail('up');
+    });
+
+    $('#btnLPBMoveDown').off('click.vppgridmove').on('click.vppgridmove', function () {
+        lpbGridMoveDetail('down');
+    });
+
     /* check all */
     $('#lpbGrid thead').off('change.vppgrid', '#checkAll')
         .on('change.vppgrid', '#checkAll', function () {
@@ -2016,3 +2026,92 @@ $(function () {
 });
 
 
+
+
+/* ------------------------------------------------------------------ */
+/* URUTAN DETAIL (▲ / ▼)                                              */
+/* Baris harus dicentang tepat satu; urutan disimpan pada idurut_view  */
+/* (pola sama dengan grid Sales Order).                               */
+/* ------------------------------------------------------------------ */
+function lpbGridCheckedRowIds() {
+    return lpbGridBody()
+        .find('tr.lpb-row-saved .row-check:checked')
+        .map(function () {
+            return $.trim(String($(this).val()));
+        })
+        .get();
+}
+
+function lpbGridMoveDetail(direction) {
+    if (!lpbGridExists()) {
+        return;
+    }
+
+    if (lpbGridIsEditing()) {
+        lpbGridAlert('Selesaikan atau batalkan baris yang sedang diedit sebelum memindahkan urutan.');
+        return;
+    }
+
+    var ids = lpbGridCheckedRowIds();
+
+    if (ids.length === 0) {
+        lpbGridAlert('Centang satu baris detail terlebih dahulu sebelum memindahkan urutan.');
+        return;
+    }
+
+    if (ids.length > 1) {
+        lpbGridAlert('Pemindahan urutan hanya untuk satu baris.');
+        return;
+    }
+
+    lpbGridMoveDetailOrder(ids[0], direction);
+}
+
+/* Pindahkan urutan baris detail LPB memakai idurut_view (tombol ▲ / ▼) */
+function lpbGridMoveDetailOrder(idurut, direction) {
+    if (!idurut) {
+        return;
+    }
+
+    $.ajax({
+        url: HOST_URL + LPB_GRID.move,
+        type: 'POST',
+        dataType: 'json',
+        data: {
+            idurut: idurut,
+            direction: direction
+        },
+        success: function (res) {
+            if (!res || !res.status) {
+                Swal.fire({
+                    icon: 'warning',
+                    title: 'Urutan tidak dapat diubah',
+                    text: (res && res.message) ? res.message : 'Terjadi kesalahan pada server'
+                });
+                return;
+            }
+
+            if (res.changed === false) {
+                lpbGridAlert(res.message || 'Urutan sudah berada di batas.');
+                return;
+            }
+
+            /* tampilkan urutan manual (bukan hasil sort kolom) */
+            lpbGridState.sort = { key: null, dir: 'asc' };
+
+            lpbGridLoadRows(function () {
+                lpbGridApply();
+                lpbGridRefreshSummary();
+            });
+        },
+        error: function (xhr) {
+            console.error(xhr.responseText);
+
+            Swal.fire({
+                icon: 'error',
+                title: 'Server Error',
+                text: 'Terjadi kesalahan pada server (500)'
+            });
+        }
+    });
+}

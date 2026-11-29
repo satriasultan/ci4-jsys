@@ -1721,6 +1721,45 @@
         color: #475569;
     }
 
+    /* Tombol urutan detail ▲ / ▼ di toolbar grid (pola Sales Order) */
+    .corp-form-container .lpb-dt-move {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        margin-right: 8px;
+        vertical-align: middle;
+    }
+
+    .corp-form-container .lpb-dt-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 28px;
+        height: 28px;
+        padding: 0;
+        font-size: 12px;
+        line-height: 1;
+        color: #ffffff;
+        border: none;
+        border-radius: 4px;
+        cursor: pointer;
+        transition: background .12s ease, transform .12s ease;
+    }
+
+    .corp-form-container .lpb-dt-btn:hover {
+        color: #ffffff;
+        transform: translateY(-1px);
+        box-shadow: 0 2px 5px rgba(15, 23, 42, .22);
+    }
+
+    .corp-form-container .lpb-dt-btn-up {
+        background: #0284c7;
+    }
+
+    .corp-form-container .lpb-dt-btn-down {
+        background: #0f766e;
+    }
+
     .corp-form-container #lpbGrid thead th.lpb-sortable {
         cursor: pointer;
         user-select: none;

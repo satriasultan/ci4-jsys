@@ -869,7 +869,7 @@ class Production extends BaseController
     {
         $nama  = trim((string) $this->session->get('nama'));
         $param = " and coalesce(inputby,'') = " . $this->db->escape($nama)
-               . " order by idurut asc";
+            . " order by idurut asc";
 
         $rows  = $this->m_production->q_tmp_standart_cost_dtl($param)->getResultArray();
         $items = array();
@@ -2205,7 +2205,7 @@ class Production extends BaseController
     {
         $nama  = trim((string) $this->session->get('nama'));
         $param = " and coalesce(inputby,'') = " . $this->db->escape($nama)
-               . " order by idurut asc";
+            . " order by idurut asc";
 
         $rows  = $this->m_production->q_tmp_biaya_standart_dtl($param)->getResultArray();
         $items = array();
@@ -3988,8 +3988,8 @@ class Production extends BaseController
         }
 
         $param = " and coalesce(inputby,'') = " . $this->db->escape($nama)
-               . " and upper(trim(coalesce(doctype_detail,''))) = " . $this->db->escape($doctype)
-               . " order by idurut asc";
+            . " and upper(trim(coalesce(doctype_detail,''))) = " . $this->db->escape($doctype)
+            . " order by idurut asc";
 
         $list  = $this->m_production->q_tmp_bom_dtl($param)->getResultArray();
         $items = array();
@@ -6375,15 +6375,15 @@ class Production extends BaseController
                     $pesan = [];
                     foreach ($drafts as $d) {
                         $pesan[] = trim((string) $d['modul']) . ' ' . trim((string) $d['docno']) .
-                                   ' (' . trim((string) $d['inputby']) . ')';
+                            ' (' . trim((string) $d['inputby']) . ')';
                     }
 
                     $db->transRollback();
                     return $this->response->setJSON([
                         'status'  => false,
                         'message' => 'Tidak dapat mengganti BOM. Masih ada draft transaksi turunan yang belum final: ' .
-                                     implode(', ', $pesan) .
-                                     '. Batalkan atau final-kan draft tersebut terlebih dahulu.'
+                            implode(', ', $pesan) .
+                            '. Batalkan atau final-kan draft tersebut terlebih dahulu.'
                     ]);
                 }
 
@@ -9170,7 +9170,7 @@ class Production extends BaseController
         }
 
         $param = " and coalesce(inputby,'') = " . $this->db->escape($nama)
-               . " order by idurut asc";
+            . " order by idurut asc";
 
         $list  = $this->m_production->q_tmp_materialrelease_dtl($param)->getResultArray();
         $items = array();
@@ -11601,7 +11601,7 @@ class Production extends BaseController
     {
         $nama  = trim((string) $this->session->get('nama'));
         $param = " and coalesce(inputby,'') = " . $this->db->escape($nama)
-               . " order by idurut asc";
+            . " order by idurut asc";
 
         $list  = $this->m_production->q_tmp_penerimaanbp_dtl($param)->getResultArray();
         $items = array();
@@ -13604,7 +13604,7 @@ class Production extends BaseController
     {
         $nama  = trim((string) $this->session->get('nama'));
         $param = " and coalesce(inputby,'') = " . $this->db->escape($nama)
-               . " order by idurut asc";
+            . " order by idurut asc";
 
         $list  = $this->m_production->q_tmp_bpnm_dtl($param)->getResultArray();
         $items = array();

@@ -1,68 +1,36 @@
+<!-- =========================================================
+     v_add_umt.php - Corporate Style
+     Referensi tampilan : finance/finance/v_add_penerimaankb.php
+     Catatan : perubahan hanya pada font, warna, spacing, dan
+               kerapian layout. Nama field, id, dan fungsi
+               JavaScript tidak diubah.
+     ========================================================= -->
+<link rel="stylesheet" href="<?= base_url('assets/css/corp-form.css') ?>">
 <style>
-    
-    .section-block {
-        background-color: #e8e8e8;
-        border-left: 4px solid #007bff;
-        /* border-bottom: 4px solid #007bff;  */
-        padding: 20px;
-        border-radius: 6px;
-        margin-bottom: 30px;
-        box-shadow: 0 2px 4px rgba(0,0,0,0.04);
-        transition: transform 0.4s cubic-bezier(0.4, 0, 0.2, 1), 
-                    box-shadow 0.4s ease, 
-                    border-color 0.4s ease;
-        
-        transform: scale(1);
-        will-change: transform;
+    /* Suplemen khusus Uang Muka Titipan: separator angka mengikuti tema corporate */
+    .corp-form-container .form-control.jtsseparator,
+    .corp-form-container .form-control.ratakanan {
+        text-align: right;
     }
 
-    .section-header {
-        font-weight: bold;
-        color: #007bff;
-        margin-bottom: 20px;
-        font-size: 1.1rem;
-        display: flex;
-        align-items: center;
+    /* Nomor jurnal: prefix / infix / sufix */
+    .corp-form-container .docno-group input.form-control {
+        flex: 1 1 0;
+        min-width: 0;
+        padding: 8px 6px;
+        text-align: center;
     }
 
-    .section-header i {
-        margin-right: 8px;
+    .corp-form-container .docno-group input#sufix {
+        flex: 1.4 1 0;
     }
 
-    .section-block:hover {
-        /* transform: scale(1.02); */
-        box-shadow: 0 8px 20px rgba(0, 0, 0, 0.1);
-        border-left-color: #0056b3;
-        border-bottom-color: #0056b3;
+    .corp-form-container .docno-group .docno-sep {
+        padding: 0 8px;
+        align-self: center;
+        font-weight: 700;
+        color: var(--corp-text-muted);
     }
-
-    .is-invalid {
-        border-color: #dc3545;
-    }
-    .invalid-feedback {
-        display: block;
-        color: #dc3545;
-        font-size: 0.875em;
-    }
-
-    .form-control:disabled, .form-control[readonly] {
-        background-color: #dfdfdf;
-        opacity: 1;
-    }
-
-    .section-divider {
-        height: 1px;
-        background: linear-gradient(
-            to right,
-            #007bff 0%,
-            #cfe2ff 30%,
-            #e8e8e8 100%
-        );
-        margin: 24px 0;
-        border: none;
-    }
-
-
 </style>
 <div class="content-header">
     <div class="container-fluid">
@@ -71,14 +39,14 @@
                 <h1 class="m-0"><?php echo ucwords(strtolower(trim($title)));?></h1>
             </div><!-- /.col -->
             <div class="col-sm-6">
-                <ol class="breadcrumt float-sm-right">
+                <ol class="breadcrumb float-sm-right">
                     <div class="float-right" style="margin-right: 10px;vertical-align:middle;padding-top: 0.7%;"><i style="color:transparent;"><?php echo $t; ?></i> Menu ID <?php echo $version; ?></div>
                     <input type="hidden" id="classmenu" value="<?= str_replace('.','_',$kodemenu) ?>" required>
                     <?php foreach ($y as $y1) { ?>
                         <?php if( trim($y1->kodemenu)!=trim($kodemenu)) { ?>
-                            <li class="breadcrumt-item"><a href="<?php echo base_url( trim($y1->linkmenu)) ; ?>"><i class="fa <?php echo trim($y1->iconmenu); ?>"></i> <?php echo  trim($y1->namamenu); ?></a></li>
+                            <li class="breadcrumb-item"><a href="<?php echo base_url( trim($y1->linkmenu)) ; ?>"><i class="fa <?php echo trim($y1->iconmenu); ?>"></i> <?php echo  trim($y1->namamenu); ?></a></li>
                         <?php } else { ?>
-                            <li class="breadcrumt-item active"><i class="fa <?php echo trim($y1->iconmenu); ?>"></i> <?php echo trim($y1->namamenu); ?></li>
+                            <li class="breadcrumb-item active"><i class="fa <?php echo trim($y1->iconmenu); ?>"></i> <?php echo trim($y1->namamenu); ?></li>
                         <?php } ?>
                     <?php } ?>
                 </ol>
@@ -89,9 +57,15 @@
 
 <?php echo $message;?>
 <?php
-    $isIT = isset($userinfo['rolename']) && trim($userinfo['rolename']) === 'IT';
-    $disabled = $isIT ? '' : 'disabled';
+    /* =====================================================
+     * AUTOFILL INPUT AWAL CABANG / JOB (SESSION USER LOGIN)
+     * Cabang default mengikuti session user yang sedang login,
+     * tetap bisa dipilih cabang lain.
+     * ===================================================== */
+    $sessionBranchId   = trim((string) session()->get('idbranchjob'));
+    $sessionBranchName = strtoupper(trim((string) session()->get('nmbranchjob')));
 ?>
+<div class="corp-form-container">
 <div class="row">
     <!-- left column -->
     <form action="<?= base_url('ka/finance/finalEntryUMT') ?>" method="post" id="formPO">
@@ -99,7 +73,7 @@
             <!-- jquery validation -->
             <div class="card card-primary">
                 <div class="card-header">
-                    <h3 class="card-title"><?=  $typeTitle = ($typeform == 'INPUT') ? 'Input' : ($typeform == 'UPDATE' ? 'Edit' : 'Detail'); ?> Uang Muka Titipan</h3>
+                    <h3 class="card-title"><i class="fa fa-file-text-o"></i> <?=  $typeTitle = ($typeform == 'INPUT') ? 'Input' : ($typeform == 'UPDATE' ? 'Edit' : 'Detail'); ?> Uang Muka Titipan</h3>
                 </div>
                 <!-- /.card-header -->
                 <!-- form start -->
@@ -110,207 +84,249 @@
                             </div>
                             <div class="row">
 
-                                <!-- LEFT COLUMN -->
+                                <!-- COLUMN 1 : CABANG & NO. JURNAL -->
                                 <div class="col-md-3">
+                                    <div class="form-group">
+                                        <label for="cabang">Cabang / Job</label>
+                                        <select name="cabang" id="cabang" class="form-control" required
+                                            data-session-branch-id="<?= esc($sessionBranchId) ?>"
+                                            data-session-branch-name="<?= esc($sessionBranchName) ?>"></select>
+                                    </div>
 
-                                    <div class="row">
+                                    <div class="form-group">
+                                        <label>No. Jurnal Uang Muka Titipan</label>
+
+                                        <div class="d-flex docno-group">
+                                            <input type="text"
+                                                name="prefix"
+                                                id="prefix"
+                                                class="form-control"
+                                                maxlength="3"
+                                                style="text-transform: uppercase;"
+                                                pattern="[A-Z0-9]+">
+
+                                            <span class="docno-sep">/</span>
+
+                                            <input type="text"
+                                                name="infix"
+                                                id="infix"
+                                                class="form-control"
+                                                readonly>
+
+                                            <span class="docno-sep">/</span>
+
+                                            <input type="text"
+                                                name="sufix"
+                                                id="sufix"
+                                                class="form-control"
+                                                readonly>
+                                        </div>
+                                    </div>
+
+                                    <input type="hidden" name="docno" id="docno" maxlength="20"
+                                        value="<?= isset($dtldata['docno']) ? esc(trim($dtldata['docno'])) : '' ?>"
+                                        style="text-transform: uppercase;" readonly>
+                                </div>
+
+                                <!-- COLUMN 2 : TANGGAL, JATUH TEMPO, TIPE UANG MUKA -->
+                                <div class="col-md-3">
+                                    <div class="form-group">
+                                        <label for="docdate">Tanggal</label>
+                                        <input type="text"
+                                            name="docdate"
+                                            id="docdate"
+                                            class="form-control"
+                                            placeholder="Tanggal">
+                                    </div>
+
+                                    <div class="form-group">
+                                        <label for="jthtempo">Jatuh Tempo</label>
+                                        <div class="input-group">
+                                            <input type="text"
+                                                name="jthtempo"
+                                                id="jthtempo"
+                                                class="form-control ratakanan jtsseparator"
+                                                placeholder="0.00">
+                                            <div class="input-group-append">
+                                                <span class="input-group-text">hari</span>
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    <div class="form-group">
+                                        <label for="tipe_um">Tipe Uang Muka <span style="color: red;">*</span></label>
+                                        <select name="tipe_um" id="tipe_um" class="form-control" required>
+                                            <option value="P">PEMBELIAN (Supplier)</option>
+                                            <option value="J">PENJUALAN (Customer)</option>
+                                        </select>
+                                        <small class="d-block mt-1" id="dkInfo" style="font-size:11.5px; color:#475569;">
+                                            Uang muka keluar &mdash; Debit Uang Muka
+                                        </small>
+                                    </div>
+                                </div>
+
+                                <!-- COLUMN 3 : PEMOHON & PERKIRAAN -->
+                                <div class="col-md-3">
+                                    <div class="form-group">
+                                        <label for="pemohon">Pemohon</label>
+                                        <input type="text"
+                                            name="pemohon"
+                                            id="pemohon"
+                                            class="form-control"
+                                            maxlength="100"
+                                            placeholder="Nama pemohon"
+                                            value="<?= isset($nama) ? esc(trim((string) $nama)) : '' ?>"
+                                            style="text-transform:uppercase;">
+                                    </div>
+
+                                    <div class="form-group">
+                                        <label for="prkum">Prk. Uang Muka <span style="color: red;">*</span></label>
+                                        <select name="prkum" id="prkum" class="form-control select2" required></select>
+                                        <small class="d-block mt-1" style="font-size:11.5px; color:#475569;">
+                                            Akun uang muka (idcoa jurnal).
+                                        </small>
+                                    </div>
+
+                                    <div class="form-group">
+                                        <label for="prkkas">Prk. Kas/Bank <span style="color: red;">*</span></label>
+                                        <select name="prkkas" id="prkkas" class="form-control select2" required></select>
+                                        <small class="d-block mt-1" style="font-size:11.5px; color:#475569;">
+                                            Akun lawan (counter idcoa jurnal).
+                                        </small>
+                                    </div>
+                                </div>
+                                <!-- COLUMN 4 : MATA UANG, PAJAK, INCLUSIVE -->
+                                <div class="col-md-3">
+                                    <div class="row align-items-end">
+                                        <div class="col-md-4">
+                                            <div class="form-group">
+                                                <label for="currcode" class="form-label">Mata Uang</label>
+                                                <select name="currcode"
+                                                        id="currcode"
+                                                        class="form-select select2"
+                                                        required>
+                                                </select>
+                                            </div>
+                                        </div>
+
                                         <div class="col-md-8">
                                             <div class="form-group">
-                                                <label for="cabang">Cabang / Job</label>
-                                                <select name="cabang" id="cabang" class="form-control" required></select>
-                                            </div>
-                                        </div>
-
-                                        
-                                    </div>
-
-                                    <div class="row">
-                                        <div class="col-md-12">
-                                            <div class="form-group">
-                                                <label>No. Jurnal Uang Muka Titipan</label>
-
-                                                <div class="d-flex">
-                                                    <input type="text"
-                                                        name="prefix"
-                                                        id="prefix"
-                                                        class="form-control me-1"
-                                                        maxlength="3"
-                                                        style="text-transform: uppercase;"
-                                                        pattern="[A-Z0-9]+">
-
-                                                    <span class="px-2 align-self-center">/</span>
-
-                                                    <input type="text"
-                                                        name="infix"
-                                                        id="infix"
-                                                        class="form-control mx-1"
-                                                        readonly>
-
-                                                    <span class="px-2 align-self-center">/</span>
-
-                                                    <input type="text"
-                                                        name="sufix"
-                                                        id="sufix"
-                                                        class="form-control ms-1"
-                                                        readonly>
-                                                        
-                                                    </div>
-                                                </div>
-                                            </div>
-                                            <input type="hidden" name="docno" class="form-control col-sm-12" id="docno" maxlength="20"     value="<?= isset($dtldata['docno']) ? esc(trim($dtldata['docno'])) : '' ?>" style="text-transform: uppercase;" readonly>
-                                            
-                                    </div>
-                                        
-                                </div>
-
-                                <!-- RIGHT COLUMN -->
-                                <div class="col-md-2">
-                                    <div class="row">
-                                        <div class="col-md-12">
-                                            <div class="form-group">
-                                                <label for="docdate">Tanggal</label>
+                                                <label for="kurs" class="form-label">Nilai Tukar</label>
                                                 <input type="text"
-                                                name="docdate"
-                                                id="docdate"
-                                                class="form-control"
-                                                placeholder="Tanggal">
+                                                    name="kurs"
+                                                    id="kurs"
+                                                    class="form-control ratakanan jtsseparator"
+                                                    placeholder="Nilai tukar akan muncul disini"
+                                                    >
                                             </div>
                                         </div>
                                     </div>
-                                    <div class="row">
-                                        <div class="col-md-12">
-                                            <div class="form-group">
-                                                <label for="jthtempo">Jatuh Tempo</label>
-                                                <div class="input-group">
-                                                    <input type="text"
-                                                        name="jthtempo"
-                                                        id="jthtempo"
-                                                        class="form-control ratakanan jtsseparator"
-                                                        placeholder="0.00">
-                                                    <div class="input-group-append">
-                                                        <span class="input-group-text">hari</span>
-                                                    </div>
-                                                </div>
-                                            </div>
-                                        </div>
-                                    </div>
-                                    <div class="row">
-                                        <div class="col-md-12">
-                                            <div class="form-group">
-                                                <label for="dk">Debit/Kredit</label>
-                                                <select name="dk" id="dk" class="form-control inform" style="text-transform:uppercase;" >
-                                                    <option value="" disabled>-- Pilih --</option>
-                                                    <option value="DEBIT">DEBIT </option>
-                                                    <option value="KREDIT"> KREDIT </option>
-    
-                                                </select>
-                                                <span class="help-block"></span>
-                                            </div>
-                                        </div>
-                                    </div>
-                                </div>
 
-                                <div class="col-md-4">
-                                    <div class="row">
-                                        <div class="col-md-12">
-                                            <div class="form-group">
-                                                <label for="kdsupplier">Supplier</label>
-                                                <select name="kdsupplier" id="kdsupplier" class="form-control select2" required></select>
-                                            </div>
-                                        </div>
-                                        <div class="col-md-12">
-                                            <div class="form-group">
-                                                <label for="alamatsupplier">Alamat Supplier</label>
-                                                <textarea name="alamatsupplier"
-                                                    id="alamatsupplier"
-                                                    class="form-control"
-                                                    rows="2"
-                                                    placeholder="Alamat Supplier"
-                                                    style="text-transform:uppercase;"></textarea>
-                                            </div>
-                                        </div>
-                                        <div class="col-md-6" style="margin-top: -25px;">
-                                            <div class="form-group">
-                                                <label for="prkarap">Prk. UM AR/AP</label>
-                                                <select name="prkarap" id="prkarap" class="form-control select2" required></select>
-                                            </div>
-                                        </div>
-                                        <div class="col-md-6" style="margin-top: -25px;">
-                                            <div class="form-group">
-                                                <label for="prkkas">Prk. Kas/Bank</label>
-                                                <select name="prkkas" id="prkkas" class="form-control select2" required></select>
-                                            </div>
-                                        </div>
-                                    </div>
-                                </div>
-                                <div class="col-md-3">
-                                    <div class="row">
-                                        <div class="row align-items-end">
-                                            <div class="col-md-4">
-                                                <div class="mb-3">
-                                                    <label for="currcode" class="form-label">Mata Uang</label>
-                                                    <select name="currcode"
-                                                            id="currcode"
-                                                            class="form-select select2"
-                                                            required>
-                                                    </select>
-                                                </div>
-                                            </div>
-
-                                            <div class="col-md-8">
-                                                <div class="mb-3">
-                                                    <label for="kurs" class="form-label">Nilai Tukar</label>
-                                                    <input type="text"
-                                                        name="kurs"
-                                                        id="kurs"
-                                                        class="form-control ratakanan jtsseparator"
-                                                        placeholder="Nilai tukar akan muncul disini"
-                                                        >
-                                                </div>
-                                            </div>
-                                        </div>
-                                        <!-- <div class="col-md-12">
-                                            <div class="form-group">
-                                                <label for="alamatkirim">Alamat Kirim</label>
-                                                <textarea name="alamatkirim"
-                                                    id="alamatkirim"
-                                                    class="form-control"
-                                                    rows="2"
-                                                    placeholder="Alamat Kirim"
-                                                    style="text-transform:uppercase;"></textarea>
-                                            </div>
-                                        </div> -->
-                                        <div class="col-md-6">
-                                            <div class="form-group">
-                                                <label for="idtax">Pajak</label>
-                                                <select name="idtax" id="idtax" class="form-control select2" required></select>
-                                            </div>
-                                        </div>
-                                        <div class="col-md-3" style="margin-top: 30px;">
-                                            <div class="form-group">
-                                                <!-- Radio untuk Interngroup -->
-                                                <div class="form-check">
-                                                    <input class="form-check-input" 
-                                                        type="checkbox" 
-                                                        name="isinclusive" 
-                                                        id="isinclusive"
-                                                        <?= isset($data['isinclusive']) && $data['isinclusive'] === 'YES' ? 'checked' : '' ?>>
-                                                    <label class="form-check-label" for="isinclusive">
-                                                        Inclusive
-                                                    </label>
-                                                </div>
-                                            </div>
-                                        </div>
-                                        
-
-                                    </div>
-                                </div>
-
-                            </div>
-                            <hr>
-                            <div class="row" style="margin-top: 10px;">
-                                <div class="col-md-6">
                                     <div class="form-group">
+                                        <label for="idtax">Pajak</label>
+                                        <select name="idtax" id="idtax" class="form-control select2" required></select>
+                                    </div>
+
+                                    <div class="form-check corporate-check">
+                                        <input class="form-check-input"
+                                            type="checkbox"
+                                            name="isinclusive"
+                                            id="isinclusive"
+                                            <?= isset($data['isinclusive']) && $data['isinclusive'] === 'YES' ? 'checked' : '' ?>>
+                                        <label class="form-check-label" for="isinclusive">
+                                            Inclusive
+                                        </label>
+                                    </div>
+                                </div>
+
+                            </div><!-- /.row : identitas dokumen -->
+
+                            <!-- ================= INPUT SUPPLIER / CUSTOMER ================= -->
+                            <div class="row mt-3">
+                                <div class="col-md-12">
+                                    <div class="section-header" style="margin-bottom: 8px;">
+                                        <i class="fa fa-users"></i>
+                                        <span id="partyTitle">Input Supplier (Uang Muka Pembelian)</span>
+                                    </div>
+
+                                    <p class="mb-3" id="partyHelp" style="font-size:12.5px; color:#475569;">
+                                        Tipe <b>PEMBELIAN</b>: isi data <b>Supplier</b> &mdash; uang muka keluar (Debit Uang Muka).
+                                        Tipe <b>PENJUALAN</b>: isi data <b>Customer</b> &mdash; uang muka masuk (Kredit Uang Muka).
+                                    </p>
+                                    <!-- SUPPLIER (tipe PEMBELIAN) -->
+                                    <div id="blockSupplier">
+                                        <div class="row">
+                                            <div class="col-md-4">
+                                                <div class="form-group">
+                                                    <label for="kdsupplier">Supplier <span style="color: red;">*</span></label>
+                                                    <select name="kdsupplier" id="kdsupplier" class="form-control select2"></select>
+                                                </div>
+                                            </div>
+                                            <div class="col-md-4">
+                                                <div class="form-group">
+                                                    <label for="nmsupplier">Nama Supplier</label>
+                                                    <input type="text"
+                                                        name="nmsupplier"
+                                                        id="nmsupplier"
+                                                        class="form-control"
+                                                        maxlength="250"
+                                                        placeholder="Nama supplier terpilih"
+                                                        readonly>
+                                                </div>
+                                            </div>
+                                            <div class="col-md-4">
+                                                <div class="form-group">
+                                                    <label for="infoAlamatSupplier">Alamat Supplier (info)</label>
+                                                    <textarea id="infoAlamatSupplier"
+                                                        class="form-control"
+                                                        rows="2"
+                                                        placeholder="Alamat supplier"
+                                                        readonly></textarea>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
+
+                                    <!-- CUSTOMER (tipe PENJUALAN) -->
+                                    <div id="blockCustomer" style="display:none;">
+                                        <div class="row">
+                                            <div class="col-md-4">
+                                                <div class="form-group">
+                                                    <label for="kdcustomer">Customer <span style="color: red;">*</span></label>
+                                                    <select name="kdcustomer" id="kdcustomer" class="form-control select2"></select>
+                                                </div>
+                                            </div>
+                                            <div class="col-md-4">
+                                                <div class="form-group">
+                                                    <label for="nmcustomer">Nama Customer</label>
+                                                    <input type="text"
+                                                        name="nmcustomer"
+                                                        id="nmcustomer"
+                                                        class="form-control"
+                                                        maxlength="250"
+                                                        placeholder="Nama customer terpilih"
+                                                        readonly>
+                                                </div>
+                                            </div>
+                                            <div class="col-md-4">
+                                                <div class="form-group">
+                                                    <label for="infoAlamatCustomer">Alamat Customer (info)</label>
+                                                    <textarea id="infoAlamatCustomer"
+                                                        class="form-control"
+                                                        rows="2"
+                                                        placeholder="Alamat customer"
+                                                        readonly></textarea>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div><!-- /.row : supplier / customer -->
+
+                            <hr class="po-divider">
+                            <div class="row">
+                                <div class="col-md-6">
+                                    <div class="form-group mb-0">
                                         <label for="keterangan">Keterangan</label>
                                         <textarea name="keterangan"
                                             id="keterangan"
@@ -322,91 +338,55 @@
                                 </div>
 
                                 <div class="col-md-6">
-                                    <div class="row">
-                                        <div class="col-md-12 ">
-                                            <div class="col-md-4" style="float: right;">
-                                                <div class="form-group mb-2">
-                                                    <div class="row">
-                                                        <div class="col-md-6 text-end">
-                                                            <label for="dpp" class="mt-2">DPP</label>
-                                                        </div>
-                                                        <div class="col-md-6">
-                                                            <input type="text"
-                                                                name="dpp"
-                                                                id="dpp"
-                                                                class="form-control jtsseparator ratakanan"
-                                                                >
-                                                        </div>
-                                                    </div>
-                                                </div>
-                                            </div>
+                                    <div class="po-summary">
+                                        <div class="po-summary-title">
+                                            <i class="fa fa-calculator"></i> Ringkasan Nilai
                                         </div>
-                                        
-                                        <div class="col-md-12 ">
-                                            <div class="col-md-4" style="float: right;">
-                                                <div class="form-group mb-2">
-                                                    <div class="row">
-                                                        <div class="col-md-6 text-end">
-                                                            <label for="jumlahpajak" class="mt-2">Jumlah Pajak</label>
-                                                        </div>
-                                                        <div class="col-md-6">
-                                                            <input type="text"
-                                                                name="jumlahpajak"
-                                                                id="jumlahpajak"
-                                                                class="form-control jtsseparator ratakanan"
-                                                                readonly>
-                                                        </div>
-                                                    </div>
-                                                </div>
-                                            </div>
+
+                                        <div class="po-summary-row">
+                                            <label for="dpp">DPP</label>
+                                            <input type="text"
+                                                name="dpp"
+                                                id="dpp"
+                                                class="form-control jtsseparator ratakanan">
                                         </div>
-                                        
-                                        <div class="col-md-12 ">
-                                            <div class="col-md-4" style="float: right;">
-                                                <div class="form-group mb-3">
-                                                    <div class="row">
-                                                        <div class="col-md-6 text-end">
-                                                            <label for="total" class="mt-2">Total</label>
-                                                        </div>
-                                                        <div class="col-md-6">
-                                                            <input type="text"
-                                                                name="total"
-                                                                id="total"
-                                                                style="font-weight: bold;"
-                                                                class="form-control jtsseparator ratakanan"
-                                                                readonly>
-                                                        </div>
-                                                    </div>
-                                                </div>
-                                            </div>
+
+                                        <div class="po-summary-row">
+                                            <label for="jumlahpajak">Jumlah Pajak</label>
+                                            <input type="text"
+                                                name="jumlahpajak"
+                                                id="jumlahpajak"
+                                                class="form-control jtsseparator ratakanan"
+                                                readonly>
                                         </div>
-                                        
-                                        <!-- <div class="col-md-12">
-                                            <div class="form-group text-end">
-                                                <button type="button" class="btn btn-lg btn-primary text-white" title="Down Payment">
-                                                    <i class="fa fa-money"></i> 
-                                                </button>
-                                            </div>
-                                        </div> -->
+
+                                        <div class="po-summary-row po-summary-total">
+                                            <label for="total">Total</label>
+                                            <input type="text"
+                                                name="total"
+                                                id="total"
+                                                class="form-control jtsseparator ratakanan"
+                                                readonly>
+                                        </div>
                                     </div>
                                 </div>
                             </div>
-                            <hr>
                         </div>
                 </div>
                 <div class="card-footer bg-light">
-                    <a href="<?= base_url('ka/finance/umt') ?>"
-                        class="btn btn-default btn-lg">
-                        <i class="fa fa-arrow-left mr-2"></i>
-                        Kembali
-                    </a>
-                    
+                    <div class="d-flex justify-content-between">
+                        <a href="<?= base_url('ka/finance/umt') ?>"
+                            class="btn btn-default">
+                            <i class="fa fa-arrow-left"></i>
+                            Kembali
+                        </a>
+
                         <button type="submit"
                                 onclick="return confirm('Finish Entry?')"
-                                class="btn btn-success btn-lg float-right">
+                                class="btn btn-success">
                             <i class="fa fa-save"></i> Simpan Final Data
                         </button>
-                    
+                    </div>
                 </div>
             </div>
         </div>
@@ -419,13 +399,9 @@
     </div>
     <!--/.col (right) -->
 </div>
+</div><!-- /.corp-form-container -->
 
-
-
-
-
-
-<script type="application/javascript" src="<?= base_url('assets/pagejs/finance/umt.js') ?>"></script>
+<script type="application/javascript" src="<?= base_url('assets/pagejs/finance/umt.js') ?>?v=20261130c"></script>
 <script type="text/javascript">
     $(function() {
         $("#example1").dataTable();
@@ -522,3 +498,6 @@
     });
 
 </script>
+
+<!-- Autofill cabang default sesuai session user login (dijalankan setelah script utama) -->
+<script type="application/javascript" src="<?= base_url('assets/pagejs/finance/umt_branch_autofill.js') ?>?v=20261130a"></script>

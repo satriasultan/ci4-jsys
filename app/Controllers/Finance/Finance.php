@@ -2465,15 +2465,29 @@ class Finance extends BaseController
 
             $row[] = '<div class="text-center"><span style="font-size:12px" class="badge ' . $badgeClass . ' w-100">' . htmlspecialchars($status) . '</span></div>';
 
-            $row[] = $lm->kdsupplier;
-            $row[] = $lm->nmsplr;
-            $row[] = $lm->alamatsupplier;
+            // Tipe uang muka: 'P' = Pembelian (Supplier / uang muka keluar),
+            // selain 'P' = Penjualan (Customer / uang muka masuk).
+            $tipeUm = strtoupper(trim((string) ($lm->tipe_um ?? 'P')));
+            if ($tipeUm !== 'P') { $tipeUm = 'J'; }
+
+            $kdsupplier = trim((string) ($lm->kdsupplier ?? ''));
+            $kdcustomer = trim((string) ($lm->kdcustomer ?? ''));
+
+            $kodeParty   = $tipeUm === 'P' ? $kdsupplier : $kdcustomer;
+            $namaParty   = trim((string) ($lm->nmsplr ?? ''));
+            $alamatParty = trim((string) ($lm->alamatsplr ?? ''));
+
+            $tipeLabel = $tipeUm === 'P'
+                ? '<span class="badge badge-info">PEMBELIAN</span>'
+                : '<span class="badge badge-primary">PENJUALAN</span>';
+
+            $row[] = '<div class="text-center">' . $tipeLabel . '</div>';
+            $row[] = $kodeParty;
+            $row[] = $namaParty;
+            $row[] = $alamatParty;
             $row[] = $lm->nmkota;
             $row[] = $lm->currcode;
-            // $row[] = date(
-            //     'd/m/Y',
-            //     strtotime(trim($lm->senddate))
-            // );
+
             $docdate  = trim($lm->docdate);
             $jthtempo = (int) $lm->jthtempo;
 
@@ -2489,8 +2503,10 @@ class Finance extends BaseController
             }
 
             $row[] = $jatuhTempo;
-            $row[] = $lm->dk;
-            $row[] = '<div class="ratakanan">'. number_format($lm->dpp, 0, '.', ',') . '</div>';
+            // D/K mengikuti tipe uang muka (dihitung di trigger jurnal):
+            // Pembelian = Debit uang muka, Penjualan = Kredit uang muka.
+            $row[] = $tipeUm === 'P' ? 'D' : 'K';
+            $row[] = '<div class="ratakanan">'. number_format((float) $lm->dpp, 0, '.', ',') . '</div>';
             $row[] = $lm->keterangan;
 
             $row[] = $lm->nmbranch;
@@ -2600,6 +2616,13 @@ class Finance extends BaseController
 
         $pterror = " and userid='$nama'";
         $this->m_trxerror->q_deltrxerror($pterror);
+
+        /* Pesan kegagalan Final Entry (mis. validasi / trigger jurnal) */
+        $flashError = $this->session->getFlashdata('umt_error');
+        if (!empty($flashError)) {
+            $data['message'] .= "<div class='alert alert-danger'>" . esc($flashError) . "</div>";
+        }
+
         return $this->template->render('finance/finance/v_add_umt',$data);
     }
 
@@ -3079,113 +3102,190 @@ class Finance extends BaseController
             return redirect()->to(base_url('/ka/finance/addUMT'));
         }
 
-        // Ambil semua data dari POST
-        $cabang = trim($this->request->getPost('cabang'));
-        $docdate = trim($this->request->getPost('docdate'));
-        $dk = strtoupper($this->request->getPost('dk'));
-        $prkarap = strtoupper($this->request->getPost('prkarap'));
-        $prkkas = strtoupper($this->request->getPost('prkkas'));
-        $kdsupplier = strtoupper($this->request->getPost('kdsupplier'));
-        $alamatsupplier = strtoupper($this->request->getPost('alamatsupplier'));
-        $jthtempo = strtoupper($this->request->getPost('jthtempo'));
-        $keterangan = strtoupper($this->request->getPost('keterangan'));
-        $currcode = strtoupper($this->request->getPost('currcode'));
-        $idtax = strtoupper($this->request->getPost('idtax'));
+        // ============================ AMBIL INPUT ============================
+        $cabang     = strtoupper(trim((string) $this->request->getPost('cabang')));
+        $docdate    = trim((string) $this->request->getPost('docdate'));
+        $pemohon    = strtoupper(trim((string) $this->request->getPost('pemohon')));
+        $keterangan = strtoupper(trim((string) $this->request->getPost('keterangan')));
+
+        // Tipe uang muka: 'P' = Pembelian (Supplier / uang muka keluar),
+        // selain 'P' = Penjualan (Customer / uang muka masuk).
+        $tipe_um = strtoupper(substr(trim((string) $this->request->getPost('tipe_um')), 0, 1));
+        if ($tipe_um !== 'P') { $tipe_um = 'J'; }
+
+        // Perkiraan: prkum = akun uang muka (idcoa), prkkas = counter (kas/bank)
+        $prkum = strtoupper(trim((string) $this->request->getPost('prkum')));
+        if ($prkum === '') {
+            // kompatibilitas nama field lama
+            $prkum = strtoupper(trim((string) $this->request->getPost('prkarap')));
+        }
+        $prkkas = strtoupper(trim((string) $this->request->getPost('prkkas')));
+
+        // Supplier hanya untuk pembelian, customer hanya untuk penjualan
+        $kdsupplier = $nmsupplier = $kdcustomer = $nmcustomer = '';
+        if ($tipe_um === 'P') {
+            $kdsupplier = strtoupper(trim((string) $this->request->getPost('kdsupplier')));
+            $nmsupplier = strtoupper(trim((string) $this->request->getPost('nmsupplier')));
+        } else {
+            $kdcustomer = strtoupper(trim((string) $this->request->getPost('kdcustomer')));
+            $nmcustomer = strtoupper(trim((string) $this->request->getPost('nmcustomer')));
+        }
+
+        $currcode    = strtoupper(trim((string) $this->request->getPost('currcode')));
+        $idtax       = strtoupper(trim((string) $this->request->getPost('idtax')));
         $isinclusive = $this->request->getPost('isinclusive') ? 'YES' : 'NO';
 
         // Bersihkan format angka
-        $kurs_clean = $this->cleanNumber($this->request->getPost('kurs'));
-        $dpp_clean = $this->cleanNumber($this->request->getPost('dpp'));
-        $jumlahpajak_clean = $this->cleanNumber($this->request->getPost('jumlahpajak'));
-        $total_clean = $this->cleanNumber($this->request->getPost('total'));
+        $jthtempo_clean    = (float) $this->cleanNumber($this->request->getPost('jthtempo'));
+        $kurs_clean        = (float) $this->cleanNumber($this->request->getPost('kurs'));
+        $dpp_clean         = (float) $this->cleanNumber($this->request->getPost('dpp'));
+        $jumlahpajak_clean = (float) $this->cleanNumber($this->request->getPost('jumlahpajak'));
+        $total_clean       = (float) $this->cleanNumber($this->request->getPost('total'));
 
-        // Convert date
-        $docdateph = !empty($docdate) ? date('Y-m-d', strtotime(str_replace('-', '/', $docdate))) : null;
-
-        // **CEK APAKAH DATA SUDAH ADA**
-        $existingData = $this->db->table('sc_tmp.umt')
-            ->where('inputby', $nama)
-            ->where('docno', $docno)
-            ->get()
-            ->getRowArray();
-
-        $builder = $this->db->table('sc_tmp.umt');
-
-        if ($existingData) {
-            // **UPDATE DATA YANG SUDAH ADA**
-            $updateHeader = [
-                'docdate' => $docdateph,
-                'dk' => $dk,
-                'prkarap' => $prkarap,
-                'prkkas' => $prkkas,
-                'jthtempo' => $jthtempo,
-                'kdsupplier' => strtoupper($kdsupplier),
-                'alamatsupplier' => strtoupper($alamatsupplier),
-                'currcode' => $currcode,
-                'kurs' => $kurs_clean,
-                'dpp' => $dpp_clean,
-                'jumlahpajak' => $jumlahpajak_clean,
-                'total' => $total_clean,
-                'isinclusive' => $isinclusive,
-                'idtax' => strtoupper($idtax),
-                'keterangan' => strtoupper($keterangan) // Hanya 1 kali
-            ];
-
-            $builder->where('inputby', $nama)
-                ->where('docno', $docno)
-                ->update($updateHeader);
-        } else {
-            // **INSERT DATA BARU**
-            $insertHeader = [
-                'docno' => $docno,
-                'cabang' => $cabang,
-                'docdate' => $docdateph,
-                'dk' => $dk,
-                'prkarap' => $prkarap,
-                'prkkas' => $prkkas,
-                'jthtempo' => $jthtempo,
-                'kdsupplier' => strtoupper($kdsupplier),
-                'alamatsupplier' => strtoupper($alamatsupplier),
-                'currcode' => $currcode,
-                'kurs' => $kurs_clean,
-                'dpp' => $dpp_clean,
-                'jumlahpajak' => $jumlahpajak_clean,
-                'total' => $total_clean,
-                'isinclusive' => $isinclusive,
-                'idtax' => strtoupper($idtax),
-                'keterangan' => strtoupper($keterangan),
-                'inputby' => $nama,
-                'inputdate' => date('Y-m-d H:i:s'),
-                'status' => 'E' // Status awal E
-            ];
-
-            $builder->insert($insertHeader);
+        // Tanggal dokumen disimpan sebagai karakter 'YYYY-MM-DD' (trigger memakai ::DATE)
+        $docdateph = '';
+        $ts = ($docdate !== '') ? strtotime(str_replace('-', '/', $docdate)) : false;
+        if ($ts !== false) {
+            $docdateph = date('Y-m-d', $ts);
         }
 
-        // **UPDATE STATUS MENJADI F** (untuk trigger)
-        $updateStatus = $builder
-            ->where('inputby', $nama)
-            ->where('docno', $docno)
-            ->update(['status' => 'F']);
+        /* =========================================================
+           EDIT DARI TRANSAKSI (sc_trx.umt F -> E)
+           Saat revisi, sebagian field header bisa tidak terkirim
+           (mis. cabang dikunci di UI). Ambil ulang dari draft
+           sc_tmp.umt / sc_trx.umt agar header tetap lengkap.
+           ========================================================= */
+        if ($cabang === '' || $docdateph === '') {
+            $draft = $this->db->table('sc_tmp.umt')
+                ->where('docno', $docno)
+                ->orderBy('inputdate', 'DESC')
+                ->get()
+                ->getRowArray();
 
-        if ($updateStatus) {
-            // Berhasil update status
-            $paramerror=" and userid='$nama' and modul='I.K.B.1'";
-            $dtlerror=$this->m_trxerror->q_trxerror($paramerror)->getRowArray();
-            $count_err=$this->m_trxerror->q_trxerror($paramerror)->getNumRows();
+            if (!$draft) {
+                $draft = $this->db->table('sc_trx.umt')
+                    ->where('docno', $docno)
+                    ->get()
+                    ->getRowArray();
+            }
 
-            // $docno = trim(bin2hex(trim($dtlerror['nomorakhir1'])));
+            if ($draft) {
+                if ($cabang === '' && trim((string) ($draft['cabang'] ?? '')) !== '') {
+                    $cabang = strtoupper(trim((string) $draft['cabang']));
+                }
+                if ($docdateph === '' && trim((string) ($draft['docdate'] ?? '')) !== '') {
+                    $tsDraft = strtotime(str_replace('-', '/', trim((string) $draft['docdate'])));
+                    if ($tsDraft !== false) {
+                        $docdateph = date('Y-m-d', $tsDraft);
+                    }
+                }
+            }
+        }
+
+        // ============================ VALIDASI ============================
+        $errors = [];
+        if ($cabang === '') {
+            $errors[] = 'Cabang / Job belum dipilih.';
+        }
+        if ($docdateph === '') {
+            $errors[] = 'Tanggal dokumen tidak valid.';
+        }
+        if ($prkum === '') {
+            $errors[] = 'Perkiraan Uang Muka belum dipilih.';
+        }
+        if ($prkkas === '') {
+            $errors[] = 'Perkiraan Kas/Bank belum dipilih.';
+        }
+        if ($tipe_um === 'P' && $kdsupplier === '') {
+            $errors[] = 'Tipe PEMBELIAN wajib memilih Supplier.';
+        }
+        if ($tipe_um !== 'P' && $kdcustomer === '') {
+            $errors[] = 'Tipe PENJUALAN wajib memilih Customer.';
+        }
+
+        if (!empty($errors)) {
+            $this->session->setFlashdata('umt_error', implode(' ', $errors));
+            return redirect()->to(base_url('/ka/finance/addUMT'));
+        }
+
+        // ============================ SIMPAN ============================
+        $header = [
+            'cabang'      => $cabang,
+            'docdate'     => $docdateph,
+            'tipe_um'     => $tipe_um,
+            'pemohon'     => $pemohon,
+            'kdsupplier'  => $kdsupplier,
+            'nmsupplier'  => $nmsupplier,
+            'kdcustomer'  => $kdcustomer,
+            'nmcustomer'  => $nmcustomer,
+            'prkum'       => $prkum,
+            'prkkas'      => $prkkas,
+            'idtax'       => $idtax,
+            'isinclusive' => $isinclusive,
+            'currcode'    => $currcode,
+            'kurs'        => $kurs_clean,
+            'dpp'         => $dpp_clean,
+            'jumlahpajak' => $jumlahpajak_clean,
+            'total'       => $total_clean,
+            'jthtempo'    => $jthtempo_clean,
+            'keterangan'  => $keterangan,
+        ];
+
+        $this->db->transBegin();
+
+        try {
+            $existingData = $this->db->table('sc_tmp.umt')
+                ->where('inputby', $nama)
+                ->where('docno', $docno)
+                ->get()
+                ->getRowArray();
+
+            if ($existingData) {
+                // Draft sudah ada -> perbaharui header (status dijaga 'E')
+                $this->db->table('sc_tmp.umt')
+                    ->where('inputby', $nama)
+                    ->where('docno', $docno)
+                    ->update(array_merge($header, [
+                        'status'     => 'E',
+                        'updateby'   => $nama,
+                        'updatedate' => date('Y-m-d H:i:s'),
+                    ]));
+            } else {
+                // Draft baru
+                $this->db->table('sc_tmp.umt')->insert(array_merge($header, [
+                    'docno'     => $docno,
+                    'status'    => 'E',
+                    'inputby'   => $nama,
+                    'inputdate' => date('Y-m-d H:i:s'),
+                ]));
+            }
+
+            // Status E -> F : trigger sc_tmp.tr_umt_finalize() memindahkan data ke
+            // sc_trx.umt dan posting jurnal UMTITP ke sc_trx.transaction_dt.
+            $this->db->table('sc_tmp.umt')
+                ->where('inputby', $nama)
+                ->where('docno', $docno)
+                ->update(['status' => 'F']);
+
+            if ($this->db->transStatus() === false) {
+                throw new \RuntimeException('Transaksi gagal disimpan.');
+            }
+
+            $this->db->transCommit();
 
             return redirect()->to(base_url('/ka/finance/umt'));
-        } else {
-            $infotrxerror = array(
-                'userid' => $nama,
+
+        } catch (\Throwable $e) {
+            $this->db->transRollback();
+
+            $this->db->table('sc_mst.trxerror')->insert([
+                'userid'    => $nama,
                 'errorcode' => 3,
-                // 'nomorakhir1' => $cek->getNumRows(),
-                // 'nomorakhir2' => $cek2->getNumRows(),
-                'modul' => 'I.K.B.1',
-            );
-            $builder_trxerror->insert($infotrxerror);
+                'modul'     => 'I.K.B.1',
+            ]);
+
+            $this->session->setFlashdata('umt_error', 'Final Entry gagal: ' . $e->getMessage());
+
             return redirect()->to(base_url('/ka/finance/addUMT'));
         }
     }
@@ -5607,10 +5707,14 @@ class Finance extends BaseController
             $row[] = $lm->alamatsupplier ?? '';
             $row[] = $lm->nmkota ?? '';
             $row[] = $lm->currcode ?? '';
-            $row[] = $lm->kurs ?? '';
+            $row[] = ($lm->kurs === null || trim((string) $lm->kurs) === '')
+                ? ''
+                : number_format((float) $lm->kurs, 2, '.', ',');
             $row[] = $lm->prkkas ?? '';
             $row[] = $lm->nmcoa ?? '';
-            $row[] = $lm->total ?? '';
+            $row[] = ($lm->total === null || trim((string) $lm->total) === '')
+                ? ''
+                : number_format((float) $lm->total, 2, '.', ',');
             $row[] = $lm->keterangan ?? '';
             $row[] = $lm->nmbranch ?? '';
 
@@ -5961,6 +6065,12 @@ class Finance extends BaseController
         $total       = $toNumber($total);
         $balance     = $toNumber($balance);
 
+        // Nilai header (yang harus dialokasikan) disimpan pada dpp.
+        // Kompatibilitas: input lama hanya mengirim total.
+        if ($dpp <= 0 && $total > 0) {
+            $dpp = $total;
+        }
+
         // =========================================================
 // CEK HEADER TEMP MILIK USER
 // =========================================================
@@ -6020,6 +6130,8 @@ class Finance extends BaseController
                     ]);
                 }
 
+                $this->recalcPengeluaranKBBalance($docno, $nama);
+
                 return $this->response->setJSON([
                     'success' => true,
                     'reload'  => false,
@@ -6050,6 +6162,8 @@ class Finance extends BaseController
             }
 
             $idurut = $this->db->insertID();
+
+            $this->recalcPengeluaranKBBalance($docno, $nama);
 
             return $this->response->setJSON([
                 'success' => true,
@@ -7138,6 +7252,26 @@ ORDER BY p.docno;
                 $message = 'Detail berhasil ditambahkan';
             }
 
+            // =====================================================
+            // SIMPAN NILAI HEADER (dpp) & HITUNG ULANG BALANCE
+            // =====================================================
+            $dppHeader = $toNumber($post['dpp'] ?? 0);
+
+            if ($dppHeader > 0) {
+                $db->table('sc_tmp.pengeluarankb')
+                    ->where('docno', $docno)
+                    ->where('inputby', $nama)
+                    ->update([
+                        'dpp'        => $dppHeader,
+                        'updateby'   => $nama,
+                        'updatedate' => $now
+                    ]);
+            }
+
+            // total = debit - kredit (total alokasi)
+            // balance = dpp + kredit - debit (0 bila sudah balance)
+            $this->recalcPengeluaranKBBalance($docno, $nama);
+
             if ($db->transStatus() === false) {
                 throw new \RuntimeException('Transaksi database gagal');
             }
@@ -7451,6 +7585,7 @@ ORDER BY p.docno;
         $request = service('request');
         $db      = \Config\Database::connect();
         $builder = $db->table('sc_tmp.pengeluarankb_dtl');
+        $nama    = trim((string) session()->get('nama'));
 
         // Ambil IDs (bisa array atau single)
         $ids = $request->getPost('ids');
@@ -7471,6 +7606,24 @@ ORDER BY p.docno;
         $db->transBegin();
 
         try {
+            // Simpan docno terdampak agar total & balance header
+            // dapat dihitung ulang setelah detail dihapus.
+            $docnoRows = $db->table('sc_tmp.pengeluarankb_dtl')
+                ->select('docno')
+                ->whereIn('uniqueid', $ids)
+                ->get()
+                ->getResultArray();
+
+            $docnos = [];
+
+            foreach ($docnoRows as $docnoRow) {
+                $docnoAffected = trim((string) ($docnoRow['docno'] ?? ''));
+
+                if ($docnoAffected !== '') {
+                    $docnos[$docnoAffected] = $docnoAffected;
+                }
+            }
+
             $builder
                 ->whereIn('uniqueid', $ids)
                 ->delete();
@@ -7482,6 +7635,10 @@ ORDER BY p.docno;
                     'status'  => false,
                     'message' => 'Data PengeluaranKB Detail tidak ditemukan'
                 ]);
+            }
+
+            foreach ($docnos as $docnoAffected) {
+                $this->recalcPengeluaranKBBalance($docnoAffected, $nama);
             }
 
             $db->transCommit();
@@ -7742,16 +7899,32 @@ ORDER BY p.docno;
             $idurut = (int) $header['idurut'];
             $docno  = trim((string) $header['docno']);
 
+            $dppFinal = (float) str_replace(
+                ',',
+                '',
+                (string) $this->request->getPost('dpp')
+            );
+
+            $updateHeader = [
+                'status'     => 'F',
+                'updateby'   => $nama,
+                'updatedate' => date('Y-m-d H:i:s')
+            ];
+
+            // Simpan nilai header terakhir dari form (jika dikirim).
+            if ($dppFinal > 0) {
+                $updateHeader['dpp'] = $dppFinal;
+            }
+
             $db->table('sc_tmp.pengeluarankb')
                 ->where('idurut', $idurut)
                 ->where('docno', $docno)
                 ->where('inputby', $nama)
                 ->where('status', 'E')
-                ->update([
-                    'status'     => 'F',
-                    'updateby'   => $nama,
-                    'updatedate' => date('Y-m-d H:i:s')
-                ]);
+                ->update($updateHeader);
+
+            // Pastikan total alokasi & balance header konsisten.
+            $this->recalcPengeluaranKBBalance($docno, $nama);
 
             if ($db->transStatus() === false) {
                 $db->transRollback();

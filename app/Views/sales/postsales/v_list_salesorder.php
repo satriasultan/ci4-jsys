@@ -3,8 +3,75 @@
         background-color: #b73fff;
     }
 
-    .badge-cetak{
-        background-color: #b73fff;
+    /* Header tabel monitoring Sales Order (warna mengikuti menu Delivery Order) */
+    #tablesalesorderTrx.so-monitor-table {
+        font-family: "Segoe UI", Arial, sans-serif !important;
+    }
+
+    #tablesalesorderTrx.so-monitor-table thead th {
+        font-weight: 700;
+        font-size: 11.5px;
+        vertical-align: middle;
+        white-space: nowrap;
+        padding: 9px 8px !important;
+    }
+
+    #tablesalesorderTrx.so-monitor-table tbody td {
+        font-size: 12px;
+        vertical-align: middle;
+        line-height: 1.35;
+        padding: 7px 8px !important;
+        white-space: normal;
+        word-break: break-word;
+    }
+
+    /* Kolom kode / angka / tanggal: tetap satu baris agar rapi */
+    #tablesalesorderTrx.so-monitor-table tbody td:nth-child(1),
+    #tablesalesorderTrx.so-monitor-table tbody td:nth-child(2),
+    #tablesalesorderTrx.so-monitor-table tbody td:nth-child(6),
+    #tablesalesorderTrx.so-monitor-table tbody td:nth-child(7),
+    #tablesalesorderTrx.so-monitor-table tbody td:nth-child(8),
+    #tablesalesorderTrx.so-monitor-table tbody td:nth-child(9),
+    #tablesalesorderTrx.so-monitor-table tbody td:nth-child(10),
+    #tablesalesorderTrx.so-monitor-table tbody td:nth-child(11),
+    #tablesalesorderTrx.so-monitor-table tbody td:nth-child(12),
+    #tablesalesorderTrx.so-monitor-table tbody td:nth-child(13),
+    #tablesalesorderTrx.so-monitor-table tbody td:nth-child(14),
+    #tablesalesorderTrx.so-monitor-table tbody td:nth-child(15),
+    #tablesalesorderTrx.so-monitor-table tbody td:nth-child(16) {
+        white-space: nowrap;
+    }
+
+    /* Kolom Action di kiri */
+    #tablesalesorderTrx.so-monitor-table tbody td:nth-child(1),
+    #tablesalesorderTrx.so-monitor-table thead th:nth-child(1) {
+        text-align: center;
+    }
+
+    /* No. SO ditebalkan agar mudah dibaca */
+    #tablesalesorderTrx.so-monitor-table tbody td:nth-child(2) {
+        font-weight: 700;
+        color: #1e3a5f;
+    }
+
+    #tablesalesorderTrx.so-monitor-table .so-list-cust b {
+        display: block;
+    }
+
+    #tablesalesorderTrx.so-monitor-table .so-list-sub {
+        font-size: 11px;
+        color: #64748b;
+    }
+
+    #tablesalesorderTrx.so-monitor-table .btn-sm {
+        font-size: 11.5px;
+        padding: 3px 6px;
+    }
+
+    #tablesalesorderTrx_wrapper .dataTables_filter input,
+    #tablesalesorderTrx_wrapper .dataTables_length select {
+        font-family: "Segoe UI", Arial, sans-serif;
+        font-size: 12.5px;
     }
 </style>
 <div class="content-header">
@@ -80,25 +147,26 @@
                         <div class="row">
                             <div class="col-md-12">
                                 <div class="table-responsive"  style='overflow-x:auto;'>
-                                    <table id="tablesalesorderTrx" class="table table-bordered table-striped"  style="width:100%;" cellspacing="0">
+                                    <table id="tablesalesorderTrx" class="table table-bordered table-striped so-monitor-table"  style="width:100%;" cellspacing="0">
                                         <thead class="text-center">
                                             <tr>
-                                                <th style="min-width:10px; text-align:center; vertical-align:middle;">No.</th>
-                                                <th style="min-width:10px; text-align:center; vertical-align:middle;">Action</th>
-                                                <th style="min-width:100px; text-align:center; vertical-align:middle;">Docno</th>
-                                                <th style="min-width:100px; text-align:center; vertical-align:middle;">Tanggal</th>
-                                                <th style="min-width:50px; text-align:center; vertical-align:middle;">Kode Customer</th>
-                                                <th style="min-width:150px; text-align:center; vertical-align:middle;">Nama Customer</th>
-                                                <th style="min-width:150px; text-align:center; vertical-align:middle;">Alamat Customer</th>
-                                                <th style="min-width:100px; text-align:center; vertical-align:middle;">Kota Customer</th>
-                                                <th style="min-width:100px; text-align:center; vertical-align:middle;">Currency</th>
-                                                <!-- <th style="min-width:100px; text-align:center; vertical-align:middle;">Tanggal Kirim</th> -->
-                                                <th style="min-width:100px; text-align:center; vertical-align:middle;">Tanggal Jatuh Tempo</th>
-                                                <th style="min-width:100px; text-align:center; vertical-align:middle;">Salesman</th>
-                                                <th style="min-width:100px; text-align:center; vertical-align:middle;">No. PO Customer</th>
-                                                <th style="min-width:200px; text-align:center; vertical-align:middle;">Keterangan</th>
-                                                <th style="min-width:150px; text-align:center; vertical-align:middle;">Cost Center</th>
-                                                <th style="min-width:80px; text-align:center; vertical-align:middle;">Status</th>
+                                                <th style="min-width:60px; text-align:center; vertical-align:middle;">Action</th>
+                                                <th style="min-width:130px; text-align:center; vertical-align:middle;">No. SO</th>
+                                                <th style="min-width:190px; text-align:center; vertical-align:middle;">Customer/Destination</th>
+                                                <th style="min-width:110px; text-align:center; vertical-align:middle;">Trader</th>
+                                                <th style="min-width:110px; text-align:center; vertical-align:middle;">End User</th>
+                                                <th style="min-width:100px; text-align:center; vertical-align:middle;">Tanggal PO</th>
+                                                <th style="min-width:110px; text-align:center; vertical-align:middle;">PO No.</th>
+                                                <th style="min-width:130px; text-align:center; vertical-align:middle;">Order Number</th>
+                                                <th style="min-width:70px; text-align:center; vertical-align:middle;">Grade</th>
+                                                <th style="min-width:80px; text-align:center; vertical-align:middle;">Size</th>
+                                                <th style="min-width:90px; text-align:center; vertical-align:middle;">Cut Length (MM)</th>
+                                                <th style="min-width:90px; text-align:center; vertical-align:middle;">Qty (Kg)</th>
+                                                <th style="min-width:110px; text-align:center; vertical-align:middle;">Harga (USD)/MT</th>
+                                                <th style="min-width:90px; text-align:center; vertical-align:middle;">Exchange Rate</th>
+                                                <th style="min-width:100px; text-align:center; vertical-align:middle;">Harga (Rp)/Kg</th>
+                                                <th style="min-width:100px; text-align:center; vertical-align:middle;">Delivery Date</th>
+                                                <th style="min-width:90px; text-align:center; vertical-align:middle;">Status</th>
                                             </tr>
                                         </thead>
                                         <tbody>
@@ -153,23 +221,23 @@
         <div class="modal-content">
             <form id="form-filter">
                 <div class="modal-header">
-                    <h4 class="modal-title">Filtering Item</h4>
+                    <h4 class="modal-title">Filtering Sales Order</h4>
                     <button type="button" class="close" data-bs-dismiss="modal" aria-label="Close">
                         <span aria-hidden="true">&times;</span>
                     </button>
                 </div>
                 <div class="modal-body">
                     <div class="row">
-                        <div class="col-md-6" style="margin-bottom: 25px;">
-                            <div class="form-group input-sm ">
-                                <label class="label-form col-sm-12">Tanggal Dokumen</label>
+                        <div class="col-md-6">
+                            <div class="form-group input-sm">
+                                <label class="label-form col-sm-12">Tanggal PO</label>
                                 <div class="col-sm-12">
-                                    <input type="text" class="form-control input-sm tglrange" id="tglrange" name="tglrange" value="" data-date-format="dd-mm-yyyy" required>
+                                    <input type="text" class="form-control input-sm tglrange" id="tglrange" name="tglrange" value="" placeholder="dd-mm-yyyy - dd-mm-yyyy" data-date-format="dd-mm-yyyy" autocomplete="off">
                                 </div>
                             </div>
                         </div>
                         <div class="col-md-6">
-                            <div class="form-group input-sm ">
+                            <div class="form-group input-sm">
                                 <label class="label-form col-sm-12">Status</label>
                                 <div class="col-sm-12">
                                     <select class="form-control input-sm" id="status_filter" name="status_filter">
@@ -180,6 +248,54 @@
                                         <option value="PJO">DITARIK PENJUALAN</option>
                                         <option value="C">CANCELED</option>
                                     </select>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="col-md-6">
+                            <div class="form-group input-sm">
+                                <label class="label-form col-sm-12">Customer / Destination</label>
+                                <div class="col-sm-12">
+                                    <input type="text" class="form-control input-sm" id="f_customer" name="f_customer" placeholder="Nama customer / destination" style="text-transform:uppercase;" autocomplete="off">
+                                </div>
+                            </div>
+                        </div>
+                        <div class="col-md-6">
+                            <div class="form-group input-sm">
+                                <label class="label-form col-sm-12">Trader</label>
+                                <div class="col-sm-12">
+                                    <input type="text" class="form-control input-sm" id="f_trader" name="f_trader" placeholder="Trader" style="text-transform:uppercase;" autocomplete="off">
+                                </div>
+                            </div>
+                        </div>
+                        <div class="col-md-6">
+                            <div class="form-group input-sm">
+                                <label class="label-form col-sm-12">End User</label>
+                                <div class="col-sm-12">
+                                    <input type="text" class="form-control input-sm" id="f_enduser" name="f_enduser" placeholder="End user" style="text-transform:uppercase;" autocomplete="off">
+                                </div>
+                            </div>
+                        </div>
+                        <div class="col-md-6">
+                            <div class="form-group input-sm">
+                                <label class="label-form col-sm-12">Grade</label>
+                                <div class="col-sm-12">
+                                    <input type="text" class="form-control input-sm" id="f_grade" name="f_grade" placeholder="Grade" style="text-transform:uppercase;" autocomplete="off">
+                                </div>
+                            </div>
+                        </div>
+                        <div class="col-md-6">
+                            <div class="form-group input-sm">
+                                <label class="label-form col-sm-12">PO No.</label>
+                                <div class="col-sm-12">
+                                    <input type="text" class="form-control input-sm" id="f_pono" name="f_pono" placeholder="PO No." style="text-transform:uppercase;" autocomplete="off">
+                                </div>
+                            </div>
+                        </div>
+                        <div class="col-md-6">
+                            <div class="form-group input-sm">
+                                <label class="label-form col-sm-12">Order Number</label>
+                                <div class="col-sm-12">
+                                    <input type="text" class="form-control input-sm" id="f_jtsno" name="f_jtsno" placeholder="Order Number" style="text-transform:uppercase;" autocomplete="off">
                                 </div>
                             </div>
                         </div>

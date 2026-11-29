@@ -130,14 +130,16 @@ class M_Purchase extends Model
         {
             if ($_POST['order']['0']['column']!= 0){ //diset klo post column 0
                 $builder->orderBy($this->t_pp_dtl_view_column[$_POST['order']['0']['column']-1], $_POST['order']['0']['dir']);
+            } else {
+                // urutan manual detail (idurut_view), fallback urutan input
+                $builder->orderBy('COALESCE(idurut_view, idurut)', 'asc', false);
+                $builder->orderBy('idurut', 'asc');
             }
         }
         else if(isset($this->t_pp_dtl_view_order))
         {
-            $order = $this->t_pp_dtl_view_order;
-            foreach ($order as $key => $mrp){
-                $builder->orderBy($key, $mrp);
-            }
+            $builder->orderBy('COALESCE(idurut_view, idurut)', 'asc', false);
+            $builder->orderBy('idurut', 'asc');
         }
         return $builder;
     }
@@ -205,9 +207,27 @@ class M_Purchase extends Model
         return $this->db->table('sc_tmp.pp_dtl')
             ->select('idurut, docno, idbarang, nmbarang, batch, capexno, unit, qty, description')
             ->where('inputby', $nama)
+            // urutan manual (tombol ▲ / ▼) memakai idurut_view; baris lama
+            // yang idurut_view-nya masih NULL tetap terurut memakai idurut
+            ->orderBy('COALESCE(idurut_view, idurut)', 'asc', false)
             ->orderBy('idurut', 'asc')
             ->get()
             ->getResultArray();
+    }
+
+    /**
+     * Urutan detail draft PP milik user (dipakai tombol ▲ / ▼).
+     * Urutan sama dengan grid: idurut_view, fallback idurut.
+     */
+    public function get_pp_dtl_temp_order($nama)
+    {
+        return $this->db->query(
+            "SELECT idurut
+               FROM sc_tmp.pp_dtl
+              WHERE TRIM(inputby) = ?
+              ORDER BY COALESCE(idurut_view, idurut) ASC, idurut ASC",
+            [trim((string) $nama)]
+        )->getResultArray();
     }
 
 
@@ -281,7 +301,9 @@ class M_Purchase extends Model
             }
         }
 
-        // default / tie-breaker : urutan input detail
+        // default / tie-breaker : urutan manual detail (idurut_view) lalu urutan input
+        // COALESCE dipakai agar baris lama yang idurut_view-nya masih NULL tetap terurut
+        $builder->orderBy('COALESCE(idurut_view, idurut)', 'asc', false);
         $builder->orderBy('idurut', 'asc');
 
         return $builder;
@@ -1180,8 +1202,23 @@ class M_Purchase extends Model
                FROM sc_tmp.po_dtl
               WHERE docno IS NOT NULL
                 AND TRIM(inputby) = ?
-              ORDER BY idurut",
+              ORDER BY COALESCE(idurut_view, idurut), idurut",
             [$nama]
+        )->getResultArray();
+    }
+
+    /**
+     * Urutan detail draft PO milik user (dipakai tombol ▲ / ▼).
+     * Urutan sama dengan grid: idurut_view, fallback idurut.
+     */
+    public function get_po_dtl_temp_order($nama)
+    {
+        return $this->db->query(
+            "SELECT idurut
+               FROM sc_tmp.po_dtl
+              WHERE TRIM(inputby) = ?
+              ORDER BY COALESCE(idurut_view, idurut) ASC, idurut ASC",
+            [trim((string) $nama)]
         )->getResultArray();
     }
 
@@ -1224,7 +1261,7 @@ class M_Purchase extends Model
         13 => 'descriptionpo',
         14 => 'descriptionpp',
     );
-    var $t_po_dtl_temp_view_order = array("idurut" => 'desc'); // default order
+    var $t_po_dtl_temp_view_order = array("idurut_view" => 'asc', "idurut" => 'asc'); // urutan manual detail (▲▼)
     private function _get_query_t_po_dtl_temp($docno)
     {
         $this->session = \Config\Services::session();
@@ -1264,7 +1301,9 @@ class M_Purchase extends Model
             }
         }
 
-        // default / tie-breaker : urutan input detail
+        // default / tie-breaker : urutan manual detail (idurut_view) lalu urutan input
+        // COALESCE dipakai agar baris lama yang idurut_view-nya masih NULL tetap terurut
+        $builder->orderBy('COALESCE(idurut_view, idurut)', 'asc', false);
         $builder->orderBy('idurut', 'asc');
 
         return $builder;
@@ -2468,14 +2507,16 @@ class M_Purchase extends Model
         {
             if ($_POST['order']['0']['column']!= 0){ //diset klo lpbst column 0
                 $builder->orderBy($this->t_lpb_dtl_view_column[$_POST['order']['0']['column']-1], $_POST['order']['0']['dir']);
+            } else {
+                // urutan manual detail (idurut_view), fallback urutan input
+                $builder->orderBy('COALESCE(idurut_view, idurut)', 'asc', false);
+                $builder->orderBy('idurut', 'asc');
             }
         }
         else if(isset($this->t_lpb_dtl_view_order))
         {
-            $order = $this->t_lpb_dtl_view_order;
-            foreach ($order as $key => $mrp){
-                $builder->orderBy($key, $mrp);
-            }
+            $builder->orderBy('COALESCE(idurut_view, idurut)', 'asc', false);
+            $builder->orderBy('idurut', 'asc');
         }
         return $builder;
     }
@@ -2553,8 +2594,23 @@ class M_Purchase extends Model
                FROM sc_tmp.lpb_dtl
               WHERE docno IS NOT NULL
                 AND TRIM(inputby) = ?
-              ORDER BY idurut",
+              ORDER BY COALESCE(idurut_view, idurut) ASC, idurut ASC",
             [$nama]
+        )->getResultArray();
+    }
+
+    /**
+     * Urutan detail draft LPB milik user (dipakai tombol ▲ / ▼).
+     * Urutan sama dengan grid: idurut_view, fallback idurut.
+     */
+    public function get_lpb_dtl_temp_order($nama)
+    {
+        return $this->db->query(
+            "SELECT idurut
+               FROM sc_tmp.lpb_dtl
+              WHERE TRIM(inputby) = ?
+              ORDER BY COALESCE(idurut_view, idurut) ASC, idurut ASC",
+            [trim((string) $nama)]
         )->getResultArray();
     }
 
@@ -2638,7 +2694,9 @@ class M_Purchase extends Model
             }
         }
 
-        // default / tie-breaker : urutan input detail
+        // default / tie-breaker : urutan manual detail (idurut_view) lalu urutan input
+        // COALESCE dipakai agar baris lama yang idurut_view-nya masih NULL tetap terurut
+        $builder->orderBy('COALESCE(idurut_view, idurut)', 'asc', false);
         $builder->orderBy('idurut', 'asc');
 
         return $builder;

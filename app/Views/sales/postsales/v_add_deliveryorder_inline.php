@@ -165,11 +165,13 @@
                                                         name="jthtempo"
                                                         id="jthtempo"
                                                         class="form-control ratakanan jaccseparator"
-                                                        placeholder="0.00">
+                                                        placeholder="0"
+                                                        title="Jumlah hari (bulat). Bila ada desimal gunakan titik (.)">
                                                     <div class="input-group-append">
                                                         <span class="input-group-text">hari</span>
                                                     </div>
                                                 </div>
+                                                <small class="do-num-tip">Bila ada desimal gunakan titik (<b>.</b>)</small>
                                             </div>
                                         </div>
                                     </div>
@@ -250,7 +252,10 @@
                                                     id="kurs"
                                                     class="form-control ratakanan jaccseparator"
                                                     type="text"
-                                                    placeholder="1.00">
+                                                    placeholder="1"
+                                                    inputmode="decimal"
+                                                    title="Bila ada desimal gunakan titik (.), contoh: 16250.21">
+                                                <small class="do-num-tip">Bila ada desimal gunakan titik (<b>.</b>) &mdash; contoh <code>16250.21</code></small>
                                             </div>
                                         </div>
                                         <div class="col-md-6">
@@ -413,6 +418,8 @@
                                 Desimal gunakan titik (<b>.</b>), maksimal <b>4</b> angka di belakang koma
                                 &mdash; contoh: <code>1.5</code> atau <code>0.0001</code>.
                                 Angka bulat cukup ditulis tanpa koma, mis. <code>5</code>.
+                                Nol di belakang koma tidak ditampilkan: <code>5.0000</code> tampil <code>5</code>,
+                                <code>5.2100</code> tampil <code>5.21</code>.
                                 <br>
                                 Spec / Batch dan Gudang dipilih dari daftar &mdash; stok akhir dihitung otomatis
                                 dari <b>sc_trx.stkblc</b> sampai <b>tanggal DO</b>.
@@ -603,6 +610,25 @@
 <?= $this->include('sales/postsales/_deliveryorder_grid_style') ?>
 
 <style type="text/css">
+    /* Hint kecil di bawah field angka header (kurs / jatuh tempo) */
+    .corp-form-container .do-num-tip {
+        display: block;
+        margin-top: 2px;
+        font-size: 10.5px;
+        line-height: 1.35;
+        color: #64748b;
+    }
+
+    .corp-form-container .do-num-tip b { color: #1e3a5f; }
+
+    .corp-form-container .do-num-tip code {
+        padding: 0 3px;
+        font-size: 10px;
+        color: #1e3a5f;
+        background: #eef6ff;
+        border-radius: 3px;
+    }
+
     /* Tombol Tarik SO: menempel di kanan judul card "Detail Barang" (diperbesar) */
     .corp-form-container .card-header h3.card-title .do-tarik-so {
         margin-left: 12px;

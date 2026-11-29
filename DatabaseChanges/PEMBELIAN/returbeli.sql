@@ -1,554 +1,419 @@
+-- =============================================================================
+-- ONE SHOT REBUILD: MODUL RETUR PEMBELIAN (RETURBELI) + STOCK & JURNAL
+-- =============================================================================
+-- PENTING: Script ini akan menghapus tabel returbeli lama. Backup jika perlu!
 
--- JALANKAN INI DULU
+-- 1. DROP OBJECTS LAMA
+DROP TRIGGER IF EXISTS tr_returbeli_finalize ON sc_tmp.returbeli;
+DROP TRIGGER IF EXISTS tr_returbeli ON sc_trx.returbeli;
+DROP FUNCTION IF EXISTS sc_tmp.tr_returbeli_finalize();
+DROP FUNCTION IF EXISTS sc_trx.tr_returbeli();
+DROP TABLE IF EXISTS sc_tmp.returbeli_dtl CASCADE;
+DROP TABLE IF EXISTS sc_trx.returbeli_dtl CASCADE;
+DROP TABLE IF EXISTS sc_tmp.returbeli CASCADE;
+DROP TABLE IF EXISTS sc_trx.returbeli CASCADE;
 
-DROP TABLE IF EXISTS sc_tmp.returbeli_dtl
-DROP TABLE IF EXISTS sc_trx.returbeli_dtl
+-- =============================================================================
+-- 2. CREATE TABLES (STAGING & FINAL)
+-- =============================================================================
 
-
-
-
-CREATE TABLE IF NOT EXISTS sc_tmp.returbeli
-(
-    idurut serial NOT NULL,
-    docno character(30) COLLATE pg_catalog."default" NOT NULL,
-    docdate character(20) COLLATE pg_catalog."default",
-    -- senddate character(20) COLLATE pg_catalog."default",
-    cabang character (30 ) COLLATE pg_catalog."default",    
-    pemohon character(100) COLLATE pg_catalog."default",
-    kdsupplier character(30) COLLATE pg_catalog."default",
-    nmsupplier character(250) COLLATE pg_catalog."default",
+-- 2A. Tabel Header TMP
+CREATE TABLE sc_tmp.returbeli (
+    idurut SERIAL NOT NULL,
+    docno CHARACTER(30) NOT NULL,
+    docdate DATE,
+    cabang CHARACTER(30),
+    pemohon CHARACTER(100),
+    kdsupplier CHARACTER(30),
+    nmsupplier CHARACTER(250),
     alamatsupplier TEXT,
-    -- alamatkirim TEXT,
-    jthtempo numeric(18,2),
-    idtax character(20),
-    isinclusive character(6),
-    currcode character(3),
-    kurs numeric(18,2),
-    dpp numeric(18,2),
-    jumlahpajak numeric(18,2),
-    total numeric(18,2),
-    -- syarat TEXT,
-    status character(6) COLLATE pg_catalog."default",
+    jthtempo NUMERIC(18,2),
+    idtax CHARACTER(20),
+    isinclusive CHARACTER(6),
+    currcode CHARACTER(3),
+    kurs NUMERIC(18,6),
+    dpp NUMERIC(18,6),
+    jumlahpajak NUMERIC(18,6),
+    total NUMERIC(18,6),
+    status CHARACTER(6),
     keterangan TEXT,
-    complain character(20),
-    inputby character varying(50) COLLATE pg_catalog."default",
-    inputdate timestamp without time zone,
-    updateby character varying(50) COLLATE pg_catalog."default",
-    updatedate timestamp without time zone,
-    printby character varying(50) COLLATE pg_catalog."default",
-    printdate timestamp without time zone,
-    docnotmp character(30) COLLATE pg_catalog."default",
+    complain CHARACTER(20),
+    inputby VARCHAR(50),
+    inputdate TIMESTAMP WITHOUT TIME ZONE,
+    updateby VARCHAR(50),
+    updatedate TIMESTAMP WITHOUT TIME ZONE,
+    printby VARCHAR(50),
+    printdate TIMESTAMP WITHOUT TIME ZONE,
+    printcount INTEGER DEFAULT 0,
+    docnotmp CHARACTER(30),
     CONSTRAINT pk_tmp_returbeli PRIMARY KEY (docno)
-)
+);
 
-TABLESPACE pg_default;
+-- 2B. Tabel Detail TMP
+CREATE TABLE sc_tmp.returbeli_dtl (
+    idurut SERIAL PRIMARY KEY,
+    docno CHARACTER(30) NOT NULL,
+    docnolpb CHARACTER(30) NOT NULL,
+    uniqueid VARCHAR(64),
+    idbarang CHARACTER(20),
+    nmbarang CHARACTER(150),
+    idgudang CHARACTER(30),
+    idspec CHARACTER(30),
+    unit CHARACTER(20),
+    qty NUMERIC(18,6),
+    harga NUMERIC(18,6),
+    multidisc NUMERIC(18,6),
+    nilai NUMERIC(18,6),
+    descriptionpo TEXT,
+    descriptionpp TEXT,
+    status CHARACTER(6),
+    inputby VARCHAR(50),
+    inputdate TIMESTAMP WITHOUT TIME ZONE,
+    updateby VARCHAR(50),
+    updatedate TIMESTAMP WITHOUT TIME ZONE,
+    docnotmp CHARACTER(30),
+    idtax CHARACTER(20),
+    currcode CHARACTER(3),
+    kurs NUMERIC(18,6),
+    nilaikonversi NUMERIC(18,6),
+    nilaipajak NUMERIC(18,6),
+    capexno CHARACTER(30)
+);
 
-ALTER TABLE IF EXISTS sc_tmp.returbeli
-    OWNER to postgres;
-
-
-
-
-
-CREATE TABLE IF NOT EXISTS sc_trx.returbeli
-(
-    idurut serial NOT NULL,
-    docno character(30) COLLATE pg_catalog."default" NOT NULL,
-    docdate character(20) COLLATE pg_catalog."default",
-    -- senddate character(20) COLLATE pg_catalog."default",
-    cabang character (30 ) COLLATE pg_catalog."default",    
-    pemohon character(100) COLLATE pg_catalog."default",
-    kdsupplier character(30) COLLATE pg_catalog."default",
-    nmsupplier character(250) COLLATE pg_catalog."default",
+-- 2C. Tabel Header FINAL
+CREATE TABLE sc_trx.returbeli (
+    idurut SERIAL NOT NULL,
+    docno CHARACTER(30) NOT NULL,
+    docdate DATE,
+    cabang CHARACTER(30),
+    pemohon CHARACTER(100),
+    kdsupplier CHARACTER(30),
+    nmsupplier CHARACTER(250),
     alamatsupplier TEXT,
-    -- alamatkirim TEXT,
-    jthtempo numeric(18,2),
-    -- biayavol numeric(18,2),
-    -- biayavol2 numeric(18,2),
-    idtax character(20),
-    isinclusive character(6),
-    currcode character(3),
-    kurs numeric(18,2),
-    -- nofaktur character(30),
-    -- nosj character(30),
-    dpp numeric(18,2),
-    jumlahpajak numeric(18,2),
-    total numeric(18,2),
-    -- syarat TEXT,
-    status character(6) COLLATE pg_catalog."default",
+    jthtempo NUMERIC(18,2),
+    idtax CHARACTER(20),
+    isinclusive CHARACTER(6),
+    currcode CHARACTER(3),
+    kurs NUMERIC(18,6),
+    dpp NUMERIC(18,6),
+    jumlahpajak NUMERIC(18,6),
+    total NUMERIC(18,6),
+    status CHARACTER(6),
     keterangan TEXT,
-    complain character(20),
-    inputby character varying(50) COLLATE pg_catalog."default",
-    inputdate timestamp without time zone,
-    updateby character varying(50) COLLATE pg_catalog."default",
-    updatedate timestamp without time zone,
-    printby character varying(50) COLLATE pg_catalog."default",
-    printdate timestamp without time zone,
-    docnotmp character(30) COLLATE pg_catalog."default",
+    complain CHARACTER(20),
+    inputby VARCHAR(50),
+    inputdate TIMESTAMP WITHOUT TIME ZONE,
+    updateby VARCHAR(50),
+    updatedate TIMESTAMP WITHOUT TIME ZONE,
+    printby VARCHAR(50),
+    printdate TIMESTAMP WITHOUT TIME ZONE,
+    printcount INTEGER DEFAULT 0,
+    docnotmp CHARACTER(30),
     CONSTRAINT pk_trx_returbeli PRIMARY KEY (docno)
-)
+);
 
-TABLESPACE pg_default;
-
-ALTER TABLE IF EXISTS sc_trx.returbeli
-    OWNER to postgres;
-
-
-
-CREATE TABLE IF NOT EXISTS sc_tmp.returbeli_dtl
-(
+-- 2D. Tabel Detail FINAL
+CREATE TABLE sc_trx.returbeli_dtl (
     idurut SERIAL PRIMARY KEY,
-    docno CHARACTER(30) COLLATE pg_catalog."default" NOT NULL,
-    -- docnopp CHARACTER(30) COLLATE pg_catalog."default" NOT NULL,
-    docnolpb CHARACTER(30) COLLATE pg_catalog."default" NOT NULL,
+    docno CHARACTER(30) NOT NULL,
+    docnolpb CHARACTER(30) NOT NULL,
     uniqueid VARCHAR(64),
-    idbarang CHARACTER(20) COLLATE pg_catalog."default",
-    nmbarang CHARACTER(150) COLLATE pg_catalog."default",
-    idgudang CHARACTER(30) COLLATE pg_catalog."default",
-    idspec CHARACTER(30) COLLATE pg_catalog."default",
-    unit CHARACTER(20) COLLATE pg_catalog."default",
-    qty NUMERIC(18,2),
-    harga NUMERIC(18,2),
-    multidisc NUMERIC(18,2),
-    nilai NUMERIC(18,2),
-    descriptionpo TEXT COLLATE pg_catalog."default",
-    descriptionpp TEXT COLLATE pg_catalog."default",
-    status CHARACTER(6) COLLATE pg_catalog."default",
-    inputby CHARACTER VARYING(50) COLLATE pg_catalog."default",
+    idbarang CHARACTER(20),
+    nmbarang CHARACTER(150),
+    idgudang CHARACTER(30),
+    idspec CHARACTER(30),
+    unit CHARACTER(20),
+    qty NUMERIC(18,6),
+    harga NUMERIC(18,6),
+    multidisc NUMERIC(18,6),
+    nilai NUMERIC(18,6),
+    descriptionpo TEXT,
+    descriptionpp TEXT,
+    status CHARACTER(6),
+    inputby VARCHAR(50),
     inputdate TIMESTAMP WITHOUT TIME ZONE,
-    updateby CHARACTER VARYING(50) COLLATE pg_catalog."default",
+    updateby VARCHAR(50),
     updatedate TIMESTAMP WITHOUT TIME ZONE,
-    docnotmp character(30)
-)
-TABLESPACE pg_default;
+    docnotmp CHARACTER(30),
+    idtax CHARACTER(20),
+    currcode CHARACTER(3),
+    kurs NUMERIC(18,6),
+    nilaikonversi NUMERIC(18,6),
+    nilaipajak NUMERIC(18,6),
+    capexno CHARACTER(30)
+);
 
-ALTER TABLE IF EXISTS sc_tmp.returbeli_dtl
-    OWNER TO postgres;
-
-
-
-
-CREATE TABLE IF NOT EXISTS sc_trx.returbeli_dtl
-(
-    idurut SERIAL PRIMARY KEY,
-    docno CHARACTER(30) COLLATE pg_catalog."default" NOT NULL,
-    -- docnopp CHARACTER(30) COLLATE pg_catalog."default" NOT NULL,
-    docnolpb CHARACTER(30) COLLATE pg_catalog."default" NOT NULL,
-    uniqueid VARCHAR(64),
-    idbarang CHARACTER(20) COLLATE pg_catalog."default",
-    nmbarang CHARACTER(150) COLLATE pg_catalog."default",
-    idgudang CHARACTER(30) COLLATE pg_catalog."default",
-    idspec CHARACTER(30) COLLATE pg_catalog."default",
-    unit CHARACTER(20) COLLATE pg_catalog."default",
-    qty NUMERIC(18,2),
-    harga NUMERIC(18,2),
-    multidisc NUMERIC(18,2),
-    nilai NUMERIC(18,2),
-    descriptionpo TEXT COLLATE pg_catalog."default",
-    descriptionpp TEXT COLLATE pg_catalog."default",
-    status CHARACTER(6) COLLATE pg_catalog."default",
-    inputby CHARACTER VARYING(50) COLLATE pg_catalog."default",
-    inputdate TIMESTAMP WITHOUT TIME ZONE,
-    updateby CHARACTER VARYING(50) COLLATE pg_catalog."default",
-    updatedate TIMESTAMP WITHOUT TIME ZONE,
-    docnotmp character(30)
-)
-TABLESPACE pg_default;
-
-ALTER TABLE IF EXISTS sc_trx.returbeli_dtl
-    OWNER TO postgres;
-
-
-
-
-
--- FUNCTION: sc_tmp.tr_returbeli_finalize()
-
--- DROP FUNCTION IF EXISTS sc_tmp.tr_returbeli_finalize();
+-- =============================================================================
+-- 3. TRIGGER FINALIZE TMP -> TRX (STOCK & JURNAL INTEGRATION)
+-- =============================================================================
 CREATE OR REPLACE FUNCTION sc_tmp.tr_returbeli_finalize()
-RETURNS trigger
-LANGUAGE plpgsql
-AS $BODY$
+RETURNS TRIGGER LANGUAGE plpgsql AS $$
 DECLARE
-    v_docno     TEXT;
-    v_inputby   TEXT;
-    v_idurut    INTEGER;
-    v_prefix    TEXT;
-    v_num       TEXT;
-    v_num_int   INTEGER;
-    v_lock_key  BIGINT;
+    v_docno      TEXT;
+    v_inputby    TEXT;
+    v_idurut     INTEGER;
     v_base_docno TEXT;
     v_new_docno  TEXT;
-
-    v_client_ip TEXT;
-    v_uniqueid  VARCHAR(64);
+    v_num        TEXT;
+    v_num_int    INTEGER;
+    v_client_ip  TEXT;
+    r_dtl        RECORD;
 BEGIN
+    v_inputby := NEW.inputby;
+    v_idurut  := NEW.idurut;
+    v_client_ip := sc_log.fn_get_user_ip(v_inputby);
 
-    -- ===============================
-    -- AMBIL IP DARI sc_log.useronline
-    -- ===============================
-    v_client_ip := sc_log.fn_get_user_ip(NEW.inputby);
-
+    -- ==========================================================
+    -- FLOW 1: FINALISASI BARU (Tanpa docnotmp)
+    -- ==========================================================
     IF OLD.status = 'E' AND NEW.status = 'F' AND COALESCE(NEW.docnotmp, '') = '' THEN
-
-        -- ===============================
-        -- NORMALISASI
+        
         v_docno := rtrim(NEW.docno);
-        v_inputby := NEW.inputby;
-        v_idurut  := NEW.idurut;
-        -- ambil base docno (tanpa angka belakang)
-        -- contoh:
-        -- 05M/2601/PA0001 -> 05M/2601/PA
-        -- PPB/2601/PT0025 -> PPB/2601/PT
-        /* ========================================================
-        CEK APAKAH SUDAH PERNAH DIFINALKAN
-        ======================================================== */
 
-        IF EXISTS (
-            SELECT 1
-            FROM sc_trx.lpb
-            WHERE idurut = v_idurut
-                AND TRIM(COALESCE(inputby, '')) =
-                    TRIM(COALESCE(v_inputby, ''))
-        ) THEN
-
-            DELETE FROM sc_tmp.lpb
-            WHERE TRIM(docno) = TRIM(OLD.docno)
-                AND idurut = v_idurut;
-
+        -- Cek duplikasi finalisasi
+        IF EXISTS (SELECT 1 FROM sc_trx.returbeli WHERE idurut = v_idurut AND TRIM(inputby) = TRIM(v_inputby)) THEN
+            DELETE FROM sc_tmp.returbeli WHERE TRIM(docno) = TRIM(OLD.docno) AND idurut = v_idurut;
+            DELETE FROM sc_tmp.returbeli_dtl WHERE TRIM(docno) = TRIM(OLD.docno);
             RETURN NEW;
         END IF;
 
-
-        /* ========================================================
-        GENERATE DOCNO
-        ======================================================== */
-
+        -- Generate Docno Baru (Anti Race Condition)
         v_base_docno := regexp_replace(v_docno, '[0-9]+$', '');
-
-        v_lock_key := hashtext(v_base_docno);
-
-        PERFORM pg_advisory_xact_lock(v_lock_key);
-
+        PERFORM pg_advisory_xact_lock(hashtext(v_base_docno));
+        
         v_new_docno := v_docno;
-
         LOOP
-
-            EXIT WHEN NOT EXISTS (
-                SELECT 1
-                FROM sc_trx.lpb
-                WHERE TRIM(docno) = TRIM(v_new_docno)
-            );
-
-            v_num := regexp_replace(
-                v_new_docno,
-                '.*?([0-9]+)$',
-                '\1'
-            );
-
-            IF COALESCE(v_num, '') = '' THEN
-
-                RAISE EXCEPTION
-                    'Format DOCNO LPB tidak valid: %',
-                    v_new_docno;
-
-            END IF;
-
-            v_num_int := v_num::INTEGER + 1;
-
-            v_new_docno :=
-                v_base_docno ||
-                lpad(
-                    v_num_int::TEXT,
-                    length(v_num),
-                    '0'
-                );
-
-        END LOOP;
-
-        v_docno := v_new_docno;
-
-        LOOP
-            EXIT WHEN NOT EXISTS (
-                SELECT 1
-                FROM sc_trx.returbeli
-                WHERE rtrim(docno) = v_new_docno
-            );
-
-            -- ambil angka terakhir (dinamis)
+            EXIT WHEN NOT EXISTS (SELECT 1 FROM sc_trx.returbeli WHERE TRIM(docno) = TRIM(v_new_docno));
             v_num := regexp_replace(v_new_docno, '.*?([0-9]+)$', '\1');
+            IF COALESCE(v_num, '') = '' THEN
+                RAISE EXCEPTION 'Format DOCNO Retur Beli tidak valid: %', v_new_docno;
+            END IF;
             v_num_int := v_num::INTEGER + 1;
-
-            -- padding mengikuti panjang awal
-            v_new_docno := v_base_docno
-                        || lpad(v_num_int::TEXT, length(v_num), '0');
+            v_new_docno := v_base_docno || lpad(v_num_int::TEXT, length(v_num), '0');
         END LOOP;
-
-        -- gunakan docno final
         v_docno := v_new_docno;
 
-
-        -- ===============================
-        -- INSERT HEADER
-        -- ===============================
+        -- Insert Header
         INSERT INTO sc_trx.returbeli (
-            idurut, docno, cabang, docdate, pemohon, kdsupplier,
-            nmsupplier, alamatsupplier, jthtempo
-            ,idtax,isinclusive, currcode, kurs, dpp, 
-            jumlahpajak, total,
-            keterangan, complain, status, inputby, inputdate,
-            updateby, updatedate, printby, printdate, printcount
+            idurut, docno, cabang, docdate, pemohon, kdsupplier, nmsupplier, alamatsupplier,
+            jthtempo, idtax, isinclusive, currcode, kurs, dpp, jumlahpajak, total,
+            keterangan, complain, status, inputby, inputdate, updateby, updatedate, printby, printdate, printcount
         )
-        SELECT
-            idurut, v_docno, cabang, docdate, pemohon, kdsupplier,
-            nmsupplier, alamatsupplier, jthtempo
-            ,idtax,isinclusive, currcode, kurs, dpp, 
-            jumlahpajak, total,
-            keterangan, complain, 'F', inputby, inputdate,
-            updateby, updatedate, printby, printdate, printcount
+        SELECT 
+            idurut, v_docno, cabang, docdate, pemohon, kdsupplier, nmsupplier, alamatsupplier,
+            jthtempo, idtax, isinclusive, currcode, kurs, dpp, jumlahpajak, total,
+            keterangan, complain, 'F', inputby, inputdate, updateby, updatedate, printby, printdate, COALESCE(printcount,0)
         FROM sc_tmp.returbeli
-        WHERE rtrim(docno) = rtrim(OLD.docno)
-            AND inputby = v_inputby
-            AND idurut = v_idurut;
+        WHERE rtrim(docno) = rtrim(OLD.docno) AND inputby = v_inputby AND idurut = v_idurut;
 
-        -- ===============================
-        -- INSERT DETAIL
-        -- ===============================
+        -- Insert Detail
         INSERT INTO sc_trx.returbeli_dtl (
-            idurut, docno, docnolpb, idbarang, capexno, uniqueid,  nmbarang,
-            idgudang, idspec, unit, qty, 
-            harga, nilai, descriptionpo, descriptionpp,
-            inputby, inputdate, status, updateby, updatedate
+            idurut, docno, docnolpb, idbarang, capexno, uniqueid, nmbarang,
+            idgudang, idspec, unit, qty, harga, multidisc, nilai, 
+            descriptionpo, descriptionpp, inputby, inputdate, status, updateby, updatedate,
+            idtax, currcode, kurs, nilaikonversi, nilaipajak
         )
-        SELECT
-            idurut, v_docno, docnolpb, idbarang, capexno, uniqueid,  nmbarang,
-            idgudang, idspec, unit, qty, 
-            harga, nilai, descriptionpo, descriptionpp,
-            inputby, inputdate, status, updateby, updatedate
+        SELECT 
+            idurut, v_docno, docnolpb, idbarang, capexno, uniqueid, nmbarang,
+            idgudang, idspec, unit, qty, harga, multidisc, nilai, 
+            descriptionpo, descriptionpp, inputby, inputdate, status, updateby, updatedate,
+            idtax, currcode, kurs, nilaikonversi, nilaipajak
         FROM sc_tmp.returbeli_dtl
-        WHERE rtrim(docno) = rtrim(OLD.docno)
-            AND inputby = v_inputby;
+        WHERE rtrim(docno) = rtrim(OLD.docno) AND inputby = v_inputby;
 
+        -- ==========================================================
+        -- 🔥 POSTING STOCK & JURNAL KE TRANSACTION_DT
+        -- ==========================================================
+        FOR r_dtl IN 
+            SELECT * FROM sc_tmp.returbeli_dtl 
+            WHERE rtrim(docno) = rtrim(OLD.docno) AND inputby = v_inputby
+        LOOP
+            INSERT INTO sc_trx.transaction_dt (
+                uniqueid, source_uniqueid, docno, doctype, journal_type, docdate, 
+                idbranch, cabang, type_in_out, ref_docno, ref_doctype,
+                kdsupplier, nsupplier, idbarang, namabarang, idunit,
+                warehouse, bin, batch, lotno, qty, harga, nilai, dpp, pajak, total,
+                idtax, isinclusive, currcode, kurs, nilai_trans,
+                keterangan, createdby, createddate
+            ) VALUES (
+                md5(v_docno || '|' || r_dtl.uniqueid || '|GRNRET'), -- uniqueid unik per baris
+                r_dtl.uniqueid,
+                v_docno, 'RETURBELI', 'GRNRET', NEW.docdate, -- GRNRET sesuai TAHAP 02
+                COALESCE(NEW.cabang, ''), COALESCE(NEW.cabang, ''),
+                'OUT', -- Retur Pembelian = Stock Keluar
+                r_dtl.docnolpb, 'LPB',
+                NEW.kdsupplier, NEW.nmsupplier, 
+                r_dtl.idbarang, r_dtl.nmbarang, r_dtl.unit,
+                COALESCE(r_dtl.idgudang, ''), '', '', '', 
+                r_dtl.qty, r_dtl.harga, r_dtl.nilai, r_dtl.nilai, r_dtl.nilaipajak, r_dtl.nilai + r_dtl.nilaipajak,
+                COALESCE(r_dtl.idtax, NEW.idtax), NEW.isinclusive, 
+                COALESCE(r_dtl.currcode, NEW.currcode), COALESCE(r_dtl.kurs, NEW.kurs, 1), COALESCE(r_dtl.nilai, 0),
+                'RETUR BELI: ' || COALESCE(NEW.keterangan, ''), v_inputby, CURRENT_TIMESTAMP
+            );
+        END LOOP;
+
+        -- Update Qty Retur di LPB DTL
         UPDATE sc_trx.lpb_dtl ppd
         SET qtyretur = COALESCE(ppd.qtyretur, 0) + pod.qty_used
-            -- updateby = v_inputby,
-            -- updatedate = CURRENT_TIMESTAMP
         FROM (
-            SELECT 
-                uniqueid,
-                SUM(qty) as qty_used
-            FROM sc_tmp.lpb_dtl
-            WHERE rtrim(docno) = rtrim(OLD.docno)
-                AND inputby = v_inputby
-                AND uniqueid IS NOT NULL
-                AND uniqueid <> ''
+            SELECT uniqueid, SUM(qty) as qty_used
+            FROM sc_tmp.returbeli_dtl
+            WHERE rtrim(docno) = rtrim(OLD.docno) AND inputby = v_inputby
+              AND uniqueid IS NOT NULL AND uniqueid <> ''
             GROUP BY uniqueid
         ) pod
         WHERE ppd.uniqueid = pod.uniqueid;
 
-        -- ===============================
-        -- UPDATE STATUS LPB_DTL -> RTR
-        -- ===============================
+        -- Update Status LPB DTL
         UPDATE sc_trx.lpb_dtl ppd
-        SET status = CASE 
-            WHEN ppd.qty = COALESCE(ppd.qtyretur, 0) THEN 'RTR'
-            ELSE 'F'
-        END
+        SET status = CASE WHEN ppd.qty = COALESCE(ppd.qtyretur, 0) THEN 'RTR' ELSE 'F' END
         FROM sc_tmp.returbeli_dtl t
-        WHERE rtrim(t.docno) = rtrim(OLD.docno)
-        AND t.inputby = v_inputby
-        AND ppd.uniqueid = t.uniqueid;
+        WHERE rtrim(t.docno) = rtrim(OLD.docno) AND t.inputby = v_inputby AND ppd.uniqueid = t.uniqueid;
 
-        -- ===============================
-        -- UPDATE STATUS LPB HEADER -> RTR
-        -- JIKA SEMUA DETAILNYA QTY DAN QTYRETUR SAMA SEMUA
-        -- ===============================
+        -- Update Status LPB Header
         UPDATE sc_trx.lpb lpb
         SET status = 'RTR'
         WHERE EXISTS (
-            SELECT 1 
-            FROM sc_tmp.returbeli_dtl t
-            WHERE rtrim(t.docno) = rtrim(OLD.docno)
-            AND t.inputby = v_inputby
-            AND t.uniqueid IN (
-                SELECT uniqueid 
-                FROM sc_trx.lpb_dtl 
-                WHERE rtrim(docno) = rtrim(lpb.docno)
-            )
+            SELECT 1 FROM sc_tmp.returbeli_dtl t
+            WHERE rtrim(t.docno) = rtrim(OLD.docno) AND t.inputby = v_inputby
+              AND t.uniqueid IN (SELECT uniqueid FROM sc_trx.lpb_dtl WHERE rtrim(docno) = rtrim(lpb.docno))
         )
         AND NOT EXISTS (
-            SELECT 1 
-            FROM sc_trx.lpb_dtl ppd
-            WHERE rtrim(ppd.docno) = rtrim(lpb.docno)
-            AND ppd.qty != COALESCE(ppd.qtyretur, 0)
+            SELECT 1 FROM sc_trx.lpb_dtl ppd
+            WHERE rtrim(ppd.docno) = rtrim(lpb.docno) AND ppd.qty != COALESCE(ppd.qtyretur, 0)
         );
 
-        -- ===============================
-        -- LOG: INSERT HEADER RETUR BELI
-        -- ===============================
-        PERFORM sc_log.fn_log_transaction(
-            v_docno::CHAR(30),
-            NULL,
-            'I.P',
-            'I.P.A.7',
-            'I',
-            v_inputby,
-            v_client_ip,
-            v_inputby
-        );
+        -- Log
+        PERFORM sc_log.fn_log_transaction(v_docno::CHAR(30), NULL, 'I.P', 'I.P.A.7', 'I', v_inputby, v_client_ip, v_inputby);
 
+        -- Cleanup
+        DELETE FROM sc_tmp.returbeli WHERE rtrim(docno) = rtrim(OLD.docno) AND inputby = v_inputby AND idurut = v_idurut;
+        DELETE FROM sc_tmp.returbeli_dtl WHERE rtrim(docno) = rtrim(OLD.docno) AND inputby = v_inputby;
 
-        -- -- ===============================
-        -- -- CLEANUP TMP
-        -- -- ===============================
-        DELETE FROM sc_tmp.returbeli
-        WHERE rtrim(docno) = rtrim(OLD.docno)
-            AND inputby = v_inputby
-            
-            AND idurut = v_idurut;
-
-        DELETE FROM sc_tmp.returbeli_dtl
-        WHERE rtrim(docno) = rtrim(OLD.docno)
-            AND inputby = v_inputby;
-
-    -- ===============================
-    -- DOCNOTMP FLOW (TETAP)
-    -- ===============================
+    -- ==========================================================
+    -- FLOW 2: EDIT DATA YANG SUDAH FINAL (Ada docnotmp)
+    -- ==========================================================
     ELSIF OLD.status = 'E' AND NEW.status = 'F' AND COALESCE(NEW.docnotmp, '') <> '' THEN
 
-        UPDATE sc_trx.lpb_dtl ppd
-            SET qtyretur = COALESCE(ppd.qtyretur, 0) - pod_lama.qty_retur_lama
-            FROM (
-                SELECT uniqueid, SUM(qty) as qty_retur_lama
-                FROM sc_trx.returbeli_dtl
-                WHERE rtrim(docno) = rtrim(NEW.docno)
-                    AND inputby = NEW.inputby
-                    AND uniqueid IS NOT NULL AND uniqueid <> ''
-                GROUP BY uniqueid
-            ) pod_lama
-            WHERE ppd.uniqueid = pod_lama.uniqueid;
+        -- 1. Hapus dulu transaksi lama dari transaction_dt
+        DELETE FROM sc_trx.transaction_dt WHERE docno = NEW.docnotmp AND doctype = 'RETURBELI';
 
+        -- 2. Revert Qty Retur Lama (Kurangi dulu)
+        UPDATE sc_trx.lpb_dtl ppd
+        SET qtyretur = COALESCE(ppd.qtyretur, 0) - pod_lama.qty_retur_lama
+        FROM (
+            SELECT uniqueid, SUM(qty) as qty_retur_lama
+            FROM sc_trx.returbeli_dtl
+            WHERE rtrim(docno) = rtrim(NEW.docnotmp) AND inputby = NEW.inputby
+              AND uniqueid IS NOT NULL AND uniqueid <> ''
+            GROUP BY uniqueid
+        ) pod_lama
+        WHERE ppd.uniqueid = pod_lama.uniqueid;
+
+        -- 3. Hapus data lama di TRX
         DELETE FROM sc_trx.returbeli WHERE docno = NEW.docnotmp;
         DELETE FROM sc_trx.returbeli_dtl WHERE docno = NEW.docnotmp;
 
-        INSERT INTO sc_trx.returbeli_dtl
-        (idurut, docno, docnolpb, idbarang, capexno, uniqueid,  nmbarang,
-        idgudang, idspec, unit, qty, 
-        harga, nilai, descriptionpo, descriptionpp,
-        inputby, inputdate, status, updateby, updatedate, docnotmp)
-        SELECT
-            idurut, NEW.docnotmp, docnolpb, idbarang, capexno, uniqueid,  nmbarang,
-            idgudang, idspec, unit, qty, 
-            harga, nilai, descriptionpo, descriptionpp,
-            inputby, inputdate, status, updateby, updatedate, docnotmp
-        FROM sc_tmp.returbeli_dtl
-        WHERE rtrim(docno) = rtrim(NEW.docno);
+        -- 4. Insert Header Baru (dengan docnotmp)
+        INSERT INTO sc_trx.returbeli (
+            idurut, docno, cabang, docdate, pemohon, kdsupplier, nmsupplier, alamatsupplier,
+            jthtempo, idtax, isinclusive, currcode, kurs, dpp, jumlahpajak, total,
+            keterangan, complain, status, inputby, inputdate, updateby, updatedate, printby, printdate, printcount, docnotmp
+        )
+        SELECT 
+            idurut, NEW.docnotmp, cabang, docdate, pemohon, kdsupplier, nmsupplier, alamatsupplier,
+            jthtempo, idtax, isinclusive, currcode, kurs, dpp, jumlahpajak, total,
+            keterangan, complain, status, inputby, inputdate, updateby, updatedate, printby, printdate, COALESCE(printcount,0), docnotmp
+        FROM sc_tmp.returbeli WHERE rtrim(docno) = rtrim(NEW.docno);
 
-        INSERT INTO sc_trx.returbeli
-        (idurut, docno, cabang, docdate, pemohon, kdsupplier,
-        nmsupplier, alamatsupplier, jthtempo
-        ,idtax,isinclusive, currcode, kurs, dpp, 
-        jumlahpajak, total,
-        keterangan, complain, status, inputby, inputdate,
-        updateby, updatedate, printby, printdate, printcount, docnotmp)
-        SELECT
-            idurut, NEW.docnotmp, cabang, docdate, pemohon, kdsupplier,
-            nmsupplier, alamatsupplier, jthtempo
-            ,idtax,isinclusive, currcode, kurs, dpp, 
-            jumlahpajak, total,
-            keterangan, complain, status, inputby, inputdate,
-            updateby, updatedate, printby, printdate, printcount, docnotmp
-        FROM sc_tmp.returbeli
-        WHERE rtrim(docno) = rtrim(NEW.docno);
+        -- 5. Insert Detail Baru (dengan docnotmp)
+        INSERT INTO sc_trx.returbeli_dtl (
+            idurut, docno, docnolpb, idbarang, capexno, uniqueid, nmbarang,
+            idgudang, idspec, unit, qty, harga, multidisc, nilai, 
+            descriptionpo, descriptionpp, inputby, inputdate, status, updateby, updatedate,
+            idtax, currcode, kurs, nilaikonversi, nilaipajak, docnotmp
+        )
+        SELECT 
+            idurut, NEW.docnotmp, docnolpb, idbarang, capexno, uniqueid, nmbarang,
+            idgudang, idspec, unit, qty, harga, multidisc, nilai, 
+            descriptionpo, descriptionpp, inputby, inputdate, status, updateby, updatedate,
+            idtax, currcode, kurs, nilaikonversi, nilaipajak, docnotmp
+        FROM sc_tmp.returbeli_dtl WHERE rtrim(docno) = rtrim(NEW.docno);
 
+        -- ==========================================================
+        -- 🔥 POSTING ULANG STOCK & JURNAL KE TRANSACTION_DT
+        -- ==========================================================
+        FOR r_dtl IN 
+            SELECT * FROM sc_tmp.returbeli_dtl 
+            WHERE rtrim(docno) = rtrim(NEW.docno) AND inputby = v_inputby
+        LOOP
+            INSERT INTO sc_trx.transaction_dt (
+                uniqueid, source_uniqueid, docno, doctype, journal_type, docdate, 
+                idbranch, cabang, type_in_out, ref_docno, ref_doctype,
+                kdsupplier, nsupplier, idbarang, namabarang, idunit,
+                warehouse, bin, batch, lotno, qty, harga, nilai, dpp, pajak, total,
+                idtax, isinclusive, currcode, kurs, nilai_trans,
+                keterangan, createdby, createddate
+            ) VALUES (
+                md5(NEW.docnotmp || '|' || r_dtl.uniqueid || '|GRNRET'), 
+                r_dtl.uniqueid,
+                NEW.docnotmp, 'RETURBELI', 'GRNRET', NEW.docdate,
+                COALESCE(NEW.cabang, ''), COALESCE(NEW.cabang, ''),
+                'OUT',
+                r_dtl.docnolpb, 'LPB',
+                NEW.kdsupplier, NEW.nmsupplier, 
+                r_dtl.idbarang, r_dtl.nmbarang, r_dtl.unit,
+                COALESCE(r_dtl.idgudang, ''), '', '', '', 
+                r_dtl.qty, r_dtl.harga, r_dtl.nilai, r_dtl.nilai, r_dtl.nilaipajak, r_dtl.nilai + r_dtl.nilaipajak,
+                COALESCE(r_dtl.idtax, NEW.idtax), NEW.isinclusive, 
+                COALESCE(r_dtl.currcode, NEW.currcode), COALESCE(r_dtl.kurs, NEW.kurs, 1), COALESCE(r_dtl.nilai, 0),
+                'RETUR BELI: ' || COALESCE(NEW.keterangan, ''), v_inputby, CURRENT_TIMESTAMP
+            );
+        END LOOP;
+
+        -- 6. Tambah Qty Retur Baru (Gunakan data TMP returbeli_dtl)
         UPDATE sc_trx.lpb_dtl ppd
         SET qtyretur = COALESCE(ppd.qtyretur, 0) + pod.qty_used
-            -- updateby = v_inputby,
-            -- updatedate = CURRENT_TIMESTAMP
         FROM (
-            SELECT 
-                uniqueid,
-                SUM(qty) as qty_used
-            FROM sc_tmp.lpb_dtl
-            WHERE rtrim(docno) = rtrim(NEW.docno)
-                AND inputby = v_inputby
-                AND uniqueid IS NOT NULL
-                AND uniqueid <> ''
+            SELECT uniqueid, SUM(qty) as qty_used
+            FROM sc_tmp.returbeli_dtl
+            WHERE rtrim(docno) = rtrim(NEW.docno) AND inputby = v_inputby
+              AND uniqueid IS NOT NULL AND uniqueid <> ''
             GROUP BY uniqueid
         ) pod
         WHERE ppd.uniqueid = pod.uniqueid;
 
-        -- ===============================
-        -- UPDATE STATUS LPB_DTL -> RTR
-        -- ===============================
+        -- 7. Update Status LPB DTL
         UPDATE sc_trx.lpb_dtl ppd
-        SET status = CASE 
-            WHEN ppd.qty = COALESCE(ppd.qtyretur, 0) THEN 'RTR'
-            ELSE 'F'
-        END
+        SET status = CASE WHEN ppd.qty = COALESCE(ppd.qtyretur, 0) THEN 'RTR' ELSE 'F' END
         FROM sc_tmp.returbeli_dtl t
-        WHERE rtrim(t.docno) = rtrim(NEW.docno)
-        AND t.inputby = v_inputby
-        AND ppd.uniqueid = t.uniqueid;
+        WHERE rtrim(t.docno) = rtrim(NEW.docno) AND t.inputby = v_inputby AND ppd.uniqueid = t.uniqueid;
 
-        -- ===============================
-        -- UPDATE STATUS LPB HEADER -> RTR
-        -- ===============================
+        -- 8. Update Status LPB Header
         UPDATE sc_trx.lpb lpb
         SET status = 'RTR'
         WHERE EXISTS (
-            SELECT 1 
-            FROM sc_tmp.returbeli_dtl t
-            WHERE rtrim(t.docno) = rtrim(NEW.docno)
-            AND t.inputby = v_inputby
-            AND t.uniqueid IN (
-                SELECT uniqueid 
-                FROM sc_trx.lpb_dtl 
-                WHERE rtrim(docno) = rtrim(lpb.docno)
-            )
+            SELECT 1 FROM sc_tmp.returbeli_dtl t
+            WHERE rtrim(t.docno) = rtrim(NEW.docno) AND t.inputby = v_inputby
+              AND t.uniqueid IN (SELECT uniqueid FROM sc_trx.lpb_dtl WHERE rtrim(docno) = rtrim(lpb.docno))
         )
         AND NOT EXISTS (
-            SELECT 1 
-            FROM sc_trx.lpb_dtl ppd
-            WHERE rtrim(ppd.docno) = rtrim(lpb.docno)
-            AND ppd.qty != COALESCE(ppd.qtyretur, 0)
+            SELECT 1 FROM sc_trx.lpb_dtl ppd
+            WHERE rtrim(ppd.docno) = rtrim(lpb.docno) AND ppd.qty != COALESCE(ppd.qtyretur, 0)
         );
 
-        -- ===============================
-        -- LOG: UPDATE HEADER RETUR BELI
-        -- ===============================
-        PERFORM sc_log.fn_log_transaction(
-            NEW.docno,
-            NULL,
-            'I.P',
-            'I.P.A.7',
-            'U',
-            COALESCE(NEW.updateby, NEW.inputby),
-            v_client_ip,
-            COALESCE(NEW.updateby, NEW.inputby)
-        );
+        -- Log
+        PERFORM sc_log.fn_log_transaction(NEW.docno, NULL, 'I.P', 'I.P.A.7', 'U', COALESCE(NEW.updateby, NEW.inputby), v_client_ip, COALESCE(NEW.updateby, NEW.inputby));
 
+        -- Cleanup
         DELETE FROM sc_tmp.returbeli WHERE rtrim(docno) = rtrim(NEW.docno);
         DELETE FROM sc_tmp.returbeli_dtl WHERE rtrim(docno) = rtrim(NEW.docno);
 
-    ELSEIF (OLD.STATUS = 'E' AND NEW.STATUS = 'C') THEN
-        IF NEW.printby IS NOT NULL AND NEW.printby <> '' AND NEW.printdate IS NOT NULL THEN
-            UPDATE sc_trx.returbeli SET status = 'P' WHERE docno = NEW.docnotmp;
-        ELSE
-            UPDATE sc_trx.returbeli SET status = 'F' WHERE docno = NEW.docnotmp;
-        END IF;
-
-            
-        DELETE FROM sc_tmp.returbeli WHERE docno = NEW.docno;
-        DELETE FROM sc_tmp.returbeli_dtl WHERE docno = NEW.docno;
-    
     END IF;
 
     RETURN NEW;
 END;
-$BODY$;
-
-
+$$;
 
 CREATE TRIGGER tr_returbeli_finalize
     AFTER UPDATE ON sc_tmp.returbeli
@@ -556,245 +421,103 @@ CREATE TRIGGER tr_returbeli_finalize
     EXECUTE FUNCTION sc_tmp.tr_returbeli_finalize();
 
 
-
-
-
-
-
--- DROP FUNCTION IF EXISTS sc_trx.tr_returbeli();
-
+-- =============================================================================
+-- 4. TRIGGER UNPOST / PEMBATALAN (TRX -> TMP) + HAPUS STOCK & JURNAL
+-- =============================================================================
 CREATE OR REPLACE FUNCTION sc_trx.tr_returbeli()
-    RETURNS trigger
-    LANGUAGE 'plpgsql'
-    COST 100
-    VOLATILE NOT LEAKPROOF
-AS $BODY$
-
-DECLARE 
-	vr_nomor char(15); 
-	vr_cekprefix char(15);
-	vr_nowprefix char(15);  
-	vr_id_dtl numeric;
-	vr_lastdoc NUMERIC(18);
-
+RETURNS TRIGGER LANGUAGE plpgsql AS $$
+DECLARE
     v_docno     TEXT;
-    v_client_ip TEXT;
     v_inputby   TEXT;
-BEGIN		
-        -- ===============================
-        -- AMBIL IP
-        -- ===============================
-        v_docno := rtrim(NEW.docno);
-        v_inputby := NEW.inputby;
-        v_client_ip := sc_log.fn_get_user_ip(v_inputby);
+    v_client_ip TEXT;
+BEGIN
+    v_docno := rtrim(NEW.docno);
+    v_inputby := NEW.inputby;
+    v_client_ip := sc_log.fn_get_user_ip(v_inputby);
 
-        PERFORM pg_advisory_xact_lock(hashtext(NEW.docno));
+    PERFORM pg_advisory_xact_lock(hashtext(NEW.docno));
 
-        -- ===============================
-        -- RETUR BELI DIBATALKAN (F -> C)
-        -- ===============================
-        IF (OLD.STATUS = 'F' AND NEW.STATUS = 'C') THEN
-            
-            -- ===============================
-            -- REVERT QTYRETUR DI LPB_DTL
-            -- ===============================
-            UPDATE sc_trx.lpb_dtl ppd
-            SET qtyretur = COALESCE(ppd.qtyretur, 0) - pod.qty_used
-            FROM (
-                SELECT uniqueid, SUM(qty) as qty_used
-                FROM sc_trx.returbeli_dtl
-                WHERE rtrim(docno) = rtrim(NEW.docno)
-                    AND uniqueid IS NOT NULL AND uniqueid <> ''
-                GROUP BY uniqueid
-            ) pod
-            WHERE ppd.uniqueid = pod.uniqueid;
-
-            -- ===============================
-            -- UPDATE STATUS LPB_DTL
-            -- ===============================
-            UPDATE sc_trx.lpb_dtl ppd
-            SET status = CASE 
-                WHEN ppd.qty = COALESCE(ppd.qtyretur, 0) THEN 'RTR'
-                ELSE 'F'
-            END
-            FROM sc_trx.returbeli_dtl vd
-            WHERE ppd.uniqueid = vd.uniqueid
-                AND rtrim(vd.docno) = rtrim(NEW.docno);
-
-            -- ===============================
-            -- UPDATE STATUS LPB HEADER
-            -- ===============================
-            UPDATE sc_trx.lpb lpb
-                SET status = CASE 
-                    WHEN EXISTS (
-                        SELECT 1 
-                        FROM sc_trx.lpb_dtl ppd
-                        WHERE rtrim(ppd.docno) = rtrim(lpb.docno)
-                        AND ppd.qty != COALESCE(ppd.qtyretur, 0)  -- ✅ MASIH ADA SISA
-                    ) THEN 'F'  -- ✅ MASIH STATUS F
-                    ELSE 'RTR'  -- ✅ SEMUA SUDAH DI-RETUR
-                END
-                WHERE EXISTS (
-                    SELECT 1 
-                    FROM sc_trx.returbeli_dtl vd
-                    WHERE rtrim(vd.docno) = rtrim(NEW.docno)
-                    AND vd.uniqueid IN (
-                        SELECT uniqueid 
-                        FROM sc_trx.lpb_dtl 
-                        WHERE rtrim(docno) = rtrim(lpb.docno)
-                    )
-                );
-
-            -- ===============================
-            -- LOG: CANCEL RETUR BELI
-            -- ===============================
-            PERFORM sc_log.fn_log_transaction(
-                NEW.docno,
-                NULL,
-                'I.P',
-                'I.P.A.7',
-                'C',
-                COALESCE(NEW.updateby, NEW.inputby),
-                v_client_ip,
-                COALESCE(NEW.updateby, NEW.inputby)
-            );
-            
-        END IF;
-
+    -- FLOW 1: PEMBATALAN (F -> C)
+    IF (OLD.STATUS = 'F' AND NEW.STATUS = 'C') THEN
         
-		IF (OLD.STATUS='F' AND NEW.STATUS='E') THEN
-			-- Insert into pp_dtl with new columns
-			INSERT INTO sc_tmp.returbeli_dtl
-			( idurut, docno, docnolpb, idbarang, capexno, uniqueid, nmbarang,
-            idgudang, idspec, unit, qty, 
-            harga, nilai, descriptionpo, descriptionpp,
-            inputby, inputdate, status, updateby, updatedate, docnotmp)
-			SELECT idurut, NEW.docno, docnolpb, idbarang, capexno, uniqueid, nmbarang,
-            idgudang, idspec, unit, qty, 
-            harga, nilai, descriptionpo, descriptionpp,
-            inputby, inputdate, status, updateby, updatedate, NEW.docno
-			FROM sc_trx.returbeli_dtl 
-			WHERE docno = NEW.docno;
+        -- 🔥 HAPUS STOCK & JURNAL DARI TRANSACTION_DT
+        DELETE FROM sc_trx.transaction_dt WHERE docno = NEW.docno AND doctype = 'RETURBELI';
 
-			-- Insert into pp with new columns
-			INSERT INTO sc_tmp.returbeli
-            (
-                idurut, docno, cabang, docdate, pemohon, kdsupplier,
-                nmsupplier, alamatsupplier, jthtempo,
-                idtax,isinclusive, currcode, kurs, dpp, 
-                jumlahpajak, total,
-                keterangan, complain, status, inputby, inputdate, updateby, updatedate,
-                printby, printdate, printcount, docnotmp
-            )
-			SELECT  idurut, NEW.docno, cabang, docdate, pemohon, kdsupplier,
-            nmsupplier, alamatsupplier, jthtempo
-            ,idtax,isinclusive, currcode, kurs, dpp, 
-            jumlahpajak, total,
-            keterangan, complain, status , inputby, inputdate, updateby, updatedate,
-            printby, printdate, printcount, NEW.docno
-			FROM sc_trx.returbeli 
-			WHERE docno = NEW.docno;
+        -- Revert Qty Retur
+        UPDATE sc_trx.lpb_dtl ppd
+        SET qtyretur = COALESCE(ppd.qtyretur, 0) - pod.qty_used
+        FROM (
+            SELECT uniqueid, SUM(qty) as qty_used
+            FROM sc_trx.returbeli_dtl
+            WHERE rtrim(docno) = rtrim(NEW.docno) AND uniqueid IS NOT NULL AND uniqueid <> ''
+            GROUP BY uniqueid
+        ) pod
+        WHERE ppd.uniqueid = pod.uniqueid;
 
-		END IF;	
-			
-		RETURN NEW;
+        -- Update Status LPB DTL
+        UPDATE sc_trx.lpb_dtl ppd
+        SET status = CASE WHEN ppd.qty = COALESCE(ppd.qtyretur, 0) THEN 'RTR' ELSE 'F' END
+        FROM sc_trx.returbeli_dtl vd
+        WHERE ppd.uniqueid = vd.uniqueid AND rtrim(vd.docno) = rtrim(NEW.docno);
 
-END;
-$BODY$;
+        -- Update Status LPB Header
+        UPDATE sc_trx.lpb lpb
+        SET status = CASE 
+            WHEN EXISTS (
+                SELECT 1 FROM sc_trx.lpb_dtl ppd
+                WHERE rtrim(ppd.docno) = rtrim(lpb.docno) AND ppd.qty != COALESCE(ppd.qtyretur, 0)
+            ) THEN 'F' ELSE 'RTR' 
+        END
+        WHERE EXISTS (
+            SELECT 1 FROM sc_trx.returbeli_dtl vd
+            WHERE rtrim(vd.docno) = rtrim(NEW.docno)
+              AND vd.uniqueid IN (SELECT uniqueid FROM sc_trx.lpb_dtl WHERE rtrim(docno) = rtrim(lpb.docno))
+        );
 
-ALTER FUNCTION sc_trx.tr_returbeli()
-    OWNER TO postgres;
+        -- Log
+        PERFORM sc_log.fn_log_transaction(NEW.docno, NULL, 'I.P', 'I.P.A.7', 'C', COALESCE(NEW.updateby, NEW.inputby), v_client_ip, COALESCE(NEW.updateby, NEW.inputby));
+        
+    END IF;
 
+    -- FLOW 2: UNPOST (F -> E)
+    IF (OLD.STATUS = 'F' AND NEW.STATUS = 'E') THEN
+        
+        -- 🔥 HAPUS STOCK & JURNAL DARI TRANSACTION_DT (Karena akan diinput ulang)
+        DELETE FROM sc_trx.transaction_dt WHERE docno = NEW.docno AND doctype = 'RETURBELI';
 
+        -- Pindahkan Header ke TMP
+        INSERT INTO sc_tmp.returbeli (
+            idurut, docno, cabang, docdate, pemohon, kdsupplier, nmsupplier, alamatsupplier,
+            jthtempo, idtax, isinclusive, currcode, kurs, dpp, jumlahpajak, total,
+            keterangan, complain, status, inputby, inputdate, updateby, updatedate, printby, printdate, printcount, docnotmp
+        )
+        SELECT 
+            idurut, NEW.docno, cabang, docdate, pemohon, kdsupplier, nmsupplier, alamatsupplier,
+            jthtempo, idtax, isinclusive, currcode, kurs, dpp, jumlahpajak, total,
+            keterangan, complain, status, inputby, inputdate, updateby, updatedate, printby, printdate, COALESCE(printcount,0), NEW.docno
+        FROM sc_trx.returbeli WHERE docno = NEW.docno;
+
+        -- Pindahkan Detail ke TMP
+        INSERT INTO sc_tmp.returbeli_dtl (
+            idurut, docno, docnolpb, idbarang, capexno, uniqueid, nmbarang,
+            idgudang, idspec, unit, qty, harga, multidisc, nilai, 
+            descriptionpo, descriptionpp, inputby, inputdate, status, updateby, updatedate,
+            idtax, currcode, kurs, nilaikonversi, nilaipajak, docnotmp
+        )
+        SELECT 
+            idurut, NEW.docno, docnolpb, idbarang, capexno, uniqueid, nmbarang,
+            idgudang, idspec, unit, qty, harga, multidisc, nilai, 
+            descriptionpo, descriptionpp, inputby, inputdate, status, updateby, updatedate,
+            idtax, currcode, kurs, nilaikonversi, nilaipajak, NEW.docno
+        FROM sc_trx.returbeli_dtl WHERE docno = NEW.docno;
+
+    END IF;
     
+    RETURN NEW;
+END;
+$$;
 
--- FUNCTION: sc_trx.tr_returbeli()
--- Trigger: tr_returbeli
-
--- DROP TRIGGER IF EXISTS tr_returbeli ON sc_trx.returbeli;
-
-CREATE OR REPLACE TRIGGER tr_returbeli
-    AFTER UPDATE 
-    ON sc_trx.returbeli
+CREATE TRIGGER tr_returbeli
+    AFTER UPDATE ON sc_trx.returbeli
     FOR EACH ROW
     EXECUTE FUNCTION sc_trx.tr_returbeli();
-
-
-
-
-
-
--- ALTER TABLE sc_tmp.returbeli_dtl
--- ADD COLUMN uniqueid VARCHAR(64)
-
--- ALTER TABLE sc_trx.returbeli_dtl
--- ADD COLUMN uniqueid VARCHAR(64)
-
-
--- Tambahkan kolom di sc_trx.returbeli_dtl
-ALTER TABLE sc_trx.returbeli_dtl 
-ADD COLUMN idtax character(20),
-ADD COLUMN currcode character(3),
-ADD COLUMN kurs numeric(18,2),
-ADD COLUMN nilaikonversi numeric(18,2),
-ADD COLUMN nilaipajak numeric(18,2);
-
-
--- Tambahkan kolom di sc_tmp.returbeli_dtl
-ALTER TABLE sc_tmp.returbeli_dtl 
-ADD COLUMN idtax character(20),
-ADD COLUMN currcode character(3),
-ADD COLUMN kurs numeric(18,2),
-ADD COLUMN nilaikonversi numeric(18,2),
-ADD COLUMN nilaipajak numeric(18,2);
-
-
-
-
-
-
-
--- =========== TAMBAHAN 24/8/26 ====================
-ALTER TABLE sc_tmp.returbeli_dtl
-ADD COLUMN capexno character(30)
-
-ALTER TABLE sc_trx.returbeli_dtl
-ADD COLUMN capexno character(30)
-
-
-/*
--- docdate
-ALTER TABLE sc_trx.returbeli
-ALTER COLUMN docdate TYPE DATE
-USING TRIM(docdate)::DATE;
-ALTER TABLE sc_tmp.returbeli
-ALTER COLUMN docdate TYPE DATE
-USING TRIM(docdate)::DATE;
-*/
-
--- Ubah docdate menjadi DATE tolong benahi kalau kurang separasi dll
-ALTER TABLE sc_trx.returbeli
-ALTER COLUMN docdate TYPE DATE
-USING NULLIF(TRIM(docdate::TEXT), '')::DATE;
-
-ALTER TABLE sc_tmp.returbeli
-ALTER COLUMN docdate TYPE DATE
-USING NULLIF(TRIM(docdate::TEXT), '')::DATE;
-
-
--- Tambahkan printcount jika belum ada
-ALTER TABLE sc_tmp.returbeli
-ADD COLUMN IF NOT EXISTS printcount INTEGER DEFAULT 0;
-
-ALTER TABLE sc_trx.returbeli
-ADD COLUMN IF NOT EXISTS printcount INTEGER DEFAULT 0;
-
-
-
--- printcount
-ALTER TABLE sc_tmp.returbeli
-ADD COLUMN printcount integer
-ALTER TABLE sc_trx.returbeli
-ADD COLUMN printcount integer
-
--- ==================== END OFTAMBAHAN 24/8/26  ====================

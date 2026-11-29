@@ -44,9 +44,13 @@ function tableSalesOrderTrx(){
                 "type": "POST",
                 "data": function(data) {
                     data.tglrange = $('#tglrange').val();
-                    data.idbarang = $('#idbarang_filter').val();
-                    data.namacustomer = $('#namacustomer').val();
-                    data.status_filter = $('#status_filter').val(); //A,P,S,ALL
+                    data.f_customer = $('#f_customer').val();
+                    data.f_trader = $('#f_trader').val();
+                    data.f_enduser = $('#f_enduser').val();
+                    data.f_pono = $('#f_pono').val();
+                    data.f_jtsno = $('#f_jtsno').val();
+                    data.f_grade = $('#f_grade').val();
+                    data.status_filter = $('#status_filter').val();
                 },
                 "dataFilter": function(data) {
                     var json = jQuery.parseJSON(data);
@@ -61,7 +65,7 @@ function tableSalesOrderTrx(){
             //Set column definition initialisation properties.
             "columnDefs": [
                 {
-                    "targets": [0, 1],
+                    "targets": [0],
                     "orderable": false,
                     "searchable": false
                 },
@@ -88,14 +92,28 @@ function reload_tableSalesOrderTrx()
 
 
 $('#btn-filter').click(function(){ //button filter event click
-    var table = $('#tablesalesorderTrx');
-    table.DataTable().ajax.reload(); //reload datatable ajax
+    var onPending = $('#pending-tab').hasClass('active');
+
+    if (onPending) {
+        $('#tablesalesorderapprvTrx').DataTable().ajax.reload(null, true);
+    } else {
+        $('#tablesalesorderTrx').DataTable().ajax.reload(null, true);
+    }
+
     $('#filter').modal('hide');
 });
+
 $('#btn-reset').click(function(){ //button reset event click
     $('#form-filter')[0].reset();
-    var table = $('#tablesalesorderTrx');
-    table.DataTable().ajax.reload(); //reload datatable ajax
+
+    var onPending = $('#pending-tab').hasClass('active');
+
+    if (onPending) {
+        $('#tablesalesorderapprvTrx').DataTable().ajax.reload(null, true);
+    } else {
+        $('#tablesalesorderTrx').DataTable().ajax.reload(null, true);
+    }
+
     $('#filter').modal('hide');
 });
 
@@ -131,8 +149,6 @@ function tableSalesOrderApprvTrx(){
                 "type": "POST",
                 "data": function(data) {
                     data.tglrange = $('#tglrange').val();
-                    data.idbarang = $('#idbarang_filter').val();
-                    data.namacustomer = $('#namacustomer').val();
                     data.status = $('#status_filter').val(); //A,P,S,ALL
                 },
                 "dataFilter": function(data) {
@@ -350,6 +366,12 @@ function documentReadable(){
                 $('#nodp').val(nodpValue !== '' ? nodpValue : null).trigger('change.select2');
             }
             $('[name="pocust"]').val(json.dataTables.items[0].pocust);
+            $('[name="ordernumber"]').val($.trim(json.dataTables.items[0].ordernumber || ''));
+
+            // Customer Destination / Trader / End User
+            soCustomerPickValue('#customerdestination', json.dataTables.items[0].customerdestination);
+            soCustomerPickValue('#trader', json.dataTables.items[0].trader);
+            soCustomerPickValue('#enduser', json.dataTables.items[0].enduser);
 
             setJtsValue('[name="dpp"]', convertToDbNumber(json.dataTables.items[0].dpp));
             setJtsValue('[name="jumlahpajak"]', convertToDbNumber(json.dataTables.items[0].jumlahpajak));
@@ -396,7 +418,7 @@ $("#idbarang").select2({
                 _page_: params.page,
                 _draw_: true,
                 _start_: 1,
-                _perpage_: 2,
+                _perpage_: 25,
                 _paramglobal_: defaultInitialGroupBrng,
                 _parameterx_: defaultInitialGroupBrng,
                 term: params.term,
@@ -467,9 +489,7 @@ function formatItem(repo) {
         nama = '';
     }
 
-    var markup = "<div class='select2-result-repository__description so-select2-copy'>" +
-        "<b>" + kode + "</b>" + (nama !== '' ? " &mdash; " + nama : "") +
-        "</div>";
+    var markup = "<div class='so-s2-main so-select2-copy'>" + soS2Main(kode, nama) + "</div>";
 
     return markup;
 }
@@ -481,8 +501,14 @@ function formatItemSelection(repo) {
 
 function formatSalesman(repo) {
     if (repo.loading) return repo.text;
-    var markup ="<div class='select2-result-repository__description'>" + repo.kdsalesman +"   <i class='fa fa-circle'></i>   "+ repo.nmsalesman+"   <i class='fa fa-circle'></i>   "+ repo.alamat + " <i class='fa fa-circle'></i>  "+ repo.namakotakab +"</div>";
-    return markup;
+
+    var sub = [];
+
+    if ($.trim(repo.alamat || '') !== '') sub.push($.trim(repo.alamat));
+    if ($.trim(repo.namakotakab || '') !== '') sub.push($.trim(repo.namakotakab));
+
+    return "<div class='so-s2-main'>" + soS2Main(repo.kdsalesman, repo.nmsalesman || repo.text) + "</div>" +
+        (sub.length ? "<div class='so-s2-sub'>" + soS2Esc(sub.join(' • ')) + "</div>" : '');
 }
 function formatSalesmanSelection(repo) {
     return repo.nmsalesman || repo.text;
@@ -492,6 +518,7 @@ $("#kdsalesman").select2({
     placeholder: "Ketik/Pilih Salesman",
     allowClear: true,
     width: '100%',
+    dropdownParent: $(document.body),
     ajax: {
         url: HOST_URL + 'api/globalmodule/list_salesman',
         type: 'POST',
@@ -503,7 +530,7 @@ $("#kdsalesman").select2({
                 _page_: params.page,
                 _draw_: true,
                 _start_: 1,
-                _perpage_: 2,
+                _perpage_: 25,
                 _paramglobal_: '',
             };
         },
@@ -537,9 +564,9 @@ $("#kdsalesman").select2({
 
 
 function formatPrincipal(repo) {
-if (repo.loading) return repo.text;
-    var markup ="<div class='select2-result-repository__description'>" + repo.idprincipal +"   <i class='fa fa-circle'></i>   "+ repo.nmprincipal +"  </div>";
-    return markup;
+    if (repo.loading) return repo.text;
+
+    return "<div class='so-s2-main'>" + soS2Main(repo.idprincipal, repo.nmprincipal || repo.text) + "</div>";
 }
 function formatPrincipalSelection(repo) {
     return repo.nmprincipal || repo.text;
@@ -565,7 +592,7 @@ $("#idprincipal").select2({
                 _page_: params.page,
                 _draw_: true,
                 _start_: 1,
-                _perpage_: 2,
+                _perpage_: 25,
                 _paramglobal_: '',
             };
         },
@@ -735,7 +762,7 @@ $("#docnopo").select2({
                 _page_: params.page,
                 _draw_: true,
                 _start_: 1,
-                _perpage_: 2,
+                _perpage_: 25,
                 _paramglobal_: defaultInitialPO,
                 _parameterx_: defaultInitialPO,
                 term: params.term,
@@ -790,10 +817,26 @@ function formatPOSelection(repo) {
 
 
 
+/* Escape teks untuk template hasil Select2 */
+function soS2Esc(value) {
+    return $('<div>').text(value === null || value === undefined ? '' : String(value)).html();
+}
+
+/* Baris utama hasil Select2: KODE — NAMA */
+function soS2Main(code, name) {
+    code = $.trim(code || '');
+    name = $.trim(name || '');
+
+    if (code === '') return soS2Esc(name);
+    if (name === '' || name === code) return soS2Esc(code);
+
+    return "<b>" + soS2Esc(code) + "</b> <span class='so-s2-sep'>&mdash;</span> " + soS2Esc(name);
+}
+
 function formatCurrency(repo) {
-if (repo.loading) return repo.text;
-    var markup ="<div class='select2-result-repository__description'>" + repo.currcode +"     </div>";
-    return markup;
+    if (repo.loading) return repo.text;
+
+    return "<div class='so-s2-main'>" + soS2Main(repo.currcode || repo.id, repo.currname || repo.text) + "</div>";
 }
 function formatCurrencySelection(repo) {
     // Tampilkan kode mata uang saja pada field terpilih
@@ -809,6 +852,7 @@ $("#currcode").select2({
     placeholder: "Ketik/Pilih Currency",
     allowClear: true,
     width: '100%',
+    dropdownParent: $(document.body),
     ajax: {
         url: HOST_URL + 'api/globalmodule/list_currency',
         type: 'POST',
@@ -821,7 +865,7 @@ $("#currcode").select2({
                 _page_: params.page,
                 _draw_: true,
                 _start_: 1,
-                _perpage_: 2,
+                _perpage_: 25,
                 _paramglobal_: '',
                 docdate: docdate // Tambahkan docdate ke parameter
             };
@@ -858,9 +902,9 @@ $("#currcode").select2({
 
 
 function formatTax(repo) {
-if (repo.loading) return repo.text;
-    var markup ="<div class='select2-result-repository__description'>" + repo.idtax +"   <i class='fa fa-circle'></i>   "+ repo.nmtax +"  </div>";
-    return markup;
+    if (repo.loading) return repo.text;
+
+    return "<div class='so-s2-main'>" + soS2Main(repo.idtax, repo.nmtax || repo.text) + "</div>";
 }
 function formatTaxSelection(repo) {
     return repo.nmtax || repo.text;
@@ -873,6 +917,7 @@ $("#idtax").select2({
     placeholder: "Ketik/Pilih Pajak",
     allowClear: true,
     width: '100%',
+    dropdownParent: $(document.body),
     ajax: {
         url: HOST_URL + 'api/globalmodule/list_tax',
         type: 'POST',
@@ -884,7 +929,7 @@ $("#idtax").select2({
                 _page_: params.page,
                 _draw_: true,
                 _start_: 1,
-                _perpage_: 2,
+                _perpage_: 25,
                 _paramglobal_: '',
             };
         },
@@ -1088,7 +1133,7 @@ function tableSalesOrderDetail(){
                     if ($.isArray(json.data)) {
                         $.each(json.data, function (i, row) {
                             if (!$.isArray(row)) return;
-                            while (row.length < 13) row.push('');
+                            while (row.length < 18) row.push('');
                         });
                     }
 
@@ -1110,7 +1155,9 @@ function tableSalesOrderDetail(){
                 {
                     // Kolom Satuan: lebar minimum dijaga agar dropdown satuan
                     // (baris inline) tetap terlihat, tidak menyempit.
-                    "targets": 4,
+                    // Index 9 (kolom: cek, ID, Nama, Grade, Sizes, Cut L, Unit L,
+                    // Nama Item (PO), Spec, Satuan, ...).
+                    "targets": 9,
                     "className": "so-col-unit-cell"
                 },
                 {
@@ -1234,8 +1281,17 @@ function soInlineFocusItem($tr) {
 
     setTimeout(function () {
         var $item = $tr.find('select.so-inline-item');
-        if ($item.length && !$item.prop('disabled')) {
+        if (!$item.length || $item.prop('disabled')) return;
+
+        if ($item.data('select2')) {
             $item.select2('open');
+
+            // Fokuskan kotak pencarian milik dropdown item (siap diketik)
+            setTimeout(function () {
+                soSelect2FocusSearch($item);
+            }, 20);
+        } else {
+            $item.focus();
         }
     }, 50);
 }
@@ -1254,6 +1310,20 @@ function soInlineFocusGudang($tr) {
             $gudang.focus();
         }
     }, 50);
+}
+
+/* Notifikasi ringan untuk grid inline: tidak menahan fokus keyboard,
+   sehingga auto-focus ke field berikutnya tetap berjalan. */
+function soInlineNotify(icon, message) {
+    Swal.fire({
+        icon: icon || 'warning',
+        title: message || '',
+        toast: true,
+        position: 'top-end',
+        timer: 2200,
+        timerProgressBar: true,
+        showConfirmButton: false
+    });
 }
 
 function soInlineDestroySelects($tr) {
@@ -1393,7 +1463,7 @@ function soInlineInitSelects($tr) {
                     _page_: params.page,
                     _draw_: true,
                     _start_: 1,
-                    _perpage_: 2,
+                    _perpage_: 25,
                     _paramglobal_: '',
                     _parameterx_: '',
                     term: params.term
@@ -1420,6 +1490,10 @@ function soInlineInitSelects($tr) {
 
         $tr.find('[data-field="nmbarang"]').val($.trim(data.nmbarang || ''));
 
+        // Grade / sizes mengikuti master barang (masih bisa diubah manual)
+        $tr.find('[data-field="grade"]').val($.trim(data.grade || '').toUpperCase());
+        $tr.find('[data-field="sizes"]').val($.trim(data.lsize || '').toUpperCase());
+
         // Satuan berupa dropdown, diisi dari master satuan barang
         // (default mengikuti satuan barang pada master barang)
         soInlineLoadUnits($tr, data.idbarang || data.id || '', data.unit || '');
@@ -1428,6 +1502,8 @@ function soInlineInitSelects($tr) {
         $tr.find('select.so-inline-spec').val(null).trigger('change');
     }).on("select2:clear", function() {
         $tr.find('[data-field="nmbarang"]').val('');
+        $tr.find('[data-field="grade"]').val('');
+        $tr.find('[data-field="sizes"]').val('');
         soInlineResetUnits($tr);
         $tr.find('select.so-inline-spec').val(null).trigger('change');
     });
@@ -1557,10 +1633,76 @@ function soInlineInitDate($tr) {
         $el.on('cancel.daterangepicker', function () {
             $(this).val('').trigger('change');
         });
+
+        /* Enter pada ETD/ETA ditangani grid inline (memilih tanggal dari
+           kalender lalu pindah field). Lepas handler bawaan daterangepicker
+           yang hanya menutup kalender saat Enter ditekan. */
+        $el.off('keydown.daterangepicker');
+        $el.on('keydown.daterangepicker', function (ev) {
+            var drp = $el.data('daterangepicker');
+
+            if (!drp) return;
+
+            if (ev.keyCode === 9) {          // Tab: tutup kalender
+                drp.hide();
+            } else if (ev.keyCode === 27) {  // Esc: tutup kalender saja
+                ev.preventDefault();
+                ev.stopPropagation();
+                drp.hide();
+            }
+        });
+
+        /* Enter saat fokus di kalender (setelah klik tanggal):
+           terapkan tanggal yang dipilih lalu pindah ke field berikutnya. */
+        var drpInstance = $el.data('daterangepicker');
+
+        if (drpInstance && drpInstance.container && drpInstance.container.length) {
+            drpInstance.container.on('keydown.so-inline-date', function (ev) {
+                if (ev.keyCode !== 13) return;
+
+                ev.preventDefault();
+
+                if (drpInstance.startDate && typeof drpInstance.startDate.isValid === 'function' && drpInstance.startDate.isValid()) {
+                    $el.val(drpInstance.startDate.format(drpInstance.locale.format)).trigger('change');
+                }
+
+                drpInstance.hide();
+
+                var $row = $el.closest('tr');
+
+                if ($el.is('[data-field="etd"]')) {
+                    $row.find('[data-field="eta"]').focus();
+                } else if ($el.is('[data-field="eta"]')) {
+                    soInlineFocusGudang($row);
+                }
+            });
+        }
     });
 }
 
-/* Bangun baris input inline (13 kolom: checkbox + 11 data + Aksi) */
+/* Satu field berlabel pada panel input inline (agar mudah dibaca admin) */
+function soInlineField(label, content, extraClass) {
+    var $wrap = $('<div class="so-if' + (extraClass ? ' ' + extraClass : '') + '"></div>');
+
+    $wrap.append($('<label></label>').text(label));
+    $wrap.append(content);
+
+    return $wrap;
+}
+
+/* Header panel inline + tombol simpan / batal */
+function soInlinePanelHead(title, icon, color) {
+    var $head = $('<div class="so-inline-head"></div>');
+
+    $head.append('<span><i class="fa ' + icon + '" style="color:' + color + '"></i> ' + title + '</span>');
+    $head.append($('<span class="so-inline-actions"></span>')
+        .append('<button type="button" class="so-inline-btn so-inline-save" title="Simpan baris (Enter)"><i class="fa fa-check"></i></button> ')
+        .append('<button type="button" class="so-inline-btn so-inline-cancel" title="Batal (Esc)"><i class="fa fa-times"></i></button>'));
+
+    return $head;
+}
+
+/* Bangun panel input inline (grid berlabel, otomatis turun ke bawah) */
 function soInlineAddRow(focus) {
     var $foot = soInlineFoot();
     if (!$foot.length) return $();
@@ -1574,27 +1716,30 @@ function soInlineAddRow(focus) {
     // Hint format angka: desimal memakai titik, maksimal 4 digit di belakang koma
     var soNumHint = 'Gunakan titik (.) untuk desimal, maksimal 4 angka di belakang koma';
 
+    var $grid = $('<div class="so-inline-grid"></div>')
+        .append(soInlineField('Barang', '<select class="so-inline-item" style="width:100%"></select>', 'so-if-span2'))
+        .append(soInlineField('Nama Barang', '<input type="text" class="form-control" data-field="nmbarang" readonly tabindex="-1" placeholder="Otomatis">', 'so-if-span2'))
+        .append(soInlineField('Grade', '<input type="text" class="form-control" data-field="grade" maxlength="50" placeholder="Grade" style="text-transform:uppercase">'))
+        .append(soInlineField('Sizes', '<input type="text" class="form-control" data-field="sizes" maxlength="50" placeholder="Sizes" style="text-transform:uppercase">'))
+        .append(soInlineField('Cut L (mm)', '<input type="text" class="form-control jaccseparator text-end" data-field="cutlhmm" placeholder="0" inputmode="decimal" title="' + soNumHint + '">'))
+        .append(soInlineField('Unit L', '<input type="text" class="form-control" data-field="unitlh" maxlength="20" value="MM" readonly tabindex="-1" title="Unit L otomatis MM">'))
+        .append(soInlineField('Nama Item (PO)', '<input type="text" class="form-control" data-field="nameitemcust" maxlength="100" placeholder="Nama item (PO)" style="text-transform:uppercase">', 'so-if-span2'))
+        .append(soInlineField('Spec / Batch', '<select class="so-inline-spec" style="width:100%"></select>'))
+        .append(soInlineField('Satuan', '<select class="form-control so-inline-unit" data-field="unit" style="width:100%"><option value="">-- Pilih --</option></select>'))
+        .append(soInlineField('Qty', '<input type="text" class="form-control jaccseparator text-end" data-field="qty" placeholder="0" inputmode="decimal" title="' + soNumHint + '">'))
+        .append(soInlineField('Harga', '<input type="text" class="form-control jaccseparator text-end" data-field="harga" placeholder="0" inputmode="decimal" title="' + soNumHint + '">'))
+        .append(soInlineField('Nilai', '<input type="text" class="form-control text-end" data-field="nilai" readonly tabindex="-1" placeholder="0" title="Nilai dihitung otomatis (Qty x Harga)">'))
+        .append(soInlineField('ETD', '<input type="text" class="form-control so-inline-date" data-field="etd" placeholder="dd-mm-yyyy" maxlength="10" autocomplete="off">'))
+        .append(soInlineField('ETA', '<input type="text" class="form-control so-inline-date" data-field="eta" placeholder="dd-mm-yyyy" maxlength="10" autocomplete="off">'))
+        .append(soInlineField('Gudang', '<select class="so-inline-gudang" style="width:100%"></select>'))
+        .append(soInlineField('BOM Description', '<input type="text" class="form-control" data-field="bomdesc" maxlength="200" placeholder="BOM Description" style="text-transform:uppercase">', 'so-if-span3'));
+
+    var $panel = $('<div class="so-inline-panel"></div>')
+        .append($grid)
+        .append(soInlinePanelHead('Input Barang Baru', 'fa-plus-circle', '#16a34a'));
+
     var $tr = $('<tr class="so-inline-row table-warning"></tr>')
-
-        /* 1. kolom checkbox: baris draft belum bisa dicentang */
-        .append($('<td class="text-center so-col-no"></td>')
-            .append('<i class="fa fa-plus-circle" style="color:#16a34a"></i>'))
-        .append($('<td></td>').append('<select class="so-inline-item" style="width:100%"></select>'))
-        .append($('<td></td>').append('<input type="text" class="form-control form-control-sm" data-field="nmbarang" readonly tabindex="-1" placeholder="Otomatis">'))
-        .append($('<td></td>').append('<select class="so-inline-spec" style="width:100%"></select>'))
-        .append($('<td></td>').append('<select class="form-control form-control-sm so-inline-unit" data-field="unit" style="width:100%"><option value="">-- Pilih --</option></select>'))
-        .append($('<td></td>').append('<input type="text" class="form-control form-control-sm jaccseparator text-end" data-field="qty" placeholder="0" inputmode="decimal" title="' + soNumHint + '">'))
-        .append($('<td></td>').append('<input type="text" class="form-control form-control-sm jaccseparator text-end" data-field="harga" placeholder="0" inputmode="decimal" title="' + soNumHint + '">'))
-        .append($('<td></td>').append('<input type="text" class="form-control form-control-sm text-end" data-field="nilai" readonly tabindex="-1" placeholder="0" title="Nilai dihitung otomatis (Qty x Harga)">'))
-        .append($('<td></td>').append('<input type="text" class="form-control form-control-sm so-inline-date" data-field="etd" placeholder="dd-mm-yyyy" maxlength="10" autocomplete="off" title="ETD (dd-mm-yyyy)">'))
-        .append($('<td></td>').append('<input type="text" class="form-control form-control-sm so-inline-date" data-field="eta" placeholder="dd-mm-yyyy" maxlength="10" autocomplete="off" title="ETA (dd-mm-yyyy)">'))
-        .append($('<td></td>').append('<select class="so-inline-gudang" style="width:100%"></select>'))
-        .append($('<td></td>').append('<input type="text" class="form-control form-control-sm" data-field="bomdesc" maxlength="200" placeholder="BOM Description" style="text-transform:uppercase">'))
-
-        /* 13. aksi: simpan + batal (letak mengikuti grid inline PNM / PMK) */
-        .append($('<td class="text-center so-col-aksi"></td>')
-            .append('<button type="button" class="so-inline-btn so-inline-save" title="Simpan baris (Enter)"><i class="fa fa-check"></i></button> ')
-            .append('<button type="button" class="so-inline-btn so-inline-cancel" title="Batal (Esc)"><i class="fa fa-times"></i></button>'));
+        .append($('<td colspan="18" class="so-inline-panel-cell"></td>').append($panel));
 
     $foot.append($tr);
 
@@ -1645,6 +1790,11 @@ function soInlinePayload($tr) {
         uniqueid:   $.trim(String($tr.data('uniqueid') || '')),
         idbarang:   idbarang,
         nmbarang:   $.trim($tr.find('[data-field="nmbarang"]').val() || ''),
+        grade:      $.trim($tr.find('[data-field="grade"]').val() || ''),
+        sizes:      $.trim($tr.find('[data-field="sizes"]').val() || ''),
+        cutlhmm:    convertToDbNumber($tr.find('[data-field="cutlhmm"]').val() || ''),
+        unitlh:     $.trim($tr.find('[data-field="unitlh"]').val() || ''),
+        nameitemcust: $.trim($tr.find('[data-field="nameitemcust"]').val() || ''),
         unit:       $.trim($tr.find('[data-field="unit"]').val() || ''),
         // Principal hanya diubah pada baris EDIT (baris ADD tidak punya principal)
         idprincipal: $.trim($tr.find('select.so-inline-principal').val() || ''),
@@ -1689,7 +1839,11 @@ function salesOrderHeaderFormData() {
     fd.set('kurs', convertToDbNumber($('#kurs').val()));
     fd.set('keterangan', $('#keterangan').val() || '');
     fd.set('pocust', $('#pocust').val() || '');
+    fd.set('ordernumber', $('#ordernumber').val() || '');
     fd.set('nodp', $('#nodp').val() || '');
+    fd.set('customerdestination', $('#customerdestination').val() || '');
+    fd.set('trader', $('#trader').val() || '');
+    fd.set('enduser', $('#enduser').val() || '');
     fd.set('docno', soInlineDocno());
 
     return fd;
@@ -1713,53 +1867,33 @@ function soInlineSave($tr) {
     }
 
     if (!p.idbarang) {
-        Swal.fire({
-            icon: 'warning',
-            title: 'Peringatan',
-            text: 'ID Barang wajib dipilih'
-        });
+        soInlineNotify('warning', 'ID Barang wajib dipilih');
         soInlineFocusItem($tr);
         return;
     }
 
     if (p.qty <= 0) {
-        Swal.fire({
-            icon: 'warning',
-            title: 'Peringatan',
-            text: 'Qty wajib diisi dan harus lebih besar dari 0'
-        });
+        soInlineNotify('warning', 'Qty wajib diisi dan harus lebih besar dari 0');
         $tr.find('[data-field="qty"]').focus();
         return;
     }
 
     // Gudang (lokasi asal) wajib dipilih
     if (!p.idgudang) {
-        Swal.fire({
-            icon: 'warning',
-            title: 'Peringatan',
-            text: 'Gudang wajib dipilih'
-        });
+        soInlineNotify('warning', 'Gudang wajib dipilih');
         soInlineFocusGudang($tr);
         return;
     }
 
     // ETD / ETA memakai format dd-mm-yyyy (opsional)
     if (p.etd !== '' && !moment(p.etd, 'DD-MM-YYYY', true).isValid()) {
-        Swal.fire({
-            icon: 'warning',
-            title: 'Peringatan',
-            text: 'Format ETD harus dd-mm-yyyy'
-        });
+        soInlineNotify('warning', 'Format ETD harus dd-mm-yyyy');
         $tr.find('[data-field="etd"]').focus();
         return;
     }
 
     if (p.eta !== '' && !moment(p.eta, 'DD-MM-YYYY', true).isValid()) {
-        Swal.fire({
-            icon: 'warning',
-            title: 'Peringatan',
-            text: 'Format ETA harus dd-mm-yyyy'
-        });
+        soInlineNotify('warning', 'Format ETA harus dd-mm-yyyy');
         $tr.find('[data-field="eta"]').focus();
         return;
     }
@@ -1784,6 +1918,11 @@ function soInlineSave($tr) {
     formData.set('uniqueid', p.uniqueid);
     formData.set('idbarang', p.idbarang);
     formData.set('nmbarang', p.nmbarang);
+    formData.set('grade', p.grade);
+    formData.set('sizes', p.sizes);
+    formData.set('cutlhmm', p.cutlhmm);
+    formData.set('unitlh', p.unitlh);
+    formData.set('nameitemcust', p.nameitemcust);
     formData.set('unit', p.unit);
     formData.set('idprincipal', p.idprincipal);
     formData.set('idgudang', p.idgudang);
@@ -1823,9 +1962,11 @@ function soInlineSave($tr) {
 
             Swal.fire({
                 icon: 'success',
-                title: 'Berhasil',
-                text: res.message || 'Data berhasil disimpan',
-                timer: 1500,
+                title: res.message || 'Data berhasil disimpan',
+                toast: true,
+                position: 'top-end',
+                timer: 1600,
+                timerProgressBar: true,
                 showConfirmButton: false
             });
 
@@ -1833,9 +1974,11 @@ function soInlineSave($tr) {
             reload_table_salesorder_dtl();
             documentReadable();
 
-            // siapkan baris kosong berikutnya untuk input cepat (khusus mode ADD)
+            // Siapkan baris kosong berikutnya untuk input cepat (khusus mode ADD).
+            // Focus langsung ke kotak pencarian Item (Select2) agar input
+            // berikutnya bisa diketik tanpa klik.
             if (!isEdit) {
-                soInlineAddRow(false);
+                soInlineAddRow(true);
             }
         },
 
@@ -1967,6 +2110,36 @@ $(document).on('keydown', '#soInlineFoot input, #soInlineFoot select', function 
         // karena pengguna masih memilih satuan (pola grid PMK Barang).
         if ($(this).is('select[data-field="unit"]')) {
             $(this).closest('tr').find('[data-field="qty"]').focus();
+            return;
+        }
+
+        // ETD / ETA: Enter = pilih tanggal dari kalender (tanggal aktif
+        // diterapkan ke field) lalu pindah ke field berikutnya. Baris belum
+        // disimpan agar field lain masih bisa dilengkapi.
+        if ($(this).is('input.so-inline-date')) {
+            var $date = $(this);
+            var drp   = $date.data('daterangepicker');
+            var typed = $.trim($date.val() || '');
+            var $row  = $date.closest('tr');
+
+            if (drp && drp.isShowing) {
+                var validTyped = typed !== '' && moment(typed, 'DD-MM-YYYY', true).isValid();
+
+                if (!validTyped && drp.startDate && typeof drp.startDate.isValid === 'function' && drp.startDate.isValid()) {
+                    $date.val(drp.startDate.format('DD-MM-YYYY'));
+                }
+
+                $date.trigger('change');
+                drp.hide();
+            }
+
+            // Pindah fokus berurutan: ETD -> ETA -> Gudang
+            if ($date.is('[data-field="etd"]')) {
+                $row.find('[data-field="eta"]').focus();
+            } else if ($date.is('[data-field="eta"]')) {
+                soInlineFocusGudang($row);
+            }
+
             return;
         }
 
@@ -2651,8 +2824,8 @@ $("#idspec").select2({
 /* Format Group */
 function formatBatch(repo) {
     if (repo.loading) return repo.text;
-    var markup ="<div class='select2-result-repository__description'>" + repo.batch +"</div>";
-    return markup;
+
+    return "<div class='so-s2-main'>" + soS2Esc(repo.batch || repo.text) + "</div>";
 }
 function formatBatchSelection(repo) {
     return repo.batch || repo.text;
@@ -2728,7 +2901,7 @@ $("#idgudang").select2({
                 _page_: params.page,
                 _draw_: true,
                 _start_: 1,
-                _perpage_: 2,
+                _perpage_: 25,
                 _paramglobal_: defaultInitialLocation,
                 _parameterx_: defaultInitialLocation,
                 term: params.term,
@@ -2789,9 +2962,7 @@ function formatLocation(repo) {
         nama = '';
     }
 
-    var markup = "<div class='select2-result-repository__description so-select2-copy'>" +
-        "<b>" + kode + "</b>" + (nama !== '' ? " &mdash; " + nama : "") +
-        "</div>";
+    var markup = "<div class='so-s2-main so-select2-copy'>" + soS2Main(kode, nama) + "</div>";
 
     return markup;
 }
@@ -2803,9 +2974,9 @@ function formatLocationSelection(repo) {
 
 
 function formatPrincipal(repo) {
-if (repo.loading) return repo.text;
-    var markup ="<div class='select2-result-repository__description'>" + repo.idprincipal +"   <i class='fa fa-circle'></i>   "+ repo.nmprincipal +"  </div>";
-    return markup;
+    if (repo.loading) return repo.text;
+
+    return "<div class='so-s2-main'>" + soS2Main(repo.idprincipal, repo.nmprincipal || repo.text) + "</div>";
 }
 function formatPrincipalSelection(repo) {
     return repo.nmprincipal || repo.text;
@@ -2831,7 +3002,7 @@ $("#idprincipal").select2({
                 _page_: params.page,
                 _draw_: true,
                 _start_: 1,
-                _perpage_: 2,
+                _perpage_: 25,
                 _paramglobal_: '',
             };
         },
@@ -2990,8 +3161,8 @@ function soMoveDetailOrder(uniqueid, direction) {
 
 function formatCustomer(repo) {
     if (repo.loading) return repo.text;
-    var markup ="<div class='select2-result-repository__description'>" + repo.kdcustomer +"   <i class='fa fa-circle'></i>   "+ repo.nmcustomer + " </div>";
-    return markup;
+
+    return "<div class='so-s2-main'>" + soS2Main(repo.kdcustomer, repo.nmcustomer || repo.text) + "</div>";
 }
 function formatCustomerSelection(repo) {
     return repo.nmcustomer || repo.text;
@@ -3004,6 +3175,7 @@ $("#kdcustomer").select2({
     placeholder: "Ketik/Pilih Customer",
     allowClear: true,
     width: '100%',
+    dropdownParent: $(document.body),
     ajax: {
         url: HOST_URL + 'api/globalmodule/list_customer',
         type: 'POST',
@@ -3015,7 +3187,7 @@ $("#kdcustomer").select2({
                 _page_: params.page,
                 _draw_: true,
                 _start_: 1,
-                _perpage_: 2,
+                _perpage_: 25,
                 _paramglobal_: '',
             };
         },
@@ -3053,6 +3225,87 @@ $("#kdcustomer").select2({
         // Open price mengikuti grade customer terpilih
         soSyncGradeOpenPrice(selectedData.grade || '');
     }
+});
+
+/* ------------- Customer Destination / Trader / End User -------------
+   Sumber daftar: sc_mst.customer melalui api/globalmodule/list_customer.
+   Nilai boleh dipilih dari daftar atau diketik manual (tags), sama
+   seperti input pada Proforma Invoice. */
+function soCustomerPick(selector, placeholder) {
+    if (!$(selector).length) return;
+
+    $(selector).select2({
+        placeholder: placeholder,
+        allowClear: true,
+        tags: true,
+        multiple: false,
+        width: '100%',
+        dropdownParent: $(document.body),
+        ajax: {
+            url: HOST_URL + 'api/globalmodule/list_customer',
+            type: 'POST',
+            dataType: 'json',
+            delay: 250,
+            data: function (params) {
+                return {
+                    _search_: params.term || '',
+                    _page_: params.page || 1,
+                    _draw_: true,
+                    _start_: 1,
+                    _perpage_: 20,
+                    _paramglobal_: '',
+                    _parameterx_: '',
+                    term: params.term || ''
+                };
+            },
+            processResults: function (data) {
+                var results = $.map((data && data.items) ? data.items : [], function (item) {
+                    var nm = $.trim(item.nmcustomer || '');
+
+                    return {
+                        id: nm,
+                        text: nm,
+                        kdcustomer: $.trim(item.kdcustomer || '')
+                    };
+                });
+
+                return { results: results };
+            },
+            cache: true
+        },
+        escapeMarkup: function (markup) {
+            return markup;
+        },
+        templateResult: function (repo) {
+            if (repo.loading) return repo.text;
+
+            return "<div class='so-s2-main'>" + soS2Main(repo.kdcustomer, repo.text) + "</div>";
+        },
+        templateSelection: function (repo) {
+            return repo.text;
+        }
+    });
+}
+
+/* Tampilkan nilai tersimpan pada select (mode edit / reload header) */
+function soCustomerPickValue(selector, value) {
+    if (!$(selector).length) return;
+
+    var val = $.trim((value || '').toString());
+
+    if (val === '') return;
+
+    if ($(selector).find('option').filter(function () { return String($(this).val()) === val; }).length === 0) {
+        $(selector).append(new Option(val, val, true, true));
+    }
+
+    $(selector).val(val).trigger('change.select2');
+}
+
+$(function () {
+    soCustomerPick('#customerdestination', 'Cari / ketik customer destination');
+    soCustomerPick('#trader', 'Cari / ketik trader');
+    soCustomerPick('#enduser', 'Cari / ketik end user');
 });
 
 
@@ -3286,6 +3539,7 @@ $("#cabang").select2({
     allowClear: !lockBranch,
     disabled: lockBranch,
     width: '100%',
+    dropdownParent: $(document.body),
     //minimumInputLength: 2, // only start searching when the user has input 3 or more characters
     maximumSelectionLength: 1,
     multiple: false,
@@ -3300,7 +3554,7 @@ $("#cabang").select2({
                 _page_: params.page,
                 _draw_: true,
                 _start_: 1,
-                _perpage_: 2,
+                _perpage_: 25,
                 _paramglobal_: defaultInitialBranch,
                 _parameterx_: defaultInitialBranch,
                 term: params.term,
@@ -3346,8 +3600,8 @@ $("#cabang").select2({
 /* Format Group */
 function formatBranch(repo) {
     if (repo.loading) return repo.text;
-    var markup ="<div class='select2-result-repository__description'>" + repo.idbranch +"   <i class='fa fa-circle-o'></i>   "+ repo.nmbranch +"</div>";
-    return markup;
+
+    return "<div class='so-s2-main'>" + soS2Main(repo.idbranch, repo.nmbranch || repo.text) + "</div>";
 }
 function formatBranchSelection(repo) {
     return repo.nmbranch || repo.text;
@@ -3364,6 +3618,7 @@ $("#nodp").select2({
     allowClear: true,
     tags: true,
     width: '100%',
+    dropdownParent: $(document.body),
     createTag: function (params) {
         var term = $.trim((params.term || '')).toUpperCase();
 
@@ -3451,7 +3706,7 @@ $("#iddept").select2({
                 _page_: params.page,
                 _draw_: true,
                 _start_: 1,
-                _perpage_: 2,
+                _perpage_: 25,
                 _paramglobal_: defaultInitialNewDept,
             };
         },
@@ -3549,6 +3804,81 @@ $(document).ready(function() {
 
 
 
+});
+
+/* =====================================================================
+ * Select2: saat dropdown dibuka (klik mouse maupun keyboard), fokus
+ * langsung masuk ke kotak pencarian sehingga admin bisa langsung
+ * mengetik tanpa perlu menggerakkan mouse.
+ * ===================================================================== */
+
+/* Ambil kotak pencarian milik instance Select2 dari elemen <select> aslinya */
+function soSelect2SearchField($select) {
+    if (!$select || !$select.length) return $();
+
+    var s2 = $select.data('select2');
+    var $search = $();
+
+    if (s2 && s2.dropdown && s2.dropdown.$search && s2.dropdown.$search.length) {
+        $search = s2.dropdown.$search;
+    }
+
+    if (!$search.length) {
+        $search = $select.next('.select2-container').find('.select2-search__field');
+    }
+
+    return $search.filter(':visible').first();
+}
+
+function soSelect2FocusSearch($select) {
+    if (!$select || !$select.length) return;
+
+    var s2 = $select.data('select2');
+
+    // Jangan fokus bila dropdown sudah tertutup / elemen sudah dihapus
+    if (!s2 || (typeof s2.isOpen === 'function' && !s2.isOpen())) return;
+
+    var $search = soSelect2SearchField($select);
+
+    if (!$search.length) {
+        $search = $('.select2-container--open .select2-search__field').filter(':visible').last();
+    }
+
+    if (!$search.length) return;
+
+    var el = $search[0];
+
+    // Sudah fokus (mis. user sudah mengklik kotak pencarian): jangan ganggu kursor
+    if (document.activeElement === el) return;
+
+    try {
+        el.focus({ preventScroll: true });
+    } catch (err) {
+        $search.trigger('focus');
+    }
+
+    // Letakkan kursor di akhir teks pencarian (tidak menyeleksi isi lama)
+    try {
+        var len = String(el.value || '').length;
+
+        if (typeof el.setSelectionRange === 'function') {
+            el.setSelectionRange(len, len);
+        }
+    } catch (err) {
+        // abaikan (browser lama)
+    }
+}
+
+$(document).on('select2:open', function (e) {
+    var $select = $(e.target);
+
+    // Sebagian browser memindahkan fokus lagi ke elemen Select2 setelah
+    // event click selesai, jadi fokus kotak pencarian dicoba beberapa kali.
+    [0, 60, 150, 300, 500].forEach(function (ms) {
+        setTimeout(function () {
+            soSelect2FocusSearch($select);
+        }, ms);
+    });
 });
 
 /* =====================================================================
@@ -3657,7 +3987,7 @@ function soInlineSetRowSelect($sel, value, text) {
     $sel.val(value).trigger('change');
 }
 
-/* Bangun baris EDIT inline (13 kolom, sama dengan baris input ADD) */
+/* Bangun panel EDIT inline (gaya sama dengan panel input ADD) */
 function soInlineAddEditRow(data) {
     var $foot = soInlineFoot();
     if (!$foot.length || !data) return $();
@@ -3665,55 +3995,36 @@ function soInlineAddEditRow(data) {
     var idbarang  = $.trim(String(data.idbarang || ''));
     var nmbarang  = $.trim(String(data.nmbarang || ''));
     var unit      = $.trim(String(data.unit || ''));
-    var idgudang  = $.trim(String(data.idgudang || ''));
-    var idspec    = $.trim(String(data.idspec || ''));
     var soNumHint = 'Gunakan titik (.) untuk desimal, maksimal 4 angka di belakang koma';
 
-    var $tr = $('<tr class="so-inline-row table-info"></tr>');
+    var $unitSelect = $('<select class="form-control so-inline-unit" data-field="unit" style="width:100%" disabled></select>');
+    $unitSelect.append(new Option(unit, unit, true, true));
 
-    /* 1. penanda baris edit + multi disc tersembunyi */
-    var $noCell = $('<td class="text-center so-col-no"></td>')
-        .append('<i class="fa fa-pencil" style="color:#d97706"></i>');
-    $noCell.append($('<input type="hidden" data-field="multidisc">').val(convertToDbNumber(data.multidisc || 0)));
-    $tr.append($noCell);
+    var $grid = $('<div class="so-inline-grid"></div>')
+        .append(soInlineField('ID Barang', $('<input type="text" class="form-control" readonly tabindex="-1" title="ID barang tidak dapat diubah">').val(idbarang)))
+        .append(soInlineField('Nama Barang', $('<input type="text" class="form-control" data-field="nmbarang" readonly tabindex="-1" title="Nama barang mengikuti master">').val(nmbarang), 'so-if-span2'))
+        .append(soInlineField('Grade', '<input type="text" class="form-control" data-field="grade" maxlength="50" placeholder="Grade" style="text-transform:uppercase">'))
+        .append(soInlineField('Sizes', '<input type="text" class="form-control" data-field="sizes" maxlength="50" placeholder="Sizes" style="text-transform:uppercase">'))
+        .append(soInlineField('Cut L (mm)', '<input type="text" class="form-control jaccseparator text-end" data-field="cutlhmm" placeholder="0" inputmode="decimal" title="' + soNumHint + '">'))
+        .append(soInlineField('Unit L', '<input type="text" class="form-control" data-field="unitlh" maxlength="20" value="MM" readonly tabindex="-1" title="Unit L otomatis MM">'))
+        .append(soInlineField('Nama Item (PO)', '<input type="text" class="form-control" data-field="nameitemcust" maxlength="100" placeholder="Nama item (PO)" style="text-transform:uppercase">', 'so-if-span2'))
+        .append(soInlineField('Spec / Batch', '<select class="so-inline-spec" style="width:100%"></select>'))
+        .append(soInlineField('Satuan', $unitSelect))
+        .append(soInlineField('Qty', '<input type="text" class="form-control jaccseparator text-end" data-field="qty" placeholder="0" inputmode="decimal" title="' + soNumHint + '">'))
+        .append(soInlineField('Harga', '<input type="text" class="form-control jaccseparator text-end" data-field="harga" placeholder="0" inputmode="decimal" title="' + soNumHint + '">'))
+        .append(soInlineField('Nilai', '<input type="text" class="form-control text-end" data-field="nilai" readonly tabindex="-1" placeholder="0" title="Nilai dihitung otomatis (Qty x Harga - Multi Disc)">'))
+        .append(soInlineField('ETD', '<input type="text" class="form-control so-inline-date" data-field="etd" placeholder="dd-mm-yyyy" maxlength="10" autocomplete="off">'))
+        .append(soInlineField('ETA', '<input type="text" class="form-control so-inline-date" data-field="eta" placeholder="dd-mm-yyyy" maxlength="10" autocomplete="off">'))
+        .append(soInlineField('Gudang', '<select class="so-inline-gudang" style="width:100%"></select>'))
+        .append(soInlineField('BOM Description', '<input type="text" class="form-control" data-field="bomdesc" maxlength="200" placeholder="BOM Description" style="text-transform:uppercase">', 'so-if-span3'));
 
-    /* 2. ID Barang (readonly) */
-    $tr.append($('<td></td>').append(
-        $('<input type="text" class="form-control form-control-sm" readonly tabindex="-1" title="ID barang tidak dapat diubah">').val(idbarang)
-    ));
+    var $panel = $('<div class="so-inline-panel"></div>')
+        .append($grid)
+        .append($('<input type="hidden" data-field="multidisc">').val(convertToDbNumber(data.multidisc || 0)))
+        .append(soInlinePanelHead('Edit Barang', 'fa-pencil', '#d97706'));
 
-    /* 3. Nama Barang (readonly) */
-    $tr.append($('<td></td>').append(
-        $('<input type="text" class="form-control form-control-sm" data-field="nmbarang" readonly tabindex="-1" title="Nama barang mengikuti master">').val(nmbarang)
-    ));
-
-    /* 4. Spec / batch */
-    $tr.append($('<td></td>').append('<select class="so-inline-spec" style="width:100%"></select>'));
-
-    /* 5. Satuan (readonly) */
-    var $unit = $('<select class="form-control form-control-sm so-inline-unit" data-field="unit" style="width:100%" disabled></select>');
-    $unit.append(new Option(unit, unit, true, true));
-    $tr.append($('<td class="so-col-unit-cell"></td>').append($unit));
-
-    /* 6 - 8. Qty / Harga / Nilai */
-    $tr.append($('<td></td>').append('<input type="text" class="form-control form-control-sm jaccseparator text-end" data-field="qty" placeholder="0" inputmode="decimal" title="' + soNumHint + '">'));
-    $tr.append($('<td></td>').append('<input type="text" class="form-control form-control-sm jaccseparator text-end" data-field="harga" placeholder="0" inputmode="decimal" title="' + soNumHint + '">'));
-    $tr.append($('<td></td>').append('<input type="text" class="form-control form-control-sm text-end" data-field="nilai" readonly tabindex="-1" placeholder="0" title="Nilai dihitung otomatis (Qty x Harga - Multi Disc)">'));
-
-    /* 9 - 10. ETD / ETA */
-    $tr.append($('<td></td>').append('<input type="text" class="form-control form-control-sm so-inline-date" data-field="etd" placeholder="dd-mm-yyyy" maxlength="10" autocomplete="off" title="ETD (dd-mm-yyyy)">'));
-    $tr.append($('<td></td>').append('<input type="text" class="form-control form-control-sm so-inline-date" data-field="eta" placeholder="dd-mm-yyyy" maxlength="10" autocomplete="off" title="ETA (dd-mm-yyyy)">'));
-
-    /* 11. Gudang asal */
-    $tr.append($('<td></td>').append('<select class="so-inline-gudang" style="width:100%"></select>'));
-
-    /* 12. BOM Description */
-    $tr.append($('<td></td>').append('<input type="text" class="form-control form-control-sm" data-field="bomdesc" maxlength="200" placeholder="BOM Description" style="text-transform:uppercase">'));
-
-    /* 13. Aksi */
-    $tr.append($('<td class="text-center so-col-aksi"></td>')
-        .append('<button type="button" class="so-inline-btn so-inline-save" title="Simpan perubahan (Enter)"><i class="fa fa-check"></i></button> ')
-        .append('<button type="button" class="so-inline-btn so-inline-cancel" title="Batal (Esc)"><i class="fa fa-times"></i></button>'));
+    var $tr = $('<tr class="so-inline-row table-info"></tr>')
+        .append($('<td colspan="18" class="so-inline-panel-cell"></td>').append($panel));
 
     $tr.attr('data-mode', 'EDIT');
     $tr.data('mode', 'EDIT');
@@ -3740,6 +4051,12 @@ function soInlineApplyEditValues($tr, data) {
 
     soInlineSetRowSelect($tr.find('select.so-inline-spec'), idspec, idspec);
     soInlineSetRowSelect($tr.find('select.so-inline-gudang'), idgudang, idgudang);
+
+    $tr.find('[data-field="grade"]').val($.trim(String(data.grade || '')).toUpperCase());
+    $tr.find('[data-field="sizes"]').val($.trim(String(data.sizes || '')).toUpperCase());
+    soInlineSetNum($tr.find('[data-field="cutlhmm"]'), data.cutlhmm);
+    $tr.find('[data-field="unitlh"]').val($.trim(String(data.unitlh || '')).toUpperCase() || 'MM');
+    $tr.find('[data-field="nameitemcust"]').val($.trim(String(data.nameitemcust || '')).toUpperCase());
 
     soInlineSetNum($tr.find('[data-field="qty"]'), data.qty);
     soInlineSetNum($tr.find('[data-field="harga"]'), data.harga);

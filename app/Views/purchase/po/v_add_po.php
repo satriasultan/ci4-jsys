@@ -2076,6 +2076,20 @@
                         <div class="row">
                             <div class="col-md-12">
                                 <div class="po-grid-toolbar">
+                                    <span class="po-dt-move">
+                                        <button type="button"
+                                                class="po-dt-btn po-dt-btn-up"
+                                                id="btnPOMoveUp"
+                                                title="Naikkan urutan baris terpilih (centang 1 baris)">
+                                            <i class="fa fa-arrow-up"></i>
+                                        </button>
+                                        <button type="button"
+                                                class="po-dt-btn po-dt-btn-down"
+                                                id="btnPOMoveDown"
+                                                title="Turunkan urutan baris terpilih (centang 1 baris)">
+                                            <i class="fa fa-arrow-down"></i>
+                                        </button>
+                                    </span>
                                     <label class="mr-2 mb-0">Search:</label>
                                     <input type="text" id="poGridSearch" class="form-control form-control-sm" style="width:280px;" placeholder="Cari PP / barang / batch / capex..." autocomplete="off">
                                     <span class="ml-3"><i class="fa fa-list-ol"></i> Total: <strong id="poDetailTotalRow">0</strong> baris</span>

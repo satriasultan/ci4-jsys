@@ -78,6 +78,16 @@
                             </div>
                         </div>
                     </div>
+
+                    <div class="alert alert-info py-2 mb-0" style="font-size:12.5px;">
+                        <i class="fa fa-info-circle"></i>
+                        <b>Dasar laporan (ERP):</b> hutang diakui saat <b>LPB diterima</b>
+                        &mdash; jurnal AP (journal type <code>GRNREC</code>, account role <code>AP</code>, sisi kredit)
+                        ditambah saldo awal AP (<code>OPENAP</code>). Pelunasan diambil dari pemakaian hutang
+                        per buku LPB (tanda terima / pengeluaran kas-bank).
+                        <br><b>Saldo Akhir = Saldo Awal + Kredit &minus; Debet</b>
+                        (saldo normal hutang = kredit).
+                    </div>
                 </form>
             </div>
             <div class="card-footer d-flex flex-wrap" style="gap:8px;">
@@ -103,8 +113,8 @@
                                 <th>Kode Supplier</th>
                                 <th>Nama Supplier</th>
                                 <th>Saldo Awal</th>
-                                <th>Debet</th>
-                                <th>Kredit</th>
+                                <th title="Pelunasan / pemakaian hutang">Debet</th>
+                                <th title="Hutang baru dari LPB (jurnal GRNREC)">Kredit</th>
                                 <th>Saldo Akhir</th>
                             </tr>
                         </thead>

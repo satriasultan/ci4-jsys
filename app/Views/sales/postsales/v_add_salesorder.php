@@ -127,9 +127,21 @@
                                         </div>
                                     </div>
 
-                                    <!-- No. DP (dropdown) -->
+                                    <!-- Order Number sejajar (satu baris) dengan No. DP -->
                                     <div class="row">
-                                        <div class="col-md-12">
+                                        <div class="col-md-6 px-1">
+                                            <div class="form-group">
+                                                <label for="ordernumber">Order Number</label>
+                                                <input name="ordernumber"
+                                                    id="ordernumber"
+                                                    class="form-control"
+                                                    type="text"
+                                                    maxlength="20"
+                                                    placeholder="Order Number"
+                                                    style="text-transform:uppercase;">
+                                            </div>
+                                        </div>
+                                        <div class="col-md-6 px-1">
                                             <div class="form-group">
                                                 <label for="nodp">No. DP</label>
                                                 <select name="nodp"
@@ -325,6 +337,28 @@
 
                             </div>
 
+                            <!-- Customer Destination / Trader / End User -->
+                            <div class="row">
+                                <div class="col-md-4">
+                                    <div class="form-group">
+                                        <label for="customerdestination">Customer Destination</label>
+                                        <select name="customerdestination" id="customerdestination" class="form-control"></select>
+                                    </div>
+                                </div>
+                                <div class="col-md-4">
+                                    <div class="form-group">
+                                        <label for="trader">Trader</label>
+                                        <select name="trader" id="trader" class="form-control"></select>
+                                    </div>
+                                </div>
+                                <div class="col-md-4">
+                                    <div class="form-group">
+                                        <label for="enduser">End User</label>
+                                        <select name="enduser" id="enduser" class="form-control"></select>
+                                    </div>
+                                </div>
+                            </div>
+
                         </div>
                 </div>
             </div>
@@ -366,7 +400,7 @@
                 <div class="card-body">
                     <div class="row">
                         <div class="col-md-12">
-                            <div class="table-responsive" style="overflow-x: auto;">
+                            <div class="table-responsive so-dtl-scroll" style="overflow-x: auto;">
                                 <table id="tabsalesorderdtl" class="table table-bordered table-striped sales-dtl-table" style="width:100%;" cellspacing="0">
                                     <thead class="bg-primary text-white">
                                         <tr>
@@ -376,6 +410,11 @@
                                             <!-- <th>PO</th> -->
                                             <th>ID Barang</th>
                                             <th>Nama Barang</th>
+                                            <th>Grade</th>
+                                            <th>Sizes</th>
+                                            <th>Cut L (mm)</th>
+                                            <th>Unit L</th>
+                                            <th>Nama Item (PO)</th>
                                             <th>Spec</th>
                                             <th class="so-col-unit">Satuan</th>
                                             <th>Qty</th>
@@ -398,6 +437,13 @@
                                     <tfoot id="soInlineFoot">
                                     </tfoot>
                                 </table>
+                            </div>
+
+                            <!-- Petunjuk: tabel dapat digeser horizontal -->
+                            <div class="so-num-hint">
+                                <i class="fa fa-arrows-h"></i>
+                                Tabel detail dapat digeser ke kiri/kanan untuk melihat seluruh kolom
+                                (Grade, Sizes, Cut L, Unit L, Nama Item (PO), sampai BOM Description).
                             </div>
 
                             <!-- Hint format angka detail: desimal pakai titik, maksimal 4 digit -->
@@ -782,7 +828,7 @@
     }
 
     #tabsalesorderdtl tfoot tr.so-inline-row .form-control-sm {
-        font-size: 11px;
+        font-size: 12px;
         padding: 2px 4px;
         min-width: 62px;
         height: 28px !important;
@@ -835,7 +881,7 @@
         padding-left: 5px !important;
         padding-right: 18px !important;
         line-height: 26px !important;
-        font-size: 11px !important;
+        font-size: 12px !important;
         white-space: nowrap;
         overflow: hidden;
         text-overflow: ellipsis;
@@ -1068,6 +1114,240 @@
 
     .select2-results__option .so-select2-copy {
         cursor: text;
+    }
+
+    /* =========================================================
+       SELECT2 — daftar pilihan lebih rapi & mudah dibaca
+       (berlaku untuk dropdown header form maupun dropdown
+       baris detail inline yang menempel ke body)
+       ========================================================= */
+    .select2-container--open .select2-dropdown {
+        min-width: 320px;
+        border-color: #93c5fd;
+        box-shadow: 0 12px 28px rgba(15, 23, 42, .18);
+    }
+
+    /* dropdown ditempel ke body (tidak terpotong card) */
+    .select2-container--open {
+        z-index: 999999 !important;
+    }
+
+    .select2-results__options {
+        max-height: 330px !important;
+    }
+
+    .select2-results__option {
+        font-size: 12.5px;
+        line-height: 1.4;
+        padding: 7px 10px;
+        border-bottom: 1px solid #f1f5f9;
+    }
+
+    .select2-results__option:last-child {
+        border-bottom: 0;
+    }
+
+    .select2-results__option .so-s2-main {
+        font-weight: 600;
+        color: #1e293b;
+        word-break: break-word;
+    }
+
+    .select2-results__option .so-s2-sub {
+        color: #64748b;
+        font-size: 11px;
+        margin-top: 1px;
+    }
+
+    .select2-results__option .so-s2-sep {
+        color: #94a3b8;
+        font-weight: 400;
+    }
+
+    /* Baris yang sedang disorot (biru): semua teks dibuat putih */
+    .select2-results__option--highlighted .so-s2-main,
+    .select2-results__option--highlighted .so-s2-sub,
+    .select2-results__option--highlighted .so-s2-sep {
+        color: #fff !important;
+    }
+
+    /* =========================================================
+       TABEL DETAIL INLINE — lebar minimum per kolom agar seluruh
+       informasi terbaca oleh admin (nama barang, grade, sizes,
+       nama item customer, BOM, dsb. tidak saling menutupi /
+       terpotong). Tabel melebar; container digeser horizontal.
+       ========================================================= */
+    #tabsalesorderdtl {
+        min-width: 2100px !important;
+    }
+
+    /* Sel data boleh turun ke baris berikutnya (tidak terpotong) */
+    #tabsalesorderdtl tbody td {
+        white-space: normal !important;
+        word-break: break-word;
+        overflow-wrap: anywhere;
+    }
+
+    #tabsalesorderdtl tbody td .ratakanan {
+        text-align: right;
+        white-space: nowrap;
+    }
+
+    /* Lebar minimum kolom (urutan sesuai header tabel) */
+    #tabsalesorderdtl th:nth-child(1),  #tabsalesorderdtl td:nth-child(1)  { width: 36px  !important; min-width: 36px  !important; }
+    #tabsalesorderdtl th:nth-child(2),  #tabsalesorderdtl td:nth-child(2)  { width: 105px !important; min-width: 105px !important; }
+    #tabsalesorderdtl th:nth-child(3),  #tabsalesorderdtl td:nth-child(3)  { width: 230px !important; min-width: 230px !important; }
+    #tabsalesorderdtl th:nth-child(4),  #tabsalesorderdtl td:nth-child(4)  { width: 85px  !important; min-width: 85px  !important; }
+    #tabsalesorderdtl th:nth-child(5),  #tabsalesorderdtl td:nth-child(5)  { width: 85px  !important; min-width: 85px  !important; }
+    #tabsalesorderdtl th:nth-child(6),  #tabsalesorderdtl td:nth-child(6)  { width: 95px  !important; min-width: 95px  !important; }
+    #tabsalesorderdtl th:nth-child(7),  #tabsalesorderdtl td:nth-child(7)  { width: 70px  !important; min-width: 70px  !important; }
+    #tabsalesorderdtl th:nth-child(8),  #tabsalesorderdtl td:nth-child(8)  { width: 185px !important; min-width: 185px !important; }
+    #tabsalesorderdtl th:nth-child(9),  #tabsalesorderdtl td:nth-child(9)  { width: 145px !important; min-width: 145px !important; }
+    #tabsalesorderdtl th:nth-child(10), #tabsalesorderdtl td:nth-child(10) { width: 80px  !important; min-width: 80px  !important; }
+    #tabsalesorderdtl th:nth-child(11), #tabsalesorderdtl td:nth-child(11) { width: 95px  !important; min-width: 95px  !important; }
+    #tabsalesorderdtl th:nth-child(12), #tabsalesorderdtl td:nth-child(12) { width: 120px !important; min-width: 120px !important; }
+    #tabsalesorderdtl th:nth-child(13), #tabsalesorderdtl td:nth-child(13) { width: 140px !important; min-width: 140px !important; }
+    #tabsalesorderdtl th:nth-child(14), #tabsalesorderdtl td:nth-child(14) { width: 105px !important; min-width: 105px !important; }
+    #tabsalesorderdtl th:nth-child(15), #tabsalesorderdtl td:nth-child(15) { width: 105px !important; min-width: 105px !important; }
+    #tabsalesorderdtl th:nth-child(16), #tabsalesorderdtl td:nth-child(16) { width: 135px !important; min-width: 135px !important; }
+    #tabsalesorderdtl th:nth-child(17), #tabsalesorderdtl td:nth-child(17) { width: 210px !important; min-width: 210px !important; }
+    #tabsalesorderdtl th:nth-child(18), #tabsalesorderdtl td:nth-child(18) { width: 80px  !important; min-width: 80px  !important; }
+
+    /* Scrollbar horizontal yang jelas: penanda masih ada kolom lain */
+    .so-dtl-scroll {
+        overflow-x: auto !important;
+        scrollbar-width: thin;
+        scrollbar-color: #94a3b8 #eef2f7;
+    }
+
+    .so-dtl-scroll::-webkit-scrollbar {
+        height: 11px;
+    }
+
+    .so-dtl-scroll::-webkit-scrollbar-track {
+        background: #eef2f7;
+        border-radius: 6px;
+    }
+
+    .so-dtl-scroll::-webkit-scrollbar-thumb {
+        background: #94a3b8;
+        border-radius: 6px;
+        border: 2px solid #eef2f7;
+    }
+
+    .so-dtl-scroll::-webkit-scrollbar-thumb:hover {
+        background: #64748b;
+    }
+
+    /* =========================================================
+       PANEL INPUT INLINE — informatif: setiap field berlabel,
+       font seragam 12px, grid otomatis turun (wrap) ke bawah
+       ========================================================= */
+    #tabsalesorderdtl tfoot tr.so-inline-row td.so-inline-panel-cell {
+        padding: 10px 12px !important;
+        background-color: #fff8e1 !important;
+        border-top: 2px solid #f59e0b !important;
+        border-bottom: 1px solid #f1d089 !important;
+        vertical-align: top !important;
+    }
+
+    #tabsalesorderdtl tfoot tr.so-inline-row.table-info td.so-inline-panel-cell {
+        background-color: #e0f2fe !important;
+        border-top-color: #0284c7 !important;
+        border-bottom-color: #bae6fd !important;
+    }
+
+    #tabsalesorderdtl tfoot .so-inline-panel {
+        display: flex;
+        flex-direction: column;
+    }
+
+    #tabsalesorderdtl tfoot .so-inline-panel .so-inline-head {
+        order: -1;                 /* tampil di atas, walau tombol ada di akhir DOM */
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        margin-bottom: 8px;
+        font-size: 12px;
+        font-weight: 700;
+        color: #92400e;
+    }
+
+    #tabsalesorderdtl tfoot tr.so-inline-row.table-info .so-inline-panel .so-inline-head {
+        color: #075985;
+    }
+
+    #tabsalesorderdtl tfoot .so-inline-panel .so-inline-actions {
+        display: flex;
+        gap: 4px;
+    }
+
+    #tabsalesorderdtl tfoot .so-inline-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+        gap: 8px 10px;
+    }
+
+    #tabsalesorderdtl tfoot .so-inline-grid .so-if {
+        display: flex;
+        flex-direction: column;
+        min-width: 0;
+    }
+
+    #tabsalesorderdtl tfoot .so-inline-grid .so-if label {
+        margin-bottom: 2px;
+        font-size: 10px;
+        font-weight: 700;
+        letter-spacing: .3px;
+        text-transform: uppercase;
+        color: #64748b;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+
+    tr.so-inline-row .so-inline-grid .so-if-span2 { grid-column: span 2; }
+    tr.so-inline-row .so-inline-grid .so-if-span3 { grid-column: span 3; }
+
+    /* Font & tinggi field seragam (input teks, select native, select2) */
+    #tabsalesorderdtl tfoot tr.so-inline-row .so-inline-panel .form-control,
+    #tabsalesorderdtl tfoot tr.so-inline-row .so-inline-panel select.form-control {
+        height: 30px !important;
+        min-height: 30px !important;
+        padding: 2px 6px !important;
+        font-size: 12px !important;
+        line-height: 1.25 !important;
+    }
+
+    #tabsalesorderdtl tfoot tr.so-inline-row .so-inline-panel select.so-inline-unit {
+        min-width: 0 !important;
+        width: 100% !important;
+        height: 30px !important;
+        font-size: 12px !important;
+        padding: 2px 16px 2px 6px !important;
+    }
+
+    #tabsalesorderdtl tfoot tr.so-inline-row .so-inline-panel .select2-container {
+        width: 100% !important;
+        min-width: 0 !important;
+    }
+
+    #tabsalesorderdtl tfoot tr.so-inline-row .so-inline-panel .select2-container .select2-selection--single {
+        height: 30px !important;
+        min-height: 30px !important;
+    }
+
+    #tabsalesorderdtl tfoot tr.so-inline-row .so-inline-panel .select2-container .select2-selection--single .select2-selection__rendered {
+        padding-left: 6px !important;
+        padding-right: 20px !important;
+        line-height: 28px !important;
+        font-size: 12px !important;
+    }
+
+    #tabsalesorderdtl tfoot tr.so-inline-row .so-inline-panel .select2-container .select2-selection--single .select2-selection__arrow {
+        top: 2px !important;
+        height: 26px !important;
     }
 </style>
 

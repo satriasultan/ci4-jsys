@@ -1,3 +1,8 @@
+<?php
+    $returThemePath = FCPATH . 'assets/pagejs/purchase/lpb/lpb_theme.css';
+    $returThemeVer  = is_file($returThemePath) ? filemtime($returThemePath) : date('Ymd');
+?>
+<link rel="stylesheet" href="<?= base_url('assets/pagejs/purchase/lpb/lpb_theme.css') ?>?v=<?= $returThemeVer ?>">
 <style>
     
     .section-block {
@@ -92,6 +97,7 @@
     $isIT = isset($userinfo['rolename']) && trim($userinfo['rolename']) === 'IT';
     $disabled = $isIT ? '' : 'disabled';
 ?>
+<div class="corp-form-container">
 <div class="row">
     <!-- left column -->
     <form action="<?= base_url('purchase/trans/finalEntryReturBeli') ?>" method="post" id="formPO">
@@ -535,6 +541,7 @@
     </div>
     <!--/.col (right) -->
 </div>
+</div><!-- /.corp-form-container -->
 
 
 
