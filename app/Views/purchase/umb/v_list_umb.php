@@ -75,7 +75,10 @@
                                         <th style="min-width:10px; text-align:center; vertical-align:middle;">Action</th>
                                         <th style="min-width:100px; text-align:center; vertical-align:middle;">Docno</th>
                                         <th style="min-width:100px; text-align:center; vertical-align:middle;">Tanggal</th>
-                                        <th style="min-width:80px; text-align:center; vertical-align:middle;">Status</th>
+                                        <th style="min-width:100px; text-align:center; vertical-align:middle;">Input By</th>
+                                        <th style="min-width:100px; text-align:center; vertical-align:middle;">Input Date</th>
+                                        <th style="min-width:100px; text-align:center; vertical-align:middle;">Update Date</th><th style="min-width:80px; text-align:center; vertical-align:middle;">Status</th>
+                                        
                                         <th style="min-width:50px; text-align:center; vertical-align:middle;">Kode Supplier</th>
                                         <th style="min-width:350px; text-align:center; vertical-align:middle;">Nama Supplier</th>
                                         <th style="min-width:150px; text-align:center; vertical-align:middle;">Alamat Supplier</th>

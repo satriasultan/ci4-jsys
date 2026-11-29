@@ -2135,4 +2135,4 @@
 
     });
 
-</script>
+</script><script type="application/javascript" src="<?= base_url('assets/pagejs/production/detail_dt_toolbar.js') ?>"></script> 

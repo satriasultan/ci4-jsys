@@ -1,3 +1,4 @@
+<link rel="stylesheet" href="<?= base_url('assets/pagejs/purchase/po/po_theme.css') ?>">
 <style>
     
     .section-block {
@@ -64,6 +65,8 @@
 
 
 </style>
+<div class="corp-form-container">
+
 <div class="content-header">
     <div class="container-fluid">
         <div class="row mb-2">
@@ -355,30 +358,44 @@
                 <div class="card-body">
                     <div class="row">
                         <div class="col-md-12">
-                            <div class="table-responsive" style="overflow-x: auto;">
-                                <table id="tabppdtl" class="table table-bordered table-striped" style="width:100%;" cellspacing="0">
-                                    <thead class="bg-primary text-white">
-                                        <tr>
-                                            <th width="30">
-                                                <input type="checkbox" id="checkAll">
-                                            </th>
-                                            <th>PP</th>
-                                            <th>ID Barang</th>
-                                            <th>Nama Barang</th>
-                                            <th>Batch/Spec</th>
-                                            <th>No. Capex</th>
-                                            <th>Satuan</th>
-                                            <th>Qty</th>
-                                            <!-- <th>Bonus Qty</th> -->
-                                            <th>Harga</th>
-                                            <!-- <th>Multi Disc</th> -->
-                                            <th>Nilai</th>
-                                            <th>Keterangan PO</th>
-                                            <th>Keterangan PP</th>
-                                        </tr>
+                            <div class="po-grid-toolbar">
+                                <label class="mr-2 mb-0">Search:</label>
+                                <input type="text" id="poDetailSearch" class="form-control form-control-sm" style="width:280px;" placeholder="Cari PP / barang / batch / capex..." autocomplete="off">
+                                <span class="ml-3"><i class="fa fa-list-ol"></i> Total: <strong id="poDetailRowCount">0</strong> baris</span>
+                            </div>
+                            <div class="po-detail-scroll">
+                                <table id="poGrid" class="table table-bordered table-striped">
+                                    <thead>
+                                    <tr>
+                                        <th class="po-sortable" data-key="docnopp" style="min-width:180px;">No. PP</th>
+                                        <th class="po-sortable" data-key="idbarang" style="min-width:190px;">ID Barang</th>
+                                        <th class="po-sortable" data-key="nmbarang" style="min-width:200px;">Nama Barang</th>
+                                        <th class="po-sortable" data-key="batch" style="min-width:120px;">Batch/Spec</th>
+                                        <th class="po-sortable" data-key="capexno" style="min-width:130px;">No. Capex</th>
+                                        <th class="po-sortable text-center" data-key="etd" style="min-width:100px;">ETD</th>
+                                        <th class="po-sortable" data-key="etdnotes" style="min-width:140px;">ETD Notes</th>
+                                        <th class="po-sortable text-center" data-key="unit" style="min-width:80px;">Satuan</th>
+                                        <th class="po-sortable text-end" data-key="qty" style="min-width:100px;">Qty</th>
+                                        <th class="po-sortable text-end" data-key="harga" style="min-width:120px;">Harga</th>
+                                        <th class="po-sortable text-end" data-key="nilai" style="min-width:120px;">Nilai</th>
+                                        <th class="po-sortable text-end" data-key="nilaikonversi" style="min-width:130px;">Nilai (IDR)</th>
+                                        <th class="po-sortable" data-key="descriptionpo" style="min-width:170px;">Keterangan PO</th>
+                                        <th class="po-sortable" data-key="descriptionpp" style="min-width:170px;">Keterangan PP</th>
+                                        <th style="min-width:110px;">Status</th>
+                                    </tr>
                                     </thead>
-                                    <tbody>
+                                    <tbody id="poGridBody">
                                     </tbody>
+                                    <tfoot>
+                                    <tr>
+                                        <td colspan="8" class="text-right">GRAND TOTAL :</td>
+                                        <td class="text-end" id="poDetailTotalQty">0.0000</td>
+                                        <td></td>
+                                        <td class="text-end" id="poDetailTotalNilai">0.0000</td>
+                                        <td class="text-end" id="poDetailTotalNilaiIdr">0.0000</td>
+                                        <td colspan="3"></td>
+                                    </tr>
+                                    </tfoot>
                                 </table>
                             </div>
                         </div>
@@ -720,7 +737,11 @@
 
 
 
+</div><!-- /.corp-form-container -->
+
 <script type="application/javascript" src="<?= base_url('assets/pagejs/purchase/po_detail.js') ?>"></script>
+<script type="text/javascript">window.PO_DTL_ROWS = <?= json_encode($dtldetail ?? []) ?>;</script>
+<script type="application/javascript" src="<?= base_url('assets/pagejs/purchase/po/po_detail_grid.js') ?>"></script>
 <script type="text/javascript">
     $(function() {
         $("#example1").dataTable();

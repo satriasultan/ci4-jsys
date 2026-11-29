@@ -1,0 +1,1862 @@
+/* =========================================================
+       CORPORATE THEME VARIABLES
+    ========================================================= */
+    .corp-form-container {
+        --corp-primary:       #1e3a5f;
+        --corp-primary-hover: #152a45;
+        --corp-primary-light: #e8eef5;
+        --corp-text:          #1a202c;
+        --corp-text-muted:    #64748b;
+        --corp-border:        #cbd5e1;
+        --corp-bg-light:      #f8fafc;
+        --corp-bg-section:    #ffffff;
+        --corp-bg-disabled:   #f1f5f9;
+        --corp-success:       #16a34a;
+        --corp-warning:       #ffc107;
+        --corp-danger:        #dc2626;
+        --corp-radius:        6px;
+        --corp-shadow:        0 1px 3px rgba(15, 23, 42, 0.06);
+
+        font-family: 'Segoe UI', 'Helvetica Neue', Arial, sans-serif;
+        color: var(--corp-text);
+        font-size: 13.5px;
+    }
+
+    /* =========================================================
+       CARD
+    ========================================================= */
+    .corp-form-container .card {
+        border: 1px solid var(--corp-border);
+        border-radius: var(--corp-radius);
+        box-shadow: var(--corp-shadow);
+        overflow: hidden;
+        background: var(--corp-bg-section);
+    }
+
+    /* warna background header mengikuti global corporate header (layout) */
+    .corp-form-container .card-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        color: #ffffff;
+        border-bottom: none;
+    }
+
+    .corp-form-container .card-header h3 {
+        float: none;
+        margin: 0;
+        font-size: 15px;
+        font-weight: 600;
+        line-height: 1.4;
+        letter-spacing: 0.3px;
+        text-transform: uppercase;
+        color: #ffffff;
+    }
+
+    .corp-form-container .card-header h3 i {
+        margin-right: 8px;
+        font-size: 14px;
+    }
+
+    /* hilangkan clearfix bootstrap (::before/::after) agar tombol bisa mentok kanan */
+    .corp-form-container .card-header::before,
+    .corp-form-container .card-header::after {
+        display: none !important;
+    }
+
+    .corp-form-container .card-header .card-title {
+        flex: 0 1 auto;
+        margin: 0 auto 0 0;
+    }
+
+    .corp-form-container .card-header .header-actions {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin-left: auto;
+        float: none;
+        flex: 0 0 auto;
+    }
+
+    .corp-form-container .card-body {
+        padding: 22px;
+        background: var(--corp-bg-light);
+    }
+
+    .corp-form-container .card-footer {
+        background: var(--corp-bg-light) !important;
+        border-top: 1px solid var(--corp-border) !important;
+        padding: 14px 22px;
+    }
+
+    .corp-form-container .card-footer::after {
+        content: "";
+        display: block;
+        clear: both;
+    }
+
+    /* =========================================================
+       SECTION BLOCK
+    ========================================================= */
+    .corp-form-container .section-block {
+        background: var(--corp-bg-section);
+        border: 1px solid var(--corp-border);
+        border-radius: var(--corp-radius);
+        padding: 20px 22px;
+        margin-bottom: 0;
+        box-shadow: var(--corp-shadow);
+        transform: none;
+        will-change: auto;
+        transition: none;
+    }
+
+    .corp-form-container .section-block:hover {
+        box-shadow: var(--corp-shadow);
+        border-color: var(--corp-border);
+    }
+
+    .corp-form-container .section-header {
+        display: flex;
+        align-items: center;
+        font-size: 13px;
+        font-weight: 700;
+        color: var(--corp-primary);
+        text-transform: uppercase;
+        letter-spacing: 0.5px;
+        margin-bottom: 18px;
+        padding-bottom: 10px;
+        border-bottom: 1px solid var(--corp-border);
+    }
+
+    .corp-form-container .section-header i {
+        margin-right: 8px;
+        font-size: 14px;
+        color: var(--corp-primary);
+    }
+
+    /* =========================================================
+       FORM ELEMENTS
+    ========================================================= */
+    .corp-form-container .form-group {
+        margin-bottom: 16px;
+    }
+
+    .corp-form-container label {
+        display: block;
+        font-size: 12px;
+        font-weight: 600;
+        color: var(--corp-text);
+        text-transform: uppercase;
+        letter-spacing: 0.3px;
+        margin-bottom: 6px;
+    }
+
+    /* tanda wajib isi (*) */
+    .corp-form-container label span[style*="color: red"] {
+        color: var(--corp-danger) !important;
+        font-weight: 700;
+    }
+
+    .corp-form-container .form-control,
+    .corp-form-container .form-select,
+    .corp-form-container select.form-control {
+        border: 1px solid var(--corp-border);
+        border-radius: 4px;
+        padding: 8px 12px;
+        font-size: 13px;
+        color: var(--corp-text);
+        background-color: #ffffff;
+        height: auto;
+        min-height: 36px;
+        transition: border-color 0.15s, box-shadow 0.15s;
+    }
+
+    .corp-form-container .form-control:focus,
+    .corp-form-container .form-select:focus,
+    .corp-form-container select.form-control:focus {
+        border-color: var(--corp-primary);
+        box-shadow: 0 0 0 3px rgba(30, 58, 95, 0.12);
+        outline: none;
+    }
+
+    .corp-form-container textarea.form-control {
+        min-height: 76px;
+        resize: vertical;
+    }
+
+    /* Keterangan pada header dibuat lebih pendek agar tampilan ramping */
+    .corp-form-container #keterangan {
+        min-height: 84px;
+        height: auto;
+    }
+
+    .corp-form-container .form-control:disabled,
+    .corp-form-container .form-control[readonly] {
+        background-color: var(--corp-bg-disabled);
+        color: var(--corp-text-muted);
+        opacity: 1;
+        cursor: not-allowed;
+        border-color: var(--corp-border);
+    }
+
+    /* =========================================================
+       SELECT2 (corporate override)
+    ========================================================= */
+    .corp-form-container .select2-container .select2-selection--single {
+        height: 36px !important;
+        border: 1px solid var(--corp-border) !important;
+        border-radius: 4px !important;
+        background-color: #ffffff;
+    }
+
+    .corp-form-container .select2-container--focus .select2-selection--single,
+    .corp-form-container .select2-container--open .select2-selection--single {
+        border-color: var(--corp-primary) !important;
+        box-shadow: 0 0 0 3px rgba(30, 58, 95, 0.12);
+    }
+
+    .corp-form-container .select2-container .select2-selection--single .select2-selection__rendered {
+        line-height: 34px !important;
+        padding-left: 10px !important;
+        padding-right: 24px !important;
+        font-size: 13px;
+        color: var(--corp-text) !important;
+    }
+
+    .corp-form-container .select2-container .select2-selection--single .select2-selection__placeholder {
+        color: var(--corp-text-muted);
+    }
+
+    .corp-form-container .select2-container .select2-selection--single .select2-selection__clear {
+        font-size: 16px;
+        color: var(--corp-text-muted);
+    }
+
+    .corp-form-container .select2-container .select2-selection--single .select2-selection__arrow {
+        height: 34px !important;
+        right: 6px;
+    }
+
+    .corp-form-container .select2-dropdown {
+        border-color: var(--corp-border) !important;
+        border-radius: 4px;
+        font-size: 13px;
+    }
+
+    .corp-form-container .select2-results__option--highlighted {
+        background-color: var(--corp-primary) !important;
+        color: #ffffff !important;
+    }
+
+    /* =========================================================
+       CHECKBOX
+    ========================================================= */
+    .corp-form-container input[type="checkbox"] {
+        width: 15px;
+        height: 15px;
+        accent-color: var(--corp-primary);
+        cursor: pointer;
+        vertical-align: middle;
+    }
+
+    /* =========================================================
+       BUTTONS
+    ========================================================= */
+    .corp-form-container .btn {
+        font-size: 12.5px;
+        font-weight: 600;
+        letter-spacing: 0.4px;
+        text-transform: uppercase;
+        padding: 9px 20px;
+        border: 1px solid transparent;
+        border-radius: 4px;
+        box-shadow: none;
+        transition: all 0.15s ease;
+    }
+
+    .corp-form-container .btn i {
+        margin-right: 5px;
+    }
+
+    .corp-form-container .btn-lg {
+        font-size: 12.5px;
+        padding: 9px 20px;
+    }
+
+    .corp-form-container .btn-primary,
+    .corp-form-container .btn-primary:focus {
+        background-color: var(--corp-primary);
+        border-color: var(--corp-primary);
+        color: #ffffff;
+    }
+
+    .corp-form-container .btn-primary:hover {
+        background-color: var(--corp-primary-hover);
+        border-color: var(--corp-primary-hover);
+        color: #ffffff;
+        box-shadow: 0 2px 6px rgba(30, 58, 95, 0.25);
+    }
+
+    .corp-form-container .btn-success {
+        background-color: var(--corp-success);
+        border-color: var(--corp-success);
+        color: #ffffff;
+    }
+
+    .corp-form-container .btn-success:hover,
+    .corp-form-container .btn-success:focus {
+        background-color: #15803d;
+        border-color: #15803d;
+        color: #ffffff;
+        box-shadow: 0 2px 6px rgba(22, 163, 74, 0.25);
+    }
+
+    .corp-form-container .btn-warning {
+        background-color: var(--corp-warning);
+        border-color: var(--corp-warning);
+        color: #212529;
+    }
+
+    .corp-form-container .btn-warning:hover,
+    .corp-form-container .btn-warning:focus {
+        background-color: #e0a800;
+        border-color: #d39e00;
+        color: #212529;
+        box-shadow: 0 2px 6px rgba(180, 140, 0, 0.25);
+    }
+
+    .corp-form-container .btn-danger {
+        background-color: var(--corp-danger);
+        border-color: var(--corp-danger);
+        color: #ffffff;
+    }
+
+    .corp-form-container .btn-danger:hover,
+    .corp-form-container .btn-danger:focus {
+        background-color: #b91c1c;
+        border-color: #b91c1c;
+        color: #ffffff;
+        box-shadow: 0 2px 6px rgba(220, 38, 38, 0.25);
+    }
+
+    .corp-form-container .btn-default,
+    .corp-form-container .btn-secondary {
+        background-color: #ffffff;
+        border-color: var(--corp-border);
+        color: var(--corp-text);
+    }
+
+    .corp-form-container .btn-default:hover,
+    .corp-form-container .btn-secondary:hover,
+    .corp-form-container .btn-secondary:focus {
+        background-color: var(--corp-bg-disabled);
+        border-color: var(--corp-text-muted);
+        color: var(--corp-text);
+    }
+
+    /* Tombol aksi pada header card */
+    .corp-form-container .card-header .btn {
+        padding: 8px 12px;
+        font-size: 13px;
+        line-height: 1;
+        border-radius: 4px;
+    }
+
+    .corp-form-container .card-header .btn i {
+        margin-right: 0;
+    }
+
+    .corp-form-container .card-header .btn:hover {
+        transform: translateY(-1px);
+        box-shadow: 0 2px 6px rgba(15, 23, 42, 0.25);
+    }
+
+    .corp-form-container .card-header .action-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-width: 38px;
+        min-height: 32px;
+    }
+
+    /* =========================================================
+       TABLE DETAIL
+    ========================================================= */
+    .corp-form-container #tabppdtl {
+        background-color: #ffffff;
+        margin-bottom: 0 !important;
+        border: 1px solid var(--corp-border);
+        border-radius: 4px;
+        overflow: hidden;
+        font-size: 13px;
+    }
+
+    .corp-form-container #tabppdtl thead th {
+        background: var(--corp-primary) !important;
+        color: #ffffff !important;
+        padding: 11px 12px !important;
+        border: none !important;
+        font-size: 11.5px;
+        font-weight: 700;
+        letter-spacing: 0.4px;
+        text-align: left;
+        text-transform: uppercase;
+        vertical-align: middle;
+        white-space: nowrap;
+    }
+
+    .corp-form-container #tabppdtl thead th:first-child {
+        text-align: center;
+    }
+
+    .corp-form-container #tabppdtl thead th span.dt-column-order::before,
+    .corp-form-container #tabppdtl thead th span.dt-column-order::after {
+        color: rgba(255, 255, 255, 0.55) !important;
+    }
+
+    .corp-form-container #tabppdtl tbody td {
+        padding: 10px 12px !important;
+        border-color: var(--corp-border) !important;
+        vertical-align: middle;
+        color: var(--corp-text);
+    }
+
+    .corp-form-container #tabppdtl tbody tr:hover {
+        background-color: var(--corp-primary-light) !important;
+    }
+
+    /* DataTables control */
+    .corp-form-container .dataTables_wrapper .dataTables_length,
+    .corp-form-container .dataTables_wrapper .dataTables_filter,
+    .corp-form-container .dataTables_wrapper .dataTables_info {
+        font-size: 12.5px;
+        color: var(--corp-text-muted);
+    }
+
+    .corp-form-container .dataTables_wrapper .dataTables_length select,
+    .corp-form-container .dataTables_wrapper .dataTables_filter input {
+        border: 1px solid var(--corp-border);
+        border-radius: 4px;
+        padding: 5px 10px;
+        font-size: 12.5px;
+        color: var(--corp-text);
+        background-color: #ffffff;
+        outline: none;
+    }
+
+    .corp-form-container .dataTables_wrapper .dataTables_filter input:focus,
+    .corp-form-container .dataTables_wrapper .dataTables_length select:focus {
+        border-color: var(--corp-primary);
+        box-shadow: 0 0 0 3px rgba(30, 58, 95, 0.12);
+    }
+
+    /* =========================================================
+       MODAL
+    ========================================================= */
+    .corp-form-container .modal-content {
+        border: none;
+        border-radius: var(--corp-radius);
+        box-shadow: 0 12px 30px rgba(15, 23, 42, 0.25);
+    }
+
+    .corp-form-container .modal-header {
+        color: #ffffff;
+        border-bottom: none;
+    }
+
+    .corp-form-container .modal-header .modal-title {
+        font-size: 14px;
+        font-weight: 600;
+        letter-spacing: 0.3px;
+        text-transform: uppercase;
+        color: #ffffff;
+    }
+
+    /* icon judul modal (dipertahankan walau judul diubah oleh JS)
+       data-mode="input"  → fa-plus-square-o (tambah item)
+       data-mode="update" → fa-pencil-square-o (edit item) */
+    .corp-form-container #modalDetailPPLabel::before {
+        content: "\f0fe"; /* fa-plus-square-o */
+        font-family: FontAwesome, "Font Awesome 5 Free", sans-serif;
+        font-weight: normal;
+        margin-right: 8px;
+    }
+
+    .corp-form-container #modalDetailPPLabel[data-mode="update"]::before {
+        content: "\f044"; /* fa-pencil-square-o */
+    }
+
+    .corp-form-container #modalNewSpecLabel::before {
+        content: "\f0fe"; /* fa-plus-square-o */
+        font-family: FontAwesome, "Font Awesome 5 Free", sans-serif;
+        font-weight: normal;
+        margin-right: 8px;
+    }
+
+    .corp-form-container .modal-body {
+        padding: 20px 22px;
+        background: var(--corp-bg-light);
+    }
+
+    /* =========================================================
+       MODAL FORM CONTROL - UKURAN SERAGAM
+       Samakan tinggi input, select, dan Select2 di semua modal.
+    ========================================================= */
+    .corp-form-container .modal .form-control,
+    .corp-form-container .modal select.form-control,
+    .corp-form-container .modal input.form-control {
+        box-sizing: border-box;
+        width: 100%;
+        height: 36px !important;
+        min-height: 36px !important;
+        padding: 7px 10px;
+        font-size: 13px;
+        line-height: 20px;
+        border: 1px solid var(--corp-border);
+        border-radius: 4px;
+    }
+
+    .corp-form-container .modal textarea.form-control {
+        height: auto !important;
+        min-height: 76px !important;
+        padding: 8px 10px;
+        line-height: 1.4;
+        resize: vertical;
+    }
+
+    /* .corp-form-container .modal .select2-container {
+        width: 100% !important;
+    } */
+
+    .corp-form-container .modal .select2-container .select2-selection--single {
+        box-sizing: border-box;
+        height: 36px !important;
+        min-height: 36px !important;
+        border: 1px solid var(--corp-border) !important;
+        border-radius: 4px !important;
+    }
+
+    .corp-form-container .modal .select2-container .select2-selection--single .select2-selection__rendered {
+        height: 34px;
+        line-height: 34px !important;
+        padding-left: 10px !important;
+        padding-right: 28px !important;
+        font-size: 13px;
+    }
+
+    .corp-form-container .modal .select2-container .select2-selection--single .select2-selection__arrow {
+        height: 34px !important;
+        right: 6px;
+    }
+
+    .corp-form-container .modal .form-group {
+        margin-bottom: 16px;
+    }
+
+    .corp-form-container .modal-footer {
+        background: var(--corp-bg-light) !important;
+        border-top: 1px solid var(--corp-border);
+        padding: 12px 22px;
+    }
+
+    .corp-form-container #btnNew {
+        margin-left: 8px;
+        white-space: nowrap;
+    }
+
+    /* =========================================================
+       VALIDATION
+    ========================================================= */
+    .corp-form-container .is-invalid,
+    .corp-form-container .form-control.is-invalid {
+        border-color: var(--corp-danger) !important;
+    }
+
+    .corp-form-container .invalid-feedback {
+        display: block;
+        color: var(--corp-danger);
+        font-size: 11.5px;
+        margin-top: 4px;
+    }
+
+    /* =========================================================
+       QUICK DATE (ESTIMASI PAKAI) BUTTONS
+    ========================================================= */
+    .corp-form-container #estpakai_buttons {
+        margin-top: 6px;
+    }
+
+    .corp-form-container .estpakai-btn {
+        padding: 5px 12px !important;
+        background-color: #ffffff !important;
+        color: var(--corp-primary) !important;
+        border: 1px solid var(--corp-border) !important;
+        border-radius: 4px !important;
+        font-size: 11.5px !important;
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 0.3px;
+        cursor: pointer;
+        transition: all 0.15s ease;
+    }
+
+    .corp-form-container .estpakai-btn:hover {
+        background-color: var(--corp-primary-light) !important;
+        border-color: var(--corp-primary) !important;
+        color: var(--corp-primary) !important;
+    }
+
+    .corp-form-container .estpakai-btn.active {
+        background-color: var(--corp-primary) !important;
+        border-color: var(--corp-primary) !important;
+        color: #ffffff !important;
+    }
+
+    /* =========================================================
+       PAGE HEADER / BREADCRUMB
+    ========================================================= */
+    .corp-form-container .content-header {
+        padding: 4px 0 14px;
+    }
+
+    .corp-form-container .content-header h1 {
+        font-size: 18px;
+        font-weight: 700;
+        letter-spacing: 0.3px;
+        color: var(--corp-primary);
+        text-transform: uppercase;
+    }
+
+    .corp-form-container .content-header .breadcrumb {
+        background: transparent;
+        padding: 0;
+        margin: 0;
+        font-size: 12px;
+    }
+
+    .corp-form-container .content-header .breadcrumb-item,
+    .corp-form-container .content-header .breadcrumb-item a {
+        color: var(--corp-text-muted);
+        font-size: 12px;
+    }
+
+    .corp-form-container .content-header .breadcrumb-item a:hover {
+        color: var(--corp-primary);
+        text-decoration: none;
+    }
+
+    .corp-form-container .content-header .breadcrumb-item.active {
+        color: var(--corp-primary);
+        font-weight: 600;
+    }
+
+    /* =========================================================
+       RESPONSIVE TWEAK
+    ========================================================= */
+    @media (max-width: 768px) {
+        .corp-form-container .card-body {
+            padding: 14px;
+        }
+
+        .corp-form-container .section-block {
+            padding: 16px 14px;
+        }
+
+        .corp-form-container .card-header {
+            flex-wrap: wrap;
+        }
+    }
+
+
+
+    /* =========================================================
+       ACCESSIBILITY: HIGH CONTRAST & READABLE FORM FIELDS
+       Prioritas: teks input hitam, ukuran lebih besar, mudah dibaca
+    ========================================================= */
+    .corp-form-container .form-control,
+    .corp-form-container .custom-select,
+    .corp-form-container select,
+    .corp-form-container input,
+    .corp-form-container textarea,
+    .modal .form-control,
+    .modal .custom-select,
+    .modal select,
+    .modal input,
+    .modal textarea {
+        color: #111111 !important;
+        font-size: 15px !important;
+        font-weight: 600 !important;
+        line-height: 1.45 !important;
+        letter-spacing: 0.15px;
+        border-color: #9ca3af !important;
+    }
+
+    .corp-form-container .form-control,
+    .corp-form-container .custom-select,
+    .modal .form-control,
+    .modal .custom-select {
+        min-height: 40px;
+        padding: 8px 11px !important;
+        background-color: #ffffff;
+    }
+
+    .corp-form-container textarea.form-control,
+    .modal textarea.form-control {
+        min-height: 96px;
+        line-height: 1.5 !important;
+        resize: vertical;
+    }
+
+    /* Field readonly/disabled tetap terbaca jelas */
+    .corp-form-container .form-control:disabled,
+    .corp-form-container .form-control[readonly],
+    .corp-form-container select:disabled,
+    .modal .form-control:disabled,
+    .modal .form-control[readonly],
+    .modal select:disabled {
+        color: #202020 !important;
+        -webkit-text-fill-color: #202020 !important;
+        opacity: 1 !important;
+        background-color: #e9edf2 !important;
+    }
+
+    /* Placeholder jangan terlalu pucat */
+    .corp-form-container .form-control::placeholder,
+    .modal .form-control::placeholder {
+        color: #555555 !important;
+        opacity: 1 !important;
+        font-weight: 500 !important;
+    }
+
+    /* Label dibuat lebih besar dan tegas */
+    .corp-form-container label,
+    .modal label {
+        color: #111827 !important;
+        font-size: 13px !important;
+        font-weight: 700 !important;
+    }
+
+    /* Select2 single select */
+    .corp-form-container .select2-container--default .select2-selection--single,
+    .modal .select2-container--default .select2-selection--single {
+        min-height: 40px !important;
+        height: 40px !important;
+        border: 1px solid #9ca3af !important;
+        background-color: #ffffff !important;
+    }
+
+    .corp-form-container .select2-container--default .select2-selection--single .select2-selection__rendered,
+    .modal .select2-container--default .select2-selection--single .select2-selection__rendered {
+        color: #111111 !important;
+        font-size: 15px !important;
+        font-weight: 600 !important;
+        line-height: 38px !important;
+        padding-left: 11px !important;
+    }
+
+    .corp-form-container .select2-container--default .select2-selection--multiple,
+    .modal .select2-container--default .select2-selection--multiple {
+        min-height: 40px !important;
+        border-color: #9ca3af !important;
+        background-color: #ffffff !important;
+    }
+
+    .corp-form-container .select2-container--default .select2-selection--multiple .select2-selection__choice,
+    .modal .select2-container--default .select2-selection--multiple .select2-selection__choice {
+        color: #111111 !important;
+        font-size: 14px !important;
+        font-weight: 600 !important;
+    }
+
+    /* Opsi dropdown Select2 */
+    .select2-container--default .select2-results__option {
+        color: #111111 !important;
+        font-size: 14px !important;
+        font-weight: 500 !important;
+        padding: 8px 10px !important;
+    }
+
+    .select2-container--default .select2-results__option--highlighted[aria-selected] {
+        color: #ffffff !important;
+        background-color: #1e3a5f !important;
+    }
+
+    /* Tombol tetap jelas dan mudah dikenali */
+    .corp-form-container .btn,
+    .modal .btn {
+        font-size: 13px;
+        font-weight: 700;
+    }
+
+    /* Fokus keyboard/input lebih terlihat */
+    .corp-form-container .form-control:focus,
+    .corp-form-container select:focus,
+    .corp-form-container textarea:focus,
+    .modal .form-control:focus,
+    .modal select:focus,
+    .modal textarea:focus {
+        color: #111111 !important;
+        border-color: #1e3a5f !important;
+        box-shadow: 0 0 0 3px rgba(30, 58, 95, 0.18) !important;
+        outline: none;
+    }
+    /* Select2 dalam modal Detail PP */
+    #modalDetailPP .select2-container {
+        width: 100% !important;
+        max-width: 100% !important;
+    }
+
+    #modalDetailPP .select2-container--open {
+        z-index: 1065 !important;
+    }
+
+    #modalDetailPP .select2-dropdown {
+        box-sizing: border-box !important;
+        max-width: 100% !important;
+        z-index: 1065 !important;
+    }
+
+    #modalDetailPP .select2-selection {
+        width: 100% !important;
+        box-sizing: border-box !important;
+    }
+
+    /* Jangkar posisi dropdown Select2 No. Capex.
+       Parent input dibuat position: relative supaya dropdown Select2
+       (yang di-append ke parent ini) rata kiri tepat di bawah input,
+       tidak bergeser mengikuti offset modal. */
+    #modalDetailPP .capex-field {
+        position: relative;
+    }
+
+    #modalDetailPP .capex-field .select2-container,
+    #modalDetailPP .capex-field .select2-dropdown {
+        min-width: 0 !important;
+        max-width: 100% !important;
+        box-sizing: border-box !important;
+    }
+
+
+
+    /* =========================================================
+       MODAL DETAIL PP — FIELD COMPACT
+       ukuran field mengikuti referensi #modalUpdatePO
+       (purchase/trans/addPO): tinggi 28px, label uppercase 11px,
+       radius 3px, select2 28px.
+    ========================================================= */
+    .corp-form-container #modalDetailPP .modal-header {
+        padding: 10px 16px;
+    }
+
+    .corp-form-container #modalDetailPP .modal-header .modal-title {
+        font-size: 15px;
+        font-weight: 700;
+    }
+
+    .corp-form-container #modalDetailPP .modal-body {
+        padding: 12px 16px 4px;
+    }
+
+    .corp-form-container #modalDetailPP .form-group {
+        margin-bottom: 8px;
+    }
+
+    /* label seragam: uppercase, kecil, tegas (referensi label modal PO) */
+    .corp-form-container #modalDetailPP .form-group > label,
+    .corp-form-container #modalDetailPP label.form-label {
+        display: block;
+        margin-bottom: 3px;
+        font-size: 11px !important;
+        font-weight: 700 !important;
+        line-height: 1.2;
+        letter-spacing: 0.3px;
+        text-transform: uppercase;
+        color: var(--corp-text-muted, #6b7280) !important;
+    }
+
+    .corp-form-container #modalDetailPP .form-group > label span,
+    .corp-form-container #modalDetailPP label.form-label span {
+        color: var(--corp-danger, #dc3545) !important;
+    }
+
+    /* tinggi field seragam = tinggi 1 row datatable detail */
+    .corp-form-container #modalDetailPP .form-control,
+    .corp-form-container #modalDetailPP select.form-control,
+    .corp-form-container #modalDetailPP input.form-control,
+    .corp-form-container #modalDetailPP textarea.form-control {
+        height: 28px !important;
+        min-height: 28px !important;
+        max-height: 28px !important;
+        padding: 3px 8px !important;
+        font-size: 12.5px !important;
+        font-weight: 600 !important;
+        line-height: 20px !important;
+        border-radius: 3px !important;
+    }
+
+    .corp-form-container #modalDetailPP textarea.form-control {
+        resize: none;
+        overflow-y: auto;
+    }
+
+    /* keterangan tetap multi-baris (4 baris, referensi descriptionpo) */
+    .corp-form-container #modalDetailPP textarea#description {
+        height: auto !important;
+        min-height: 88px !important;
+        max-height: none !important;
+        padding: 3px 8px !important;
+        line-height: 1.45 !important;
+        resize: vertical;
+    }
+
+    .corp-form-container #modalDetailPP .select2-container .select2-selection--single {
+        height: 28px !important;
+        min-height: 28px !important;
+        border-radius: 3px !important;
+    }
+
+    .corp-form-container #modalDetailPP .select2-container .select2-selection--single .select2-selection__rendered {
+        padding: 0 24px 0 8px !important;
+        line-height: 26px !important;
+        font-size: 12.5px !important;
+        font-weight: 600 !important;
+    }
+
+    .corp-form-container #modalDetailPP .select2-container .select2-selection--single .select2-selection__arrow {
+        height: 26px !important;
+        right: 4px !important;
+    }
+
+    /* baris Batch / Specification + tombol New sejajar rapi */
+    .corp-form-container #modalDetailPP .batch-field-row {
+        gap: 6px;
+    }
+
+    .corp-form-container #modalDetailPP .batch-field-row > .flex-grow-1 {
+        min-width: 0;
+    }
+
+    .corp-form-container #modalDetailPP #btnNew {
+        height: 28px;
+        margin-left: 0;
+        padding: 0 9px;
+        font-size: 12.5px;
+        font-weight: 700;
+        white-space: nowrap;
+    }
+
+    /* catatan kecil di bawah field (mis. format desimal) */
+    .corp-form-container #modalDetailPP .po-field-hint {
+        display: block;
+        margin-top: 2px;
+        font-size: 10px;
+        line-height: 1.2;
+        color: var(--corp-text-muted, #6b7280);
+    }
+
+    .corp-form-container #modalDetailPP .modal-footer {
+        padding: 8px 16px;
+    }
+
+    .corp-form-container #modalDetailPP .modal-footer .btn {
+        padding: 5px 14px;
+        font-size: 12.5px;
+        font-weight: 700;
+        letter-spacing: 0.3px;
+    }
+
+    /* ============================================
+       J-ACCOUNTING - DATATABLE HIGH CONTRAST
+       LARGE TEXT ACCESSIBILITY
+       ============================================ */
+
+    /* FONT GLOBAL DATATABLE */
+    #tableDetailPP,
+    #tableDetailPP_wrapper {
+        font-family: Arial, "Segoe UI", sans-serif !important;
+        font-size: 15px !important;
+        -webkit-font-smoothing: auto !important;
+    }
+
+    /* ISI TABEL */
+    #tableDetailPP tbody tr td {
+        color: #000000 !important;
+        background: #FFFFFF !important;
+        font-family: Arial, sans-serif !important;
+        font-size: 15px !important;
+        font-weight: 700 !important;
+        line-height: 1.5 !important;
+        padding: 13px 11px !important;
+        border: 1px solid #A0A0A0 !important;
+        vertical-align: middle !important;
+    }
+
+    /* HEADER TABEL */
+    #tableDetailPP thead th {
+        background: #19385F !important;
+        color: #FFFFFF !important;
+        font-family: Arial, sans-serif !important;
+        font-size: 14px !important;
+        font-weight: 700 !important;
+        padding: 14px 11px !important;
+        border: 1px solid #19385F !important;
+    }
+
+    /* HOVER BARIS */
+    #tableDetailPP tbody tr:hover td {
+        background: #FFF0B3 !important;
+        color: #000000 !important;
+    }
+
+    /* BARIS TERPILIH */
+    #tableDetailPP tbody tr.selected td {
+        background: #DCEBFA !important;
+        color: #000000 !important;
+        font-weight: 700 !important;
+    }
+
+    /* CHECKBOX */
+    #tableDetailPP input[type="checkbox"] {
+        width: 19px !important;
+        height: 19px !important;
+        accent-color: #19385F;
+        cursor: pointer;
+    }
+
+    /* SEARCH DATATABLE */
+    #tableDetailPP_wrapper .dataTables_filter label {
+        color: #000000 !important;
+        font-size: 15px !important;
+        font-weight: 700 !important;
+    }
+
+    #tableDetailPP_wrapper .dataTables_filter input {
+        color: #000000 !important;
+        background: #FFFFFF !important;
+        border: 1px solid #666666 !important;
+        font-size: 15px !important;
+        font-weight: 600 !important;
+        min-height: 40px !important;
+    }
+
+    /* PAGINATION INFO */
+    #tableDetailPP_wrapper .dataTables_info {
+        color: #222222 !important;
+        font-size: 14px !important;
+        font-weight: 600 !important;
+    }
+
+    /* EMPTY TABLE */
+    #tableDetailPP tbody td.dataTables_empty {
+        color: #000000 !important;
+        font-size: 15px !important;
+        font-weight: 700 !important;
+        padding: 18px !important;
+    }
+
+    /* BORDER TABLE */
+    #tableDetailPP {
+        border: 1px solid #777777 !important;
+        border-collapse: collapse !important;
+    }
+
+    /* =========================================================
+       GRID DETAIL PP - KOMPAK, NO WRAP, SCROLL DI DALAM GRID
+       (mengikuti tampilan grid detail Entry PO)
+       - tinggi area dibatasi, sisanya di-scroll di dalam grid
+       - header kolom & kotak search menempel saat grid di-scroll
+       - ada info total baris + info jumlah baris tercentang
+    ========================================================= */
+    /* footer grid : total baris detail & info hasil search */
+    .corp-form-container .po-detail-footer {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: 8px 16px;
+        margin-top: -1px;
+        padding: 7px 10px;
+        font-size: 12px;
+        font-weight: 600;
+        color: var(--corp-text-muted);
+        background: #f4f7fb;
+        border: 1px solid var(--corp-primary);
+        border-top: 0;
+        border-radius: 0 0 6px 6px;
+    }
+
+    .corp-form-container .po-detail-footer i {
+        margin-right: 5px;
+        color: var(--corp-primary);
+    }
+
+    .corp-form-container .po-detail-footer strong {
+        color: var(--corp-primary);
+        font-weight: 700;
+    }
+
+    .corp-form-container .po-detail-footer-right {
+        display: none;
+        color: var(--corp-primary);
+    }
+
+    .corp-form-container .po-detail-scroll {
+        max-height: 640px;
+        max-height: min(680px, 72vh);
+        overflow: auto;
+        border: 1px solid var(--corp-primary);
+        border-radius: 6px 6px 0 0;
+        background: #ffffff;
+        box-shadow: inset 0 1px 2px rgba(0, 0, 0, .06);
+    }
+
+    .corp-form-container .po-detail-scroll::-webkit-scrollbar {
+        width: 12px;
+        height: 12px;
+    }
+
+    .corp-form-container .po-detail-scroll::-webkit-scrollbar-track {
+        background: #eef2f7;
+    }
+
+    .corp-form-container .po-detail-scroll::-webkit-scrollbar-thumb {
+        background: #19385f;
+        border: 2px solid #eef2f7;
+        border-radius: 6px;
+    }
+
+    .corp-form-container .po-detail-scroll::-webkit-scrollbar-thumb:hover {
+        background: #152a45;
+    }
+
+    .corp-form-container .po-detail-scroll #tabppdtl {
+        margin-bottom: 0 !important;
+        border: none !important;
+        border-radius: 0 !important;
+        /* WAJIB visible: overflow:hidden pada tabel mematikan header sticky */
+        overflow: visible !important;
+    }
+
+    /* Toolbar DataTables (kotak search) tetap terlihat di atas grid */
+    .corp-form-container .po-detail-scroll .dataTables_wrapper > .row:first-child {
+        position: sticky;
+        top: 0;
+        z-index: 6;
+        display: flex;
+        align-items: center;
+        justify-content: flex-end;
+        flex-wrap: nowrap;
+        height: 48px;
+        margin: 0 !important;
+        padding: 0 8px !important;
+        background: #ffffff !important;
+        border-bottom: 1px solid #c3ccd8;
+    }
+
+    .corp-form-container .po-detail-scroll .dataTables_wrapper > .row:first-child > div {
+        display: flex;
+        align-items: center;
+        justify-content: flex-end;
+        flex: 0 0 auto !important;
+        width: auto !important;
+        max-width: 100%;
+        min-width: 0;
+        padding: 0 !important;
+    }
+
+    /* dropdown "Show ... data per page" tidak dipakai (paging off) */
+    .corp-form-container .po-detail-scroll .dataTables_length {
+        display: none !important;
+    }
+
+    .corp-form-container .po-detail-scroll .dataTables_filter {
+        text-align: right;
+        justify-content: flex-end;
+    }
+
+    .corp-form-container .po-detail-scroll .dataTables_filter label {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        margin: 0 !important;
+        font-size: 11px;
+        font-weight: 700;
+        letter-spacing: .4px;
+        text-transform: uppercase;
+        color: var(--corp-primary);
+        white-space: nowrap;
+    }
+
+    .corp-form-container .po-detail-scroll .dataTables_filter input {
+        width: 220px !important;
+        height: 32px !important;
+        min-height: 32px !important;
+        padding: 4px 10px !important;
+        margin: 0 !important;
+        font-size: 12.5px !important;
+        font-weight: 600;
+        line-height: 1.4 !important;
+        color: #1f2937;
+        background: #ffffff;
+        border: 1px solid #c3ccd8 !important;
+        border-radius: 6px !important;
+        box-shadow: none;
+        -webkit-appearance: none !important;
+        appearance: none !important;
+    }
+
+    /* info jumlah baris tercentang (kiri toolbar grid, tepat di atas header check-all) */
+    .corp-form-container .po-detail-scroll .po-detail-checkinfo {
+        display: inline-flex !important;
+        align-items: center;
+        justify-content: flex-start !important;
+        gap: 6px;
+        margin: 0 auto 0 0 !important;   /* dorong ke kiri, kotak search tetap di kanan */
+        padding: 4px 10px !important;
+        font-size: 11.5px;
+        font-weight: 700;
+        line-height: 1.2;
+        letter-spacing: .2px;
+        color: #1f5f8b;
+        background: #eef4fb;
+        border: 1px solid #c3ccd8;
+        border-radius: 999px;
+        white-space: nowrap;
+    }
+
+    .corp-form-container .po-detail-scroll .po-detail-checkinfo strong {
+        font-size: 12.5px;
+        font-weight: 700;
+    }
+
+    .corp-form-container .po-detail-scroll .po-detail-checkinfo.is-empty {
+        color: #7b8794;
+        background: #f3f5f8;
+        border-color: #d7dee7;
+    }
+
+    .corp-form-container .po-detail-scroll .po-detail-checkinfo.has-selection {
+        color: #0f5132;
+        background: #d1e7dd;
+        border-color: #a3cfbb;
+    }
+
+    .corp-form-container .po-detail-scroll #tabppdtl thead th {
+        position: sticky !important;
+        top: 48px !important;              /* tepat di bawah toolbar grid */
+        z-index: 3 !important;
+        padding: 9px 9px !important;
+        font-size: 12.5px !important;
+        line-height: 1.25 !important;
+        letter-spacing: .2px;
+        white-space: nowrap !important;
+        vertical-align: middle !important;
+        border-bottom: 2px solid #102a45 !important;
+    }
+
+    .corp-form-container .po-detail-scroll #tabppdtl tbody td {
+        padding: 4px 9px !important;
+        font-size: 13px !important;
+        font-weight: 600 !important;
+        line-height: 1.25 !important;
+        white-space: nowrap !important;
+        vertical-align: middle !important;
+        border: 1px solid #c3ccd8 !important;
+    }
+
+    .corp-form-container .po-detail-scroll #tabppdtl tbody tr:nth-child(even) td {
+        background: #f6f8fb !important;
+    }
+
+    .corp-form-container .po-detail-scroll #tabppdtl tbody tr:hover td {
+        background: #fff0b3 !important;
+        color: #000000 !important;
+    }
+
+    .corp-form-container .po-detail-scroll #tabppdtl tbody tr.selected td {
+        background: #dcebfa !important;
+        color: #000000 !important;
+        font-weight: 700 !important;
+    }
+
+    /* baris yang checkbox-nya tercentang -> warna baris ikut berubah */
+    .corp-form-container .po-detail-scroll #tabppdtl tbody tr.po-row-checked td {
+        background: #d6e8fb !important;
+        color: #000000 !important;
+        border-color: #9dc4e8 !important;
+    }
+
+    .corp-form-container .po-detail-scroll #tabppdtl tbody tr.po-row-checked:hover td {
+        background: #c6def8 !important;
+    }
+
+    /* aksen kiri pada kolom checkbox */
+    .corp-form-container .po-detail-scroll #tabppdtl tbody tr.po-row-checked td:first-child {
+        box-shadow: inset 3px 0 0 0 #19385f;
+    }
+
+    /* kolom checkbox tetap sempit agar kolom data lain lega */
+    .corp-form-container .po-detail-scroll #tabppdtl thead th:first-child,
+    .corp-form-container .po-detail-scroll #tabppdtl tbody td:first-child {
+        width: 42px !important;
+        min-width: 42px !important;
+        max-width: 42px !important;
+        padding-left: 0 !important;
+        padding-right: 0 !important;
+        text-align: center;
+    }
+
+    /* kolom teks panjang dipotong 1 baris agar grid tidak melebar berlebihan */
+    .corp-form-container .po-detail-scroll #tabppdtl tbody td:nth-child(3),
+    .corp-form-container .po-detail-scroll #tabppdtl tbody td:nth-child(4),
+    .corp-form-container .po-detail-scroll #tabppdtl tbody td:nth-child(8) {
+        max-width: 240px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+
+/* =========================================================
+       pp - GRID INPUT DETAIL (FAST ENTRY)
+       Pengganti modal #modalDetailpp: seluruh field diinput
+       langsung pada grid, struktur sama dengan PNM.
+    ========================================================= */
+
+    /* =========================================================
+       pp - GRID INPUT DETAIL (FAST ENTRY)
+       Pengganti modal #modalDetailpp: seluruh field diinput
+       langsung pada grid, referensi tampilan purchase/po/v_add_po
+    ========================================================= */
+
+    .corp-form-container .lpb-entry-hint {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 10px;
+        margin-bottom: 12px;
+        padding: 9px 14px;
+        font-size: 12px;
+        font-weight: 600;
+        letter-spacing: .2px;
+        color: var(--corp-primary);
+        background: var(--corp-primary-light);
+        border: 1px solid #bfd2e6;
+        border-left: 4px solid var(--corp-primary);
+        border-radius: 4px;
+    }
+
+    .corp-form-container .lpb-entry-hint .lpb-key {
+        display: inline-block;
+        padding: 1px 7px;
+        font-size: 11px;
+        font-weight: 700;
+        color: #ffffff;
+        background: var(--corp-primary);
+        border-radius: 3px;
+        box-shadow: 0 1px 0 #0f2038;
+    }
+
+    .corp-form-container .lpb-detail-scroll {
+        max-height: 560px;
+        max-height: min(620px, 68vh);
+        overflow: auto;
+        border: 1px solid var(--corp-primary);
+        border-radius: 6px;
+        background: #ffffff;
+        box-shadow: inset 0 1px 2px rgba(0, 0, 0, .06);
+    }
+
+    .corp-form-container .lpb-detail-scroll::-webkit-scrollbar {
+        width: 12px;
+        height: 12px;
+    }
+
+    .corp-form-container .lpb-detail-scroll::-webkit-scrollbar-track {
+        background: #eef2f7;
+    }
+
+    .corp-form-container .lpb-detail-scroll::-webkit-scrollbar-thumb {
+        background: #19385f;
+        border: 2px solid #eef2f7;
+        border-radius: 6px;
+    }
+
+    .corp-form-container .lpb-detail-scroll::-webkit-scrollbar-thumb:hover {
+        background: #152a45;
+    }
+
+    .corp-form-container #lpbGrid {
+        width: 100%;
+        min-width: 1400px;
+        margin-bottom: 0 !important;
+        border: none !important;
+        border-radius: 0 !important;
+        /* wajib visible: overflow hidden mematikan sticky header */
+        overflow: visible !important;
+    }
+
+    .corp-form-container #lpbGrid thead th {
+        position: sticky !important;
+        top: 0 !important;
+        z-index: 3 !important;
+        padding: 9px 9px !important;
+        font-size: 12px !important;
+        font-weight: 700 !important;
+        line-height: 1.25 !important;
+        letter-spacing: .3px;
+        text-transform: uppercase;
+        white-space: nowrap !important;
+        vertical-align: middle !important;
+        color: #ffffff !important;
+        background: var(--corp-primary) !important;
+        border-bottom: 2px solid #102a45 !important;
+    }
+
+    .corp-form-container #lpbGrid tbody td,
+    .corp-form-container #lpbGrid tfoot td {
+        padding: 4px 7px !important;
+        font-size: 12.5px !important;
+        font-weight: 600 !important;
+        line-height: 1.25 !important;
+        vertical-align: middle !important;
+        border: 1px solid #c3ccd8 !important;
+    }
+
+    .corp-form-container #lpbGrid tbody td {
+        white-space: nowrap;
+    }
+
+    .corp-form-container #lpbGrid tbody tr:nth-child(even) td {
+        background: #f6f8fb;
+    }
+
+    .corp-form-container #lpbGrid tbody tr:hover td {
+        background: #fff0b3;
+        color: #000000;
+    }
+
+    /* baris input baru (draft) */
+    .corp-form-container #lpbGrid tbody tr.lpb-row-draft td {
+        background: #fffbea !important;
+        border-top: 2px solid var(--corp-primary) !important;
+        box-shadow: inset 0 0 0 1px #f2d98a;
+    }
+
+    /* baris sedang diedit */
+    .corp-form-container #lpbGrid tbody tr.lpb-row-edit td {
+        background: #e8f1fb !important;
+    }
+
+    .corp-form-container #lpbGrid td.lpb-cell-ellipsis {
+        max-width: 210px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    .corp-form-container #lpbGrid .lpb-col-no,
+    .corp-form-container #lpbGrid .lpb-col-aksi {
+        width: 46px !important;
+        min-width: 46px !important;
+        text-align: center;
+        padding-left: 2px !important;
+        padding-right: 2px !important;
+    }
+
+    .corp-form-container #lpbGrid .lpb-col-aksi {
+        width: 78px !important;
+        min-width: 78px !important;
+    }
+
+    .corp-form-container #lpbGrid .lpb-cell-input,
+    .corp-form-container #lpbGrid .lpb-cell-select {
+        width: 100% !important;
+        height: 30px !important;
+        min-height: 30px !important;
+        padding: 3px 7px !important;
+        font-size: 12.5px !important;
+        font-weight: 600 !important;
+        line-height: 1.3 !important;
+        color: var(--corp-text) !important;
+        background: #ffffff !important;
+        border: 1px solid #9fb3c8 !important;
+        border-radius: 4px !important;
+        box-shadow: none !important;
+        box-sizing: border-box !important;
+        transition: border-color .12s ease, box-shadow .12s ease;
+    }
+
+    .corp-form-container #lpbGrid .lpb-cell-input:focus,
+    .corp-form-container #lpbGrid .lpb-cell-select:focus {
+        border-color: var(--corp-primary) !important;
+        box-shadow: 0 0 0 2px rgba(30, 58, 95, .18) !important;
+        outline: none !important;
+    }
+
+    .corp-form-container #lpbGrid .lpb-cell-input[readonly] {
+        background: var(--corp-bg-disabled) !important;
+        color: #24384f !important;
+        font-weight: 700 !important;
+        cursor: default;
+    }
+
+    .corp-form-container #lpbGrid .lpb-cell-input.text-end {
+        text-align: right !important;
+    }
+
+    .corp-form-container #lpbGrid .lpb-cell-input.lpb-invalid {
+        border-color: var(--corp-danger) !important;
+        background: #fef2f2 !important;
+    }
+
+    /* Tombol aksi kecil dalam grid */
+    .corp-form-container #lpbGrid .lpb-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 26px;
+        height: 26px;
+        margin: 0 1px;
+        padding: 0;
+        font-size: 12px;
+        color: #ffffff;
+        border: none;
+        border-radius: 4px;
+        cursor: pointer;
+        transition: background .12s ease, transform .12s ease;
+    }
+
+    .corp-form-container #lpbGrid .lpb-btn:hover {
+        transform: translateY(-1px);
+        box-shadow: 0 2px 5px rgba(15, 23, 42, .22);
+    }
+
+    .corp-form-container #lpbGrid .lpb-btn-save {
+        background: var(--corp-success);
+    }
+
+    .corp-form-container #lpbGrid .lpb-btn-edit {
+        background: #d97706;
+    }
+
+    .corp-form-container #lpbGrid .lpb-btn-delete {
+        background: var(--corp-danger);
+    }
+
+    .corp-form-container #lpbGrid .lpb-btn-cancel {
+        background: #64748b;
+    }
+
+    /* Select2 di dalam sel grid (pemilihan ID Barang) */
+    .corp-form-container #lpbGrid .lpb-cell .select2-container {
+        width: 100% !important;
+        min-width: 190px;
+        margin: 0 !important;
+    }
+
+    .corp-form-container #lpbGrid .lpb-cell .select2-container .select2-selection--single {
+        height: 30px !important;
+        min-height: 30px !important;
+        display: flex !important;
+        align-items: center !important;
+        border: 1px solid #9fb3c8 !important;
+        border-radius: 4px !important;
+        background: #ffffff !important;
+    }
+
+    .corp-form-container #lpbGrid .lpb-cell .select2-container .select2-selection--single .select2-selection__rendered {
+        flex: 1 1 auto;
+        padding-left: 7px !important;
+        padding-right: 20px !important;
+        margin: 0 !important;
+        font-size: 12.5px !important;
+        font-weight: 600 !important;
+        line-height: 28px !important;
+        color: var(--corp-text) !important;
+    }
+
+    .corp-form-container #lpbGrid .lpb-cell .select2-container .select2-selection--single .select2-selection__arrow {
+        top: 2px !important;
+        height: 26px !important;
+        right: 2px !important;
+    }
+
+    .corp-form-container #lpbGrid .lpb-cell .select2-container--focus .select2-selection--single,
+    .corp-form-container #lpbGrid .lpb-cell .select2-container--open .select2-selection--single {
+        border-color: var(--corp-primary) !important;
+        box-shadow: 0 0 0 2px rgba(30, 58, 95, .18) !important;
+    }
+
+    /* Grand total grid */
+    .corp-form-container #lpbGrid tfoot td {
+        position: sticky;
+        bottom: 0;
+        z-index: 2;
+        font-size: 13px !important;
+        font-weight: 700 !important;
+        color: var(--corp-primary) !important;
+        background: var(--corp-primary-light) !important;
+        border-top: 2px solid var(--corp-primary) !important;
+        white-space: nowrap;
+    }
+
+    .corp-form-container #lpbGrid tfoot td#totalQty,
+    .corp-form-container #lpbGrid tfoot td#totalNilai {
+        font-size: 14px !important;
+        letter-spacing: .2px;
+    }
+
+    .corp-form-container #lpbGrid tbody tr.lpb-empty-row td {
+        padding: 16px 10px !important;
+        font-size: 12.5px;
+        font-weight: 600;
+        text-align: center;
+        color: var(--corp-text-muted);
+        background: #ffffff !important;
+        cursor: pointer;
+    }
+
+    .corp-form-container #lpbGrid tbody tr.lpb-empty-row:hover td {
+        background: #eef6ff !important;
+        color: var(--corp-primary);
+    }
+
+    .corp-form-container #lpbGrid tbody tr.lpb-empty-row td i {
+        margin-right: 6px;
+        font-size: 15px;
+        color: var(--corp-primary);
+    }
+
+    .corp-form-container #lpbGrid tbody tr.lpb-empty-row td:focus {
+        outline: 2px solid var(--corp-primary);
+        outline-offset: -3px;
+    }
+
+    /* tampilan read-only baris tersimpan */
+    .corp-form-container #lpbGrid .lpb-readonly-text {
+        display: block;
+        max-width: 210px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    .corp-form-container #lpbGrid .lpb-readonly-number {
+        display: block;
+        text-align: right;
+        font-variant-numeric: tabular-nums;
+    }
+
+    /* Kolom Batch / Spec (Select2 per baris) */
+    .corp-form-container #lpbGrid .lpb-cell-batch .select2-container {
+        min-width: 150px;
+    }
+
+    .corp-form-container #lpbGrid .lpb-cell-batch .select2-container--disabled .select2-selection--single {
+        background: var(--corp-bg-disabled) !important;
+        border-color: var(--corp-border) !important;
+    }
+
+    .corp-form-container #lpbGrid .lpb-cell-batch .select2-container--disabled .select2-selection__rendered {
+        color: var(--corp-text-muted) !important;
+        font-style: italic;
+    }
+
+    /* Baris yang checkbox-nya dicentang */
+    .corp-form-container #lpbGrid tbody tr.lpb-row-checked td {
+        background: #d6e8fb !important;
+        color: #000000;
+    }
+
+    .corp-form-container #lpbGrid tbody tr.lpb-row-checked:hover td {
+        background: #c6def8 !important;
+    }
+
+    .corp-form-container #lpbGrid tbody tr.lpb-row-checked td:first-child {
+        box-shadow: inset 3px 0 0 0 var(--corp-primary);
+    }
+
+    /* Info jumlah baris terpilih pada header card */
+    .corp-form-container .card-header .lpb-selected-info {
+        padding: 4px 10px;
+        font-size: 11.5px;
+        font-weight: 600;
+        letter-spacing: .2px;
+        color: #ffffff;
+        background: rgba(255, 255, 255, .16);
+        border: 1px solid rgba(255, 255, 255, .32);
+        border-radius: 20px;
+        white-space: nowrap;
+    }
+
+    /* Tombol aksi header grid */
+    .corp-form-container .card-header .action-btn:disabled {
+        opacity: .45;
+        cursor: not-allowed;
+        box-shadow: none;
+    }
+
+    .corp-form-container .card-header .action-btn:disabled:hover {
+        background-color: inherit;
+        box-shadow: none;
+        transform: none;
+    }
+
+    /* Baris yang sedang disimpan */
+    .corp-form-container #lpbGrid tbody tr.lpb-row-busy td {
+        opacity: .6;
+        pointer-events: none;
+    }
+
+    /* ===== pp grid: toolbar search, sort header, baris aktif ===== */
+    .corp-form-container .lpb-grid-toolbar {
+        display: flex;
+        align-items: center;
+        margin-bottom: 8px;
+    }
+
+    .corp-form-container .lpb-grid-toolbar label {
+        font-size: 13px;
+        font-weight: 600;
+        color: #475569;
+    }
+
+    .corp-form-container #lpbGrid thead th.lpb-sortable {
+        cursor: pointer;
+        user-select: none;
+    }
+
+    .corp-form-container #lpbGrid thead th.lpb-sortable::after {
+        content: " \25B2\25BC";
+        font-size: 9px;
+        opacity: .45;
+        margin-left: 3px;
+    }
+
+    .corp-form-container #lpbGrid thead th.lpb-sort-asc::after {
+        content: " \25B2";
+        opacity: 1;
+    }
+
+    .corp-form-container #lpbGrid thead th.lpb-sort-desc::after {
+        content: " \25BC";
+        opacity: 1;
+    }
+
+    .corp-form-container #lpbGrid tbody tr.lpb-row-active td {
+        background: #fff3cd !important;
+    }
+
+    .corp-form-container #lpbGrid tbody tr.lpb-no-result td {
+        padding: 14px 10px !important;
+        text-align: center;
+        font-weight: 600;
+        color: #64748b;
+        background: #ffffff !important;
+    }
+
+    /* Saat ada baris yang sedang diinput/edit, tombol edit baris lain disembunyikan */
+    .corp-form-container #lpbGrid.lpb-grid-editing tbody tr.lpb-row-saved .lpb-btn-edit {
+        display: none !important;
+    }
+
+
+/* =========================================================
+   PP - PENYESUAIAN GRID (INPUT PP)
+   ========================================================= */
+.corp-form-container #lpbGrid td.lpb-cell-batch .lpb-batch-wrap {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+}
+
+.corp-form-container #lpbGrid td.lpb-cell-batch .lpb-batch-wrap select {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.corp-form-container #lpbGrid .lpb-btn-new {
+    flex: 0 0 auto;
+    height: 30px;
+    padding: 0 8px;
+    border: 1px solid #1e3a5f;
+    border-radius: 3px;
+    background: #ffffff;
+    color: #1e3a5f;
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 1;
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+.corp-form-container #lpbGrid .lpb-btn-new:hover {
+    background: #1e3a5f;
+    color: #ffffff;
+}
+
+.corp-form-container #lpbGrid tbody tr.lpb-row-edit td {
+    background: #fff8e6;
+}
+
+.corp-form-container #lpbGrid tbody tr.lpb-row-draft td {
+    background: #f3f8ff;
+}
+
+.corp-form-container #lpbGrid tfoot td {
+    font-weight: 600;
+}
+
+/* =========================================================
+   PP - STATUS SIMPAN BARIS
+   ========================================================= */
+.corp-form-container #lpbGrid tbody tr.lpb-row-busy td {
+    opacity: 0.55;
+    pointer-events: none;
+}
+
+.corp-form-container #lpbGrid tbody tr.lpb-row-busy td.lpb-col-aksi {
+    opacity: 1;
+}
+
+/* =========================================================
+   PP - FOKUS BARIS TERSIMPAN (NAVIGASI PANAH ATAS/BAWAH)
+   Warna highlight sama dengan hover baris (#fff0b3)
+   ========================================================= */
+.corp-form-container #lpbGrid tbody tr.lpb-row-saved:focus,
+.corp-form-container #lpbGrid tbody tr.lpb-row-saved:focus-within {
+    outline: 1px solid #e0b64a;
+    outline-offset: -2px;
+}
+
+.corp-form-container #lpbGrid tbody tr.lpb-row-saved:focus td,
+.corp-form-container #lpbGrid tbody tr.lpb-row-saved:focus-within td {
+    background-color: #fff0b3 !important;
+    color: #000000;
+}
+
+
+
+
+/* =========================================================
+   VOID PO - PENYESUAIAN GRID
+   ========================================================= */
+.corp-form-container #lpbGrid td.lpb-cell-pp .select2-container {
+    width: 100% !important;
+}
+
+.corp-form-container #lpbGrid tbody tr.lpb-row-busy td {
+    opacity: 0.55;
+    pointer-events: none;
+}
+
+.corp-form-container #lpbGrid tbody tr.lpb-row-busy td.lpb-col-aksi {
+    opacity: 1;
+}
+
+/* ==== LPB inline grid extras ==== */
+.lpb-batch-wrap{display:flex;align-items:center;gap:4px;}
+.lpb-batch-wrap .select2-container{flex:1 1 auto;min-width:0;}
+.lpb-btn-newbatch{padding:2px 6px;font-size:12px;line-height:1;border-radius:4px;border:1px solid #cbd5e1;background:#f8fafc;color:#0f172a;cursor:pointer;}
+.lpb-btn-newbatch:hover{background:#e2e8f0;}
+#lpbGrid td .lpb-cell-input[data-field="descriptionpo"],#lpbGrid td .lpb-cell-input[data-field="descriptionpp"]{min-height:38px;resize:vertical;}

@@ -573,6 +573,7 @@ $routes->group('/purchase/trans', ["namespace" => "App\Controllers\Purchase"], f
     $routes->add('addPP', 'Purchase::addPP');
     $routes->add('detailPP', 'Purchase::detailPP');
     $routes->add('list_tmp_pp_dtl', 'Purchase::list_tmp_pp_dtl');
+    $routes->add('list_tmp_pp_dtl_grid', 'Purchase::list_tmp_pp_dtl_grid');
     $routes->add('updateStatusPP', 'Purchase::updateStatusPP');
     // $routes->add('showing_sikbsp_mst', 'Purchase::showing_sikbsp_mst');
 
@@ -604,6 +605,7 @@ $routes->group('/purchase/trans', ["namespace" => "App\Controllers\Purchase"], f
     $routes->add('addVoidPP', 'Purchase::addVoidPP');
     $routes->add('detailVoidPP', 'Purchase::detailVoidPP');
     $routes->add('list_tmp_voidpp_dtl', 'Purchase::list_tmp_voidpp_dtl');
+    $routes->add('list_tmp_voidpp_dtl_grid', 'Purchase::list_tmp_voidpp_dtl_grid');
     // $routes->add('showing_sikbsp_mst', 'Purchase::showing_sikbsp_mst');
 
     $routes->add('clearEntryVoidPP', 'Purchase::clearEntryVoidPP');
@@ -638,6 +640,7 @@ $routes->group('/purchase/trans', ["namespace" => "App\Controllers\Purchase"], f
     $routes->add('addPO', 'Purchase::addPO');
     $routes->add('detailPO', 'Purchase::detailPO');
     $routes->add('list_tmp_po_dtl', 'Purchase::list_tmp_po_dtl');
+    $routes->add('list_tmp_po_dtl_grid', 'Purchase::list_tmp_po_dtl_grid');
     // $routes->add('showing_sikbsp_mst', 'Purchase::showing_sikbsp_mst');
 
     $routes->add('clearEntryPO', 'Purchase::clearEntryPO');
@@ -673,6 +676,7 @@ $routes->group('/purchase/trans', ["namespace" => "App\Controllers\Purchase"], f
     $routes->add('addVoidPO', 'Purchase::addVoidPO');
     $routes->add('detailVoidPO', 'Purchase::detailVoidPO');
     $routes->add('list_tmp_voidpo_dtl', 'Purchase::list_tmp_voidpo_dtl');
+    $routes->add('list_tmp_voidpo_dtl_grid', 'Purchase::list_tmp_voidpo_dtl_grid');
     // $routes->add('showing_sikbsp_mst', 'Purchase::showing_sikbsp_mst');
 
     $routes->add('clearEntryVoidPO', 'Purchase::clearEntryVoidPO');
@@ -734,6 +738,7 @@ $routes->group('/purchase/trans', ["namespace" => "App\Controllers\Purchase"], f
     $routes->add('addLPB', 'Purchase::addLPB');
     $routes->add('detailLPB', 'Purchase::detailLPB');
     $routes->add('list_tmp_lpb_dtl', 'Purchase::list_tmp_lpb_dtl');
+    $routes->add('list_tmp_lpb_dtl_grid', 'Purchase::list_tmp_lpb_dtl_grid');
     // $routes->add('showing_sikbsp_mst', 'Purchase::showing_sikbsp_mst');
 
     $routes->add('clearEntryLPB', 'Purchase::clearEntryLPB');
@@ -1448,6 +1453,7 @@ $routes->group('/persediaan/trans', ["namespace" => "App\Controllers\Persediaan"
     $routes->add('showing_transfer_location_mst_tmp', 'Persediaan::showing_transfer_location_mst_tmp');
     $routes->add('clearTransferLokasi', 'Persediaan::clearTransferLokasi');
     $routes->add('list_tmp_transfer_location_dtl', 'Persediaan::list_tmp_transfer_location_dtl');
+    $routes->get('list_tmp_transfer_location_dtl_grid', 'Persediaan::list_tmp_transfer_location_dtl_grid');
     $routes->add('get_tmp_transfer_location_dtl(:any)', 'Persediaan::get_tmp_transfer_location_dtl$1');
     $routes->add('deleteTransferLokasiDetail', 'Persediaan::deleteTransferLokasiDetail');
     $routes->add('finalTransferLocation', 'Persediaan::finalTransferLocation');
@@ -1456,6 +1462,8 @@ $routes->group('/persediaan/trans', ["namespace" => "App\Controllers\Persediaan"
     $routes->add('detailTransfersLocation(:any)', 'Persediaan::detailTransfersLocation$1');
 //TRX
     $routes->add('get_trx_transfer_location_dtl(:any)', 'Persediaan::get_trx_transfer_location_dtl$1');
+    $routes->add('list_trx_transfer_location_dtl', 'Persediaan::list_trx_transfer_location_dtl');
+    $routes->get('list_trx_transfer_location_dtl_grid', 'Persediaan::list_trx_transfer_location_dtl_grid');
     $routes->add('showing_transfer_mst_trx', 'Persediaan::showing_transfer_mst_trx');
     $routes->add('getBranchInfoStockTransfers', 'Persediaan::getBranchInfoStockTransfers');
     $routes->add('getNextSuffixStockTransfers', 'Persediaan::getNextSuffixStockTransfers');
@@ -1465,6 +1473,7 @@ $routes->group('/persediaan/trans', ["namespace" => "App\Controllers\Persediaan"
     $routes->add('ajustment_stock', 'Persediaan::ajustment_stock');
     $routes->add('add_ajustment_stock_mst', 'Persediaan::add_ajustment_stock_mst');
     $routes->add('list_tmp_ajustment_stock_dtl', 'Persediaan::list_tmp_ajustment_stock_dtl');
+    $routes->add('list_tmp_ajustment_stock_dtl_grid', 'Persediaan::list_tmp_ajustment_stock_dtl_grid');
     $routes->add('save_ajustment_stock_detail', 'Persediaan::save_ajustment_stock_detail');
     $routes->add('showing_ajustment_stock_mst_tmp', 'Persediaan::showing_ajustment_stock_mst_tmp');
     $routes->add('clear_ajustment_stock', 'Persediaan::clear_ajustment_stock');
@@ -1481,6 +1490,7 @@ $routes->group('/persediaan/trans', ["namespace" => "App\Controllers\Persediaan"
     $routes->add('showing_ajustment_stock_mst', 'Persediaan::showing_ajustment_stock_mst');
     $routes->add('list_trx_ajustment_stock_mst', 'Persediaan::list_trx_ajustment_stock_mst');
     $routes->add('list_trx_ajustment_stock_dtl', 'Persediaan::list_trx_ajustment_stock_dtl');
+    $routes->get('list_trx_ajustment_stock_dtl_grid', 'Persediaan::list_trx_ajustment_stock_dtl_grid');
     $routes->add('getBranch_ajustment_stock', 'Persediaan::getBranch_ajustment_stock');
     $routes->add('getNextSuffix_ajustment_stock', 'Persediaan::getNextSuffix_ajustment_stock');
     $routes->add('getHargaPersediaan', 'Persediaan::getHargaPersediaan');

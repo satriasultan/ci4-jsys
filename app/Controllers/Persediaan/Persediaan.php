@@ -742,8 +742,8 @@ class Persediaan extends BaseController
                     <a class="dropdown-item" 
                     style="background-color:#3badf6;" 
                     href="' . base_url('persediaan/trans/detailSpkTransfers') . '/?id=' . $docnoHex . '&docno=' . $docnoHex . '" 
-                    onclick="return confirm(\'View Detail SPK : ' . $docno . '\')">
-                        <i class="fa fa-eye"></i> Detail 
+                    >
+                    <i class="fa fa-eye"></i> Detail 
                     </a>';
             }
 
@@ -813,10 +813,13 @@ class Persediaan extends BaseController
             $row[] = $lm->idlocation_to;
             $row[] = $lm->idlocation_transit;
             $row[] = $lm->keterangan;
+                        $row[] = trim((string) ($lm->inputby ?? ''));
+            $row[] = !empty($lm->inputdate) ? date('d-m-Y', strtotime($lm->inputdate)) : '';
+            $row[] = !empty($lm->updatedate) ? date('d-m-Y', strtotime($lm->updatedate)) : '';
             $row[] = $lm->nmstatus;
 
 
-            $data[] = $row;
+$data[] = $row;
         }
 
         $output = array(
@@ -1051,7 +1054,7 @@ class Persediaan extends BaseController
                     <a class="dropdown-item" 
                     style="background-color:#3badf6;" 
                     href="' . base_url('persediaan/trans/detailTransfersLocation') . '/?id=' . $docnoHex . '&docno=' . $docnoHex . '" 
-                    onclick="return confirm(\'View Detail Transfer Location : ' . $docno . '\')">
+                    >
                         <i class="fa fa-eye"></i> Detail 
                     </a>';
             }
@@ -1144,11 +1147,12 @@ class Persediaan extends BaseController
                 $badgeClass = 'bg-secondary';
             }
 
+            $row[] = trim((string) ($lm->inputby ?? ''));
+            $row[] = !empty($lm->inputdate) ? date('d-m-Y', strtotime($lm->inputdate)) : '';
+            $row[] = !empty($lm->updatedate) ? date('d-m-Y', strtotime($lm->updatedate)) : '';
             $row[] = '<div class="text-center"><span class="badge badge-status ' . $badgeClass . '">'
                 . htmlspecialchars($statusText) . '</span></div>';
-
-
-            $data[] = $row;
+$data[] = $row;
         }
 
         $output = array(
@@ -1271,7 +1275,7 @@ class Persediaan extends BaseController
                 // idlocation_transit tidak digunakan pada form input (field disembunyikan)
                 'idlocation_transit' => strtoupper(trim((string) $this->request->getPost('idlocation_transit'))),
                 'status'        => 'E',
-                'description'   => strtoupper(trim($this->request->getPost('description'))),
+                'description'   => strtoupper(trim((string) ($this->request->getPost('keterangan') ?? $this->request->getPost('description')))),
                 'inputby'       => $nama,
                 'inputdate'     => date('Y-m-d H:i:s')
             ]);
@@ -1286,8 +1290,10 @@ class Persediaan extends BaseController
             // ================================================
             $headerUpdate = [];
 
-            if ($this->request->getPost('description') !== null) {
-                $headerUpdate['description'] = strtoupper(trim((string) $this->request->getPost('description')));
+            $postKeterangan = $this->request->getPost('keterangan');
+
+            if ($postKeterangan !== null || $this->request->getPost('description') !== null) {
+                $headerUpdate['description'] = strtoupper(trim((string) ($postKeterangan ?? $this->request->getPost('description'))));
             }
             if ($this->request->getPost('pemohon') !== null) {
                 $headerUpdate['pemohon'] = strtoupper(trim((string) $this->request->getPost('pemohon')));
@@ -1347,13 +1353,28 @@ class Persediaan extends BaseController
         // DETAIL — AMBIL SEMUA FIELD
         // ================================================
         $uniqueid          = $this->request->getPost('iduniq');
-        $idbarang          = strtoupper(trim($this->request->getPost('idbarang')));
-        $nmbarang          = strtoupper(trim($this->request->getPost('nmbarang')));
-        $batch             = strtoupper(trim($this->request->getPost('batch') ?? ''));
-        $lotno             = strtoupper(trim($this->request->getPost('lotno') ?? ''));
 
-        $unit              = strtoupper(trim($this->request->getPost('unit')));
-        $unit_default      = strtoupper(trim($this->request->getPost('unit_default') ?? $unit));
+        /* idbarang dari Select2 bisa berbentuk id gabungan
+           (idbarang||||idlocation). Yang disimpan cukup kode barangnya
+           dan dipotong sesuai lebar kolom character(20). */
+        $idbarang          = strtoupper(trim((string) $this->request->getPost('idbarang')));
+        $idbarang          = trim(explode('|', $idbarang)[0]);
+        $idbarang          = substr($idbarang, 0, 20);
+
+        $nmbarang          = strtoupper(trim((string) $this->request->getPost('nmbarang')));
+        $nmbarang          = substr($nmbarang, 0, 150);
+
+        $batch             = strtoupper(trim((string) ($this->request->getPost('batch') ?? '')));
+        $batch             = substr(trim(explode('|', $batch)[0]), 0, 20);
+
+        $lotno             = strtoupper(trim((string) ($this->request->getPost('lotno') ?? '')));
+        $lotno             = substr($lotno, 0, 20);
+
+        $unit              = strtoupper(trim((string) $this->request->getPost('unit')));
+        $unit              = substr($unit, 0, 20);
+
+        $unit_default      = strtoupper(trim((string) ($this->request->getPost('unit_default') ?? $unit)));
+        $unit_default      = substr($unit_default, 0, 20);
         $conversion_factor = (float) ($this->request->getPost('conversion_factor') ?? 1);
 
         if ($conversion_factor <= 0) {
@@ -1735,6 +1756,211 @@ class Persediaan extends BaseController
         echo $this->fiky_encryption->jDatatable($output);
     }
 
+    /* ============================================================
+       GRID INLINE — detail draft transfer lokasi (JSON)
+       Dipakai oleh assets/pagejs/persediaan/transferlocation/transferlocation_grid.js
+       supaya halaman input tidak lagi memakai modal + DataTables.
+       ============================================================ */
+    public function list_tmp_transfer_location_dtl_grid()
+    {
+        $nama  = trim((string) $this->session->get('nama'));
+        $docno = trim((string) $this->request->getGet('docno'));
+
+        $param = " and coalesce(inputby,'')=" . $this->db->escape($nama);
+
+        if ($docno !== '') {
+            $param .= " and trim(docno)=" . $this->db->escape($docno);
+        }
+
+        try {
+            $rows  = $this->m_persediaan
+                ->q_tmp_transfer_location_dtl($param)
+                ->getResultArray();
+            $items = [];
+
+            foreach ($rows as $row) {
+                $items[] = [
+                    'idurut'            => (int) ($row['idurut'] ?? 0),
+                    'iduniq'            => trim((string) ($row['iduniq'] ?? '')),
+                    'docno'             => trim((string) ($row['docno'] ?? '')),
+                    'idbarang'          => trim((string) ($row['idbarang'] ?? '')),
+                    'nmbarang'          => trim((string) ($row['nmbarang'] ?? '')),
+                    'batch'             => trim((string) ($row['batch'] ?? '')),
+                    'lotno'             => trim((string) ($row['lotno'] ?? '')),
+                    'unit'              => trim((string) ($row['unit'] ?? '')),
+                    'unit_default'      => trim((string) ($row['unit_default'] ?? '')),
+                    'conversion_factor' => (float) ($row['conversion_factor'] ?? 1),
+                    'qty'               => (float) ($row['qty'] ?? 0),
+                    'qty_base'          => (float) ($row['qty_base'] ?? 0),
+                    'qtystock'          => (float) ($row['qtystock'] ?? 0),
+                    'description'       => trim((string) ($row['description'] ?? '')),
+                ];
+            }
+        } catch (\Throwable $e) {
+            log_message('error',
+                '[list_tmp_transfer_location_dtl_grid] ' . $e->getMessage());
+
+            return $this->response->setJSON([
+                'success' => false,
+                'message' => $e->getMessage(),
+                'items'   => [],
+            ]);
+        }
+
+        return $this->response->setJSON([
+            'success' => true,
+            'items'   => $items,
+        ]);
+    }
+
+    public function list_trx_transfer_location_dtl()
+    {
+        $docno = trim($this->request->getPost('docno'));
+
+        try {
+            $list = $this->m_persediaan
+                ->get_trx_transfer_location_dtl_view($docno);
+
+            if (!is_array($list)) {
+                $list = [];
+            }
+        } catch (\Throwable $e) {
+            log_message('error',
+                '[list_trx_transfer_location_dtl] ' . $e->getMessage());
+
+            echo $this->fiky_encryption->jDatatable([
+                'draw'            => (int) ($_POST['draw'] ?? 0),
+                'recordsTotal'    => 0,
+                'recordsFiltered' => 0,
+                'data'            => [],
+                'error'           => $e->getMessage(),
+            ]);
+            return;
+        }
+
+        $data = [];
+        $no   = (int) ($_POST['start'] ?? 0);
+
+        foreach ($list as $lm) {
+
+            $no++;
+
+            $qty     = (float) ($lm->qty      ?? 0);
+            $qtyBase = (float) ($lm->qty_base ?? $qty);
+            $unit    = trim($lm->unit         ?? '');
+            $unitDef = trim($lm->unit_default ?? $unit);
+
+            $fmtQty  = number_format($qty,     0, ',', '.');
+            $fmtBase = number_format($qtyBase, 0, ',', '.');
+
+            $row = [];
+
+            /* 0 — iduniq (hidden) */
+            $row[] = $lm->iduniq;
+
+            /* 1 — ID Barang (kiri) */
+            $row[] = htmlspecialchars($lm->idbarang ?? '');
+
+            /* 2 — Nama Barang (kiri) */
+            $row[] = htmlspecialchars($lm->nmbarang ?? '');
+
+            /* 3 — Satuan (TENGAH) */
+            $row[] = '<div class="ratatengah">'
+                . htmlspecialchars($unit)
+                . '</div>';
+
+            /* 4 — Qty Input (KANAN) */
+            $row[] = '<div class="ratakanan">'
+                . $fmtQty . ' ' . htmlspecialchars($unit)
+                . '</div>';
+
+            /* 5 — Unit Default (TENGAH) */
+            $row[] = '<div class="ratatengah">'
+                . '<span class="badge-unit-default">'
+                . htmlspecialchars($unitDef)
+                . '</span>'
+                . '</div>';
+
+            /* 6 — Qty Base (KANAN) */
+            $row[] = '<div class="ratakanan qty-base">'
+                . $fmtBase . ' ' . htmlspecialchars($unitDef)
+                . '</div>';
+
+            /* 7 — Keterangan (kiri) */
+            $row[] = htmlspecialchars($lm->description ?? '');
+
+            $data[] = $row;
+        }
+
+        $recordsTotal    = (int) $this->m_persediaan
+            ->trx_transfer_location_dtl_view_count_all($docno);
+        $recordsFiltered = (int) $this->m_persediaan
+            ->trx_transfer_location_dtl_view_count_filtered($docno);
+
+        $output = [
+            "draw"            => (int) ($_POST['draw'] ?? 0),
+            "recordsTotal"    => $recordsTotal,
+            "recordsFiltered" => $recordsFiltered,
+            "data"            => $data,
+        ];
+
+        echo $this->fiky_encryption->jDatatable($output);
+    }
+
+    /* ============================================================
+       GRID READ-ONLY — detail transaksi transfer lokasi (JSON)
+       Dipakai halaman view v_detail_transfer_location.php
+       (query SELECT saja, tanpa perubahan data)
+       ============================================================ */
+    public function list_trx_transfer_location_dtl_grid()
+    {
+        $docno = trim((string) $this->request->getGet('docno'));
+
+        if ($docno === '') {
+            return $this->response->setJSON(['success' => true, 'items' => []]);
+        }
+
+        try {
+            $rows = $this->db->table('sc_trx.transfer_location_dtl')
+                ->select('idurut, iduniq, docno, idbarang, nmbarang, unit, unit_default, '
+                    . 'conversion_factor, qty, qty_base, batch, lotno, description')
+                ->where('docno = ' . $this->db->escape($docno))
+                ->orderBy('idurut', 'asc')
+                ->get()
+                ->getResultArray();
+
+            $items = [];
+
+            foreach ($rows as $row) {
+                $items[] = [
+                    'idurut'            => (int) ($row['idurut'] ?? 0),
+                    'iduniq'            => trim((string) ($row['iduniq'] ?? '')),
+                    'idbarang'          => trim((string) ($row['idbarang'] ?? '')),
+                    'nmbarang'          => trim((string) ($row['nmbarang'] ?? '')),
+                    'batch'             => trim((string) ($row['batch'] ?? '')),
+                    'lotno'             => trim((string) ($row['lotno'] ?? '')),
+                    'unit'              => trim((string) ($row['unit'] ?? '')),
+                    'unit_default'      => trim((string) ($row['unit_default'] ?? '')),
+                    'conversion_factor' => (float) ($row['conversion_factor'] ?? 1),
+                    'qty'               => (float) ($row['qty'] ?? 0),
+                    'qty_base'          => (float) ($row['qty_base'] ?? 0),
+                    'qtystock'          => null, /* tidak disimpan di tabel trx */
+                    'description'       => trim((string) ($row['description'] ?? '')),
+                ];
+            }
+        } catch (\Throwable $e) {
+            log_message('error', '[list_trx_transfer_location_dtl_grid] ' . $e->getMessage());
+
+            return $this->response->setJSON([
+                'success' => false,
+                'message' => $e->getMessage(),
+                'items'   => [],
+            ]);
+        }
+
+        return $this->response->setJSON(['success' => true, 'items' => $items]);
+    }
+
     function updateTransfersLocation()
     {
         $nama = trim($this->session->get('nama'));
@@ -1776,6 +2002,60 @@ class Persediaan extends BaseController
             return redirect()->to(base_url('persediaan/trans/transfer_lokasi'));
         }
     }
+    private function hdrDetailPersediaan($dtl)
+    {
+        $dtl = is_array($dtl) ? $dtl : [];
+
+        $pick = function ($k) use ($dtl) {
+            return trim((string) ($dtl[$k] ?? ''));
+        };
+
+        $hdr = [
+            'docno' => $pick('docno'),
+            'docdate' => '',
+            'docref' => $pick('docref'),
+            'pemohon' => $pick('pemohon'),
+            'description' => $pick('description'),
+            'cabang' => $pick('cabang'),
+            'nmcabang' => '',
+            'cabang_sent' => $pick('cabang_sent'),
+            'nmcabang_sent' => '',
+            'idlocation_from' => $pick('idlocation_from'),
+            'nmloc_from' => '',
+            'idlocation_to' => $pick('idlocation_to'),
+            'nmloc_to' => '',
+            'idlocation_transit' => $pick('idlocation_transit'),
+            'nmloc_transit' => '',
+        ];
+
+        if (!empty($dtl['docdate'])) {
+            $hdr['docdate'] = date('d-m-Y', strtotime($dtl['docdate']));
+        }
+
+        if ($hdr['cabang'] !== '') {
+            $pv = $hdr['cabang'];
+            $r = $this->m_global->q_branchjob(" and trim(idbranch)='$pv'")->getRowArray();
+            $hdr['nmcabang'] = trim((string) ($r['nmbranch'] ?? '')) ?: $pv;
+        }
+
+        if ($hdr['cabang_sent'] !== '') {
+            $pv = $hdr['cabang_sent'];
+            $r = $this->m_global->q_branchjob(" and trim(idbranch)='$pv'")->getRowArray();
+            $hdr['nmcabang_sent'] = trim((string) ($r['nmbranch'] ?? '')) ?: $pv;
+        }
+
+        foreach (['from', 'to', 'transit'] as $k) {
+            $col = 'idlocation_' . $k;
+            if ($hdr[$col] !== '') {
+                $pv = $hdr[$col];
+                $r = $this->m_global->q_mlocation(" and trim(idlocation)='$pv'")->getRowArray();
+                $hdr['nmloc_' . $k] = trim((string) ($r['nmlocation'] ?? '')) ?: $pv;
+            }
+        }
+
+        return $hdr;
+    }
+
     function detailTransfersLocation()
     {
         /* Penambahan Squence */
@@ -1828,7 +2108,8 @@ class Persediaan extends BaseController
         $data['userlogin'] = $nama;
         $data['docnoParam'] = $decoded_docno;
         $data['dtldata'] = $this->m_persediaan->q_trx_transfer_location_mst($param)->getRowArray();
-        return $this->template->render('persediaan/transfer/v_detail_transfer_location',$data);
+        $data['hdr'] = $this->hdrDetailPersediaan($data['dtldata']);
+        return $this->template->render('persediaan/transferlocation/v_detail_transfer_location',$data);
     }
 
     public function getBranchInfoStockTransfers()
@@ -2280,7 +2561,7 @@ class Persediaan extends BaseController
                     <a class="dropdown-item" 
                     style="background-color:#3badf6;" 
                     href="' . base_url('persediaan/trans/detailAjustmentStock') . '/?id=' . $docnoHex . '&docno=' . $docnoHex . '" 
-                    onclick="return confirm(\'View Detail Transfer Location : ' . $docno . '\')">
+                    >
                         <i class="fa fa-eye"></i> Detail 
                     </a>';
             }
@@ -2350,22 +2631,8 @@ class Persediaan extends BaseController
                 $dropdownMenu = '';
             }
 
-            $row[] = $no;
-            $row[] = $dropdownMenu;
-
-            $row[] = $lm->docno;
-            $row[] = date(
-                'd-m-Y',
-                strtotime(trim($lm->docdate))
-            );
-            $row[] = $lm->docref;
-            $row[] = $lm->cabang;
-            $row[] = date(
-                'd-m-Y',
-                strtotime(trim($lm->docdate))
-            );
-            $status = strtolower(trim($lm->status));
-            $statusLabel = $lm->nmstatus;
+            $status = strtoupper(trim($lm->status));
+            $statusLabel = htmlspecialchars(trim((string) ($lm->nmstatus ?? '')), ENT_QUOTES, 'UTF-8');
             $badge = 'secondary'; // default grey
 
             switch ($status) {
@@ -2376,14 +2643,14 @@ class Persediaan extends BaseController
                     break;
 
                 case 'I':
-                    $badge = 'default'; // abu default
+                    $badge = 'secondary'; // abu default
                     break;
 
                 case 'E':
                     $badge = 'primary'; // biru
                     break;
 
-                case 'f':
+                case 'F':
                     $badge = 'success'; // hijau
                     break;
 
@@ -2400,12 +2667,21 @@ class Persediaan extends BaseController
             }
 
             $statusBadge = '<span class="badge bg-'.$badge.' text-dark w-100" style="font-size:14px;display:block;padding:6px 8px;">'.$statusLabel.'</span>';
-            $row[] = $lm->description;
-            $row[] = $lm->inputby;
-            $row[] = '<div class="text-center">'.$statusBadge.'</div>';
+
+            $row[] = $no;
+            $row[] = $dropdownMenu;
+            $row[] = htmlspecialchars(trim((string) $lm->docno), ENT_QUOTES, 'UTF-8');
+            $row[] = htmlspecialchars(trim((string) $lm->docref), ENT_QUOTES, 'UTF-8');
+            $row[] = htmlspecialchars(trim((string) $lm->cabang), ENT_QUOTES, 'UTF-8');
+            $row[] = !empty($lm->docdate) ? date('d-m-Y', strtotime(trim((string) $lm->docdate))) : '';
+            $row[] = htmlspecialchars(trim((string) ($lm->inputby ?? '')), ENT_QUOTES, 'UTF-8');
+            $row[] = !empty($lm->inputdate) ? date('d-m-Y', strtotime($lm->inputdate)) : '';
+            $row[] = !empty($lm->updatedate) ? date('d-m-Y', strtotime($lm->updatedate)) : '';
+            $row[] = htmlspecialchars(trim((string) $lm->description), ENT_QUOTES, 'UTF-8');
+            $row[] = '<div class="text-center">' . $statusBadge . '</div>';
 
 
-            $data[] = $row;
+$data[] = $row;
         }
 
         $output = array(
@@ -2584,6 +2860,17 @@ class Persediaan extends BaseController
             ]);
         }
 
+        /* Sanitasi lebar kolom (idbarang dari Select2 bisa berbentuk id gabungan
+           idbarang||||idlocation dan bisa melebihi character(20)). */
+        $idbarangDtl = strtoupper(trim((string) $this->request->getPost('idbarang')));
+        $idbarangDtl = trim(explode('|', $idbarangDtl)[0]);
+        $idbarangDtl = substr($idbarangDtl, 0, 20);
+
+        $nmbarangDtl = substr(strtoupper(trim((string) $this->request->getPost('nmbarang'))), 0, 150);
+        $unitDtl     = substr(strtoupper(trim((string) $this->request->getPost('unit'))), 0, 20);
+        $locDtl      = substr(strtoupper(trim((string) $this->request->getPost('idlocation_dtl'))), 0, 30);
+        $batchDtl    = substr(strtoupper(trim((string) $this->request->getPost('batch'))), 0, 50);
+
         $db = $this->db;
         $db->transStart();
 
@@ -2665,16 +2952,16 @@ class Persediaan extends BaseController
                 'docno'        => $docno,
                 'doctype'      => 'AJUSTMENT_STOCK',
                 'docref'       => trim($this->request->getPost('docref')),
-                'idbarang'     => strtoupper(trim($this->request->getPost('idbarang'))),
-                'nmbarang'     => strtoupper(trim($this->request->getPost('nmbarang'))),
-                'unit'         => strtoupper(trim($this->request->getPost('unit'))),
+                'idbarang'     => $idbarangDtl,
+                'nmbarang'     => $nmbarangDtl,
+                'unit'         => $unitDtl,
                 'qtystock'     => floatval($this->request->getPost('qtystock')),
                 'qty'          => floatval($this->request->getPost('qty')),
                 'dk'           => strtoupper(trim($this->request->getPost('dk'))),          // D / K
                 'currency'     => strtoupper(trim($this->request->getPost('currency'))) ?: 'IDR',
                 'valqty'       => floatval($this->request->getPost('valqty')),               // harga satuan
-                'idlocation'   => strtoupper(trim($this->request->getPost('idlocation_dtl'))), // ✅ fix mapping
-                'batch'        => strtoupper(trim($this->request->getPost('batch'))),
+                'idlocation'   => $locDtl, // ✅ fix mapping
+                'batch'        => $batchDtl,
                 'description'  => strtoupper(trim($this->request->getPost('description'))),
                 'val'          => floatval($this->request->getPost('val')),                  // nilai total
                 'valsum'       => floatval($this->request->getPost('valsum')),               // nilai + tax
@@ -2897,6 +3184,41 @@ class Persediaan extends BaseController
 
     }
 
+    public function list_tmp_ajustment_stock_dtl_grid()
+    {
+        $nama  = trim($this->session->get('nama'));
+        $docno = trim((string) $this->request->getPost('docno'));
+
+        $builder = $this->db->table('sc_tmp.ajustment_stock_dtl');
+        $builder->where('inputby', $nama);
+        if ($docno !== '') { $builder->where('docno', $docno); }
+        $builder->orderBy('idurut');
+
+        $rows = $builder->get()->getResultArray();
+        $out  = [];
+
+        foreach ($rows as $r) {
+            $out[] = [
+                'iduniq'      => (string) ($r['iduniq'] ?? ''),
+                'idbarang'    => trim((string) ($r['idbarang'] ?? '')),
+                'nmbarang'    => trim((string) ($r['nmbarang'] ?? '')),
+                'idlocation'  => trim((string) ($r['idlocation'] ?? '')),
+                'dk'          => strtoupper(trim((string) ($r['dk'] ?? 'D'))),
+                'batch'       => trim((string) ($r['batch'] ?? '')),
+                'unit'        => trim((string) ($r['unit'] ?? '')),
+                'qty'         => (float) ($r['qty'] ?? 0),
+                'qtystock'    => (float) ($r['qtystock'] ?? 0),
+                'valqty'      => (float) ($r['valqty'] ?? 0),
+                'val'         => (float) ($r['val'] ?? 0),
+                'valsum'      => (float) ($r['valsum'] ?? 0),
+                'description' => trim((string) ($r['description'] ?? '')),
+            ];
+        }
+
+        return $this->response->setJSON(['status' => true, 'rows' => $out]);
+    }
+
+
     function list_tmp_ajustment_stock_dtl(){
         $docno = trim($this->request->getPost('docno')); // ambil dari POST
         $list = $this->m_persediaan->get_tmp_ajustment_stock_dtl_view($docno);
@@ -3050,6 +3372,7 @@ class Persediaan extends BaseController
         $data['userlogin'] = $nama;
         $data['docnoParam'] = $decoded_docno;
         $data['dtldata'] = $this->m_persediaan->q_trx_ajustment_stock_mst($param)->getRowArray();
+        $data['hdr'] = $this->hdrDetailPersediaan($data['dtldata']);
         return $this->template->render('persediaan/ajustment_stock/v_detail_ajustment_stock',$data);
     }
 
@@ -3294,6 +3617,60 @@ class Persediaan extends BaseController
             "data" => $data,
         );
         echo $this->fiky_encryption->jDatatable($output);
+    }
+
+    /* ============================================================
+       GRID READ-ONLY — detail transaksi adjustment stock (JSON)
+       Dipakai halaman view v_detail_ajustment_stock.php
+       ============================================================ */
+    public function list_trx_ajustment_stock_dtl_grid()
+    {
+        $docno = trim((string) $this->request->getGet('docno'));
+
+        if ($docno === '') {
+            return $this->response->setJSON(['success' => true, 'items' => []]);
+        }
+
+        try {
+            $rows = $this->db->table('sc_trx.ajustment_stock_dtl')
+                ->select('idurut, iduniq, docno, idbarang, nmbarang, idlocation, dk, batch, '
+                    . 'unit, qty, qtystock, valqty, val, valsum, description')
+                ->where('docno = ' . $this->db->escape($docno))
+                ->orderBy('idurut', 'asc')
+                ->get()
+                ->getResultArray();
+
+            $items = [];
+
+            foreach ($rows as $row) {
+                $items[] = [
+                    'idurut'      => (int) ($row['idurut'] ?? 0),
+                    'iduniq'      => trim((string) ($row['iduniq'] ?? '')),
+                    'idbarang'    => trim((string) ($row['idbarang'] ?? '')),
+                    'nmbarang'    => trim((string) ($row['nmbarang'] ?? '')),
+                    'idlocation'  => trim((string) ($row['idlocation'] ?? '')),
+                    'dk'          => strtoupper(trim((string) ($row['dk'] ?? 'D'))),
+                    'batch'       => trim((string) ($row['batch'] ?? '')),
+                    'unit'        => trim((string) ($row['unit'] ?? '')),
+                    'qty'         => (float) ($row['qty'] ?? 0),
+                    'qtystock'    => (float) ($row['qtystock'] ?? 0),
+                    'valqty'      => (float) ($row['valqty'] ?? 0),
+                    'val'         => (float) ($row['val'] ?? 0),
+                    'valsum'      => (float) ($row['valsum'] ?? 0),
+                    'description' => trim((string) ($row['description'] ?? '')),
+                ];
+            }
+        } catch (\Throwable $e) {
+            log_message('error', '[list_trx_ajustment_stock_dtl_grid] ' . $e->getMessage());
+
+            return $this->response->setJSON([
+                'success' => false,
+                'message' => $e->getMessage(),
+                'items'   => [],
+            ]);
+        }
+
+        return $this->response->setJSON(['success' => true, 'items' => $items]);
     }
 
     function ajustment_item_value()
@@ -3594,10 +3971,13 @@ class Persediaan extends BaseController
             $row[] = htmlspecialchars($cabangText, ENT_QUOTES, 'UTF-8');
             $row[] = htmlspecialchars($bagianText, ENT_QUOTES, 'UTF-8');
             $row[] = htmlspecialchars(trim((string) $lm->docref), ENT_QUOTES, 'UTF-8');
-            $row[] = number_format((float) $lm->total, 2, '.', ',');
+            $row[] = number_format((float) $lm->total, 4, '.', ',');
+                        $row[] = trim((string) ($lm->inputby ?? ''));
+            $row[] = !empty($lm->inputdate) ? date('d-m-Y', strtotime($lm->inputdate)) : '';
+            $row[] = !empty($lm->updatedate) ? date('d-m-Y', strtotime($lm->updatedate)) : '';
             $row[] = $statusBadge;
 
-            $data[] = $row;
+$data[] = $row;
         }
 
         $output = array(
@@ -4797,6 +5177,28 @@ class Persediaan extends BaseController
         $data['nmbranch']     = isset($dtlbranchjob['nmbranch']) ? trim($dtlbranchjob['nmbranch']) : $cabang;
         $data['nmcostcenter'] = isset($dtlcostcntr['nmcostcenter']) ? trim($dtlcostcntr['nmcostcenter']) : $idcostcenter;
 
+        /* DETAIL transaksi (read-only) untuk grid di halaman view */
+        $data['dtldetail'] = $this->db->query(
+            "SELECT x.idurut,
+                    x.idbarang,
+                    x.nmbarang,
+                    x.unit,
+                    x.qty,
+                    x.val,
+                    x.valsum,
+                    x.qtystock,
+                    x.batch,
+                    x.idlocation,
+                    TRIM(COALESCE(ml.nmlocation, '')) AS nmlocation,
+                    x.description
+               FROM sc_trx.pmk_brng_dtl x
+               LEFT JOIN sc_mst.mlocation ml
+                      ON TRIM(ml.idlocation) = TRIM(x.idlocation)
+              WHERE TRIM(x.docno) = TRIM(?)
+              ORDER BY x.idurut",
+            [$decoded_docno]
+        )->getResultArray();
+
         return $this->template->render('persediaan/pmk_brng/v_detail_pmk_brng',$data);
     }
 
@@ -5918,11 +6320,14 @@ class Persediaan extends BaseController
             $row[] = htmlspecialchars($cabangText, ENT_QUOTES, 'UTF-8');
             $row[] = htmlspecialchars($bagianText, ENT_QUOTES, 'UTF-8');
             $row[] = htmlspecialchars(trim((string) $lm->docref), ENT_QUOTES, 'UTF-8');
-            $row[] = number_format((float) $lm->total, 2, '.', ',');
+            $row[] = number_format((float) $lm->total, 4, '.', ',');
+                        $row[] = trim((string) ($lm->inputby ?? ''));
+            $row[] = !empty($lm->inputdate) ? date('d-m-Y', strtotime($lm->inputdate)) : '';
+            $row[] = !empty($lm->updatedate) ? date('d-m-Y', strtotime($lm->updatedate)) : '';
             $row[] = $statusBadge;
 
 
-            $data[] = $row;
+$data[] = $row;
         }
 
         $output = array(

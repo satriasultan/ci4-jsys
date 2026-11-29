@@ -563,6 +563,10 @@ $(document).on('input', '.jtsseparator', function () {
 
 /* TABLE PO DETAIL */
 function tableVoidPODetail(){
+    if ($('#vpoGrid').length) {
+        return; /* grid inline voidpo_add_grid.js */
+    }
+
         /* Tabel PO Detail */
     var initTable = function () {
         var table = $('#tabvoidpodtl');
@@ -689,6 +693,10 @@ function setSelect2Ajax(selector, value, text) {
 
 let currentEditId = null;
 function btnUpdateDetail(){
+    if ($('#vpoGrid').length) {
+        return; /* grid inline */
+    }
+
     const ids = getCheckedDetailIds();
     console.log('IDS:', ids);
 
@@ -789,6 +797,10 @@ $(document).on('input', '.form-control', function () {
 });
 
 function btnDeleteDetail(){
+    if ($('#vpoGrid').length) {
+        return; /* grid inline */
+    }
+
     const ids = getCheckedDetailIds();
 
     if(ids.length === 0){
@@ -932,6 +944,10 @@ $('#formVoidPOdetail').bootstrapValidator({
 
 
 function saveVoidPODetail() {
+    if ($('#vpoGrid').length) {
+        return; /* grid inline */
+    }
+
 
     Swal.fire({
         title: 'Konfirmasi',
@@ -1066,6 +1082,10 @@ function saveVoidPODetail() {
 }
 
 function btnInputDetail() {
+    if ($('#vpoGrid').length) {
+        return; /* grid inline */
+    }
+
 
     let cabang = $('#cabang').val();
     let kdsupplier = $('#kdsupplier').val();

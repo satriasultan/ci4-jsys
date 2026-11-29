@@ -84,7 +84,10 @@
                                         <th style="min-width:100px; text-align:center; vertical-align:middle;">Tanggal Jatuh Tempo</th>
                                         <th style="min-width:400px; text-align:center; vertical-align:middle;">Keterangan</th>
                                         <th style="min-width:150px; text-align:center; vertical-align:middle;">Cost Center</th>
-                                        <th style="min-width:80px; text-align:center; vertical-align:middle;">Status</th>
+                                        <th style="min-width:100px; text-align:center; vertical-align:middle;">Input By</th>
+                                        <th style="min-width:100px; text-align:center; vertical-align:middle;">Input Date</th>
+                                        <th style="min-width:100px; text-align:center; vertical-align:middle;">Update Date</th><th style="min-width:80px; text-align:center; vertical-align:middle;">Status</th>
+                                        
                                     </tr>
                                 </thead>
                                 <tbody>

@@ -309,6 +309,11 @@ function pmkAddRender(options) {
     pmkAddRenderEmptyState();
     pmkAddRecalcTotal();
     pmkAddSelectionState();
+
+    /* terapkan filter search & urutan sort yang sedang aktif */
+    if (typeof pmkAddGridApply === 'function') {
+        pmkAddGridApply();
+    }
 }
 
 function pmkAddSavedRow(row) {
@@ -331,9 +336,9 @@ function pmkAddSavedRow(row) {
         booked = 0;
     }
 
-    var stokTitle = 'Stok fisik gudang: ' + pmkAddDec(stokFisik, 2)
-        + ' | Draft: ' + pmkAddDec(booked, 2)
-        + ' | Maks baris ini: ' + pmkAddDec(stokMax, 2);
+    var stokTitle = 'Stok fisik gudang: ' + pmkAddDec(stokFisik, 4)
+        + ' | Draft: ' + pmkAddDec(booked, 4)
+        + ' | Maks baris ini: ' + pmkAddDec(stokMax, 4);
 
     return ''
         + '<tr class="pmk-row-saved" data-idurut="' + idurut + '"'
@@ -343,7 +348,12 @@ function pmkAddSavedRow(row) {
         + '    data-stok="' + stokTampil + '"'
         + '    data-stok-fisik="' + stokFisik + '"'
         + '    data-stok-max="' + stokMax + '"'
-        + '    data-qty-saved="' + qtySaved + '">'
+        + '    data-qty-saved="' + qtySaved + '"'
+        + '    data-nmbarang="' + pmkAddEsc($.trim(row.nmbarang || '')) + '"'
+        + '    data-unit="' + pmkAddEsc($.trim(row.unit || '')) + '"'
+        + '    data-val="' + pmkAddNum(row.val) + '"'
+        + '    data-valsum="' + pmkAddNum(row.valsum) + '"'
+        + '    data-description="' + pmkAddEsc($.trim(row.description || '')) + '">'
         + '  <td class="pmk-col-no"><input type="checkbox" class="row-check" value="' + idurut + '"></td>'
         + '  <td title="' + pmkAddEsc(row.idlocation + ' - ' + locName) + '">'
         + '      <span class="pmk-readonly-text">' + pmkAddEsc(locName) + '</span></td>'
@@ -352,19 +362,17 @@ function pmkAddSavedRow(row) {
         + '      <span class="pmk-readonly-text">' + pmkAddEsc(row.nmbarang) + '</span></td>'
         + '  <td>' + pmkAddEsc(row.batch) + '</td>'
         + '  <td class="text-center">' + pmkAddEsc(row.unit) + '</td>'
-        + '  <td class="text-end"><span class="pmk-readonly-number">' + pmkAddDec(row.qty, 2) + '</span></td>'
+        + '  <td class="text-end"><span class="pmk-readonly-number">' + pmkAddDec(row.qty, 4) + '</span></td>'
         + '  <td class="text-end"><span class="pmk-readonly-number">' + pmkAddDec(row.val, 4) + '</span></td>'
-        + '  <td class="text-end"><span class="pmk-readonly-number">' + pmkAddDec(row.valsum, 2) + '</span></td>'
+        + '  <td class="text-end"><span class="pmk-readonly-number">' + pmkAddDec(row.valsum, 4) + '</span></td>'
         + '  <td class="text-end" title="' + pmkAddEsc(stokTitle) + '">'
         + '      <span class="pmk-readonly-number pmk-stock-text">'
-        +      pmkAddDec(stokTampil, 2) + '</span></td>'
+        +      pmkAddDec(stokTampil, 4) + '</span></td>'
         + '  <td title="' + pmkAddEsc(desc) + '">'
         + '      <span class="pmk-readonly-text">' + pmkAddEsc(desc) + '</span></td>'
         + '  <td class="pmk-col-aksi">'
         + '      <button type="button" class="pmk-btn pmk-btn-edit" title="Edit baris">'
         + '          <i class="fa fa-pencil"></i></button>'
-        + '      <button type="button" class="pmk-btn pmk-btn-delete" title="Hapus baris">'
-        + '          <i class="fa fa-trash"></i></button>'
         + '  </td>'
         + '</tr>';
 }
@@ -425,8 +433,8 @@ function pmkAddEditorRow(data) {
 
     /* 7. qty */
     $tr.append($('<td class="pmk-cell"></td>').append(
-        $('<input type="text" class="pmk-cell-input text-end pmk-num pmk-input" data-field="qty" data-dec="2" placeholder="0.00">')
-            .val(data.qty !== undefined && data.qty !== null ? pmkAddDec(data.qty, 2) : '')
+        $('<input type="text" class="pmk-cell-input text-end pmk-num pmk-input" data-field="qty" data-dec="4" placeholder="0.00">')
+            .val(data.qty !== undefined && data.qty !== null ? pmkAddDec(data.qty, 4) : '')
     ));
 
     /* 8. harga (auto-fill dari average cost, readonly) */
@@ -438,13 +446,13 @@ function pmkAddEditorRow(data) {
     /* 9. nilai = qty x harga (readonly) */
     $tr.append($('<td class="pmk-cell"></td>').append(
         $('<input type="text" class="pmk-cell-input text-end" data-field="valsum" readonly tabindex="-1" placeholder="0.00">')
-            .val(data.valsum !== undefined && data.valsum !== null ? pmkAddDec(data.valsum, 2) : '')
+            .val(data.valsum !== undefined && data.valsum !== null ? pmkAddDec(data.valsum, 4) : '')
     ));
 
     /* 10. stok tersedia (readonly, info sisa stok gudang terpilih) */
     $tr.append($('<td class="pmk-cell"></td>').append(
         $('<input type="text" class="pmk-cell-input text-end" data-field="stok" readonly tabindex="-1" placeholder="0.00">')
-            .val(data.stok !== undefined && data.stok !== null ? pmkAddDec(data.stok, 2) : '')
+            .val(data.stok !== undefined && data.stok !== null ? pmkAddDec(data.stok, 4) : '')
     ));
 
     /* 11. keterangan */
@@ -519,6 +527,8 @@ function pmkAddRemoveEditors() {
 
         $row.remove();
     });
+
+    pmkAddSyncEditingState();
 }
 
 
@@ -1059,20 +1069,20 @@ function pmkAddApplyStock($tr, fisik, booked) {
     $tr.attr('data-stok', tampil);
     $tr.attr('data-stok-max', maks);
 
-    var title = 'Stok fisik gudang: ' + pmkAddDec(fisik, 2)
-        + ' | Draft: ' + pmkAddDec(booked, 2)
-        + ' | Maks baris ini: ' + pmkAddDec(maks, 2);
+    var title = 'Stok fisik gudang: ' + pmkAddDec(fisik, 4)
+        + ' | Draft: ' + pmkAddDec(booked, 4)
+        + ' | Maks baris ini: ' + pmkAddDec(maks, 4);
 
     var $inp = $tr.find('[data-field="stok"]');
 
     if ($inp.length) {
-        $inp.val(pmkAddDec(tampil, 2)).attr('title', title);
+        $inp.val(pmkAddDec(tampil, 4)).attr('title', title);
     }
 
     var $span = $tr.find('.pmk-stock-text');
 
     if ($span.length) {
-        $span.text(pmkAddDec(tampil, 2));
+        $span.text(pmkAddDec(tampil, 4));
         $span.closest('td').attr('title', title);
     }
 
@@ -1310,7 +1320,7 @@ function pmkAddRecalcRow($tr) {
     var d = pmkAddCollect($tr);
     var valsum = Number((d.qty * d.val).toFixed(4));
 
-    $tr.find('[data-field="valsum"]').val(valsum > 0 ? pmkAddDec(valsum, 2) : '');
+    $tr.find('[data-field="valsum"]').val(valsum > 0 ? pmkAddDec(valsum, 4) : '');
 
     return { qty: d.qty, val: d.val, valsum: valsum };
 }
@@ -1331,8 +1341,8 @@ function pmkAddRecalcTotal() {
         totalNilai += hitung.valsum;
     });
 
-    $('#totalQty').text(pmkAddDec(totalQty, 2));
-    $('#totalNilai').text(pmkAddDec(totalNilai, 2));
+    $('#totalQty').text(pmkAddDec(totalQty, 4));
+    $('#totalNilai').text(pmkAddDec(totalNilai, 4));
 }
 
 /* ------------------------------------------------------------------ */
@@ -1414,10 +1424,12 @@ function pmkAddBindRow($tr) {
         var el = this;
 
         if (isNaN(dec)) {
-            dec = 2;
+            dec = 4;
         }
 
-        if (el.selectionStart === null || el.selectionStart === (el.value || '').length) {
+        if (typeof jaccseparator === 'function') {
+            try { jaccseparator(el, { maxDecimals: dec }); } catch (e) { /* abaikan */ }
+        } else if (el.selectionStart === null || el.selectionStart === (el.value || '').length) {
             el.value = pmkAddFormatText(el.value, dec);
         }
 
@@ -1427,7 +1439,7 @@ function pmkAddBindRow($tr) {
         var dec = parseInt($(this).attr('data-dec'), 10);
 
         if (isNaN(dec)) {
-            dec = 2;
+            dec = 4;
         }
 
         this.value = pmkAddFormatText(this.value, dec);
@@ -1730,7 +1742,7 @@ function pmkAddValidateRow($tr) {
             ok: false,
             field: 'qty',
             message: 'Qty melebihi stok tersedia. Maksimal untuk baris ini: '
-                + pmkAddDec(stokTersedia, 2) + '.'
+                + pmkAddDec(stokTersedia, 4) + '.'
         };
     }
 
@@ -1899,6 +1911,12 @@ function pmkAddCheckedIds() {
     }).get();
 }
 
+function pmkAddSyncEditingState() {
+    var hasDraft = $('#pmkGridBody tr.pmk-row-draft').length > 0;
+
+    $('#pmkGrid').toggleClass('pmk-grid-editing', hasDraft);
+}
+
 function pmkAddSelectionState() {
     var total = $('#pmkGridBody tr.pmk-row-saved').length;
     var checked = $('#pmkGridBody tr.pmk-row-saved .row-check:checked').length;
@@ -1914,6 +1932,8 @@ function pmkAddSelectionState() {
     $('#pmkSelectedRows').val(pmkAddCheckedIds().join(','));
 
     $('#pmkSelectedInfo').text(checked + ' dari ' + total + ' baris dipilih');
+
+    pmkAddSyncEditingState();
 }
 
 function pmkAddEditSelected() {
@@ -2251,11 +2271,6 @@ function pmkAddBindStatic() {
         pmkAddEditRow($(this).closest('tr').attr('data-idurut'));
     });
 
-    $grid.on('click.pmkstatic', '.pmk-btn-delete', function (e) {
-        e.preventDefault();
-        pmkAddDeleteRow($(this).closest('tr').attr('data-idurut'));
-    });
-
     /* Tombol Hapus baris di header card.
        Memakai event delegation (BUKAN inline onclick) karena elemen tombol
        memiliki id="btnDeleteDetail" sehingga inline onclick="btnDeleteDetail()"
@@ -2539,8 +2554,8 @@ function pmkAddBindSubmit() {
                             Swal.fire({
                                 icon: 'error',
                                 title: 'Stok Tidak Mencukupi',
-                                text: 'Barang ' + over.idbarang + ': Qty ' + pmkAddDec(over.qty, 2)
-                                    + ' melebihi stok tersedia ' + pmkAddDec(over.stok, 2) + '.'
+                                text: 'Barang ' + over.idbarang + ': Qty ' + pmkAddDec(over.qty, 4)
+                                    + ' melebihi stok tersedia ' + pmkAddDec(over.stok, 4) + '.'
                             });
 
                             return;
@@ -2634,6 +2649,201 @@ function pmkAddBindSubmit() {
 /* ------------------------------------------------------------------ */
 /* INISIALISASI                                                        */
 /* ------------------------------------------------------------------ */
+/* ------------------------------------------------------------------ */
+/* SEARCH, SORT & NAVIGASI GRID (client-side)                          */
+/* ------------------------------------------------------------------ */
+var pmkAddGridSort = { key: null, dir: 'asc' };
+var pmkAddGridSearch = '';
+var pmkAddActiveIndex = -1;
+
+function pmkAddGridIsTyping() {
+    var el = document.activeElement;
+
+    if (!el) { return false; }
+
+    var tag = (el.tagName || '').toUpperCase();
+
+    return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable;
+}
+
+function pmkAddGridSortIndicator() {
+    $('#pmkGrid thead th.pmk-sortable').each(function () {
+        var $th = $(this);
+
+        $th.removeClass('pmk-sort-asc pmk-sort-desc');
+
+        if ($th.data('key') === pmkAddGridSort.key) {
+            $th.addClass(pmkAddGridSort.dir === 'asc' ? 'pmk-sort-asc' : 'pmk-sort-desc');
+        }
+    });
+}
+
+function pmkAddGridNumericKey(key) {
+    if (key === 'qty') { return 'qty-saved'; }
+    return key;
+}
+
+function pmkAddGridApply() {
+    var $body = $('#pmkGridBody');
+
+    if (!$body.length) { return; }
+
+    var $draft = $body.find('tr.pmk-row-draft').detach();
+    var $rows = $body.find('tr.pmk-row-saved');
+    var term = $.trim(String(pmkAddGridSearch || '')).toLowerCase();
+
+    $body.find('tr.pmk-no-result').remove();
+
+    var visible = 0;
+
+    $rows.each(function () {
+        var $tr = $(this);
+        var match = (term === '') || ($tr.text().toLowerCase().indexOf(term) !== -1);
+
+        $tr.toggle(match);
+
+        if (match) { visible++; }
+    });
+
+    var rows = $rows.get();
+
+    if (pmkAddGridSort.key) {
+        var key = pmkAddGridSort.key;
+        var attr = 'data-' + pmkAddGridNumericKey(key);
+        var dir = (pmkAddGridSort.dir === 'desc') ? -1 : 1;
+        var numeric = ['qty', 'val', 'valsum', 'stok'];
+
+        rows.sort(function (a, b) {
+            var $a = $(a);
+            var $b = $(b);
+
+            if (numeric.indexOf(key) !== -1) {
+                return (pmkAddNum($a.attr(attr)) - pmkAddNum($b.attr(attr))) * dir;
+            }
+
+            var av = $.trim(String($a.attr(attr) || '')).toUpperCase();
+            var bv = $.trim(String($b.attr(attr) || '')).toUpperCase();
+
+            if (av === bv) { return 0; }
+
+            return (av < bv ? -1 : 1) * dir;
+        });
+
+        $.each(rows, function (i, r) { $body.append(r); });
+    }
+
+    if ($draft.length) { $body.append($draft); }
+
+    if (visible === 0 && term !== '') {
+        $body.append(
+            '<tr class="pmk-no-result"><td colspan="12">' +
+            '<i class="fa fa-search"></i> Tidak ada baris yang cocok dengan pencarian "' +
+            pmkAddEsc(term) + '".</td></tr>'
+        );
+    }
+
+    pmkAddGridSortIndicator();
+
+    pmkAddActiveIndex = -1;
+    $body.find('tr').removeClass('pmk-row-active');
+}
+
+function pmkAddBindGridSearchSort() {
+    $('#pmkGridSearch')
+        .off('input.pmkgrid')
+        .on('input.pmkgrid', function () {
+            pmkAddGridSearch = $(this).val();
+            pmkAddGridApply();
+        });
+
+    $('#pmkGrid thead th.pmk-sortable')
+        .off('click.pmkgrid')
+        .on('click.pmkgrid', function () {
+            var key = $(this).data('key');
+
+            if (!key) { return; }
+
+            if (pmkAddGridSort.key === key) {
+                pmkAddGridSort.dir = (pmkAddGridSort.dir === 'asc') ? 'desc' : 'asc';
+            } else {
+                pmkAddGridSort.key = key;
+                pmkAddGridSort.dir = 'asc';
+            }
+
+            pmkAddGridApply();
+        });
+}
+
+function pmkAddBindShortcuts() {
+    $(document).off('keydown.pmkshortcut').on('keydown.pmkshortcut', function (e) {
+        if (!pmkAddExists()) { return; }
+
+        var key = (e.key || '').toLowerCase();
+
+        /* Ctrl+Q = tambah baris */
+        if (e.ctrlKey && key === 'q') {
+            e.preventDefault();
+            pmkAddNewDraft(true);
+            return;
+        }
+
+        /* Ctrl+E = update/simpan baris */
+        if (e.ctrlKey && key === 'e') {
+            e.preventDefault();
+            pmkAddUpdateSelected();
+            return;
+        }
+
+        /* Ctrl+D = hapus baris tercentang */
+        if (e.ctrlKey && key === 'd') {
+            e.preventDefault();
+            pmkAddDeleteChecked();
+            return;
+        }
+
+        if (e.ctrlKey || e.altKey || e.metaKey) { return; }
+
+        if (pmkAddGridIsTyping()) { return; }
+
+        var $rows = $('#pmkGridBody tr.pmk-row-saved:visible');
+
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+            if ($rows.length === 0) { return; }
+
+            if (pmkAddActiveIndex < 0) {
+                pmkAddActiveIndex = (e.key === 'ArrowDown') ? 0 : $rows.length - 1;
+            } else if (e.key === 'ArrowDown') {
+                pmkAddActiveIndex = Math.min(pmkAddActiveIndex + 1, $rows.length - 1);
+            } else {
+                pmkAddActiveIndex = Math.max(pmkAddActiveIndex - 1, 0);
+            }
+
+            e.preventDefault();
+
+            $('#pmkGridBody tr').removeClass('pmk-row-active');
+
+            var $active = $rows.eq(pmkAddActiveIndex);
+            $active.addClass('pmk-row-active');
+
+            if ($active.length) {
+                $active[0].scrollIntoView({ block: 'nearest' });
+            }
+
+            return;
+        }
+
+        if (e.code === 'Space' && pmkAddActiveIndex >= 0) {
+            var $cb = $rows.eq(pmkAddActiveIndex).find('input.row-check');
+
+            if ($cb.length) {
+                e.preventDefault();
+                $cb.prop('checked', !$cb.prop('checked')).trigger('change');
+                pmkAddSelectionState();
+            }
+        }
+    });
+}
+
 function pmkAddInit() {
     if (!pmkAddExists()) {
         return;
@@ -2647,6 +2857,8 @@ function pmkAddInit() {
 
     pmkAddBindStatic();
     pmkAddBindSubmit();
+    pmkAddBindGridSearchSort();
+    pmkAddBindShortcuts();
 
     /* Jika halaman di-restore dari bfcache (tombol Back), buka kembali kunci
        tombol Simpan Final agar user bisa menyimpan lagi. */

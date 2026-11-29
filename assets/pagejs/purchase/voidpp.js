@@ -327,6 +327,11 @@ $(document).on('input', '.jtsseparator', function () {
 
 /* TABLE VoidPP DETAIL */
 function tableVoidPPDetail(){
+        /* Halaman INPUT Void PP memakai grid inline (voidpp_add_grid.js) */
+    if ($('#vppGrid').length) {
+        return;
+    }
+
         /* Tabel VoidPP Detail */
     var initTable = function () {
         var table = $('#tabppdtl');
@@ -454,6 +459,10 @@ function setSelect2Ajax(selector, value, text) {
 
 let currentEditId = null;
 function btnUpdateDetail(){
+    if ($('#vppGrid').length) {
+        return; /* ditangani voidpp_add_grid.js */
+    }
+
     const ids = getCheckedDetailIds();
     console.log('IDS:', ids);
 
@@ -520,6 +529,10 @@ $('#modalUpdateVoidPP').on('hidden.bs.modal', function () {
 });
 
 function btnDeleteDetail(){
+    if ($('#vppGrid').length) {
+        return; /* ditangani voidpp_add_grid.js */
+    }
+
     const ids = getCheckedDetailIds();
 
     if(ids.length === 0){
@@ -716,6 +729,10 @@ function setToCancel(docno) {
 
 function saveVoidPPDetail() {
 
+    if ($('#vppGrid').length) {
+        return; /* ditangani voidpp_add_grid.js */
+    }
+
     Swal.fire({
         title: 'Konfirmasi',
         text: 'Simpan data Void PP Detail?',
@@ -819,6 +836,11 @@ function saveVoidPPDetail() {
 }
 
 function btnInputDetail() {
+
+    if ($('#vppGrid').length) {
+        vppGridAddDraft(true);
+        return;
+    }
 
     let cabang = $('#cabang').val();
 

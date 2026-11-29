@@ -547,6 +547,11 @@ function editsearchitem(e){
 
 /* TABLE PP DETAIL */
 function tablePPDetail(){
+        /* Halaman INPUT PP memakai grid inline (pp_add_grid.js) */
+    if ($('#ppGrid').length) {
+        return;
+    }
+
         /* Tabel PP Detail */
     var initTable = function () {
         var table = $('#tabppdtl');
@@ -812,6 +817,10 @@ function isPPDetailShortcutBlocked(e) {
 }
 
 $(document).on('keydown.ppDetailShortcut', function (e) {
+    if ($('#ppGrid').length) {
+        return; /* shortcut grid ditangani pp_add_grid.js */
+    }
+
     if (!(e.ctrlKey || e.metaKey) || e.altKey) {
         return;
     }
@@ -964,6 +973,10 @@ function setSelect2Ajax(selector, value, text) {
     $(selector).append(option).trigger('change');
 }
 function btnUpdateDetail(){
+    if ($('#ppGrid').length) {
+        return; /* ditangani pp_add_grid.js */
+    }
+
     const ids = getCheckedDetailIds();
     console.log('IDS:', ids);
 
@@ -1109,6 +1122,10 @@ function btnUpdateDetail(){
 
 
 function btnDeleteDetail(){
+    if ($('#ppGrid').length) {
+        return; /* ditangani pp_add_grid.js */
+    }
+
     const ids = getCheckedDetailIds();
 
     if(ids.length === 0){
@@ -1339,6 +1356,10 @@ function formatItemSelectionFilter(repo) {
 
 function savePPDetail() {
 
+    if ($('#ppGrid').length) {
+        return; /* ditangani pp_add_grid.js */
+    }
+
     const requiredFields = [
         '#cabang',
         '#prefix',
@@ -1518,6 +1539,11 @@ function savePPDetail() {
 }
 
 function btnInputDetail() {
+
+    if ($('#ppGrid').length) {
+        ppGridAddDraft(true);
+        return;
+    }
 
     let cabang = $('#cabang').val();
 

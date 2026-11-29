@@ -1,625 +1,197 @@
-<style>
-    
-    .section-block {
-        background-color: #e8e8e8;
-        border-left: 4px solid #007bff;
-        /* border-bottom: 4px solid #007bff;  */
-        padding: 20px;
-        border-radius: 6px;
-        margin-bottom: 30px;
-        box-shadow: 0 2px 4px rgba(0,0,0,0.04);
-        transition: transform 0.4s cubic-bezier(0.4, 0, 0.2, 1), 
-                    box-shadow 0.4s ease, 
-                    border-color 0.4s ease;
-        
-        transform: scale(1);
-        will-change: transform;
-    }
+<!-- v_detail_transfer_location — VIEW ONLY (tampilan disamakan dengan halaman input) -->
 
-    .section-header {
-        font-weight: bold;
-        color: #007bff;
-        margin-bottom: 20px;
-        font-size: 1.1rem;
-        display: flex;
-        align-items: center;
-    }
+<link rel="stylesheet" href="<?= base_url('assets/pagejs/persediaan/persediaan_form_theme.css') ?>">
 
-    .section-header i {
-        margin-right: 8px;
-    }
+<div class="corp-form-container">
 
-    .section-block:hover {
-        /* transform: scale(1.02); */
-        box-shadow: 0 8px 20px rgba(0, 0, 0, 0.1);
-        border-left-color: #024086;
-        border-bottom-color: #034081;
-    }
-
-    .is-invalid {
-        border-color: #dc3545;
-    }
-    .invalid-feedback {
-        display: block;
-        color: #dc3545;
-        font-size: 0.875em;
-    }
-
-    .form-control:disabled, .form-control[readonly] {
-        background-color: #dfdfdf;
-        opacity: 1;
-    }
-
-    .section-divider {
-        height: 1px;
-        background: linear-gradient(
-            to right,
-            #007bff 0%,
-            #cfe2ff 30%,
-            #e8e8e8 100%
-        );
-        margin: 24px 0;
-        border: none;
-    }
-    /* ===== Custom Table Style ===== */
-
-    .custom-table {
-        border-collapse: separate;
-        border-spacing: 0;
-        font-size: 14px;
-    }
-
-    .custom-table thead {
-        background: linear-gradient(135deg, #1e3a8a, #2563eb);
-        color: #fff;
-    }
-
-    .custom-table thead th {
-        border: none;
-        padding: 12px 10px;
-        font-weight: 500;
-    }
-
-    .custom-table tbody tr {
-        background-color: #ffffff;
-        transition: all 0.2s ease-in-out;
-    }
-
-    .custom-table tbody tr:hover {
-        background-color: #f1f5f9;
-    }
-
-    .custom-table tbody td {
-        padding: 10px;
-        vertical-align: middle;
-        border-top: 1px solid #e5e7eb;
-    }
-
-    .custom-table input[type="checkbox"] {
-        transform: scale(1.1);
-        cursor: pointer;
-    }
-
-
-
-    /* ===============================
-   TABLE HEADER STYLE - CORPORATE
-================================ */
-
-    #tabspktransfersdtl {
-        border-collapse: separate;
-        border-spacing: 0;
-        font-size: 13px;
-        width: 100%;
-    }
-
-    /* HEADER */
-    #tabspktransfersdtl thead th {
-        background: linear-gradient(135deg, #1f2937, #374151);
-        color: #ffffff;
-        font-weight: 600;
-        text-align: center;
-        padding: 10px 8px;
-        border: 1px solid #dee2e6;
-        vertical-align: middle;
-        white-space: nowrap;
-        position: sticky;
-        top: 0;
-        z-index: 2;
-    }
-
-    /* Rounded corner atas */
-    #tabspktransfersdtl thead th:first-child {
-        border-top-left-radius: 8px;
-    }
-
-    #tabspktransfersdtl thead th:last-child {
-        border-top-right-radius: 8px;
-    }
-
-    /* BODY CELL */
-    #tabspktransfersdtl tbody td {
-        padding: 8px;
-        border: 1px solid #dee2e6;
-        vertical-align: middle;
-    }
-
-    /* Zebra row */
-    #tabspktransfersdtl tbody tr:nth-child(even) {
-        background-color: #f8f9fa;
-    }
-
-    /* Hover row */
-    #tabspktransfersdtl tbody tr:hover {
-        background-color: #e9f2ff;
-        transition: all 0.2s ease-in-out;
-    }
-
-    /* Alignment sesuai 6 kolom */
-    #tabspktransfersdtl tbody td:nth-child(1), /* checkbox */
-    #tabspktransfersdtl tbody td:nth-child(4), /* satuan */
-    #tabspktransfersdtl tbody td:nth-child(5)  /* quantity */
-    {
-        text-align: center;
-    }
-
-
-</style>
-<div class="content-header">
-    <div class="container-fluid">
-        <div class="row mb-2">
-            <div class="col-sm-6">
-                <h1 class="m-0"><?php echo ucwords(strtolower(trim($title)));?></h1>
-            </div><!-- /.col -->
-            <div class="col-sm-6">
-                <ol class="breadcrumb float-sm-right">
-                    <div class="float-right" style="margin-right: 10px;vertical-align:middle;padding-top: 0.7%;"><i style="color:transparent;"><?php echo $t; ?></i> Menu ID <?php echo $version; ?></div>
-                    <input type="hidden" id="classmenu" value="<?= str_replace('.','_',$kodemenu) ?>" required>
-                    <?php foreach ($y as $y1) { ?>
-                        <?php if( trim($y1->kodemenu)!=trim($kodemenu)) { ?>
-                            <li class="breadcrumb-item"><a href="<?php echo base_url( trim($y1->linkmenu)) ; ?>"><i class="fa <?php echo trim($y1->iconmenu); ?>"></i> <?php echo  trim($y1->namamenu); ?></a></li>
-                        <?php } else { ?>
-                            <li class="breadcrumb-item active"><i class="fa <?php echo trim($y1->iconmenu); ?>"></i> <?php echo trim($y1->namamenu); ?></li>
+    <div class="content-header">
+        <div class="container-fluid">
+            <div class="row mb-2">
+                <div class="col-sm-6">
+                    <h1 class="m-0"><?php echo ucwords(strtolower(trim($title)));?></h1>
+                </div><!-- /.col -->
+                <div class="col-sm-6">
+                    <ol class="breadcrumb float-sm-right">
+                        <div class="float-right" style="margin-right: 10px;vertical-align:middle;padding-top: 0.7%;"><i style="color:transparent;"><?php echo $t; ?></i> Menu ID <?php echo $version; ?></div>
+                        <input type="hidden" id="classmenu" value="<?= str_replace('.','_',$kodemenu) ?>" required>
+                        <?php foreach ($y as $y1) { ?>
+                            <?php if( trim($y1->kodemenu)!=trim($kodemenu)) { ?>
+                                <li class="breadcrumb-item"><a href="<?php echo base_url( trim($y1->linkmenu)) ; ?>"><i class="fa <?php echo trim($y1->iconmenu); ?>"></i> <?php echo  trim($y1->namamenu); ?></a></li>
+                            <?php } else { ?>
+                                <li class="breadcrumb-item active"><i class="fa <?php echo trim($y1->iconmenu); ?>"></i> <?php echo trim($y1->namamenu); ?></li>
+                            <?php } ?>
                         <?php } ?>
-                    <?php } ?>
-                </ol>
-            </div><!-- /.col -->
-        </div><!-- /.row -->
-    </div><!-- /.container-fluid -->
-</div>
+                    </ol>
+                </div><!-- /.col -->
+            </div><!-- /.row -->
+        </div><!-- /.container-fluid -->
+    </div>
 
-<?php echo $message;?>
-<?php
-    $isIT = isset($userinfo['rolename']) && trim($userinfo['rolename']) === 'IT';
-    $disabled = $isIT ? '' : 'disabled';
-?>
-<div class="row">
-    <!-- left column -->
-    <form action="#" method="post" id="formPP">
-        <div class="col-md-12">
-            <!-- jquery validation -->
-            <div class="card card-primary">
-                <div class="card-header">
-                    <h3 class="card-title"><?=  $typeTitle = ($typeform == 'INPUT') ? 'Input' : ($typeform == 'UPDATE' ? 'Edit' : 'Detail'); ?> Perintah Transfers</h3>
-                </div>
-                <!-- /.card-header -->
-                <!-- form start -->
-                <div class="card-body">
+    <?php echo $message;?>
+
+    <?php
+    $hdr      = isset($hdr) && is_array($hdr) ? $hdr : [];
+    $trxDtl   = isset($dtldata) && is_array($dtldata) ? $dtldata : [];
+
+    $pickVal = function ($key, $fallback = '') use ($hdr, $trxDtl) {
+        $value = $hdr[$key] ?? $trxDtl[$key] ?? $fallback;
+        return trim((string) $value);
+    };
+
+    $viewDocno = $pickVal('docno');
+    $docParts  = explode('/', $viewDocno);
+
+    $viewPrefix = trim($docParts[0] ?? '');
+    $viewInfix  = trim($docParts[1] ?? '');
+    $viewSuffix = trim($docParts[2] ?? '');
+    ?>
+
+    <div class="row">
+        <form action="#" method="post" id="formTransferLocationView">
+            <div class="col-md-12">
+                <div class="card card-primary">
+                    <div class="card-header">
+                        <h3 class="card-title"><i class="fa fa-exchange"></i> Detail Transfer Antar Lokasi</h3>
+                    </div>
+                    <div class="card-body">
                         <div class="section-block">
                             <div class="section-header">
-                                <i class="fa fa-address-card"></i> Surat Perintah Transfers
+                                <i class="fa fa-address-card"></i> Transfer Antar Gudang
                             </div>
                             <div class="row">
 
-                                <!-- LEFT COLUMN -->
-                                <div class="col-md-6" >
-                                    <div class="row">
-                                        <div class="col-md-6">
-                                            <div class="form-group">
-                                                <label for="cabang">Cabang / Job</label>
-                                                <select name="cabang" id="cabang" class="form-control" required></select>
-                                            </div>
-                                        </div>
-                                        <div class="col-md-6">
-                                            <div class="form-group">
-                                                <label for="pemohon">Pemohon</label>
-                                                <input type="text" name="pemohon" id="pemohon" class="form-control" maxlength="50" placeholder="Pemohon" readonly value="<?= esc(strtoupper($userlogin)) ?>">
-                                            </div>
+                                <!-- KOLOM 1 : IDENTITAS DOKUMEN -->
+                                <div class="col-lg-3 col-md-6">
+                                    <div class="form-group">
+                                        <label for="cabang">Cabang / Job</label>
+                                        <input type="text" name="cabang" id="cabang" class="form-control" readonly
+                                               value="<?= esc($pickVal('nmcabang')) ?>">
+                                    </div>
+
+                                    <div class="form-group">
+                                        <label>No. Jurnal</label>
+                                        <div class="d-flex align-items-center">
+                                            <input type="text" name="prefix" id="prefix" class="form-control me-1" readonly value="<?= esc($viewPrefix) ?>">
+                                            <span class="px-2 align-self-center">/</span>
+                                            <input type="text" name="infix" id="infix" class="form-control mx-1" readonly value="<?= esc($viewInfix) ?>">
+                                            <span class="px-2 align-self-center">/</span>
+                                            <input type="text" name="suffix" id="suffix" class="form-control ms-1" readonly value="<?= esc($viewSuffix) ?>">
                                         </div>
                                     </div>
-                                    <div class="row">
-                                        <div class="col-md-6">
-                                            <div class="form-group">
-                                                <label>No. Jurnal</label>
-                                                <div class="d-flex">
-                                                    <input type="text"
-                                                        name="prefix"
-                                                        id="prefix"
-                                                        class="form-control me-1"
-                                                        maxlength="3"
-                                                        style="text-transform: uppercase;"
-                                                        pattern="[A-Z0-9]+">
 
-                                                    <span class="px-2 align-self-center">/</span>
+                                    <input type="hidden" name="docno" id="docno" value="<?= esc($viewDocno) ?>">
+                                </div>
 
-                                                    <input type="text"
-                                                        name="infix"
-                                                        id="infix"
-                                                        class="form-control mx-1"
-                                                        readonly>
+                                <!-- KOLOM 2 : TANGGAL & REFERENSI -->
+                                <div class="col-lg-3 col-md-6">
+                                    <div class="form-group">
+                                        <label for="docdate">Tanggal Transfer</label>
+                                        <input type="text" name="docdate" id="docdate" class="form-control" readonly
+                                               value="<?= esc($pickVal('docdate')) ?>">
+                                    </div>
 
-                                                    <span class="px-2 align-self-center">/</span>
+                                    <div class="form-group">
+                                        <label for="docref">No. Referensi / SPKB</label>
+                                        <input name="docref" id="docref" class="form-control" readonly
+                                               value="<?= esc($pickVal('docref')) ?>">
+                                    </div>
 
-                                                    <input type="text"
-                                                        name="sufix"
-                                                        id="sufix"
-                                                        class="form-control ms-1"
-                                                        readonly>
-                                                    </div>
-                                                </div>
-                                            </div>
-                                            <input type="hidden" name="docno" class="form-control col-sm-12" id="docno" maxlength="20"     value="<?= isset($dtldata['docno']) ? esc(trim($dtldata['docno'])) : '' ?>" style="text-transform: uppercase;" readonly>
-                                            <div class="col-md-6">
-                                                <div class="form-group">
-                                                    <label for="docdate">Tanggal</label>
-                                                    <input type="text"
-                                                    name="docdate"
-                                                    id="docdate"
-                                                    class="form-control"
-                                                    placeholder="Tanggal">
-                                                </div>
-                                            </div>
-                                            <div class="col-md-6">
-                                                <label for="idlocation_from">Dari Gudang</label>
-                                                <select name="idlocation_from" id="idlocation_from" class="form-control" required></select>
-                                            </div>
+                                    <div class="form-group mb-0">
+                                        <label for="pemohon">Pemohon</label>
+                                        <input type="text" name="pemohon" id="pemohon" class="form-control" readonly
+                                               value="<?= esc($pickVal('pemohon', strtoupper((string) ($userlogin ?? '')))) ?>">
                                     </div>
                                 </div>
-                                <div class="col-md-6  border border-dark" >
-                                    <div class="row">
-                                        <div class="col-md-12">
-                                            <div class="form-group">
-                                                <label for="cabang_sent">Cabang / Job</label>
-                                                <select name="cabang_sent" id="cabang_sent" class="form-control" required></select>
-                                            </div>
-                                        </div>
-                                        <div class="col-md-6">
-                                            <div class="form-group">
-                                                <label for="idlocation">Gudang Kirim</label>
-                                                <select name="idlocation_to" id="idlocation_to" class="form-control" required></select>
-                                            </div>
-                                        </div>
-                                        <div class="col-md-6">
-                                            <div class="form-group">
-                                                <label for="idlocation_transit">Transit</label>
-                                                <select name="idlocation_transit" id="idlocation_transit" class="form-control" required></select>
-                                            </div>
-                                        </div>
-                                        <div class="col-md-12">
-                                            <div class="form-group">
-                                                <label for="keterangan">Keterangan</label>
-                                                <textarea name="keterangan" id="keterangan" class="form-control" rows="5" placeholder="Catatan / Informasi..." style="text-transform:uppercase;"></textarea>
-                                            </div>
-                                        </div>
+
+                                <!-- KOLOM 3 : GUDANG ASAL -->
+                                <div class="col-lg-3 col-md-6">
+                                    <div class="form-group">
+                                        <label for="idlocation_from">Dari Gudang</label>
+                                        <input type="text" name="idlocation_from" id="idlocation_from" class="form-control" readonly
+                                               value="<?= esc($pickVal('nmloc_from', $pickVal('idlocation_from'))) ?>">
                                     </div>
 
-                                </div> <!-- END ROW 2-->
+                                    <input type="hidden" name="idlocation_transit" id="idlocation_transit" value="">
+
+                                    <div class="form-group mb-0">
+                                        <label for="keterangan">Keterangan</label>
+                                        <textarea name="keterangan" id="keterangan" class="form-control" rows="2" readonly
+                                                  style="text-transform:uppercase;"><?= esc($pickVal('description')) ?></textarea>
+                                    </div>
+                                </div>
+
+                                <!-- KOLOM 4 : TUJUAN TRANSFER -->
+                                <div class="col-lg-3 col-md-6">
+                                    <div class="form-group">
+                                        <label for="cabang_sent">Cabang / Job (Sent)</label>
+                                        <input type="text" name="cabang_sent" id="cabang_sent" class="form-control" readonly
+                                               value="<?= esc($pickVal('nmcabang_sent')) ?>">
+                                    </div>
+
+                                    <div class="form-group mb-0">
+                                        <label for="idlocation_to">Gudang Kirim</label>
+                                        <input type="text" name="idlocation_to" id="idlocation_to" class="form-control" readonly
+                                               value="<?= esc($pickVal('nmloc_to', $pickVal('idlocation_to'))) ?>">
+                                    </div>
+                                </div>
 
                             </div>
-                </div>
-            </div>
-
-            <div class="card mt-3 card-primary">
-                <div class="card-header clearfix">
-                    <h3 class="card-title">
-                        Detail Barang
-                    </h3>
-
-                    <?php /*
-                    <div class="float-right d-flex align-items-center gap-2">
-                        <button type="button"
-                                class="btn btn-success btn-lg action-btn"
-                                data-toggle="tooltip"
-                                title="Input Data"
-                                id = "btnAddDetail">
-                            <i class="fa fa-plus"></i>
-                        </button>
-
-                        <button type="button"
-                                id="btnUpdateDetail"
-                                class="btn btn-warning btn-lg action-btn"
-                                title="Update Data"
-                                onclick="updateSPKTransferDetail()">
-                            <i class="fa fa-edit"></i>
-                        </button>
-
-                        <button type="button"
-                                class="btn btn-danger btn-lg action-btn"
-                                data-toggle="tooltip"
-                                title="Hapus Data"
-                                onclick="btnDeleteDetail()">
-                            <i class="fa fa-trash"></i>
-                        </button>
-                        */ ?>
-
+                        </div>
                     </div>
                 </div>
-                <div class="card-body p-3">
-                    <div class="table-responsive">
-                        <table id="tmptabspktransfersdtl"
-                               class="table table-hover align-middle custom-table">
-                            <thead>
-                            <tr>
-                                <th class="text-center" width="40">
-                                    <input type="checkbox" id="checkAll">
-                                </th>
-                                <th>ID Barang</th>
-                                <th>Nama Barang</th>
-                                <th class="text-center">Satuan</th>
-                                <th class="text-end">Quantity</th>
-                                <th>Keterangan</th>
-                            </tr>
-                            </thead>
-                            <tbody>
-                            </tbody>
-                        </table>
+
+                <div class="card mt-3 card-primary">
+                    <div class="card-header clearfix">
+                        <h3 class="card-title">
+                            <i class="fa fa-list-alt"></i> Detail Barang
+                        </h3>
+                    </div>
+                    <div class="card-body">
+                        <div class="tl-grid-toolbar">
+                            <label class="mr-2 mb-0">Search:</label>
+                            <input type="text"
+                                   id="tlGridSearch"
+                                   class="form-control form-control-sm"
+                                   style="width:260px;"
+                                   placeholder="Cari ID / Nama / Batch / Satuan / Keterangan..."
+                                   autocomplete="off">
+                        </div>
+
+                        <div class="tl-detail-scroll">
+                            <table id="tmp_transferlocationdtl" class="table table-bordered table-striped">
+                                <thead>
+                                <tr>
+                                    <th class="tl-sortable" data-key="idbarang" style="min-width:240px;">ID Barang</th>
+                                    <th class="tl-sortable" data-key="nmbarang" style="min-width:200px;">Nama Barang</th>
+                                    <th class="tl-sortable" data-key="batch" style="min-width:150px;">Batch / Spec</th>
+                                    <th class="tl-sortable" data-key="unit" style="min-width:95px;">Satuan</th>
+                                    <th class="tl-sortable text-end" data-key="conversion_factor" style="min-width:95px;">Konversi</th>
+                                    <th class="tl-sortable text-end" data-key="qtystock" style="min-width:120px;">Qty Stock</th>
+                                    <th class="tl-sortable text-end" data-key="qty" style="min-width:120px;">Qty Sent</th>
+                                    <th class="tl-sortable" data-key="unit_default" style="min-width:110px;">Unit Default</th>
+                                    <th class="tl-sortable text-end" data-key="qty_base" style="min-width:120px;">Qty Base</th>
+                                    <th class="tl-sortable" data-key="description" style="min-width:200px;">Keterangan</th>
+                                </tr>
+                                </thead>
+                                <tbody id="tmpTransferLocationBody">
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                    <div class="card-footer bg-light">
+                        <a href="<?= base_url('persediaan/trans/transfer_lokasi') ?>"
+                           class="btn btn-default float-left">
+                            <i class="fa fa-arrow-left"></i>
+                            Back
+                        </a>
                     </div>
                 </div>
-                <div class="card-footer bg-light">
-                    <a href="<?= base_url('persediaan/trans/perintah_transfer') ?>"
-                        class="btn btn-default btn-lg">
-                        <i class="fa fa-arrow-left mr-2"></i>
-                        Kembali
-                    </a>
-                    <?php if ($typeform != 'DETAIL' && $dtldata != null): ?>
-
-
-                    <!--    <button type="submit"
-                                onclick="return confirm('Simpan Data?')"
-                                class="btn btn-success btn-lg float-right">
-                            <i class="fa fa-save"></i> Simpan Final Data
-                        </button>
-
-                    -->
-                    <?php endif; ?>
-                </div>
-                
             </div>
-        </div>
-    </form>
-        <!-- /.card -->
-    <!--/.col (left) -->
-    <!-- right column -->
-    <div class="col-md-6">
-
+        </form>
     </div>
-    <!--/.col (right) -->
-</div>
+
+</div><!-- /.corp-form-container -->
+
+<script type="application/javascript" src="<?= base_url('assets/pagejs/persediaan/transferlocation/transferlocation_detail_grid.js') ?>"></script>
 
 
-
-
-<!-- ================= MODAL TAX DETAIL ================= -->
-<div class="modal fade" id="modalDetailSPK" tabindex="-1" role="dialog" aria-labelledby="modalDetailPPLabel" aria-hidden="true">
-    <div class="modal-dialog modal-xl" role="document">
-        <div class="modal-content">
-
-            <!-- HEADER -->
-            <div class="modal-header bg-primary">
-                <h5 class="modal-title" id="modalDetailPPLabel">
-                    Input Item Detail
-                </h5>
-                <button type="button" class="close text-white" data-bs-dismiss="modal">
-                    <span>&times;</span>
-                </button>
-            </div>
-
-            <!-- FORM -->
-            <form id="formSPKtransfersDtl">
-                <div class="modal-body">
-
-                    <!-- hidden -->
-                    <input type="hidden" name="idurut" id="idurut">
-                    <!--<input type="hidden" name="docno" id="docno">-->
-                    <!-- <input type="hidden" name="status" id="status" value="P">
-                    <input type="hidden" name="chold" id="chold" value="NO"> -->
-
-                    <!-- ROW 1 -->
-                    <div class="row">
-                        <div class="col-md-4">
-                            <div class="form-group">
-                                <label>ID Barang</label>
-                                <select name="idbarang" id="idbarang"
-                                        class="form-control select2"
-                                        style="width:100%"></select>
-                            </div>
-                        </div>
-
-                        <div class="col-md-4">
-                            <div class="form-group">
-                                <label>Nama Barang</label>
-                                <input type="text"
-                                        name="nmbarang"
-                                        id="nmbarang"
-                                        class="form-control"
-                                        placeholder="Nama Barang"
-                                        style="text-transform:uppercase" readonly>
-                            </div>
-                        </div>
-                        <div class="col-md-3">
-                            <div class="form-group">
-                                <label>Spec</label>
-                                <input type="text"
-                                       name="spec"
-                                       id="spec"
-                                       class="form-control"
-                                       placeholder="Spesification"
-                                       style="text-transform:uppercase" readonly>
-                            </div>
-                        </div>
-                        <div class="col-md-1">
-                            <div class="form-group">
-                                <label>QTY Stock</label>
-                                <input type="text"
-                                       name="qtystock"
-                                       id="qtystock"
-                                       class="form-control"
-                                       placeholder="Qty Stock"
-                                       style="text-transform:uppercase" readonly>
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- ROW 2 -->
-                    <div class="row">
-                        <div class="col-md-2">
-                            <div class="form-group">
-                                <label>Satuan</label>
-                                <input name="unit" id="unit"
-                                        class="form-control select2"
-                                        style="width:100%" readonly>
-                            </div>
-                        </div>
-
-                        <div class="col-md-2">
-                            <div class="form-group">
-                                <label>Qty Sent</label>
-                                <input type="text"
-                                        name="qty"
-                                        id="qty"
-                                        class="form-control jtsseparator ratakanan"
-                                        placeholder="0.00">
-                            </div>
-                        </div>
-                        <div class="col-md-8">
-                            <div class="form-group">
-                                <label>Keterangan</label>
-                                <textarea type="text"
-                                        name="description"
-                                        rows="4"
-                                        style="text-transform: uppercase;"
-                                        id="description"
-                                        class="form-control"></textarea>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- FOOTER -->
-                <div class="modal-footer bg-light">
-                    <button type="button"
-                            class="btn btn-primary"
-                            onclick="saveSpkStockDetail()">
-                        <i class="fa fa-save"></i> Simpan
-                    </button>
-                    <button type="button"
-                            class="btn btn-secondary"
-                            data-bs-dismiss="modal"
-                            onclick="$('#modalDetailSPK').modal('hide')">
-                        <i class="fa fa-times"></i> Batal
-                    </button>
-                </div>
-            </form>
-        </div>
-    </div>
-</div>
-
-
-
-<script type="application/javascript" src="<?= base_url('assets/pagejs/persediaan/stock_transfers_detail_spk_trx.js') ?>"></script>
-<script type="text/javascript">
-    $(function() {
-        $("#example1").dataTable();
-        $("#example2").dataTable();
-        $("#example4").dataTable();
-        //datemask
-        //$("#datemaskinput").inputmask("dd/mm/yyyy", {"placeholder": "dd/mm/yyyy"});
-        //$("#datemaskinput").daterangepicker();
-        //Date picker
-        var dtldata = <?= json_encode($dtldata ?? null) ?>;
-
-        if (dtldata && dtldata.docno && dtldata.docno.trim() !== '') {
-            $('#docno').val(dtldata.docno.trim()).prop('readonly', true);
-        }
-
-
-        $('#docdate').daterangepicker({
-            autoUpdateInput: false,
-            singleDatePicker: true,
-            showDropdowns: true,
-            locale: { format: 'DD-MM-YYYY' },
-            cancelLabel: 'Clear'
-        });
-
-        // handler apply/cancel
-        $('#docdate').on('apply.daterangepicker', function(ev, picker) {
-            $(this).val(picker.startDate.format('DD-MM-YYYY'));
-            // jika butuh validasi bootstrapValidator:
-            // $('#formInputTransfers').bootstrapValidator('updateStatus', 'docdate', 'NOT_VALIDATED').bootstrapValidator('validateField', 'docdate');
-        });
-        $('#docdate').on('cancel.daterangepicker', function(ev, picker) {
-            $(this).val('');
-        });
-
-
-
-        $('#estpakai').daterangepicker({
-            autoUpdateInput: false,
-            singleDatePicker: true,
-            showDropdowns: true,
-            locale: { format: 'DD-MM-YYYY' },
-            cancelLabel: 'Clear'
-        });
-
-        // handler apply/cancel
-        $('#estpakai').on('apply.daterangepicker', function(ev, picker) {
-            $(this).val(picker.startDate.format('DD-MM-YYYY'));
-            // jika butuh validasi bootstrapValidator:
-            // $('#formInputTransfers').bootstrapValidator('updateStatus', 'estpakai', 'NOT_VALIDATED').bootstrapValidator('validateField', 'estpakai');
-        });
-        $('#estpakai').on('cancel.daterangepicker', function(ev, picker) {
-            $(this).val('');
-        });
-
-
-        
-        $('#periodemulai').daterangepicker({
-            autoUpdateInput: false,
-            singleDatePicker: true,
-            showDropdowns: true,
-            locale: {
-                format: 'DD-MM-YYYY'
-            },
-            cancelLabel: 'Clear',
-        });
-        $('#periodemulai').on('apply.daterangepicker', function(ev, picker) {
-            $(this).val(picker.startDate.format('DD-MM-YYYY'));
-        });
-
-        $('#periodemulai').on('cancel.daterangepicker', function(ev, picker) {
-            $(this).val('');
-        });
-
-        
-        $('#periodeakhir').daterangepicker({
-            autoUpdateInput: false,
-            singleDatePicker: true,
-            showDropdowns: true,
-            locale: {
-                format: 'DD-MM-YYYY'
-            },
-            cancelLabel: 'Clear',
-        });
-        $('#periodeakhir').on('apply.daterangepicker', function(ev, picker) {
-            $(this).val(picker.startDate.format('DD-MM-YYYY'));
-        });
-
-        $('#periodeakhir').on('cancel.daterangepicker', function(ev, picker) {
-            $(this).val('');
-        });
-
-        /* INI DETAILNYA AWAS */
-
-    });
-
-</script>

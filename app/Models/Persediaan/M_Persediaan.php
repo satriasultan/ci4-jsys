@@ -636,6 +636,129 @@ left outer join sc_mst.trxtype z on trim(coalesce(z.jenistrx,''))='I.Q.A.1' and 
     }
 
 
+    /* TRX TRANSFER LOCATION DETAIL (halaman detail, read-only) */
+    var $trx_transfer_location_dtl_view = "sc_trx.transfer_location_dtl";
+    var $trx_transfer_location_dtl_view_column = array('idbarang','nmbarang','unit','qty','unit_default','qty_base','description');
+    var $trx_transfer_location_dtl_view_order = array("idurut" => 'desc');
+
+    private function _get_query_trx_transfer_location_dtl($docno)
+    {
+        $this->session = \Config\Services::session();
+        $loccode = trim($this->session->get('loccode'));
+        $nama    = trim($this->session->get('nama'));
+
+        $builder = $this->db->table($this->trx_transfer_location_dtl_view);
+
+        /* SELECT EKSPLISIT — tambahkan iduniq */
+        $builder->select(
+            'idurut, iduniq, docno, idbarang, nmbarang, '
+            . 'unit, unit_default, conversion_factor, '
+            . 'qty, qty_base, batch, lotno, description'
+        );
+
+        if (empty($_POST['order']['0']['column'])) { $builder->orderBy('idurut'); }
+
+        $i = 0;
+
+        // $builder->where("docno = '$docno'");
+        $builder->where("docno = '$docno'");
+
+        foreach ($this->trx_transfer_location_dtl_view_column as $mrp)
+        {
+            if (!empty($_POST['search']['value']))
+            {
+                if ($i === 0)
+                {
+                    $builder->groupStart();
+                    $builder->like(
+                        "upper(cast(" . strtoupper($mrp) . " as varchar))",
+                        strtoupper($_POST['search']['value'])
+                    );
+                }
+                else
+                {
+                    $builder->orLike(
+                        "upper(cast(" . strtoupper($mrp) . " as varchar))",
+                        strtoupper($_POST['search']['value'])
+                    );
+                }
+
+                if (count($this->trx_transfer_location_dtl_view_column) - 1 == $i)
+                    $builder->groupEnd();
+            }
+            $i++;
+        }
+
+        if (isset($_POST['order']))
+        {
+            if ($_POST['order']['0']['column'] != 0)
+            {
+                $col_index = (int) $_POST['order']['0']['column'] - 1;
+
+                if (isset($this->trx_transfer_location_dtl_view_column[$col_index]))
+                {
+                    $builder->orderBy(
+                        $this->trx_transfer_location_dtl_view_column[$col_index],
+                        $_POST['order']['0']['dir']
+                    );
+                }
+            }
+        }
+        else if (isset($this->trx_transfer_location_dtl_view_order))
+        {
+            $order = $this->trx_transfer_location_dtl_view_order;
+            foreach ($order as $key => $mrp) {
+                $builder->orderBy($key, $mrp);
+            }
+        }
+
+        return $builder;
+    }
+
+
+    function get_trx_transfer_location_dtl_view($docno)
+    {
+        $builder = $this->_get_query_trx_transfer_location_dtl($docno);
+
+        if (isset($_POST['length']) && $_POST['length'] != -1)
+            $builder->limit((int) $_POST['length'], (int) $_POST['start']);
+
+        $query = $builder->get();
+
+        /* GUARD: query gagal → jangan crash */
+        if ($query === false) {
+            log_message('error',
+                '[get_trx_transfer_location_dtl_view] Error: '
+                . json_encode($this->db->error()));
+            return [];
+        }
+
+        return $query->getResult();
+    }
+
+
+    function trx_transfer_location_dtl_view_count_filtered($docno)
+    {
+        $builder = $this->_get_query_trx_transfer_location_dtl($docno);
+
+        $query = $builder->get();
+
+        if ($query === false) {
+            log_message('error',
+                '[trx_transfer_location_dtl_view_count_filtered] Error: '
+                . json_encode($this->db->error()));
+            return 0;
+        }
+
+        return $query->getNumRows();
+    }
+
+
+    public function trx_transfer_location_dtl_view_count_all($docno)
+    {
+        $builder = $this->_get_query_trx_transfer_location_dtl($docno);
+        return (int) $builder->countAllResults();
+    }
     var $trx_transfer_location_mst_view = "(select A.*,z.uraian as nmstatus,kdtrx,z.jenistrx,z.uraian as nmstatus from sc_trx.transfer_location_mst a 
 left outer join sc_mst.trxtype z on trim(coalesce(z.jenistrx,''))='I.Q.A.1' and trim(a.status)=trim(z.kdtrx)) as x";
     var $trx_transfer_location_mst_view_column = array('docno','idlocation_from','idlocation_to');
@@ -760,7 +883,7 @@ left outer join sc_mst.trxtype z on trim(coalesce(z.jenistrx,''))='I.Q.A.1' and 
 
 
     var $tmp_ajustment_stock_dtl_view = "sc_tmp.ajustment_stock_dtl";
-    var $tmp_ajustment_stock_dtl_view_column = array('idurut','idbarang','nmbarang','unit','qty','description');
+    var $tmp_ajustment_stock_dtl_view_column = array('idbarang','nmbarang','idlocation','dk','batch','unit','qty','valqty','description');
     var $tmp_ajustment_stock_dtl_view_order = array("idurut" => 'desc'); // default order
     private function _get_query_tmp_ajustment_stock_dtl($docno)
     {
@@ -769,7 +892,7 @@ left outer join sc_mst.trxtype z on trim(coalesce(z.jenistrx,''))='I.Q.A.1' and 
         $nama=trim($this->session->get('nama'));
 
         $builder = $this->db->table($this->tmp_ajustment_stock_dtl_view);
-        $builder->orderBy('idurut');
+        if (empty($_POST['order']['0']['column'])) { $builder->orderBy('idurut'); }
 
         $i = 0;
 
@@ -848,7 +971,7 @@ left outer join sc_mst.trxtype z on trim(coalesce(z.jenistrx,''))='I.Q.A.1' and 
 ////////////////////UNTUK TRX //////////////////////////////////////////////
 
     var $trx_ajustment_stock_dtl_view = "sc_trx.ajustment_stock_dtl";
-    var $trx_ajustment_stock_dtl_view_column = array('idurut','idbarang','nmbarang','unit','qty','description');
+    var $trx_ajustment_stock_dtl_view_column = array('idbarang','nmbarang','idlocation','dk','batch','unit','qty','valqty','description');
     var $trx_ajustment_stock_dtl_view_order = array("idurut" => 'desc'); // default order
     private function _get_query_trx_ajustment_stock_dtl($docno)
     {
@@ -857,7 +980,7 @@ left outer join sc_mst.trxtype z on trim(coalesce(z.jenistrx,''))='I.Q.A.1' and 
         $nama=trim($this->session->get('nama'));
 
         $builder = $this->db->table($this->trx_ajustment_stock_dtl_view);
-        $builder->orderBy('idurut');
+        if (empty($_POST['order']['0']['column'])) { $builder->orderBy('idurut'); }
 
         $i = 0;
 

@@ -34,7 +34,7 @@ function table_trx_ajustment_stock_mst() {
             "paging": true,
             "lengthChange": false,
             "searching": true,
-            "ordering": true,
+            "ordering": false,
             "info": true,
             "autoWidth": false,
             "responsive": false,
@@ -522,6 +522,7 @@ function editsearchitem(e) {
  * TABLE DETAIL
  * ============================================================ */
 function tabletmpSPKDetail() {
+    if ($('#astGridBody').length) { return; }
     var initTable = function () {
         var table = $('#tmptabspktransfersdtl');
         table.DataTable({
@@ -568,6 +569,7 @@ function tabletmpSPKDetail() {
 }
 
 function reload_table_transfer_dtl() {
+    if ($('#astGridBody').length) { if (typeof astGridLoad === 'function') { astGridLoad(); } return; }
     var table = $('#tmptabspktransfersdtl');
     table.DataTable().ajax.reload();
 }

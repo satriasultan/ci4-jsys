@@ -93,7 +93,7 @@ class M_Purchase extends Model
 
     /* TRX MRP DETAIL */
     var $t_pp_dtl_view = "sc_trx.pp_dtl";
-    var $t_pp_dtl_view_column = array('idurut','idbarang','nmbarang','unit','qty','description');
+    var $t_pp_dtl_view_column = array('idurut','idbarang','nmbarang','unit','qty','descriptionpo');
     var $t_pp_dtl_view_order = array("idurut" => 'desc'); // default order
     private function _get_query_t_pp_dtl($docnoParam)
     {
@@ -191,6 +191,23 @@ class M_Purchase extends Model
     public function q_pp_dtl_temp($param)
     {
         return $this->db->query("select * from sc_tmp.pp_dtl where docno is not null $param order by idurut desc");
+    }
+
+    /**
+     * Baris detail draft PP (sc_tmp.pp_dtl) untuk grid inline halaman INPUT PP.
+     * Dibaca apa adanya (tanpa enkripsi DataTables) agar bisa dirender client-side.
+     */
+    public function q_pp_dtl_temp_grid()
+    {
+        $session = \Config\Services::session();
+        $nama    = trim((string) $session->get('nama'));
+
+        return $this->db->table('sc_tmp.pp_dtl')
+            ->select('idurut, docno, idbarang, nmbarang, batch, capexno, unit, qty, description')
+            ->where('inputby', $nama)
+            ->orderBy('idurut', 'asc')
+            ->get()
+            ->getResultArray();
     }
 
 
@@ -641,7 +658,7 @@ class M_Purchase extends Model
 
     /* TRX MRP DETAIL */
     var $t_voidpp_dtl_view = "sc_trx.voidpp_dtl";
-    var $t_voidpp_dtl_view_column = array('idurut','idbarang','nmbarang','unit','qty','description');
+    var $t_voidpp_dtl_view_column = array('idurut','idbarang','nmbarang','unit','qty','descriptionpo');
     var $t_voidpp_dtl_view_order = array("idurut" => 'desc'); // default order
     private function _get_query_t_voidpp_dtl($docnoParam)
     {
@@ -733,6 +750,22 @@ class M_Purchase extends Model
         return $this->db->query("select * from sc_tmp.voidpp_dtl where docno is not null $param order by idurut desc");
     }
 
+    /**
+     * Baris detail draft Void PP untuk grid inline (JSON, tanpa enkripsi DataTables).
+     */
+    public function q_voidpp_dtl_temp_grid()
+    {
+        $session = \Config\Services::session();
+        $nama    = trim((string) $session->get('nama'));
+
+        return $this->db->table('sc_tmp.voidpp_dtl')
+            ->select('idurut, docno, docnopp, idbarang, nmbarang, uniqueid, capexno, unit, qty, description')
+            ->where('inputby', $nama)
+            ->orderBy('idurut', 'asc')
+            ->get()
+            ->getResultArray();
+    }
+
 
     public function q_voidpp_master($param)
     {
@@ -748,7 +781,7 @@ class M_Purchase extends Model
     //WO TEMP
     /* WO DETAIL */
     var $t_voidpp_dtl_temp_view = "sc_tmp.voidpp_dtl";
-    var $t_voidpp_dtl_temp_view_column = array('idurut','idbarang','nmbarang','unit','qty','description');
+    var $t_voidpp_dtl_temp_view_column = array('idurut','idbarang','nmbarang','unit','qty','descriptionpo');
     var $t_voidpp_dtl_temp_view_order = array("idurut" => 'desc'); // default order
     private function _get_query_t_voidpp_dtl_temp($docno)
     {
@@ -1024,7 +1057,7 @@ class M_Purchase extends Model
 
     /* TRX MRP DETAIL */
     var $t_po_dtl_view = "sc_trx.po_dtl";
-    var $t_po_dtl_view_column = array('idurut','idbarang','nmbarang','unit','qty','description');
+    var $t_po_dtl_view_column = array('idurut','idbarang','nmbarang','unit','qty','descriptionpo');
     var $t_po_dtl_view_order = array("idurut" => 'desc'); // default order
     private function _get_query_t_po_dtl($docnoParam)
     {
@@ -1114,6 +1147,42 @@ class M_Purchase extends Model
     public function q_po_dtl_temp($param)
     {
         return $this->db->query("select * from sc_tmp.po_dtl where docno is not null $param order by idurut desc");
+    }
+
+    /**
+     * Baris detail draft PO untuk grid inline (JSON).
+     */
+    public function q_po_dtl_temp_grid()
+    {
+        $session = \Config\Services::session();
+        $nama    = trim((string) $session->get('nama'));
+
+        return $this->db->query(
+            "SELECT idurut, docno, docnopp, idbarang, nmbarang, unit,
+                    COALESCE(qty, 0)          AS qty,
+                    COALESCE(harga, 0)        AS harga,
+                    COALESCE(nilai, 0)        AS nilai,
+                    COALESCE(nilaikonversi, 0) AS nilaikonversi,
+                    capexno, COALESCE(batch, '') AS batch,
+                    etd, COALESCE(etdnotes, '') AS etdnotes,
+                    COALESCE(uniqueid, '')     AS uniqueid,
+                    COALESCE(uniqueidpo, '')   AS uniqueidpo,
+                    COALESCE(descriptionpo, '') AS descriptionpo,
+                    COALESCE(descriptionpp, '') AS descriptionpp,
+                    COALESCE(kurs, 0)          AS kurs,
+                    COALESCE(idtax, '')        AS idtax,
+                    COALESCE(currcode, '')     AS currcode,
+                    COALESCE(multidisc, 0)     AS multidisc,
+                    COALESCE(multidisctype, '') AS multidisctype,
+                    COALESCE(totaldiscount, 0) AS totaldiscount,
+                    COALESCE(idhistory_price, '') AS idhistory_price,
+                    COALESCE(status, '')       AS status
+               FROM sc_tmp.po_dtl
+              WHERE docno IS NOT NULL
+                AND TRIM(inputby) = ?
+              ORDER BY idurut",
+            [$nama]
+        )->getResultArray();
     }
 
 
@@ -1572,7 +1641,7 @@ class M_Purchase extends Model
 
     /* TRX MRP DETAIL */
     var $t_voidpo_dtl_view = "sc_trx.voidpo_dtl";
-    var $t_voidpo_dtl_view_column = array('idurut','idbarang','nmbarang','unit','qty','description');
+    var $t_voidpo_dtl_view_column = array('idurut','idbarang','nmbarang','unit','qty','descriptionpo');
     var $t_voidpo_dtl_view_order = array("idurut" => 'desc'); // default order
     private function _get_query_t_voidpo_dtl($docnoParam)
     {
@@ -1664,6 +1733,26 @@ class M_Purchase extends Model
         return $this->db->query("select * from sc_tmp.voidpo_dtl where docno is not null $param order by idurut desc");
     }
 
+    /**
+     * Baris detail draft Void PO untuk grid inline (JSON).
+     */
+    public function q_voidpo_dtl_temp_grid()
+    {
+        $session = \Config\Services::session();
+        $nama    = trim((string) $session->get('nama'));
+
+        return $this->db->query(
+            "SELECT idurut, docno, docnopo, idbarang, nmbarang, uniqueid,
+                    capexno, unit, qty, harga, nilai,
+                    COALESCE(descriptionpo, '') AS description
+               FROM sc_tmp.voidpo_dtl
+              WHERE docno IS NOT NULL
+                AND TRIM(inputby) = ?
+              ORDER BY idurut",
+            [$nama]
+        )->getResultArray();
+    }
+
 
     public function q_voidpo_master($param)
     {
@@ -1679,7 +1768,7 @@ class M_Purchase extends Model
     //WO TEMP
     /* WO DETAIL */
     var $t_voidpo_dtl_temp_view = "sc_tmp.voidpo_dtl";
-    var $t_voidpo_dtl_temp_view_column = array('idurut','idbarang','nmbarang','unit','qty','description');
+    var $t_voidpo_dtl_temp_view_column = array('idurut','idbarang','nmbarang','unit','qty','descriptionpo');
     var $t_voidpo_dtl_temp_view_order = array("idurut" => 'desc'); // default order
     private function _get_query_t_voidpo_dtl_temp($docno)
     {
@@ -2432,6 +2521,41 @@ class M_Purchase extends Model
     public function q_lpb_dtl_temp($param)
     {
         return $this->db->query("select * from sc_tmp.lpb_dtl where docno is not null $param order by idurut desc");
+    }
+
+    /**
+     * Baris detail draft LPB untuk grid inline (JSON).
+     */
+    public function q_lpb_dtl_temp_grid()
+    {
+        $session = \Config\Services::session();
+        $nama    = trim((string) $session->get('nama'));
+
+        return $this->db->query(
+            "SELECT idurut, docno, docnopo, idbarang, nmbarang, capexno,
+                    COALESCE(idgudang, '')       AS idgudang,
+                    COALESCE(batch, '')          AS batch,
+                    etd, COALESCE(etdnotes, '')  AS etdnotes,
+                    unit,
+                    COALESCE(qty, 0)             AS qty,
+                    COALESCE(harga, 0)           AS harga,
+                    COALESCE(nilai, 0)           AS nilai,
+                    COALESCE(nilaikonversi, 0)   AS nilaikonversi,
+                    COALESCE(uniqueid, '')       AS uniqueid,
+                    COALESCE(uniqueidpo, '')     AS uniqueidpo,
+                    COALESCE(descriptionpo, '')  AS descriptionpo,
+                    COALESCE(descriptionpp, '')  AS descriptionpp,
+                    COALESCE(idprincipal, '')    AS idprincipal,
+                    COALESCE(kurs, 0)            AS kurs,
+                    COALESCE(idtax, '')          AS idtax,
+                    COALESCE(currcode, '')       AS currcode,
+                    COALESCE(status, '')         AS status
+               FROM sc_tmp.lpb_dtl
+              WHERE docno IS NOT NULL
+                AND TRIM(inputby) = ?
+              ORDER BY idurut",
+            [$nama]
+        )->getResultArray();
     }
 
 

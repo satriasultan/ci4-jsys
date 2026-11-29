@@ -5,6 +5,7 @@
                kerapian layout. Nama field, id, dan fungsi
                JavaScript tidak diubah.
 ========================================================== -->
+<link rel="stylesheet" href="<?= base_url('assets/pagejs/purchase/lpb/lpb_theme.css') ?>">
 <style>
     /* =========================================================
        CORPORATE THEME VARIABLES
@@ -2028,6 +2029,7 @@
                             <button type="button"
                                     class="btn btn-warning btn-lg action-btn"
                                     id="btnLPBDetailUpdate"
+                                    style="display:none;"
                                     data-bs-toggle="tooltip"
                                     data-bs-placement="bottom"
                                     title="Update Data (Ctrl + E)"
@@ -2049,43 +2051,53 @@
                     <div class="card-body">
                         <div class="row">
                             <div class="col-md-12">
+                                <div class="lpb-grid-toolbar">
+                                    <label class="mr-2 mb-0">Search:</label>
+                                    <input type="text" id="lpbGridSearch" class="form-control form-control-sm" style="width:280px;" placeholder="Cari PO / barang / batch / gudang..." autocomplete="off">
+                                    <span class="ml-3"><i class="fa fa-list-ol"></i> Total: <strong id="lpbDetailTotalRow">0</strong> baris</span>
+                                </div>
                                 <div class="lpb-detail-scroll">
-                                    <table id="tablpbdtl" class="table table-bordered table-striped" style="width:100%;" cellspacing="0">
-                                        <thead class="bg-primary text-white">
+                                    <table id="lpbGrid" class="table table-bordered table-striped">
+                                        <thead>
                                         <tr>
-                                            <th width="30">
-                                                <input type="checkbox" id="checkAll">
-                                            </th>
-                                            <th>PO</th>
-                                            <th>ID Barang</th>
-                                            <th>Nama Barang</th>
-                                            <th>No. Capex</th>
-                                            <th>Gudang</th>
-                                            <th>Batch</th>
-                                            <th>ETD</th>
-                                            <th>ETD Notes</th>
-                                            <th>Satuan</th>
-                                            <th>Qty</th>
-                                            <th>Harga</th>
-                                            <!--                                        <th>Multi Disc</th>-->
-                                            <!--                                        <th>Vol/Item</th>-->
-                                            <!--                                        <th>Biaya 1</th>-->
-                                            <!--                                        <th>Biaya 2</th>-->
-                                            <th title="Nilai barang dalam mata uang PO (valas)">Nilai</th>
-                                            <th title="Nilai dalam IDR (Nilai x Kurs)">Nilai (IDR)</th>
-                                            <th>Keterangan PO</th>
-                                            <th>Keterangan PP</th>
+                                            <th style="width:34px;"><input type="checkbox" id="checkAll"></th>
+                                            <th class="lpb-sortable" data-key="docnopo" style="min-width:180px;">PO</th>
+                                            <th class="lpb-sortable" data-key="idbarang" style="min-width:190px;">ID Barang</th>
+                                            <th class="lpb-sortable" data-key="nmbarang" style="min-width:200px;">Nama Barang</th>
+                                            <th class="lpb-sortable" data-key="capexno" style="min-width:130px;">No. Capex</th>
+                                            <th class="lpb-sortable" data-key="idgudang" style="min-width:120px;">Gudang</th>
+                                            <th class="lpb-sortable" data-key="batch" style="min-width:120px;">Batch</th>
+                                            <th class="lpb-sortable text-center" data-key="etd" style="min-width:100px;">ETD</th>
+                                            <th class="lpb-sortable" data-key="etdnotes" style="min-width:140px;">ETD Notes</th>
+                                            <th class="lpb-sortable text-center" data-key="unit" style="min-width:80px;">Satuan</th>
+                                            <th class="lpb-sortable text-end" data-key="qty" style="min-width:100px;">Qty</th>
+                                            <th class="lpb-sortable text-end" data-key="harga" style="min-width:120px;">Harga</th>
+                                            <th class="lpb-sortable text-end" data-key="nilai" style="min-width:120px;">Nilai</th>
+                                            <th class="lpb-sortable text-end" data-key="nilaikonversi" style="min-width:130px;">Nilai (IDR)</th>
+                                            <th class="lpb-sortable" data-key="descriptionpo" style="min-width:170px;">Keterangan PO</th>
+                                            <th class="lpb-sortable" data-key="descriptionpp" style="min-width:170px;">Keterangan PP</th>
+                                            <th style="width:90px;">Aksi</th>
                                         </tr>
                                         </thead>
-                                        <tbody>
+                                        <tbody id="lpbGridBody">
                                         </tbody>
+                                        <tfoot>
+                                        <tr>
+                                            <td colspan="10" class="text-right">GRAND TOTAL :</td>
+                                            <td class="text-end" id="totalQty">0.0000</td>
+                                            <td></td>
+                                            <td class="text-end" id="totalNilai">0.0000</td>
+                                            <td class="text-end" id="totalNilaiIdr">0.0000</td>
+                                            <td colspan="3"></td>
+                                        </tr>
+                                        </tfoot>
                                     </table>
                                 </div>
                                 <div class="lpb-detail-footer">
                                     <div class="lpb-detail-footer-left">
                                         <i class="fa fa-list-ol"></i>
                                         Total detail terinput:
-                                        <strong id="lpbDetailTotalRow">0</strong> baris
+                                        <strong id="lpbDetailTotalRowFooter">0</strong> baris
                                     </div>
                                     <div class="lpb-detail-footer-right" id="lpbDetailFilterInfo"></div>
                                 </div>
@@ -2614,6 +2626,56 @@
 ?>
 <script type="application/javascript" src="<?= base_url('assets/pagejs/purchase/lpb.js') ?>?v=<?= $lpb_js_ver ?>"></script>
 <script type="application/javascript" src="<?= base_url('assets/pagejs/purchase/purchase_branch_autofill.js') ?>"></script>
+<?php
+    $lpb_grid_js_path = ROOTPATH . 'assets/pagejs/purchase/lpb/lpb_add_grid.js';
+    $lpb_grid_js_ver  = is_file($lpb_grid_js_path) ? filemtime($lpb_grid_js_path) : date('Ymd');
+?>
+<script type="application/javascript" src="<?= base_url('assets/pagejs/purchase/lpb/lpb_add_grid.js') ?>?v=<?= $lpb_grid_js_ver ?>"></script>
+<script type="text/javascript">
+    /* ====== HYDRATE HEADER DRAFT LPB ====== */
+    $(function () {
+        var hdr = <?= json_encode($dtldata ?? null) ?>;
+
+        if (!hdr || !hdr.docno || $.trim(String(hdr.docno)) === '') {
+            return;
+        }
+
+        var parts = String(hdr.docno).split('/');
+
+        $('#prefix').val($.trim(parts[0] || ''));
+        $('#infix').val($.trim(parts[1] || ''));
+        $('#suffix').val($.trim(parts[2] || ''));
+        $('#docno').val($.trim(String(hdr.docno))).prop('readonly', true);
+
+        if ($.trim(String($('#docdate').val() || '')) === '' && hdr.docdate) {
+            $('#docdate').val(String(hdr.docdate).substring(0, 10));
+        }
+
+        if ($.trim(String($('#jthtempo').val() || '')) === '' && hdr.jthtempo != null) {
+            $('#jthtempo').val(hdr.jthtempo);
+        }
+
+        if ($.trim(String($('#alamatsupplier').val() || '')) === '' && hdr.alamatsupplier) {
+            $('#alamatsupplier').val(String(hdr.alamatsupplier));
+        }
+
+        if ($.trim(String($('#keterangan').val() || '')) === '' && hdr.keterangan) {
+            $('#keterangan').val(String(hdr.keterangan));
+        }
+
+        var sup = $.trim(String(hdr.kdsupplier || ''));
+
+        if (sup !== '' && $('#kdsupplier').find('option[value="' + sup + '"]').length === 0) {
+            $('#kdsupplier').append(new Option(sup, sup, true, true)).trigger('change');
+        }
+
+        var tax = $.trim(String(hdr.idtax || ''));
+
+        if (tax !== '' && $('#idtax').find('option[value="' + tax + '"]').length === 0) {
+            $('#idtax').append(new Option(tax, tax, true, true)).trigger('change');
+        }
+    });
+</script>
 <script type="text/javascript">
     $(function() {
         $("#example1").dataTable();

@@ -39,166 +39,50 @@ $statusClass = $statusMap[$statusCode] ?? 'badge-secondary';
 $statusText  = $val('nmstatus') !== '' ? $val('nmstatus') : $statusCode;
 
 $docno        = $val('docno');
+$docParts     = explode('/', $docno);
+$vPrefix      = trim($docParts[0] ?? '');
+$vInfix       = trim($docParts[1] ?? '');
+$vSuffix      = trim($docParts[2] ?? '');
 $cabangText   = $val('nmbranch') !== '' ? $val('nmbranch') : $val('cabang');
 $bagianText   = $val('nmcostcenter') !== '' ? $val('nmcostcenter') : $val('idcostcenter');
 $pemohonText  = $val('nmpemohon') !== '' ? $val('nmpemohon') : $val('pemohon');
 ?>
-<link rel="stylesheet" href="<?= base_url('assets/css/corp-form.css') ?>" />
+<link rel="stylesheet" href="<?= base_url('assets/pagejs/persediaan/pnm_brng/pnm_brng_theme.css') ?>">
 <style>
-    /* =========================================================
-       LAYOUT - mengikuti detail LPB
-    ========================================================= */
-    .section-block {
-        background-color: #f7f9fb;
-        border-left: 4px solid #007bff;
-        padding: 18px 20px;
-        border-radius: 6px;
-        margin-bottom: 18px;
-        box-shadow: 0 2px 4px rgba(0, 0, 0, 0.04);
-    }
-
-    .section-header {
-        font-weight: bold;
-        color: #007bff;
-        margin-bottom: 16px;
-        font-size: 1.05rem;
-        display: flex;
-        align-items: center;
-    }
-
-    .section-header i {
-        margin-right: 8px;
-    }
-
-    #pnmDetailForm label {
-        font-weight: 600;
-        font-size: 12.5px;
-        color: #495057;
-        margin-bottom: 4px;
-    }
-
-    #pnmDetailForm .form-control:disabled,
-    #pnmDetailForm .form-control[readonly] {
-        background-color: #eef1f4;
-        opacity: 1;
-        color: #212529;
-        font-weight: 600;
-    }
-
-    /* =========================================================
-       TABEL DETAIL
-    ========================================================= */
-    #tabpnmdtl {
-        width: 100% !important;
-        margin-bottom: 0;
-        font-size: 13px;
-    }
-
-    #tabpnmdtl thead th {
-        font-size: 12px;
-        font-weight: 600;
-        text-align: center;
-        vertical-align: middle;
-        white-space: nowrap;
-    }
-
-    #tabpnmdtl tbody td {
-        vertical-align: middle;
-        padding: 7px 8px;
-    }
-
-    #tabpnmdtl tbody td.amount {
-        text-align: right;
-        font-family: Consolas, "Courier New", monospace;
-        white-space: nowrap;
-    }
-
-    #tabpnmdtl tfoot td {
-        font-weight: bold;
-        background-color: #eef1e9 !important;
-        border-top: 2px solid #46533a !important;
-    }
-
-    #tabpnmdtl tfoot td.amount {
-        text-align: right;
-        font-family: Consolas, "Courier New", monospace;
-    }
-
-    /* =========================================================
-       LAPORAN JURNAL - CORPORATE TABLE  (SAMA DENGAN LPB)
-    ========================================================= */
-    #modalLaporanJurnal .modal-content {
-        border-radius: 4px;
-        border: 1px solid #d6dce3;
-    }
-
-    #modalLaporanJurnal .modal-header {
-        padding: 12px 20px;
-    }
-
-    #modalLaporanJurnal .modal-title {
-        font-size: 16px;
-        color: #343a40;
-    }
-
-    #tableLaporanJurnal {
-        border-collapse: collapse !important;
-        white-space: nowrap !important;
-    }
-
+    /* ===== Tabel laporan jurnal (modal) ===== */
     #tableLaporanJurnal thead th {
-        background: #46533a;
+        background: #1e3a5f;
         color: #ffffff;
         font-size: 12px;
         font-weight: 600;
-        vertical-align: middle;
-        white-space: nowrap !important;
-        border-color: #59664c;
-        padding: 9px 10px;
+        text-align: center;
+        padding: 9px 8px;
+        border: 1px solid #1e3a5f;
+        white-space: nowrap;
     }
-
     #tableLaporanJurnal tbody td {
         font-size: 12px;
         vertical-align: middle;
-        white-space: nowrap !important;
         padding: 8px 10px;
     }
-
     #tableLaporanJurnal tbody tr:hover {
         background-color: #f1f4f6 !important;
     }
-
     #tableLaporanJurnal td.text-right,
     #tableLaporanJurnal td.text-end {
         font-family: Consolas, "Courier New", monospace;
         font-weight: 500;
     }
-
     #tableLaporanJurnal tbody tr.row-total td {
         background-color: #eef1e9 !important;
         font-weight: bold;
-        border-top: 2px solid #46533a !important;
+        border-top: 2px solid #1e3a5f !important;
     }
-
-    #modalLaporanJurnal .dataTables_wrapper {
-        font-size: 12px;
-    }
-
-    #modalLaporanJurnal .dataTables_filter input {
-        border: 1px solid #ced4da;
-        border-radius: 3px;
-        height: 30px;
-        padding: 5px 10px;
-    }
-
+    #modalLaporanJurnal .dataTables_filter input,
     #modalLaporanJurnal .dataTables_length select {
         border: 1px solid #ced4da;
         border-radius: 3px;
         height: 30px;
-    }
-
-    #modalLaporanJurnal .dataTables_scrollBody {
-        border-bottom: 1px solid #dee2e6 !important;
     }
 </style>
 
@@ -246,86 +130,65 @@ $pemohonText  = $val('nmpemohon') !== '' ? $val('nmpemohon') : $val('pemohon');
                         </div>
 
                         <div class="row">
-                            <div class="col-md-3">
-                                <div class="form-group mb-3">
-                                    <label for="docno">No. Transaksi</label>
-                                    <input type="text" name="docno" id="docno" class="form-control"
-                                           value="<?= esc($docno) ?>" readonly>
-                                </div>
-                            </div>
 
-                            <div class="col-md-3">
-                                <div class="form-group mb-3">
-                                    <label for="docdate">Tanggal</label>
-                                    <input type="text" name="docdate" id="docdate" class="form-control"
-                                           value="<?= esc($val('docdate')) ?>" readonly>
-                                </div>
-                            </div>
-
-                            <div class="col-md-3">
-                                <div class="form-group mb-3">
+                            <!-- KOLOM 1 -->
+                            <div class="col-lg-3 col-md-6">
+                                <div class="form-group">
                                     <label for="cabang">Cabang / Job</label>
                                     <input type="text" name="cabang" id="cabang" class="form-control"
                                            value="<?= esc($cabangText) ?>" readonly>
                                 </div>
+
+                                <div class="form-group mb-0">
+                                    <label>No. Jurnal</label>
+                                    <div class="d-flex align-items-center">
+                                        <input type="text" name="prefix" id="prefix" class="form-control me-1" readonly value="<?= esc($vPrefix) ?>">
+                                        <span class="px-2 align-self-center">/</span>
+                                        <input type="text" name="infix" id="infix" class="form-control mx-1" readonly value="<?= esc($vInfix) ?>">
+                                        <span class="px-2 align-self-center">/</span>
+                                        <input type="text" name="suffix" id="suffix" class="form-control ms-1" readonly value="<?= esc($vSuffix) ?>">
+                                    </div>
+                                </div>
+
+                                <input type="hidden" name="docno" id="docno" value="<?= esc($docno) ?>">
                             </div>
 
-                            <div class="col-md-3">
-                                <div class="form-group mb-3">
-                                    <label for="idcostcenter">Bagian / Cost Center</label>
+                            <!-- KOLOM 2 -->
+                            <div class="col-lg-3 col-md-6">
+                                <div class="form-group">
+                                    <label for="docdate">Tanggal</label>
+                                    <input type="text" name="docdate" id="docdate" class="form-control"
+                                           value="<?= esc($val('docdate')) ?>" readonly>
+                                </div>
+
+                                <div class="form-group">
+                                    <label for="idcostcenter">Bagian Costcenter</label>
                                     <input type="text" name="idcostcenter" id="idcostcenter" class="form-control"
                                            value="<?= esc($bagianText) ?>" readonly>
                                 </div>
-                            </div>
-                        </div>
 
-
-                        <div class="row">
-                            <div class="col-md-3">
-                                <div class="form-group mb-3">
-                                    <label for="docref">Referensi</label>
-                                    <input type="text" name="docref" id="docref" class="form-control"
-                                           value="<?= esc($val('docref')) ?>" readonly>
-                                </div>
-                            </div>
-
-                            <div class="col-md-3">
-                                <div class="form-group mb-3">
+                                <div class="form-group mb-0">
                                     <label for="pemohon">Pemohon</label>
                                     <input type="text" name="pemohon" id="pemohon" class="form-control"
                                            value="<?= esc($pemohonText) ?>" readonly>
                                 </div>
                             </div>
 
-                            <div class="col-md-3">
-                                <div class="form-group mb-3">
-                                    <label>Status</label>
-                                    <div class="form-control" style="background-color:#eef1f4;">
-                                        <span class="badge <?= $statusClass ?>" style="font-size:12px; padding:5px 8px;">
-                                            <?= esc($statusText) ?>
-                                        </span>
-                                    </div>
+                            <!-- KOLOM 3 -->
+                            <div class="col-lg-6 col-md-12">
+                                <div class="form-group">
+                                    <label for="docref">No. Referensi</label>
+                                    <input type="text" name="docref" id="docref" class="form-control"
+                                           value="<?= esc($val('docref')) ?>" readonly>
                                 </div>
-                            </div>
 
-                            <div class="col-md-3">
-                                <div class="form-group mb-3">
-                                    <label for="totalHeader">Total</label>
-                                    <input type="text" name="totalHeader" id="totalHeader"
-                                           class="form-control text-end"
-                                           value="<?= $num($grandTotal) ?>" readonly>
-                                </div>
-                            </div>
-                        </div>
-
-                        <div class="row">
-                            <div class="col-md-12">
                                 <div class="form-group mb-0">
                                     <label for="description">Keterangan</label>
                                     <textarea name="description" id="description" class="form-control"
-                                              rows="2" readonly><?= esc($val('description')) ?></textarea>
+                                              rows="4" readonly><?= esc($val('description')) ?></textarea>
                                 </div>
                             </div>
+
                         </div>
                     </div>
                     <!-- ============ END HEADER DOKUMEN ============ -->
@@ -338,66 +201,45 @@ $pemohonText  = $val('nmpemohon') !== '' ? $val('nmpemohon') : $val('pemohon');
                                 <i class="fa fa-cubes"></i> Detail Barang
                             </h3>
                             <div class="float-right">
-                                <span class="badge badge-light" style="font-size:12px;">
-                                    <?= count($rows) ?> baris
+                                <span class="badge <?= $statusClass ?>" style="font-size:12px; padding:5px 8px;">
+                                    <?= esc($statusText) ?>
                                 </span>
                             </div>
                         </div>
-                        <div class="card-body p-3">
-                            <div class="table-responsive" style="overflow-x:auto;">
-                                <table id="tabpnmdtl" class="table table-bordered table-striped"
-                                       style="width:100%;" cellspacing="0">
-                                    <thead class="bg-primary text-white">
+                        <div class="card-body">
+                            <div class="pnm-grid-toolbar">
+                                <label class="mr-2 mb-0">Search:</label>
+                                <input type="text"
+                                       id="pnmGridSearch"
+                                       class="form-control form-control-sm"
+                                       style="width:260px;"
+                                       placeholder="Cari gudang / barang / spec / keterangan..."
+                                       autocomplete="off">
+                            </div>
+
+                            <div class="pnm-detail-scroll">
+                                <table id="pnmGrid" class="table table-bordered table-striped">
+                                    <thead>
                                     <tr>
-                                        <th style="min-width:40px;">No</th>
-                                        <th style="min-width:180px;">Gudang</th>
-                                        <th style="min-width:140px;">ID Barang</th>
-                                        <th style="min-width:260px;">Nama Barang</th>
-                                        <th style="min-width:140px;">Batch / Spec</th>
-                                        <th style="min-width:80px;">Satuan</th>
-                                        <th class="text-end" style="min-width:110px;">Qty</th>
-                                        <th class="text-end" style="min-width:120px;">Harga</th>
-                                        <th class="text-end" style="min-width:150px;">Nilai</th>
-                                        <th style="min-width:200px;">Keterangan</th>
+                                        <th class="pnm-sortable" data-key="idlocation" style="min-width:170px;">Gudang</th>
+                                        <th class="pnm-sortable" data-key="idbarang" style="min-width:220px;">ID Barang</th>
+                                        <th class="pnm-sortable" data-key="nmbarang" style="min-width:200px;">Nama Barang</th>
+                                        <th class="pnm-sortable" data-key="batch" style="min-width:140px;">Batch / Spec</th>
+                                        <th class="pnm-sortable" data-key="unit" style="min-width:90px;">Satuan</th>
+                                        <th class="pnm-sortable text-end" data-key="qty" style="min-width:110px;">Qty</th>
+                                        <th class="pnm-sortable text-end" data-key="val" style="min-width:120px;">Harga</th>
+                                        <th class="pnm-sortable text-end" data-key="valsum" style="min-width:130px;">Nilai</th>
+                                        <th class="pnm-sortable" data-key="description" style="min-width:180px;">Keterangan</th>
                                     </tr>
                                     </thead>
-                                    <tbody>
-                                    <?php if (count($rows) === 0): ?>
-                                        <tr>
-                                            <td colspan="10" class="text-center text-muted">
-                                                Tidak ada data detail untuk transaksi ini.
-                                            </td>
-                                        </tr>
-                                    <?php else: ?>
-                                        <?php $no = 0; ?>
-                                        <?php foreach ($rows as $r): ?>
-                                            <?php
-                                            $no++;
-                                            $gudang = trim((string) ($r['nmlocation'] ?? '')) !== ''
-                                                ? trim((string) $r['nmlocation'])
-                                                : trim((string) ($r['idlocation'] ?? ''));
-                                            ?>
-                                            <tr>
-                                                <td class="text-center"><?= $no ?></td>
-                                                <td><?= esc($gudang) ?></td>
-                                                <td><?= esc(trim((string) ($r['idbarang'] ?? ''))) ?></td>
-                                                <td><?= esc(trim((string) ($r['nmbarang'] ?? ''))) ?></td>
-                                                <td><?= esc(trim((string) ($r['batch'] ?? ''))) ?></td>
-                                                <td class="text-center"><?= esc(trim((string) ($r['unit'] ?? ''))) ?></td>
-                                                <td class="amount"><?= $num($r['qty'] ?? 0) ?></td>
-                                                <td class="amount"><?= $num($r['val'] ?? 0) ?></td>
-                                                <td class="amount"><?= $num($r['valsum'] ?? 0) ?></td>
-                                                <td><?= esc(trim((string) ($r['description'] ?? ''))) ?></td>
-                                            </tr>
-                                        <?php endforeach; ?>
-                                    <?php endif; ?>
+                                    <tbody id="pnmGridBody">
                                     </tbody>
                                     <tfoot>
                                     <tr>
-                                        <td colspan="6" class="text-end">GRAND TOTAL</td>
-                                        <td class="amount"><?= $num($totalQty) ?></td>
+                                        <td colspan="5" class="text-right">GRAND TOTAL :</td>
+                                        <td class="text-end" id="totalQty">0</td>
                                         <td></td>
-                                        <td class="amount"><?= $num($grandTotal) ?></td>
+                                        <td class="text-end" id="totalNilai">0</td>
                                         <td></td>
                                     </tr>
                                     </tfoot>
@@ -412,14 +254,13 @@ $pemohonText  = $val('nmpemohon') !== '' ? $val('nmpemohon') : $val('pemohon');
 
                 <div class="card-footer bg-light">
                     <a href="<?= base_url('persediaan/trans/pnm_barang') ?>"
-                       class="btn btn-default btn-lg">
-                        <i class="fa fa-arrow-left mr-2"></i>
-                        Kembali
+                       class="btn btn-default float-left">
+                        <i class="fa fa-arrow-left"></i> Back
                     </a>
 
                     <button type="button"
                             id="btnLaporanJurnal"
-                            class="btn btn-primary btn-lg ms-2">
+                            class="btn btn-primary float-right">
                         <i class="fa fa-book"></i> Laporan Jurnal Transaksi
                     </button>
                 </div>
@@ -522,3 +363,8 @@ $pnmDetailJsAbs = (defined('FCPATH') ? FCPATH : '') . $pnmDetailJsRel;
 $pnmDetailJsVer = is_file($pnmDetailJsAbs) ? filemtime($pnmDetailJsAbs) : date('YmdHis');
 ?>
 <script type="application/javascript" src="<?= base_url($pnmDetailJsRel) ?>?v=<?= $pnmDetailJsVer ?>"></script>
+
+<script type="text/javascript">
+    window.PNM_DTL_ROWS = <?= json_encode($rows ?? []) ?>;
+</script>
+<script type="application/javascript" src="<?= base_url('assets/pagejs/persediaan/pnm_brng/pnm_brng_detail_grid.js') ?>"></script>

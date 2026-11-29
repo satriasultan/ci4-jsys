@@ -5,6 +5,7 @@
                kerapian layout. Nama field, id, dan fungsi
                JavaScript tidak diubah.
 ========================================================== -->
+<link rel="stylesheet" href="<?= base_url('assets/pagejs/purchase/po/po_theme.css') ?>">
 <style>
     /* =========================================================
        CORPORATE THEME VARIABLES
@@ -2052,6 +2053,7 @@
                             <button type="button"
                                     class="btn btn-warning btn-lg action-btn"
                                     id="btnPODetailUpdate"
+                                    style="display:none;"
                                     data-bs-toggle="tooltip"
                                     data-bs-placement="bottom"
                                     title="Update Data (Ctrl + E)"
@@ -2073,39 +2075,52 @@
                     <div class="card-body">
                         <div class="row">
                             <div class="col-md-12">
+                                <div class="po-grid-toolbar">
+                                    <label class="mr-2 mb-0">Search:</label>
+                                    <input type="text" id="poGridSearch" class="form-control form-control-sm" style="width:280px;" placeholder="Cari PP / barang / batch / capex..." autocomplete="off">
+                                    <span class="ml-3"><i class="fa fa-list-ol"></i> Total: <strong id="poDetailTotalRow">0</strong> baris</span>
+                                </div>
                                 <div class="po-detail-scroll">
-                                    <table id="tabppdtl" class="table table-bordered table-striped" style="width:100%;" cellspacing="0">
-                                        <thead class="bg-primary text-white">
+                                    <table id="poGrid" class="table table-bordered table-striped">
+                                        <thead>
                                         <tr>
-                                            <th width="30">
-                                                <input type="checkbox" id="checkAll">
-                                            </th>
-                                            <th>No. PP</th>
-                                            <th>ID Barang</th>
-                                            <th>Nama Barang</th>
-                                            <th>Batch/Spec</th>
-                                            <th>No. Capex</th>
-                                            <th>ETD</th>
-                                            <th>ETD Notes</th>
-                                            <th>Satuan</th>
-                                            <th>Qty</th>
-                                            <!--<th>Bonus Qty</th>-->
-                                            <th>Harga</th>
-                                            <th title="Nilai barang dalam mata uang PO (valas)">Nilai</th>
-                                            <th title="Nilai dalam IDR (Nilai x Kurs)">Nilai (IDR)</th>
-                                            <th>Keterangan PO</th>
-                                            <th>Keterangan PP</th>
+                                            <th style="width:34px;"><input type="checkbox" id="checkAll"></th>
+                                            <th class="po-sortable" data-key="docnopp" style="min-width:180px;">No. PP</th>
+                                            <th class="po-sortable" data-key="idbarang" style="min-width:190px;">ID Barang</th>
+                                            <th class="po-sortable" data-key="nmbarang" style="min-width:200px;">Nama Barang</th>
+                                            <th class="po-sortable" data-key="batch" style="min-width:120px;">Batch/Spec</th>
+                                            <th class="po-sortable" data-key="capexno" style="min-width:130px;">No. Capex</th>
+                                            <th class="po-sortable text-center" data-key="etd" style="min-width:100px;">ETD</th>
+                                            <th class="po-sortable" data-key="etdnotes" style="min-width:140px;">ETD Notes</th>
+                                            <th class="po-sortable text-center" data-key="unit" style="min-width:80px;">Satuan</th>
+                                            <th class="po-sortable text-end" data-key="qty" style="min-width:100px;">Qty</th>
+                                            <th class="po-sortable text-end" data-key="harga" style="min-width:120px;">Harga</th>
+                                            <th class="po-sortable text-end" data-key="nilai" style="min-width:120px;">Nilai</th>
+                                            <th class="po-sortable text-end" data-key="nilaikonversi" style="min-width:130px;">Nilai (IDR)</th>
+                                            <th class="po-sortable" data-key="descriptionpo" style="min-width:170px;">Keterangan PO</th>
+                                            <th class="po-sortable" data-key="descriptionpp" style="min-width:170px;">Keterangan PP</th>
+                                            <th style="width:90px;">Aksi</th>
                                         </tr>
                                         </thead>
-                                        <tbody>
+                                        <tbody id="poGridBody">
                                         </tbody>
+                                        <tfoot>
+                                        <tr>
+                                            <td colspan="9" class="text-right">GRAND TOTAL :</td>
+                                            <td class="text-end" id="totalQty">0.0000</td>
+                                            <td></td>
+                                            <td class="text-end" id="totalNilai">0.0000</td>
+                                            <td class="text-end" id="totalNilaiIdr">0.0000</td>
+                                            <td colspan="3"></td>
+                                        </tr>
+                                        </tfoot>
                                     </table>
                                 </div>
                                 <div class="po-detail-footer">
                                     <div class="po-detail-footer-left">
                                         <i class="fa fa-list-ol"></i>
                                         Total detail terinput:
-                                        <strong id="poDetailTotalRow">0</strong> baris
+                                        <strong id="poDetailTotalRowFooter">0</strong> baris
                                     </div>
                                     <div class="po-detail-footer-right" id="poDetailFilterInfo"></div>
                                 </div>
@@ -2616,6 +2631,64 @@
 ?>
 <script type="application/javascript" src="<?= base_url('assets/pagejs/purchase/po.js') ?>?v=<?= $po_js_ver ?>"></script>
 <script type="application/javascript" src="<?= base_url('assets/pagejs/purchase/purchase_branch_autofill.js') ?>"></script>
+<?php
+    $po_grid_js_path = ROOTPATH . 'assets/pagejs/purchase/po/po_add_grid.js';
+    $po_grid_js_ver  = is_file($po_grid_js_path) ? filemtime($po_grid_js_path) : date('Ymd');
+?>
+<script type="application/javascript" src="<?= base_url('assets/pagejs/purchase/po/po_add_grid.js') ?>?v=<?= $po_grid_js_ver ?>"></script>
+<script type="text/javascript">
+    /* ====== HYDRATE HEADER DRAFT PO ====== */
+    $(function () {
+        var hdr = <?= json_encode($dtldata ?? null) ?>;
+
+        if (!hdr || !hdr.docno || $.trim(String(hdr.docno)) === '') {
+            return;
+        }
+
+        var parts = String(hdr.docno).split('/');
+
+        $('#prefix').val($.trim(parts[0] || ''));
+        $('#infix').val($.trim(parts[1] || ''));
+        $('#suffix').val($.trim(parts[2] || ''));
+        $('#docno').val($.trim(String(hdr.docno))).prop('readonly', true);
+
+        if ($.trim(String($('#docdate').val() || '')) === '' && hdr.docdate) {
+            $('#docdate').val(String(hdr.docdate).substring(0, 10));
+        }
+
+        if ($.trim(String($('#senddate').val() || '')) === '' && hdr.senddate) {
+            $('#senddate').val(String(hdr.senddate).substring(0, 10));
+        }
+
+        if ($.trim(String($('#jthtempo').val() || '')) === '' && hdr.jthtempo != null) {
+            $('#jthtempo').val(hdr.jthtempo);
+        }
+
+        if ($.trim(String($('#alamatsupplier').val() || '')) === '' && hdr.alamatsupplier) {
+            $('#alamatsupplier').val(String(hdr.alamatsupplier));
+        }
+
+        if ($.trim(String($('#alamatkirim').val() || '')) === '' && hdr.alamatkirim) {
+            $('#alamatkirim').val(String(hdr.alamatkirim));
+        }
+
+        if ($.trim(String($('#keterangan').val() || '')) === '' && hdr.keterangan) {
+            $('#keterangan').val(String(hdr.keterangan));
+        }
+
+        var sup = $.trim(String(hdr.kdsupplier || ''));
+
+        if (sup !== '' && $('#kdsupplier').find('option[value="' + sup + '"]').length === 0) {
+            $('#kdsupplier').append(new Option(sup, sup, true, true)).trigger('change');
+        }
+
+        var tax = $.trim(String(hdr.idtax || ''));
+
+        if (tax !== '' && $('#idtax').find('option[value="' + tax + '"]').length === 0) {
+            $('#idtax').append(new Option(tax, tax, true, true)).trigger('change');
+        }
+    });
+</script>
 <script type="text/javascript">
     // jumlah detail temp milik user (dikirim dari controller) → dipakai untuk mengunci header PO
     var PO_DETAIL_COUNT = <?= (int) ($detailcount ?? 0) ?>;

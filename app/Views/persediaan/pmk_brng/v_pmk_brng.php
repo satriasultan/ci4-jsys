@@ -316,7 +316,10 @@
                         <th style="min-width:170px; text-align:center; vertical-align:middle;">Bagian / Cost Center</th>
                         <th style="min-width:120px; text-align:center; vertical-align:middle;">Referensi</th>
                         <th style="min-width:140px; text-align:center; vertical-align:middle;">Total</th>
-                        <th style="min-width:90px; text-align:center; vertical-align:middle;">Status</th>
+                        <th style="min-width:100px; text-align:center; vertical-align:middle;">Input By</th>
+                                        <th style="min-width:100px; text-align:center; vertical-align:middle;">Input Date</th>
+                                        <th style="min-width:100px; text-align:center; vertical-align:middle;">Update Date</th><th style="min-width:90px; text-align:center; vertical-align:middle;">Status</th>
+                                        
                     </tr>
                     </thead>
                     <tbody>

@@ -187,7 +187,10 @@
                         <th>To-WH</th>
                         <th>Transit</th>
                         <th>Description</th>
-                        <th>Status</th>
+                        <th style="min-width:100px; text-align:center; vertical-align:middle;">Input By</th>
+                                        <th style="min-width:100px; text-align:center; vertical-align:middle;">Input Date</th>
+                                        <th style="min-width:100px; text-align:center; vertical-align:middle;">Update Date</th><th>Status</th>
+                                        
 
                     </tr>
                     </thead>

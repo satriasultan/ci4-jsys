@@ -135,6 +135,42 @@ class Purchase extends BaseController
         $data['userlogin'] = $nama;
         $data['docnoParam'] = $decoded_docno;
         $data['dtldata'] = $this->m_purchase->q_pp_master($param)->getRowArray();
+
+        /* ====== NAMA CABANG & LABEL STATUS (read only, untuk tampilan detail) ====== */
+        $cabangId = isset($data['dtldata']['cabang']) ? trim((string) $data['dtldata']['cabang']) : '';
+
+        $dtlbranchjob = $this->m_global->q_branchjob(" and idbranch=" . $this->db->escape($cabangId))->getRowArray();
+        $data['nmbranch'] = isset($dtlbranchjob['nmbranch']) ? trim($dtlbranchjob['nmbranch']) : $cabangId;
+
+        $statusCode = isset($data['dtldata']['status']) ? strtoupper(trim((string) $data['dtldata']['status'])) : '';
+
+        $dtlstatus = $this->db->table('sc_mst.trxtype')
+            ->select('uraian')
+            ->where('kdtrx', $statusCode)
+            ->where('jenistrx', 'I.P.A.1')
+            ->get()
+            ->getRowArray();
+
+        $data['statusCode'] = $statusCode;
+        $data['statusText'] = isset($dtlstatus['uraian']) ? trim($dtlstatus['uraian']) : $statusCode;
+
+        /* ====== BARIS DETAIL (sc_trx.pp_dtl) - read only untuk grid view ====== */
+        $data['dtldetail'] = $this->db->query(
+            "SELECT idurut,
+                    TRIM(COALESCE(idbarang, ''))    AS idbarang,
+                    TRIM(COALESCE(nmbarang, ''))    AS nmbarang,
+                    TRIM(COALESCE(batch, ''))       AS batch,
+                    TRIM(COALESCE(capexno, ''))     AS capexno,
+                    TRIM(COALESCE(unit, ''))        AS unit,
+                    COALESCE(qty, 0)                AS qty,
+                    COALESCE(description, '')       AS description,
+                    TRIM(COALESCE(status, ''))      AS status
+               FROM sc_trx.pp_dtl
+              WHERE TRIM(docno) = TRIM(?)
+              ORDER BY idurut",
+            [$decoded_docno]
+        )->getResultArray();
+
         return $this->template->render('purchase/pp/v_detail_pp',$data);
     }
 
@@ -200,7 +236,7 @@ class Purchase extends BaseController
                     <a class="dropdown-item" 
                     style="background-color:#3badf6;" 
                     href="' . base_url('purchase/trans/detailPP') . '/?id=' . $docnoHex . '&docno=' . $docnoHex . '" 
-                    onclick="return confirm(\'View Detail PP : ' . $docno . '\')">
+                    >
                         <i class="fa fa-eye"></i> Detail Permintaan Pembelian 
                     </a>';
             }
@@ -307,9 +343,12 @@ class Purchase extends BaseController
                     break;
             }
 
+                        $row[] = trim((string) ($lm->inputby ?? ''));
+            $row[] = !empty($lm->inputdate) ? date('d-m-Y', strtotime($lm->inputdate)) : '';
+            $row[] = !empty($lm->updatedate) ? date('d-m-Y', strtotime($lm->updatedate)) : '';
             $row[] = '<div class="text-center"><span style="font-size:12px" class="badge ' . $badgeClass . ' w-100">' . htmlspecialchars($status) . '</span></div>';
 
-            $data[] = $row;
+$data[] = $row;
         }
 
         $output = array(
@@ -377,7 +416,7 @@ class Purchase extends BaseController
                     <a class="dropdown-item" 
                     style="background-color:#3badf6;" 
                     href="' . base_url('purchase/trans/detailPP') . '/?id=' . $docnoHex . '&docno=' . $docnoHex . '" 
-                    onclick="return confirm(\'View Detail PP : ' . $docno . '\')">
+                    >
                         <i class="fa fa-eye"></i> Detail Permintaan Pembelian 
                     </a>';
             }
@@ -1184,6 +1223,32 @@ class Purchase extends BaseController
         echo $this->fiky_encryption->jDatatable($output);
     }
 
+    /**
+     * Baris detail draft PP untuk grid inline (JSON, tanpa enkripsi DataTables).
+     * Hanya membaca sc_tmp.pp_dtl milik user login.
+     */
+    public function list_tmp_pp_dtl_grid()
+    {
+        $rows  = $this->m_purchase->q_pp_dtl_temp_grid();
+        $items = array();
+
+        foreach ($rows as $row) {
+            $items[] = array(
+                'idurut'      => (int) $row['idurut'],
+                'docno'       => trim((string) ($row['docno'] ?? '')),
+                'idbarang'    => trim((string) ($row['idbarang'] ?? '')),
+                'nmbarang'    => trim((string) ($row['nmbarang'] ?? '')),
+                'batch'       => trim((string) ($row['batch'] ?? '')),
+                'capexno'     => trim((string) ($row['capexno'] ?? '')),
+                'unit'        => trim((string) ($row['unit'] ?? '')),
+                'qty'         => (float) ($row['qty'] ?? 0),
+                'description' => trim((string) ($row['description'] ?? '')),
+            );
+        }
+
+        return $this->response->setJSON(array('items' => $items));
+    }
+
     function list_trx_pp_dtl(){
         $docno = trim($this->request->getPost('docno')); // ambil dari POST
         $list = $this->m_purchase->get_t_pp_dtl_view($docno);
@@ -1812,6 +1877,42 @@ class Purchase extends BaseController
         $data['userlogin'] = $nama;
         $data['docnoParam'] = $decoded_docno;
         $data['dtldata'] = $this->m_purchase->q_voidpp_master($param)->getRowArray();
+
+        /* ====== NAMA CABANG & LABEL STATUS (read only, untuk tampilan detail) ====== */
+        $cabangId = isset($data['dtldata']['cabang']) ? trim((string) $data['dtldata']['cabang']) : '';
+
+        $dtlbranchjob = $this->m_global->q_branchjob(" and idbranch=" . $this->db->escape($cabangId))->getRowArray();
+        $data['nmbranch'] = isset($dtlbranchjob['nmbranch']) ? trim($dtlbranchjob['nmbranch']) : $cabangId;
+
+        $statusCode = isset($data['dtldata']['status']) ? strtoupper(trim((string) $data['dtldata']['status'])) : '';
+
+        $dtlstatus = $this->db->table('sc_mst.trxtype')
+            ->select('uraian')
+            ->where('kdtrx', $statusCode)
+            ->where('jenistrx', 'I.P.A.2')
+            ->get()
+            ->getRowArray();
+
+        $data['statusCode'] = $statusCode;
+        $data['statusText'] = isset($dtlstatus['uraian']) ? trim($dtlstatus['uraian']) : $statusCode;
+
+        /* ====== BARIS DETAIL (sc_trx.voidpp_dtl) - read only untuk grid view ====== */
+        $data['dtldetail'] = $this->db->query(
+            "SELECT idurut,
+                    TRIM(COALESCE(docnopp, ''))   AS docnopp,
+                    TRIM(COALESCE(idbarang, ''))  AS idbarang,
+                    TRIM(COALESCE(nmbarang, ''))  AS nmbarang,
+                    TRIM(COALESCE(capexno, ''))   AS capexno,
+                    TRIM(COALESCE(unit, ''))      AS unit,
+                    COALESCE(qty, 0)              AS qty,
+                    COALESCE(description, '')     AS description,
+                    TRIM(COALESCE(status, ''))    AS status
+               FROM sc_trx.voidpp_dtl
+              WHERE TRIM(docno) = TRIM(?)
+              ORDER BY idurut",
+            [$decoded_docno]
+        )->getResultArray();
+
         return $this->template->render('purchase/voidpp/v_detail_voidpp',$data);
     }
 
@@ -1868,7 +1969,7 @@ class Purchase extends BaseController
                     '<a class="dropdown-item" 
                     style="background-color:#3badf6;" 
                     href="' . base_url('purchase/trans/detailVoidPP') . '/?id=' . $docnoHex . '&docno=' . $docnoHex . '" 
-                    onclick="return confirm(\'View Detail Void PP : ' . $docno . '\')">
+                    >
                     <i class="fa fa-eye"></i> Detail Void Permintaan Pembelian 
                 </a>';
             }
@@ -1971,10 +2072,13 @@ class Purchase extends BaseController
                     break;
             }
 
+                        $row[] = trim((string) ($lm->inputby ?? ''));
+            $row[] = !empty($lm->inputdate) ? date('d-m-Y', strtotime($lm->inputdate)) : '';
+            $row[] = !empty($lm->updatedate) ? date('d-m-Y', strtotime($lm->updatedate)) : '';
             $row[] = '<div class="text-center"><span style="font-size:12px" class="badge ' . $badgeClass . ' w-100">' . htmlspecialchars($status) . '</span></div>';
 
 
-            $data[] = $row;
+$data[] = $row;
         }
 
         $output = array(
@@ -2660,6 +2764,33 @@ class Purchase extends BaseController
         echo $this->fiky_encryption->jDatatable($output);
     }
 
+    /**
+     * Baris detail draft Void PP untuk grid inline (JSON, tanpa enkripsi DataTables).
+     * Hanya membaca sc_tmp.voidpp_dtl milik user login.
+     */
+    public function list_tmp_voidpp_dtl_grid()
+    {
+        $rows  = $this->m_purchase->q_voidpp_dtl_temp_grid();
+        $items = array();
+
+        foreach ($rows as $row) {
+            $items[] = array(
+                'idurut'      => (int) $row['idurut'],
+                'docno'       => trim((string) ($row['docno'] ?? '')),
+                'docnopp'     => trim((string) ($row['docnopp'] ?? '')),
+                'idbarang'    => trim((string) ($row['idbarang'] ?? '')),
+                'nmbarang'    => trim((string) ($row['nmbarang'] ?? '')),
+                'uniqueid'    => trim((string) ($row['uniqueid'] ?? '')),
+                'capexno'     => trim((string) ($row['capexno'] ?? '')),
+                'unit'        => trim((string) ($row['unit'] ?? '')),
+                'qty'         => (float) ($row['qty'] ?? 0),
+                'description' => trim((string) ($row['description'] ?? '')),
+            );
+        }
+
+        return $this->response->setJSON(array('items' => $items));
+    }
+
     function list_trx_voidpp_dtl(){
         $docno = trim($this->request->getPost('docno')); // ambil dari POST
         $list = $this->m_purchase->get_t_voidpp_dtl_view($docno);
@@ -3031,6 +3162,49 @@ class Purchase extends BaseController
         $data['userlogin'] = $nama;
         $data['docnoParam'] = $decoded_docno;
         $data['dtldata'] = $this->m_purchase->q_po_master($param)->getRowArray();
+
+        /* ====== NAMA CABANG & STATUS (read only) ====== */
+        $cabangId = isset($data['dtldata']['cabang']) ? trim((string) $data['dtldata']['cabang']) : '';
+
+        $dtlbranchjob = $this->m_global->q_branchjob(" and idbranch=" . $this->db->escape($cabangId))->getRowArray();
+        $data['nmbranch'] = isset($dtlbranchjob['nmbranch']) ? trim($dtlbranchjob['nmbranch']) : $cabangId;
+
+        $statusCode = isset($data['dtldata']['status']) ? strtoupper(trim((string) $data['dtldata']['status'])) : '';
+
+        $dtlstatus = $this->db->table('sc_mst.trxtype')
+            ->select('uraian')
+            ->where('kdtrx', $statusCode)
+            ->where('jenistrx', 'I.P.A.3')
+            ->get()
+            ->getRowArray();
+
+        $data['statusCode'] = $statusCode;
+        $data['statusText'] = isset($dtlstatus['uraian']) ? trim($dtlstatus['uraian']) : $statusCode;
+
+        /* ====== BARIS DETAIL (sc_trx.po_dtl) ====== */
+        $data['dtldetail'] = $this->db->query(
+            "SELECT idurut,
+                    TRIM(COALESCE(docnopp, ''))   AS docnopp,
+                    TRIM(COALESCE(idbarang, ''))  AS idbarang,
+                    TRIM(COALESCE(nmbarang, ''))  AS nmbarang,
+                    TRIM(COALESCE(batch, ''))     AS batch,
+                    TRIM(COALESCE(capexno, ''))   AS capexno,
+                    etd,
+                    COALESCE(etdnotes, '')        AS etdnotes,
+                    TRIM(COALESCE(unit, ''))      AS unit,
+                    COALESCE(qty, 0)              AS qty,
+                    COALESCE(harga, 0)            AS harga,
+                    COALESCE(nilai, 0)            AS nilai,
+                    COALESCE(nilaikonversi, 0)    AS nilaikonversi,
+                    COALESCE(descriptionpo, '')   AS descriptionpo,
+                    COALESCE(descriptionpp, '')   AS descriptionpp,
+                    TRIM(COALESCE(status, ''))    AS status
+               FROM sc_trx.po_dtl
+              WHERE TRIM(docno) = TRIM(?)
+              ORDER BY idurut",
+            [$decoded_docno]
+        )->getResultArray();
+
         return $this->template->render('purchase/po/v_detail_po',$data);
     }
 
@@ -3085,7 +3259,7 @@ class Purchase extends BaseController
                     '<a class="dropdown-item" 
                     style="background-color:#3badf6;" 
                     href="' . base_url('purchase/trans/detailPO') . '/?id=' . $docnoHex . '&docno=' . $docnoHex . '" 
-                    onclick="return confirm(\'View Detail PO : ' . $docno . '\')">
+                    >
                     <i class="fa fa-eye"></i> Detail PO 
                 </a>';
             }
@@ -3229,10 +3403,13 @@ class Purchase extends BaseController
 
             $row[] = $lm->keterangan;
             $row[] = $lm->nmbranch;
+                        $row[] = trim((string) ($lm->inputby ?? ''));
+            $row[] = !empty($lm->inputdate) ? date('d-m-Y', strtotime($lm->inputdate)) : '';
+            $row[] = !empty($lm->updatedate) ? date('d-m-Y', strtotime($lm->updatedate)) : '';
             $row[] = '<div class="text-center"><span style="font-size:12px" class="badge ' . $badgeClass . ' w-100">' . htmlspecialchars($status) . '</span></div>';
 
 
-            $data[] = $row;
+$data[] = $row;
         }
 
         $output = array(
@@ -3376,9 +3553,6 @@ class Purchase extends BaseController
                     base_url('purchase/trans/detailPO') .
                     '/?id=' . $docnoHex .
                     '&docno=' . $docnoHex . '"
-                    onclick="return confirm(\'View Detail PO : ' .
-                    htmlspecialchars($docno, ENT_QUOTES) .
-                    '\')"
                 >
                     <i class="fa fa-eye"></i>
                     Detail PO
@@ -4814,6 +4988,48 @@ class Purchase extends BaseController
     }
 
 
+    /**
+     * Baris detail draft PO untuk grid inline (JSON).
+     */
+    public function list_tmp_po_dtl_grid()
+    {
+        $rows  = $this->m_purchase->q_po_dtl_temp_grid();
+        $items = array();
+
+        foreach ($rows as $row) {
+            $items[] = array(
+                'idurut'         => (int) $row['idurut'],
+                'docno'          => trim((string) ($row['docno'] ?? '')),
+                'docnopp'        => trim((string) ($row['docnopp'] ?? '')),
+                'idbarang'       => trim((string) ($row['idbarang'] ?? '')),
+                'nmbarang'       => trim((string) ($row['nmbarang'] ?? '')),
+                'unit'           => trim((string) ($row['unit'] ?? '')),
+                'qty'            => (float) ($row['qty'] ?? 0),
+                'harga'          => (float) ($row['harga'] ?? 0),
+                'nilai'          => (float) ($row['nilai'] ?? 0),
+                'nilaikonversi'  => (float) ($row['nilaikonversi'] ?? 0),
+                'capexno'        => trim((string) ($row['capexno'] ?? '')),
+                'batch'          => trim((string) ($row['batch'] ?? '')),
+                'etd'            => $row['etd'] ?? null,
+                'etdnotes'       => trim((string) ($row['etdnotes'] ?? '')),
+                'uniqueid'       => trim((string) ($row['uniqueid'] ?? '')),
+                'uniqueidpo'     => trim((string) ($row['uniqueidpo'] ?? '')),
+                'descriptionpo'  => trim((string) ($row['descriptionpo'] ?? '')),
+                'descriptionpp'  => trim((string) ($row['descriptionpp'] ?? '')),
+                'kurs'           => (float) ($row['kurs'] ?? 0),
+                'idtax'          => trim((string) ($row['idtax'] ?? '')),
+                'currcode'       => trim((string) ($row['currcode'] ?? '')),
+                'multidisc'      => (float) ($row['multidisc'] ?? 0),
+                'multidisctype'  => trim((string) ($row['multidisctype'] ?? '')),
+                'totaldiscount'  => (float) ($row['totaldiscount'] ?? 0),
+                'idhistory_price' => trim((string) ($row['idhistory_price'] ?? '')),
+                'status'         => trim((string) ($row['status'] ?? '')),
+            );
+        }
+
+        return $this->response->setJSON(array('items' => $items));
+    }
+
     function list_tmp_po_dtl(){
         $docno = trim((string) $this->request->getPost('docno')); // ambil dari POST
         $list = $this->m_purchase->get_t_po_dtl_temp_view($docno);
@@ -5882,6 +6098,44 @@ class Purchase extends BaseController
         $data['userlogin'] = $nama;
         $data['docnoParam'] = $decoded_docno;
         $data['dtldata'] = $this->m_purchase->q_voidpo_master($param)->getRowArray();
+
+        /* ====== NAMA CABANG & STATUS (read only) ====== */
+        $cabangId = isset($data['dtldata']['cabang']) ? trim((string) $data['dtldata']['cabang']) : '';
+
+        $dtlbranchjob = $this->m_global->q_branchjob(" and idbranch=" . $this->db->escape($cabangId))->getRowArray();
+        $data['nmbranch'] = isset($dtlbranchjob['nmbranch']) ? trim($dtlbranchjob['nmbranch']) : $cabangId;
+
+        $statusCode = isset($data['dtldata']['status']) ? strtoupper(trim((string) $data['dtldata']['status'])) : '';
+
+        $dtlstatus = $this->db->table('sc_mst.trxtype')
+            ->select('uraian')
+            ->where('kdtrx', $statusCode)
+            ->where('jenistrx', 'I.P.A.3')
+            ->get()
+            ->getRowArray();
+
+        $data['statusCode'] = $statusCode;
+        $data['statusText'] = isset($dtlstatus['uraian']) ? trim($dtlstatus['uraian']) : $statusCode;
+
+        /* ====== BARIS DETAIL (sc_trx.voidpo_dtl) ====== */
+        $data['dtldetail'] = $this->db->query(
+            "SELECT idurut,
+                    TRIM(COALESCE(docnopo, ''))   AS docnopo,
+                    TRIM(COALESCE(idbarang, ''))  AS idbarang,
+                    TRIM(COALESCE(nmbarang, ''))  AS nmbarang,
+                    TRIM(COALESCE(capexno, ''))   AS capexno,
+                    TRIM(COALESCE(unit, ''))      AS unit,
+                    COALESCE(qty, 0)              AS qty,
+                    COALESCE(harga, 0)            AS harga,
+                    COALESCE(nilai, 0)            AS nilai,
+                    COALESCE(descriptionpo, '')   AS description,
+                    TRIM(COALESCE(status, ''))    AS status
+               FROM sc_trx.voidpo_dtl
+              WHERE TRIM(docno) = TRIM(?)
+              ORDER BY idurut",
+            [$decoded_docno]
+        )->getResultArray();
+
         return $this->template->render('purchase/voidpo/v_detail_voidpo',$data);
     }
 
@@ -5936,7 +6190,7 @@ class Purchase extends BaseController
                     '<a class="dropdown-item" 
                     style="background-color:#3badf6;" 
                     href="' . base_url('purchase/trans/detailVoidPO') . '/?id=' . $docnoHex . '&docno=' . $docnoHex . '" 
-                    onclick="return confirm(\'View Detail Void PO : ' . $docno . '\')">
+                    >
                     <i class="fa fa-eye"></i> Detail Void PO 
                 </a>';
             }
@@ -6064,10 +6318,13 @@ class Purchase extends BaseController
 
             $row[] = $lm->keterangan;
             $row[] = $lm->nmbranch;
+                        $row[] = trim((string) ($lm->inputby ?? ''));
+            $row[] = !empty($lm->inputdate) ? date('d-m-Y', strtotime($lm->inputdate)) : '';
+            $row[] = !empty($lm->updatedate) ? date('d-m-Y', strtotime($lm->updatedate)) : '';
             $row[] = '<div class="text-center"><span style="font-size:12px" class="badge ' . $badgeClass . ' w-100">' . htmlspecialchars($status) . '</span></div>';
 
 
-            $data[] = $row;
+$data[] = $row;
         }
 
         $output = array(
@@ -6131,7 +6388,7 @@ class Purchase extends BaseController
                     '<a class="dropdown-item" 
                     style="background-color:#3badf6;" 
                     href="' . base_url('purchase/trans/detailVoidPO') . '/?id=' . $docnoHex . '&docno=' . $docnoHex . '" 
-                    onclick="return confirm(\'View Detail Void PO : ' . $docno . '\')">
+                    >
                     <i class="fa fa-eye"></i> Detail Void PO 
                 </a>';
             }
@@ -7175,6 +7432,34 @@ class Purchase extends BaseController
         echo $this->fiky_encryption->jDatatable($output);
     }
 
+    /**
+     * Baris detail draft Void PO untuk grid inline (JSON).
+     */
+    public function list_tmp_voidpo_dtl_grid()
+    {
+        $rows  = $this->m_purchase->q_voidpo_dtl_temp_grid();
+        $items = array();
+
+        foreach ($rows as $row) {
+            $items[] = array(
+                'idurut'      => (int) $row['idurut'],
+                'docno'       => trim((string) ($row['docno'] ?? '')),
+                'docnopo'     => trim((string) ($row['docnopo'] ?? '')),
+                'idbarang'    => trim((string) ($row['idbarang'] ?? '')),
+                'nmbarang'    => trim((string) ($row['nmbarang'] ?? '')),
+                'uniqueid'    => trim((string) ($row['uniqueid'] ?? '')),
+                'capexno'     => trim((string) ($row['capexno'] ?? '')),
+                'unit'        => trim((string) ($row['unit'] ?? '')),
+                'qty'         => (float) ($row['qty'] ?? 0),
+                'harga'       => (float) ($row['harga'] ?? 0),
+                'nilai'       => (float) ($row['nilai'] ?? 0),
+                'description' => trim((string) ($row['description'] ?? '')),
+            );
+        }
+
+        return $this->response->setJSON(array('items' => $items));
+    }
+
     function list_trx_voidpo_dtl(){
         $docno = trim($this->request->getPost('docno')); // ambil dari POST
         $list = $this->m_purchase->get_t_voidpo_dtl_view($docno);
@@ -7646,7 +7931,7 @@ class Purchase extends BaseController
                     '<a class="dropdown-item" 
                     style="background-color:#3badf6;" 
                     href="' . base_url('purchase/trans/detailUMB') . '/?id=' . $docnoHex . '&docno=' . $docnoHex . '" 
-                    onclick="return confirm(\'View Detail Uang Muka Pembelian : ' . $docno . '\')">
+                    >
                     <i class="fa fa-eye"></i> Detail Uang Muka Pembelian 
                 </a>';
             }
@@ -7776,10 +8061,13 @@ class Purchase extends BaseController
             $row[] = '<div class="ratakanan">'. number_format($lm->dpp, 0, '.', ',') . '</div>';
             $row[] = $lm->keterangan;
 
+                        $row[] = trim((string) ($lm->inputby ?? ''));
+            $row[] = !empty($lm->inputdate) ? date('d-m-Y', strtotime($lm->inputdate)) : '';
+            $row[] = !empty($lm->updatedate) ? date('d-m-Y', strtotime($lm->updatedate)) : '';
             $row[] = $lm->nmbranch;
 
 
-            $data[] = $row;
+$data[] = $row;
         }
 
         $output = array(
@@ -8842,6 +9130,43 @@ class Purchase extends BaseController
         $data['userlogin'] = $nama;
         $data['docnoParam'] = $decoded_docno;
         $data['dtldata'] = $this->m_purchase->q_lpb_master($param)->getRowArray();
+
+        /* ====== NAMA CABANG & STATUS (read only) ====== */
+        $cabangId = isset($data['dtldata']['cabang']) ? trim((string) $data['dtldata']['cabang']) : '';
+
+        $dtlbranchjob = $this->m_global->q_branchjob(" and idbranch=" . $this->db->escape($cabangId))->getRowArray();
+        $data['nmbranch'] = isset($dtlbranchjob['nmbranch']) ? trim($dtlbranchjob['nmbranch']) : $cabangId;
+
+        $statusCode = isset($data['dtldata']['status']) ? strtoupper(trim((string) $data['dtldata']['status'])) : '';
+        $data['statusCode'] = $statusCode;
+        $data['statusText'] = $statusCode;
+
+        /* ====== BARIS DETAIL (sc_trx.lpb_dtl) ====== */
+        $data['dtldetail'] = $this->db->query(
+            "SELECT idurut,
+                    TRIM(COALESCE(docnopo, ''))    AS docnopo,
+                    TRIM(COALESCE(idbarang, ''))   AS idbarang,
+                    TRIM(COALESCE(nmbarang, ''))   AS nmbarang,
+                    TRIM(COALESCE(capexno, ''))    AS capexno,
+                    TRIM(COALESCE(idgudang, ''))   AS idgudang,
+                    TRIM(COALESCE(batch, ''))      AS batch,
+                    etd,
+                    COALESCE(etdnotes, '')         AS etdnotes,
+                    TRIM(COALESCE(unit, ''))       AS unit,
+                    COALESCE(qty, 0)               AS qty,
+                    COALESCE(harga, 0)             AS harga,
+                    COALESCE(nilai, 0)             AS nilai,
+                    COALESCE(nilaikonversi, 0)     AS nilaikonversi,
+                    COALESCE(descriptionpo, '')    AS descriptionpo,
+                    COALESCE(descriptionpp, '')    AS descriptionpp,
+                    TRIM(COALESCE(idprincipal, '')) AS idprincipal,
+                    TRIM(COALESCE(status, ''))     AS status
+               FROM sc_trx.lpb_dtl
+              WHERE TRIM(docno) = TRIM(?)
+              ORDER BY idurut",
+            [$decoded_docno]
+        )->getResultArray();
+
         return $this->template->render('purchase/lpb/v_detail_lpb',$data);
     }
 
@@ -8896,7 +9221,7 @@ class Purchase extends BaseController
                     '<a class="dropdown-item" 
                     style="background-color:#3badf6;" 
                     href="' . base_url('purchase/trans/detailLPB') . '/?id=' . $docnoHex . '&docno=' . $docnoHex . '" 
-                    onclick="return confirm(\'View Detail Penerimaan Pembelian : ' . $docno . '\')">
+                    >
                     <i class="fa fa-eye"></i> Detail Penerimaan Pembelian 
                 </a>';
             }
@@ -9027,10 +9352,13 @@ class Purchase extends BaseController
 //            $row[] = $lm->nosj;
 
             $row[] = $lm->nmbranch;
+                        $row[] = trim((string) ($lm->inputby ?? ''));
+            $row[] = !empty($lm->inputdate) ? date('d-m-Y', strtotime($lm->inputdate)) : '';
+            $row[] = !empty($lm->updatedate) ? date('d-m-Y', strtotime($lm->updatedate)) : '';
             $row[] = '<div class="text-center"><span style="font-size:12px" class="badge ' . $badgeClass . ' w-100">' . htmlspecialchars($status) . '</span></div>';
 
 
-            $data[] = $row;
+$data[] = $row;
         }
 
         $output = array(
@@ -9094,7 +9422,7 @@ class Purchase extends BaseController
                     '<a class="dropdown-item" 
                     style="background-color:#3badf6;" 
                     href="' . base_url('purchase/trans/detailLPB') . '/?id=' . $docnoHex . '&docno=' . $docnoHex . '" 
-                    onclick="return confirm(\'View Detail LPB : ' . $docno . '\')">
+                    >
                     <i class="fa fa-eye"></i> Detail LPB 
                 </a>';
             }
@@ -9768,6 +10096,23 @@ class Purchase extends BaseController
             // 🔧 FIX: batch langsung dari POST; kalau kosong fallback ke batch PO
             $batchFinal = $batchPost !== '' ? $batchPost : ($poDetail->batch_po ?? '');
 
+            // ETD & ETD NOTES (inline grid mengirim Y-m-d; tetap terima d-m-Y)
+            $etdPost     = trim((string) $this->request->getPost('etd'));
+            $etdnotesPost = strtoupper(trim((string) $this->request->getPost('etdnotes')));
+            $etdDb       = null;
+
+            if ($etdPost !== '') {
+                $dtEtd = \DateTime::createFromFormat('Y-m-d', $etdPost);
+
+                if (!$dtEtd) {
+                    $dtEtd = \DateTime::createFromFormat('d-m-Y', $etdPost);
+                }
+
+                if ($dtEtd) {
+                    $etdDb = $dtEtd->format('Y-m-d');
+                }
+            }
+
             // =====================================================
             // UPDATE DETAIL — hanya 1 baris pada dokumen ini
             // (idurut = primary key, docno & inputby sebagai pengunci)
@@ -9794,6 +10139,8 @@ class Purchase extends BaseController
                     'idprincipal'   => $idprincipal,
                     'idgudang'      => $idgudang,
                     'batch'         => $batchFinal,   // 🔧 batch, bukan idspec
+                    'etd'           => $etdDb,
+                    'etdnotes'      => $etdnotesPost,
                     'descriptionpo' => $descriptionpo,
                     'updateby'      => $nama,
                     'updatedate'    => date('Y-m-d H:i:s')
@@ -10473,6 +10820,46 @@ class Purchase extends BaseController
         }
     }
 
+    /**
+     * Baris detail draft LPB untuk grid inline (JSON).
+     */
+    public function list_tmp_lpb_dtl_grid()
+    {
+        $rows  = $this->m_purchase->q_lpb_dtl_temp_grid();
+        $items = array();
+
+        foreach ($rows as $row) {
+            $items[] = array(
+                'idurut'        => (int) $row['idurut'],
+                'docno'         => trim((string) ($row['docno'] ?? '')),
+                'docnopo'       => trim((string) ($row['docnopo'] ?? '')),
+                'idbarang'      => trim((string) ($row['idbarang'] ?? '')),
+                'nmbarang'      => trim((string) ($row['nmbarang'] ?? '')),
+                'capexno'       => trim((string) ($row['capexno'] ?? '')),
+                'idgudang'      => trim((string) ($row['idgudang'] ?? '')),
+                'batch'         => trim((string) ($row['batch'] ?? '')),
+                'etd'           => $row['etd'] ?? null,
+                'etdnotes'      => trim((string) ($row['etdnotes'] ?? '')),
+                'unit'          => trim((string) ($row['unit'] ?? '')),
+                'qty'           => (float) ($row['qty'] ?? 0),
+                'harga'         => (float) ($row['harga'] ?? 0),
+                'nilai'         => (float) ($row['nilai'] ?? 0),
+                'nilaikonversi' => (float) ($row['nilaikonversi'] ?? 0),
+                'uniqueid'      => trim((string) ($row['uniqueid'] ?? '')),
+                'uniqueidpo'    => trim((string) ($row['uniqueidpo'] ?? '')),
+                'descriptionpo' => trim((string) ($row['descriptionpo'] ?? '')),
+                'descriptionpp' => trim((string) ($row['descriptionpp'] ?? '')),
+                'idprincipal'   => trim((string) ($row['idprincipal'] ?? '')),
+                'kurs'          => (float) ($row['kurs'] ?? 0),
+                'idtax'         => trim((string) ($row['idtax'] ?? '')),
+                'currcode'      => trim((string) ($row['currcode'] ?? '')),
+                'status'        => trim((string) ($row['status'] ?? '')),
+            );
+        }
+
+        return $this->response->setJSON(array('items' => $items));
+    }
+
     function list_tmp_lpb_dtl(){
         $docno = trim((string) $this->request->getPost('docno'));
         $list = $this->m_purchase->get_t_lpb_dtl_temp_view($docno);
@@ -11108,7 +11495,7 @@ class Purchase extends BaseController
                     '<a class="dropdown-item" 
                     style="background-color:#3badf6;" 
                     href="' . base_url('purchase/trans/detailReturBeli') . '/?id=' . $docnoHex . '&docno=' . $docnoHex . '" 
-                    onclick="return confirm(\'View Detail Retur Pembelian : ' . $docno . '\')">
+                    >
                     <i class="fa fa-eye"></i> Detail Retur Pembelian 
                 </a>';
             }
@@ -11239,10 +11626,13 @@ class Purchase extends BaseController
             // $row[] = $lm->nosj;
 
             $row[] = $lm->nmbranch;
+                        $row[] = trim((string) ($lm->inputby ?? ''));
+            $row[] = !empty($lm->inputdate) ? date('d-m-Y', strtotime($lm->inputdate)) : '';
+            $row[] = !empty($lm->updatedate) ? date('d-m-Y', strtotime($lm->updatedate)) : '';
             $row[] = '<div class="text-center"><span style="font-size:12px" class="badge ' . $badgeClass . ' w-100">' . htmlspecialchars($status) . '</span></div>';
 
 
-            $data[] = $row;
+$data[] = $row;
         }
 
         $output = array(
@@ -11306,7 +11696,7 @@ class Purchase extends BaseController
                     '<a class="dropdown-item" 
                     style="background-color:#3badf6;" 
                     href="' . base_url('purchase/trans/detailReturBeli') . '/?id=' . $docnoHex . '&docno=' . $docnoHex . '" 
-                    onclick="return confirm(\'View Detail ReturBeli : ' . $docno . '\')">
+                    >
                     <i class="fa fa-eye"></i> Detail ReturBeli 
                 </a>';
             }

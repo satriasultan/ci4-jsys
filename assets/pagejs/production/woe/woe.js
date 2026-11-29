@@ -110,6 +110,13 @@ function documentReadable(){
     // });
     var docno = $('[name="docno"]').val()
 
+    /* Auto-fill WO hanya berjalan di entry baru; halaman update memakai data existing */
+    window.woeSuppressAutoFill = /updateWOE/i.test(window.location.href);
+
+    window.setTimeout(function () {
+        window.woeSuppressAutoFill = false;
+    }, 2000);
+
     $.ajax({
         type: 'GET',
         url: HOST_URL + 'production/trans/showing_woetemp',
@@ -206,6 +213,7 @@ function documentReadable(){
                 $('[name="desc_bom"]').val(json.dataTables.items[0].desc_bom);
                 $('[name="buildfor"]').val(json.dataTables.items[0].buildfor);
                 $('[name="nmbarang_jadi"]').val(json.dataTables.items[0].nmbarang_jadi);
+                window.woeSuppressAutoFill = false;
             }, 1500);
 
 
@@ -471,6 +479,63 @@ function enableItem() {
     $('#idbarang_jadi').prop('disabled', false);
 }
 
+/* Auto-fill BOM No. & Barang Jadi mengikuti No. WO yang dipilih */
+function woeAutoFillFromWO(wono) {
+    wono = $.trim(String(wono || ''));
+
+    if (wono === '' || window.woeSuppressAutoFill === true) {
+        return;
+    }
+
+    $.ajax({
+        url: HOST_URL + 'api/globalmodule/list_workingorder_bom',
+        type: 'POST',
+        dataType: 'json',
+        data: {
+            _search_: '',
+            _page_: 1,
+            _draw_: true,
+            _start_: 1,
+            _perpage_: 50,
+            docref: wono
+        }
+    }).done(function (res) {
+        var bom = (res && res.items && res.items.length) ? res.items[0] : null;
+
+        if (!bom) {
+            return;
+        }
+
+        $('#bomno')
+            .empty()
+            .append(new Option(bom.docno, bom.docno, true, true))
+            .trigger('change')
+            .trigger({
+                type: 'select2:select',
+                params: {
+                    data: $.extend({}, bom, {
+                        desc_bom: bom.desc_bom || '',
+                        buildfor: bom.buildfor || ''
+                    })
+                }
+            });
+
+        $('#idbarang_jadi')
+            .empty()
+            .append(new Option(bom.idbarang_jadi, bom.idbarang_jadi, true, true))
+            .trigger('change')
+            .trigger({
+                type: 'select2:select',
+                params: {
+                    data: {
+                        idbarang: bom.idbarang_jadi,
+                        nmbarang: bom.nmbarang_jadi || ''
+                    }
+                }
+            });
+    });
+}
+
 var defaultInitialWO = '';
 $("#wono").select2({
     placeholder: "Choose Your WO",
@@ -528,6 +593,7 @@ $("#wono").select2({
     resetBOM();
     enableBOM();
     var data = e.params.data;
+    woeAutoFillFromWO(data.docno);
     // $('[name="nmbarang"]').val(data.nmbarang.trim()).prop("readonly", true);
     // $('[name="unit"]').val(data.unit.trim()).prop("readonly", true);
     // $("#batch").val(null).trigger('change');

@@ -254,7 +254,7 @@ left outer join sc_mst.trxtype z on trim(coalesce(z.jenistrx,''))='I.R.A.1' and 
     /* STANDART COST MST TEMPORARY STANDART COST */
 
     var $mst_standart_cost_dtl_view = "sc_mst.standart_cost_dtl";
-    var $mst_standart_cost_dtl_view_column = array('idurut', 'idbarang','nmbarang','unit','actualcost','lastcost','newcost','description');
+    var $mst_standart_cost_dtl_view_column = array('idbarang','nmbarang','unit','actualcost','lastcost','newcost','description');
     var $mst_standart_cost_dtl_view_order = array("idurut" => 'desc'); // default order
     private function _get_query_mst_standart_cost_dtl($docno)
     {
@@ -263,7 +263,7 @@ left outer join sc_mst.trxtype z on trim(coalesce(z.jenistrx,''))='I.R.A.1' and 
         $nama=trim($this->session->get('nama'));
 
         $builder = $this->db->table($this->mst_standart_cost_dtl_view);
-        $builder->orderBy('idurut');
+        if (empty($_POST['order']['0']['column'])) { $builder->orderBy('idurut'); }
 
         $i = 0;
 
@@ -552,7 +552,7 @@ left outer join sc_mst.trxtype z on trim(coalesce(z.jenistrx,''))='I.R.A.1' and 
         $nama=trim($this->session->get('nama'));
 
         $builder = $this->db->table($this->mst_biaya_standart_dtl_view);
-        $builder->orderBy('idurut');
+        if (empty($_POST['order']['0']['column'])) { $builder->orderBy('idurut'); }
 
         $i = 0;
 
@@ -850,7 +850,7 @@ left outer join sc_mst.trxtype z on trim(coalesce(z.jenistrx,''))='I.R.A.1' and 
         $nama=trim($this->session->get('nama'));
 
         $builder = $this->db->table($this->trx_bom_material_dtl_view);
-        $builder->orderBy('idurut');
+        if (empty($_POST['order']['0']['column'])) { $builder->orderBy('idurut'); }
 
         $i = 0;
 
@@ -1027,7 +1027,7 @@ left outer join sc_mst.trxtype z on trim(coalesce(z.jenistrx,''))='I.R.A.1' and 
         $nama=trim($this->session->get('nama'));
 
         $builder = $this->db->table($this->trx_bom_cost_dtl_view);
-        $builder->orderBy('idurut');
+        if (empty($_POST['order']['0']['column'])) { $builder->orderBy('idurut'); }
 
         $i = 0;
 
@@ -1204,7 +1204,7 @@ left outer join sc_mst.trxtype z on trim(coalesce(z.jenistrx,''))='I.R.A.1' and 
         $nama=trim($this->session->get('nama'));
 
         $builder = $this->db->table($this->trx_bom_wip_dtl_view);
-        $builder->orderBy('idurut');
+        if (empty($_POST['order']['0']['column'])) { $builder->orderBy('idurut'); }
 
         $i = 0;
 
@@ -1505,7 +1505,7 @@ left outer join sc_mst.trxtype z on trim(coalesce(z.jenistrx,''))='I.R.A.1' and 
         $nama=trim($this->session->get('nama'));
 
         $builder = $this->db->table($this->trx_workingorder_bom_mst_view);
-        $builder->orderBy('docno');
+        if (empty($_POST['order']['0']['column'])) { $builder->orderBy('docno'); }
 
         $i = 0;
 
@@ -1672,7 +1672,7 @@ left outer join sc_mst.trxtype z on trim(coalesce(z.jenistrx,''))='I.R.A.1' and 
         $nama=trim($this->session->get('nama'));
 
         $builder = $this->db->table($this->trx_workingorder_material_dtl_view);
-        $builder->orderBy('idurut');
+        if (empty($_POST['order']['0']['column'])) { $builder->orderBy('idurut'); }
 
         $i = 0;
 
@@ -1841,7 +1841,7 @@ left outer join sc_mst.trxtype z on trim(coalesce(z.jenistrx,''))='I.R.A.1' and 
         $nama=trim($this->session->get('nama'));
 
         $builder = $this->db->table($this->trx_workingorder_cost_dtl_view);
-        $builder->orderBy('idurut');
+        if (empty($_POST['order']['0']['column'])) { $builder->orderBy('idurut'); }
 
         $i = 0;
 
@@ -2010,7 +2010,7 @@ left outer join sc_mst.trxtype z on trim(coalesce(z.jenistrx,''))='I.R.A.1' and 
         $nama=trim($this->session->get('nama'));
 
         $builder = $this->db->table($this->trx_workingorder_wip_dtl_view);
-        $builder->orderBy('idurut');
+        if (empty($_POST['order']['0']['column'])) { $builder->orderBy('idurut'); }
 
         $i = 0;
 
@@ -3016,7 +3016,7 @@ left outer join sc_mst.trxtype z on trim(coalesce(z.jenistrx,''))='I.R.A.1' and 
         $nama=trim($this->session->get('nama'));
 
         $builder = $this->db->table($this->trx_penerimaanbp_dtl_view);
-        $builder->orderBy('idurut');
+        if (empty($_POST['order']['0']['column'])) { $builder->orderBy('idurut'); }
 
         $i = 0;
 
@@ -3320,7 +3320,7 @@ left outer join sc_mst.trxtype z on trim(coalesce(z.jenistrx,''))='I.R.A.1' and 
         $nama=trim($this->session->get('nama'));
 
         $builder = $this->db->table($this->trx_bpnm_dtl_view);
-        $builder->orderBy('idurut');
+        if (empty($_POST['order']['0']['column'])) { $builder->orderBy('idurut'); }
 
         $i = 0;
 

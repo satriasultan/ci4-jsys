@@ -553,6 +553,10 @@ $(document).on('input', '.jtsseparator', function () {
 
 /* TABLE PO DETAIL */
 function tableLPBDetail(){
+    if ($('#lpbGrid').length) {
+        return; /* detail grid read-only lpb_detail_grid.js */
+    }
+
         /* Tabel PO Detail */
     var initTable = function () {
         var table = $('#tablpbdtl');

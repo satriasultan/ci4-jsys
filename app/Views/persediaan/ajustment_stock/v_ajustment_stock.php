@@ -42,14 +42,14 @@
    TABLE HEADER STYLE - CORPORATE
 ================================ */
 
-    #tTrxTransferLocaton {
+    #tTrxAjustmentStock {
         border-collapse: separate;
         border-spacing: 0;
         font-size: 13px;
     }
 
     /* HEADER */
-    #tTrxTransferLocaton thead th {
+    #tTrxAjustmentStock thead th {
         background: linear-gradient(135deg, #1f2937, #374151);
         color: #ffffff;
         font-weight: 600;
@@ -64,31 +64,34 @@
     }
 
     /* Rounded corner atas */
-    #tTrxTransferLocaton thead th:first-child {
+    #tTrxAjustmentStock thead th:first-child {
         border-top-left-radius: 8px;
     }
 
-    #tTrxTransferLocaton thead th:last-child {
+    #tTrxAjustmentStock thead th:last-child {
         border-top-right-radius: 8px;
     }
 
     /* Zebra row */
-    #tTrxTransferLocaton tbody tr:nth-child(even) {
+    #tTrxAjustmentStock tbody tr:nth-child(even) {
         background-color: #f8f9fa;
     }
 
     /* Hover row */
-    #tTrxTransferLocaton tbody tr:hover {
+    #tTrxAjustmentStock tbody tr:hover {
         background-color: #e9f2ff;
         transition: 0.2s ease-in-out;
     }
 
     /* Center kolom kecil */
-    #tTrxTransferLocaton tbody td:nth-child(1),
-    #tTrxTransferLocaton tbody td:nth-child(2),
-    #tTrxTransferLocaton tbody td:nth-child(4),
-    #tTrxTransferLocaton tbody td:nth-child(7),
-    #tTrxTransferLocaton tbody td:nth-child(9) {
+    #tTrxAjustmentStock tbody td:nth-child(1),
+    #tTrxAjustmentStock tbody td:nth-child(2),
+    #tTrxAjustmentStock tbody td:nth-child(5),
+    #tTrxAjustmentStock tbody td:nth-child(6),
+    #tTrxAjustmentStock tbody td:nth-child(7),
+    #tTrxAjustmentStock tbody td:nth-child(8),
+    #tTrxAjustmentStock tbody td:nth-child(9),
+    #tTrxAjustmentStock tbody td:nth-child(11) {
         text-align: center;
     }
 
@@ -173,19 +176,22 @@
                     </div>
                 </div>
             </div><!-- /.card-header -->
-            <div class="card-body table-responsive" style='overflow-x:scroll;'>
+            <div class="card-body table-responsive" style='overflow-x:auto;'>
                 <table id="tTrxAjustmentStock" class="table table-bordered table-striped" >
                     <thead>
                     <tr>
                         <th width="1%">No.</th>
-                        <th width="2%">Action</th>
-                        <th>Document</th>
-                        <th>Ref</th>
-                        <th>Plant</th>
-                        <th>Docdate</th>
-                        <th>Status</th>
-                        <th>Description</th>
-                        <th>User</th>
+                        <th width="5%">Action</th>
+                        <th style="min-width:160px; text-align:center; vertical-align:middle;">Document</th>
+                        <th style="min-width:140px; text-align:center; vertical-align:middle;">Ref</th>
+                        <th style="min-width:90px; text-align:center; vertical-align:middle;">Plant</th>
+                        <th style="min-width:110px; text-align:center; vertical-align:middle;">Docdate</th>
+                        <th style="min-width:110px; text-align:center; vertical-align:middle;">Input By</th>
+                        <th style="min-width:110px; text-align:center; vertical-align:middle;">Input Date</th>
+                        <th style="min-width:110px; text-align:center; vertical-align:middle;">Update Date</th>
+                        <th style="min-width:260px; text-align:center; vertical-align:middle;">Description</th>
+                                        
+                        <th style="min-width:110px; text-align:center; vertical-align:middle;">Status</th>
 
                     </tr>
                     </thead>

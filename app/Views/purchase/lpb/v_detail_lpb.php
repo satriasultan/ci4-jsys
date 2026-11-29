@@ -1,4 +1,5 @@
 <link rel="stylesheet" href="<?= base_url('assets/css/corp-form.css') ?>" />
+<link rel="stylesheet" href="<?= base_url('assets/pagejs/purchase/lpb/lpb_theme.css') ?>">
 <style>
     
     .section-block {
@@ -508,7 +509,7 @@
             <div class="card mt-3 card-primary">
                 <div class="card-header clearfix">
                     <h3 class="card-title">
-                        Detail PO & BarangX
+                        Detail PO & Barang
                     </h3>
 
                     <div class="float-right d-flex align-items-center gap-2">
@@ -542,33 +543,45 @@
                 <div class="card-body">
                     <div class="row">
                         <div class="col-md-12">
-                            <div class="table-responsive" style="overflow-x: auto;">
-                                <table id="tablpbdtl" class="table table-bordered table-striped" style="width:100%;" cellspacing="0">
-                                    <thead class="bg-primary text-white">
+                            <div class="lpb-grid-toolbar">
+                                <label class="mr-2 mb-0">Search:</label>
+                                <input type="text" id="lpbDetailSearch" class="form-control form-control-sm" style="width:280px;" placeholder="Cari PO / barang / batch / gudang..." autocomplete="off">
+                                <span class="ml-3"><i class="fa fa-list-ol"></i> Total: <strong id="lpbDetailRowCount">0</strong> baris</span>
+                            </div>
+                            <div class="lpb-detail-scroll">
+                                <table id="lpbGrid" class="table table-bordered table-striped">
+                                    <thead>
                                     <tr>
-                                        <th width="30">
-                                            <input type="checkbox" id="checkAll">
-                                        </th>
-                                        <th>PO</th>
-                                        <th>ID Barang</th>
-                                        <th>Nama Barang</th>
-                                        <th>No. Capex</th>
-                                        <th>Principal</th>
-                                        <th>Gudang</th>
-                                        <th>Batch</th>
-                                        <th>ETD</th>
-                                        <th>ETD Notes</th>
-                                        <th>Satuan</th>
-                                        <th>Qty</th>
-                                        <th>Bonus Qty</th>
-                                        <th>Harga</th>
-                                        <th>Nilai</th>
-                                        <th>Keterangan PO</th>
-                                        <th>Keterangan PP</th>
+                                        <th class="lpb-sortable" data-key="docnopo" style="min-width:180px;">PO</th>
+                                        <th class="lpb-sortable" data-key="idbarang" style="min-width:190px;">ID Barang</th>
+                                        <th class="lpb-sortable" data-key="nmbarang" style="min-width:200px;">Nama Barang</th>
+                                        <th class="lpb-sortable" data-key="capexno" style="min-width:130px;">No. Capex</th>
+                                        <th class="lpb-sortable" data-key="idgudang" style="min-width:120px;">Gudang</th>
+                                        <th class="lpb-sortable" data-key="batch" style="min-width:120px;">Batch</th>
+                                        <th class="lpb-sortable text-center" data-key="etd" style="min-width:100px;">ETD</th>
+                                        <th class="lpb-sortable" data-key="etdnotes" style="min-width:140px;">ETD Notes</th>
+                                        <th class="lpb-sortable text-center" data-key="unit" style="min-width:80px;">Satuan</th>
+                                        <th class="lpb-sortable text-end" data-key="qty" style="min-width:100px;">Qty</th>
+                                        <th class="lpb-sortable text-end" data-key="harga" style="min-width:120px;">Harga</th>
+                                        <th class="lpb-sortable text-end" data-key="nilai" style="min-width:120px;">Nilai</th>
+                                        <th class="lpb-sortable text-end" data-key="nilaikonversi" style="min-width:130px;">Nilai (IDR)</th>
+                                        <th class="lpb-sortable" data-key="descriptionpo" style="min-width:170px;">Keterangan PO</th>
+                                        <th class="lpb-sortable" data-key="descriptionpp" style="min-width:170px;">Keterangan PP</th>
+                                        <th style="min-width:110px;">Status</th>
                                     </tr>
                                     </thead>
-                                    <tbody>
+                                    <tbody id="lpbGridBody">
                                     </tbody>
+                                    <tfoot>
+                                    <tr>
+                                        <td colspan="9" class="text-right">GRAND TOTAL :</td>
+                                        <td class="text-end" id="lpbDetailTotalQty">0.0000</td>
+                                        <td></td>
+                                        <td class="text-end" id="lpbDetailTotalNilai">0.0000</td>
+                                        <td class="text-end" id="lpbDetailTotalNilaiIdr">0.0000</td>
+                                        <td colspan="3"></td>
+                                    </tr>
+                                    </tfoot>
                                 </table>
                             </div>
                         </div>
@@ -1066,6 +1079,8 @@
         </div>
     </div>
 </div>
+<script type="text/javascript">window.LPB_DTL_ROWS = <?= json_encode($dtldetail ?? []) ?>;</script>
+<script type="application/javascript" src="<?= base_url('assets/pagejs/purchase/lpb/lpb_detail_grid.js') ?>"></script>
 <script type="application/javascript" src="<?= base_url('assets/pagejs/purchase/lpb_detail.js') ?>"></script>
 <script type="text/javascript">
     $(function() {

@@ -1044,6 +1044,10 @@ $(function () {
 
 /* TABLE PO DETAIL */
 function tablePODetail(){
+    if ($('#poGrid').length) {
+        return; /* grid inline po_add_grid.js */
+    }
+
     /* Tabel PO Detail */
     var initTable = function () {
         var table = $('#tabppdtl');
@@ -1435,6 +1439,10 @@ $(function () {
 
 let currentEditId = null;
 function btnUpdateDetail(){
+    if ($('#poGrid').length) {
+        return; /* grid inline */
+    }
+
     const ids = getCheckedDetailIds();
     console.log('IDS:', ids);
 
@@ -1593,6 +1601,10 @@ $(document).on('input', '.form-control', function () {
 });
 
 function btnDeleteDetail(){
+    if ($('#poGrid').length) {
+        return; /* grid inline */
+    }
+
     const ids = getCheckedDetailIds();
 
     if(ids.length === 0){
@@ -1750,6 +1762,10 @@ $('#btn-reset').click(function(){ //button reset event click
 
 
 function savePODetail() {
+    if ($('#poGrid').length) {
+        return; /* grid inline */
+    }
+
 
 
     // Swal.fire({
@@ -1950,6 +1966,10 @@ function savePODetail() {
 }
 
 function btnInputDetail() {
+    if ($('#poGrid').length) {
+        return; /* grid inline */
+    }
+
 
     let cabang = $('#cabang').val();
 

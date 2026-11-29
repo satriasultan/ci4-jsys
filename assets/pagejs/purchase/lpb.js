@@ -839,6 +839,10 @@ $(function () {
 
 /* TABLE PO DETAIL */
 function tableLPBDetail(){
+    if ($('#lpbGrid').length) {
+        return; /* grid inline lpb_add_grid.js */
+    }
+
     var initTable = function () {
         var table = $('#tablpbdtl');
         table.DataTable({
@@ -1193,6 +1197,10 @@ function setSelect2Ajax(selector, value, text) {
 
 let currentEditId = null;
 function btnUpdateDetail(){
+    if ($('#lpbGrid').length) {
+        return; /* grid inline */
+    }
+
     const ids = getCheckedDetailIds();
 
     if(ids.length === 0){
@@ -1413,6 +1421,10 @@ $(document).on('input', '.form-control', function () {
 });
 
 function btnDeleteDetail(){
+    if ($('#lpbGrid').length) {
+        return; /* grid inline */
+    }
+
     const ids = getCheckedDetailIds();
 
     if(ids.length === 0){
@@ -1547,6 +1559,10 @@ $('#formLPBdetail').bootstrapValidator({
 
 
 function saveLPBDetail() {
+    if ($('#lpbGrid').length) {
+        return; /* grid inline */
+    }
+
 
     // Mode update (#modalUpdateLPB) tidak memakai select #docnopo, karena
     // select tersebut hanya ada di #modalDetailLPB dan sudah dikosongkan oleh
@@ -1717,6 +1733,10 @@ function saveLPBDetail() {
 }
 
 function btnInputDetail() {
+    if ($('#lpbGrid').length) {
+        return; /* grid inline */
+    }
+
 
     let cabang = $('#cabang').val();
     let kdsupplier = $('#kdsupplier').val();
@@ -2653,6 +2673,10 @@ function setLPBHeaderLock(isLocked) {
 
 
 function checkLPBDetailAndLock() {
+
+    if ($('#lpbGrid').length) {
+        return; /* grid inline lpb_add_grid.js */
+    }
 
     const table = $('#tablpbdtl').DataTable();
 

@@ -536,6 +536,10 @@ $(document).on('input', '.jtsseparator', function () {
 
 /* TABLE PO DETAIL */
 function tablePODetail(){
+    if ($('#poGrid').length) {
+        return; /* detail grid read-only po_detail_grid.js */
+    }
+
         /* Tabel PO Detail */
     var initTable = function () {
         var table = $('#tabppdtl');

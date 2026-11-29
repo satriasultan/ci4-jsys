@@ -1,69 +1,6 @@
-<style>
-    
-    .section-block {
-        background-color: #e8e8e8;
-        border-left: 4px solid #007bff;
-        /* border-bottom: 4px solid #007bff;  */
-        padding: 20px;
-        border-radius: 6px;
-        margin-bottom: 30px;
-        box-shadow: 0 2px 4px rgba(0,0,0,0.04);
-        transition: transform 0.4s cubic-bezier(0.4, 0, 0.2, 1), 
-                    box-shadow 0.4s ease, 
-                    border-color 0.4s ease;
-        
-        transform: scale(1);
-        will-change: transform;
-    }
+<link rel="stylesheet" href="<?= base_url('assets/pagejs/purchase/voidpo/voidpo_theme.css') ?>">
+<div class="corp-form-container">
 
-    .section-header {
-        font-weight: bold;
-        color: #007bff;
-        margin-bottom: 20px;
-        font-size: 1.1rem;
-        display: flex;
-        align-items: center;
-    }
-
-    .section-header i {
-        margin-right: 8px;
-    }
-
-    .section-block:hover {
-        /* transform: scale(1.02); */
-        box-shadow: 0 8px 20px rgba(0, 0, 0, 0.1);
-        border-left-color: #0056b3;
-        border-bottom-color: #0056b3;
-    }
-
-    .is-invalid {
-        border-color: #dc3545;
-    }
-    .invalid-feedback {
-        display: block;
-        color: #dc3545;
-        font-size: 0.875em;
-    }
-
-    .form-control:disabled, .form-control[readonly] {
-        background-color: #dfdfdf;
-        opacity: 1;
-    }
-
-    .section-divider {
-        height: 1px;
-        background: linear-gradient(
-            to right,
-            #007bff 0%,
-            #cfe2ff 30%,
-            #e8e8e8 100%
-        );
-        margin: 24px 0;
-        border: none;
-    }
-
-
-</style>
 <div class="content-header">
     <div class="container-fluid">
         <div class="row mb-2">
@@ -91,6 +28,12 @@
 <?php
     $isIT = isset($userinfo['rolename']) && trim($userinfo['rolename']) === 'IT';
     $disabled = $isIT ? '' : 'disabled';
+
+    $sessionBranchId   = trim((string) session()->get('idbranchjob'));
+    $sessionBranchName = strtoupper(trim((string) session()->get('nmbranchjob')));
+    $sessionBranchKey  = preg_replace('/[^A-Z0-9]/', '', $sessionBranchName);
+    $canChooseBranch   = $sessionBranchKey !== '' && strpos($sessionBranchKey, 'PTJATIMTAMANSTEEL') === 0;
+    $draftCabang       = isset($dtldata['cabang']) ? trim((string) $dtldata['cabang']) : '';
 ?>
 <div class="row">
     <!-- left column -->
@@ -117,7 +60,11 @@
                                         <div class="col-md-8">
                                             <div class="form-group">
                                                 <label for="cabang">Cabang / Job</label>
-                                                <select name="cabang" id="cabang" class="form-control" required></select>
+                                                <select name="cabang" id="cabang" class="form-control" required
+                                                    data-session-branch-id="<?= esc($sessionBranchId) ?>"
+                                                    data-session-branch-name="<?= esc($sessionBranchName) ?>"
+                                                    data-can-choose-branch="<?= $canChooseBranch ? '1' : '0' ?>"
+                                                    data-draft-cabang="<?= esc($draftCabang) ?>"></select>
                                             </div>
                                         </div>
 
@@ -301,67 +248,75 @@
             <div class="card mt-3 card-primary">
                 <div class="card-header clearfix">
                     <h3 class="card-title">
-                        Detail PO & Barang
+                        <i class="fa fa-list-alt"></i> Detail PO &amp; Barang
                     </h3>
 
-                    <div class="float-right d-flex align-items-center gap-2">
+                    <div class="header-actions">
                         <button type="button"
                                 class="btn btn-success btn-lg action-btn"
+                                id="btnVpoDetailInput"
                                 data-bs-toggle="tooltip"
-                                title="Input Data"
-                                onclick="btnInputDetail()">
+                                data-bs-placement="bottom"
+                                title="Input Data (Ctrl + Q)">
                             <i class="fa fa-plus"></i>
                         </button>
 
                         <button type="button"
-                                class="btn btn-warning btn-lg action-btn"
-                                data-bs-toggle="tooltip"
-                                title="Update Data"
-                                onclick="btnUpdateDetail()">
-                            <i class="fa fa-edit"></i>
-                        </button>
-
-                        <button type="button"
                                 class="btn btn-danger btn-lg action-btn"
+                                id="btnVpoDetailDelete"
                                 data-bs-toggle="tooltip"
-                                title="Hapus Data"
-                                onclick="btnDeleteDetail()">
+                                data-bs-placement="bottom"
+                                title="Hapus Data (Ctrl + D)">
                             <i class="fa fa-trash"></i>
                         </button>
-
-
                     </div>
                 </div>
                 <div class="card-body">
-                    <div class="row">
-                        <div class="col-md-12">
-                            <div class="table-responsive" style="overflow-x: auto;">
-                                <table id="tabvoidpodtl" class="table table-bordered table-striped" style="width:100%;" cellspacing="0">
-                                    <thead class="bg-primary text-white">
-                                        <tr>
-                                            <th width="30">
-                                                <input type="checkbox" id="checkAll">
-                                            </th>
-                                            <th>PO</th>
-                                            <th>ID Barang</th>
-                                            <th>Nama Barang</th>
-                                            <th>No. Capex</th>
-                                            <th>Satuan</th>
-                                            <th>Qty</th>
-                                            <!-- <th>Bonus Qty</th> -->
-                                            <th>Harga</th>
-                                            <!-- <th>Multi Disc</th> -->
-                                            <th>Nilai</th>
-                                            <!-- <th>Keterangan PO</th>
-                                            <th>Keterangan PP</th> -->
-                                        </tr>
-                                    </thead>
-                                    <tbody>
-                                    </tbody>
-                                </table>
-                            </div>
-                        </div>
+                    <div class="vpo-grid-toolbar">
+                        <label class="mr-2 mb-0">Search:</label>
+                        <input type="text"
+                               id="vpoGridSearch"
+                               class="form-control form-control-sm"
+                               style="width:280px;"
+                               placeholder="Cari PO / barang / capex..."
+                               autocomplete="off">
+
+                        <span class="ml-3">
+                            <i class="fa fa-list-ol"></i> Total:
+                            <strong id="vpoDetailTotalRow">0</strong> baris
+                        </span>
                     </div>
+
+                    <div class="vpo-detail-scroll">
+                        <table id="vpoGrid" class="table table-bordered table-striped">
+                            <thead>
+                            <tr>
+                                <th style="width:34px;"><input type="checkbox" id="checkAll"></th>
+                                <th class="vpo-sortable" data-key="docnopo" style="min-width:190px;">PO</th>
+                                <th class="vpo-sortable" data-key="idbarang" style="min-width:200px;">ID Barang</th>
+                                <th class="vpo-sortable" data-key="nmbarang" style="min-width:200px;">Nama Barang</th>
+                                <th class="vpo-sortable" data-key="capexno" style="min-width:150px;">No. Capex</th>
+                                <th class="vpo-sortable" data-key="unit" style="min-width:90px;">Satuan</th>
+                                <th class="vpo-sortable text-end" data-key="qty" style="min-width:110px;">Qty</th>
+                                <th class="vpo-sortable text-end" data-key="harga" style="min-width:120px;">Harga</th>
+                                <th class="vpo-sortable text-end" data-key="nilai" style="min-width:130px;">Nilai</th>
+                                <th style="width:90px;">Aksi</th>
+                            </tr>
+                            </thead>
+                            <tbody id="vpoGridBody">
+                            </tbody>
+                            <tfoot>
+                            <tr>
+                                <td colspan="6" class="text-right">GRAND TOTAL :</td>
+                                <td class="text-end" id="totalQty">0.0000</td>
+                                <td></td>
+                                <td class="text-end" id="totalNilai">0.0000</td>
+                                <td></td>
+                            </tr>
+                            </tfoot>
+                        </table>
+                    </div>
+                </div>
                     <hr>
                     <div class="row" style="margin-top: 10px;">
                         <!-- <div class="col-md-6">
@@ -461,7 +416,7 @@
                         <i class="fa fa-arrow-left"></i>
                         Back
                     </a>
-                    <?php if ($typeform != 'DETAIL' && $dtldata != null): ?>
+                    <?php if ($typeform != 'DETAIL'): ?>
                         <button type="submit"
                                 onclick="return confirm('Finish Entry?')"
                                 class="btn btn-success btn-lg float-right">
@@ -485,193 +440,54 @@
 
 
 
-<!-- ================= MODAL TAX DETAIL ================= -->
-<div class="modal fade" id="modalDetailVoidPO" tabindex="-1" role="dialog" aria-labelledby="modalDetailVoidPOLabel" aria-hidden="true">
-    <div class="modal-dialog modal-md" role="document">
-        <div class="modal-content">
-
-            <!-- HEADER -->
-            <div class="modal-header bg-primary">
-                <h5 class="modal-title" id="modalDetailVoidPOLabel">
-                    </i> Input Item Detail
-                </h5>
-                <button type="button" class="close text-white" data-bs-dismiss="modal">
-                    <span>&times;</span>
-                </button>
-            </div>
-
-            <!-- FORM -->
-            <form id="formVoidPODetail">
-                <div class="modal-body">
-
-                    <!-- hidden -->
-                    <input type="hidden" name="idurut" id="idurut">
-                    <input type="hidden" name="docno" id="docno">
-                    <!-- <input type="hidden" name="status" id="status" value="P">
-                    <input type="hidden" name="chold" id="chold" value="NO"> -->
-
-                    <!-- ROW 1 -->
-                    <div class="row">
-                        <div class="col-md-12">
-                            <div class="form-group">
-                                <label>PO</label>
-                                <select name="docnopo" id="docnopo"
-                                        class="form-control select2"
-                                        style="width:100%"></select>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- FOOTER -->
-                <div class="modal-footer bg-light">
-                    <button type="button"
-                            class="btn btn-primary"
-                            onclick="saveVoidPODetail()">
-                        <i class="fa fa-save"></i> Proses
-                    </button>
-                    <button type="button"
-                            class="btn btn-secondary"
-                            data-bs-dismiss="modal"
-                            onclick="$('#modalDetailVoidPO').modal('hide')">
-                        <i class="fa fa-times"></i> Batal
-                    </button>
-
-                </div>
-            </form>
-        </div>
-    </div>
-</div>
-
-
-<div class="modal fade" id="modalUpdateVoidPO" tabindex="-1" role="dialog" aria-labelledby="modalUpdateVoidPOLabel" aria-hidden="true">
-    <div class="modal-dialog modal-xl" role="document">
-        <div class="modal-content">
-
-            <!-- HEADER -->
-            <div class="modal-header bg-primary">
-                <h5 class="modal-title" id="modalUpdateVoidPOLabel">
-                    </i> Edit Item Detail
-                </h5>
-                <button type="button" class="close text-white" data-bs-dismiss="modal">
-                    <span>&times;</span>
-                </button>
-            </div>
-
-            <!-- FORM -->
-            <form id="formVoidPOUpdate">
-                <div class="modal-body">
-
-                    <!-- hidden -->
-                    <input type="hidden" name="idurut" id="idurut">
-                    <input type="hidden" name="uniqueid" id="uniqueid">
-                    <input type="hidden" name="docno" id="docno">
-                    <input type="hidden" name="docnopo" id="docnopo">
-                    <!-- <input type="hidden" name="status" id="status" value="P">
-                    <input type="hidden" name="chold" id="chold" value="NO"> -->
-
-                    <!-- ROW 1 -->
-                    <div class="row">
-                        <div class="col-md-12">
-                            <div class="form-group">
-                                <label>PO</label>
-                                <input name="docnopomodal" id="docnopomodal"
-                                        class="form-control"
-                                        style="width:100%" readonly>
-                            </div>
-                        </div>
-                    </div>
-                    <div class="row">
-                        <div class="col-md-4">
-                            <div class="form-group">
-                                <label>ID Barang</label>
-                                <input name="idbarang" id="idbarang"
-                                        class="form-control"
-                                        style="width:100%" readonly>
-                            </div>
-                        </div>
-
-                        <div class="col-md-8">
-                            <div class="form-group">
-                                <label>Nama Barang</label>
-                                <input type="text"
-                                        name="nmbarang"
-                                        id="nmbarang"
-                                        class="form-control"
-                                        placeholder="Nama Barang"
-                                        style="text-transform:uppercase" readonly>
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- ROW 2 -->
-                    <div class="row">
-                        <div class="col-md-2">
-                            <div class="form-group">
-                                <label>Satuan</label>
-                                <input name="unit" id="unit"
-                                        class="form-control select2"
-                                        style="width:100%" readonly>
-                            </div>
-                        </div>
-
-                        <div class="col-md-2">
-                            <div class="form-group">
-                                <label>Quantity</label>
-                                <input type="text"
-                                        name="qty"
-                                        id="qty"
-                                        class="form-control jtsseparator ratakanan"
-                                        placeholder="0.00">
-                            </div>
-                        </div>
-                        <div class="col-md-2">
-                            <div class="form-group">
-                                <label>Harga</label>
-                                <input type="text"
-                                        name="harga"
-                                        id="harga"
-                                        readonly
-                                        class="form-control jtsseparator ratakanan"
-                                        placeholder="0.00">
-                            </div>
-                        </div>
-                        <div class="col-md-2">
-                            <div class="form-group">
-                                <label>Nilai</label>
-                                <input type="text"
-                                        name="nilai"
-                                        id="nilai"
-                                        class="form-control jtsseparator ratakanan"
-                                        readonly
-                                        placeholder="0.00">
-                            </div>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- FOOTER -->
-                <div class="modal-footer bg-light">
-                    <button type="button"
-                            class="btn btn-primary"
-                            onclick="saveVoidPODetail()">
-                        <i class="fa fa-save"></i> Simpan
-                    </button>
-                    <button type="button"
-                            class="btn btn-secondary"
-                            data-bs-dismiss="modal"
-                            onclick="$('#modalUpdateVoidPO').modal('hide')">
-                        <i class="fa fa-times"></i> Batal
-                    </button>
-                </div>
-            </form>
-        </div>
-    </div>
-</div>
-
-
-
 <script type="application/javascript" src="<?= base_url('assets/pagejs/purchase/voidpo.js') ?>"></script>
+<?php
+    $vpo_grid_js_rel = 'assets/pagejs/purchase/voidpo/voidpo_add_grid.js';
+    $vpo_grid_js_abs = ROOTPATH . $vpo_grid_js_rel;
+    $vpo_grid_js_ver = is_file($vpo_grid_js_abs) ? filemtime($vpo_grid_js_abs) : date('Ymd');
+?>
+<script type="application/javascript" src="<?= base_url($vpo_grid_js_rel) ?>?v=<?= $vpo_grid_js_ver ?>"></script>
+<script type="text/javascript">
+    /* ====== HYDRATE HEADER DRAFT (setelah reload) ====== */
+    $(function () {
+        var hdr = <?= json_encode($dtldata ?? null) ?>;
+
+        if (!hdr || !hdr.docno || $.trim(String(hdr.docno)) === '') {
+            return;
+        }
+
+        var parts = String(hdr.docno).split('/');
+
+        $('#prefix').val($.trim(parts[0] || ''));
+        $('#infix').val($.trim(parts[1] || ''));
+        $('#suffix').val($.trim(parts[2] || ''));
+        $('#docno').val($.trim(String(hdr.docno))).prop('readonly', true);
+
+        if ($.trim(String($('#docdate').val() || '')) === '' && hdr.docdate) {
+            $('#docdate').val(String(hdr.docdate).substring(0, 10));
+        }
+
+        if ($.trim(String($('#jthtempo').val() || '')) === '' && hdr.jthtempo != null) {
+            $('#jthtempo').val(hdr.jthtempo);
+        }
+
+        if ($.trim(String($('#alamatsupplier').val() || '')) === '' && hdr.alamatsupplier) {
+            $('#alamatsupplier').val(String(hdr.alamatsupplier));
+        }
+
+        var sup = $.trim(String(hdr.kdsupplier || ''));
+
+        if (sup !== '' && $('#kdsupplier').find('option[value="' + sup + '"]').length === 0) {
+            $('#kdsupplier').append(new Option(sup, sup, true, true)).trigger('change');
+        }
+
+        var tax = $.trim(String(hdr.idtax || ''));
+
+        if (tax !== '' && $('#idtax').find('option[value="' + tax + '"]').length === 0) {
+            $('#idtax').append(new Option(tax, tax, true, true)).trigger('change');
+        }
+    });
+</script>
 <script type="text/javascript">
     $(function() {
         $("#example1").dataTable();
