@@ -113,6 +113,13 @@ function documentReadable(){
         dataType: 'json',
         dataFilter: function(data) {
             var json = jQuery.parseJSON(data);
+
+            /* Tidak ada header draft (halaman input baru) -> biarkan kosong,
+               jangan sampai error karena items[0] tidak ada. */
+            if (!json.dataTables || !json.dataTables.items || !json.dataTables.items.length) {
+                return data;
+            }
+
             json.status = json.dataTables.status;
             json.total_count = json.dataTables.total_count;
             json.items = json.dataTables.items;
@@ -135,6 +142,8 @@ function documentReadable(){
             }).then(function (datax) {
 
             // Tambahkan data alamat dan phone ke object
+                if (!datax || !datax.items || !datax.items.length) { return; }
+
                 var supplierData = datax.items[0];
                 supplierData.alamat = json.dataTables.items[0].alamatsupplier;
                 // supplierData.phone = data.phone;
@@ -159,6 +168,8 @@ function documentReadable(){
                 delay: 250,
             }).then(function (datax) {
                 // create the option and append to Select2
+                if (!datax || !datax.items || !datax.items.length) { return; }
+
                 var option = new Option(datax.items[0].nmbranch, datax.items[0].idbranch, true, true);
                 $('[name="cabang"]').append(option).trigger('change').prop('disabled',true);
 
@@ -178,6 +189,8 @@ function documentReadable(){
                 delay: 250,
             }).then(function (datax) {
                 // create the option and append to Select2
+                if (!datax || !datax.items || !datax.items.length) { return; }
+
                 var option = new Option(datax.items[0].nmtax, datax.items[0].idtax, true, true);
                 $('[name="idtax"]').append(option).trigger('change');
 
@@ -197,6 +210,8 @@ function documentReadable(){
                 delay: 250,
             }).then(function (datax) {
                 // create the option and append to Select2
+                if (!datax || !datax.items || !datax.items.length) { return; }
+
                 var currencyData = datax.items[0];
                 currencyData.kurs = json.dataTables.items[0].kurs;
                 // currencyData.phone = data.phone;
@@ -396,6 +411,9 @@ function setToDisapproved(docno) {
 
 var defaultInitialLPB = '';
 var defaultInitialSupLPB = '';
+
+/* modal detail sudah diganti grid inline (returbeli_add_grid.js) */
+if ($('#docnolpb').length) {
 $("#docnolpb").select2({
     placeholder: "Choose Your LPB",
     dropdownParent: $('#modalDetailReturBeli .modal-body'),
@@ -455,6 +473,7 @@ $("#docnolpb").select2({
     // $('[name="unit"]').val(data.unit.trim()).prop("readonly", true);
     // $("#batch").val(null).trigger('change');
 });
+}
 
 /* Format Group */
 function formatLPB(repo) {
@@ -685,6 +704,11 @@ function tableReturBeliDetail(){
 function reload_table_returbeli_dtl()
 {
     var table = $('#tabreturbelidtl');
+
+    if (!table.length || !$.fn.DataTable.isDataTable(table[0])) {
+        return;
+    }
+
     table.DataTable().ajax.reload(); //reload datatable ajax
 }
 
@@ -1544,7 +1568,9 @@ $("#kdsupplier").select2({
 let currentKodeSuffix = '';
 
 $('#cabang').on('change', function () {
-    if (skipRoleChange) return; // skip
+    // Draft (docno sudah ada) -> jangan generate ulang nomor.
+    // Halaman input baru -> tetap boleh generate walau documentReadable sudah jalan.
+    if (skipRoleChange && $.trim(String($('#docno').val() || '')) !== '') return;
 
     let idbranch = $(this).val();
 
@@ -1918,7 +1944,11 @@ $(document).ready(function() {
 
     tableReturBeliTrx();
     // tablePOApprvTrx();
-    tableReturBeliDetail();
+    // Detail memakai grid inline (returbeli_add_grid.js); DataTables lama hanya
+    // dipakai di halaman yang masih memiliki tabel #tabreturbelidtl.
+    if ($('#tabreturbelidtl').length) {
+        tableReturBeliDetail();
+    }
     //read_qrcode();
     $('#checkboxnik').change(function() {
         // this will contain a reference to the checkbox

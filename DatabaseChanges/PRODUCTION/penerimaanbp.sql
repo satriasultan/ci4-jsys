@@ -724,7 +724,7 @@ BEGIN
             idcoa         = v_coa_debet,
             counter_idcoa = v_coa_kredit,
             debet_kredit  = 'D',
-            keterangan    = COALESCE(v_dtl.description,''),
+            keterangan    = COALESCE(v_mst.keterangan,''),
             updatedby     = v_mst.updateby,
             updateddate   = CURRENT_TIMESTAMP
         WHERE BTRIM(docno) = BTRIM(p_docno)
@@ -755,7 +755,7 @@ BEGIN
             COALESCE(v_dtl.qty,0), v_harga, v_nilai, 0, v_nilai,
             v_nilai, 0, v_nilai, 'NON','NO','IDR',1,
             v_coa_debet, v_coa_kredit, 'D',
-            COALESCE(v_dtl.description,''),
+            COALESCE(v_mst.keterangan,''),
             COALESCE(v_mst.inputby,'SYSTEM')
         );
     END IF;

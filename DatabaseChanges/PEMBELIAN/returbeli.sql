@@ -408,6 +408,15 @@ BEGIN
         -- Cleanup
         DELETE FROM sc_tmp.returbeli WHERE rtrim(docno) = rtrim(NEW.docno);
         DELETE FROM sc_tmp.returbeli_dtl WHERE rtrim(docno) = rtrim(NEW.docno);
+    ELSIF (OLD.status = 'E' AND NEW.status = 'C') THEN
+        DELETE FROM sc_tmp.returbeli
+        WHERE TRIM(docno) = TRIM(NEW.docno)
+        AND TRIM(COALESCE(inputby,'')) = TRIM(COALESCE(NEW.inputby,''));
+
+        DELETE FROM sc_tmp.returbeli_dtl
+        WHERE TRIM(docno) = TRIM(NEW.docno)
+        AND TRIM(COALESCE(inputby,'')) = TRIM(COALESCE(NEW.inputby,''));
+
 
     END IF;
 

@@ -553,6 +553,34 @@ $data[] = $row;
         }
 
         $db = \Config\Database::connect();
+
+        // ===============================
+        // GUARD APPROVAL PP (menu I.P.A.1)
+        // - hanya role dengan a_approve1='t' (MANAGER dept) yang boleh approve/reject
+        // - PP harus milik departemen approver (inputby = NIK pembuat)
+        // ===============================
+        if (in_array(strtoupper(trim($status)), array('A', 'F'), true)) {
+            $roleApprover = trim((string) $this->session->get('roleid'));
+            $akses        = $this->m_role->detail_user_akses($roleApprover, 'I.P.A.1')->getRowArray();
+            $bolehApprove = isset($akses['a_approve1']) && trim($akses['a_approve1']) === 't';
+
+            $ppRow        = $db->table('sc_trx.pp')
+                ->select('inputby')
+                ->where('docno', $docno)
+                ->get()
+                ->getRowArray();
+            $deptPemohon  = $this->m_purchase->dept_pembuat_pp($ppRow['inputby'] ?? '');
+            $deptApprover = $this->m_purchase->dept_approver_pp($roleApprover);
+
+            if (! $bolehApprove || $deptApprover === null || $deptPemohon === null
+                || $deptApprover !== $deptPemohon) {
+                return $this->response->setJSON([
+                    'success' => false,
+                    'message' => 'Anda tidak berhak mengubah status PP ini.'
+                ]);
+            }
+        }
+
         $builder = $db->table('sc_trx.pp');
         $builder->where('docno', $docno);
         $info = array('status' => $status);
@@ -9401,6 +9429,11 @@ $data[] = $row;
         $data['statusText'] = $statusCode;
 
         /* ====== BARIS DETAIL (sc_trx.lpb_dtl) ====== */
+        // kolom idurut_view berasal dari patch DB (lpb_patch01_numeric4.sql)
+        $orderDetail = $this->m_purchase->has_column('sc_trx.lpb_dtl', 'idurut_view')
+            ? 'COALESCE(idurut_view, idurut), idurut'
+            : 'idurut';
+
         $data['dtldetail'] = $this->db->query(
             "SELECT idurut,
                     TRIM(COALESCE(docnopo, ''))    AS docnopo,
@@ -9422,7 +9455,7 @@ $data[] = $row;
                     TRIM(COALESCE(status, ''))     AS status
                FROM sc_trx.lpb_dtl
               WHERE TRIM(docno) = TRIM(?)
-              ORDER BY COALESCE(idurut_view, idurut), idurut",
+              ORDER BY " . $orderDetail,
             [$decoded_docno]
         )->getResultArray();
 
@@ -10487,8 +10520,10 @@ $data[] = $row;
             $batchPost = strtoupper(trim($this->request->getPost('batch') ?? ''));
 
             // urutan manual (idurut_view) awal untuk baris yang ditarik dari PO
+            // (kolom idurut_view hanya dipakai kalau sudah dipasang patch DB)
+            $hasViewOrder = $this->m_purchase->has_column('sc_tmp.lpb_dtl', 'idurut_view');
             $maxViewRow = $db->query(
-                "SELECT COALESCE(MAX(COALESCE(idurut_view, idurut)), 0) AS max_view
+                "SELECT COALESCE(MAX(" . ($hasViewOrder ? 'COALESCE(idurut_view, idurut)' : 'idurut') . "), 0) AS max_view
                    FROM sc_tmp.lpb_dtl
                   WHERE TRIM(inputby) = ?",
                 [$nama]
@@ -10546,7 +10581,7 @@ $data[] = $row;
                     ? $batchPost
                     : ($row->batch ?? '');
 
-                $db->table('sc_tmp.lpb_dtl')->insert([
+                $rowInsert = [
                     'docno'         => $docno,
                     'docnopo'       => $docnopo,
                     'idbarang'      => $row->idbarang,
@@ -10572,8 +10607,14 @@ $data[] = $row;
                     'etdnotes'      => $row->etdnotes ?? '',
                     'inputby'       => $nama,
                     'inputdate'     => date('Y-m-d H:i:s'),
-                    'idurut_view'   => $idurutView
-                ]);
+                ];
+
+                // idurut_view hanya diisi kalau kolomnya sudah ada di database
+                if ($hasViewOrder) {
+                    $rowInsert['idurut_view'] = $idurutView;
+                }
+
+                $db->table('sc_tmp.lpb_dtl')->insert($rowInsert);
 
                 $insertCount++;
                 $idurutView++;
@@ -11144,6 +11185,14 @@ $data[] = $row;
             return $this->response->setJSON([
                 'status'  => false,
                 'message' => 'Session login tidak ditemukan'
+            ]);
+        }
+
+        // fitur urutan butuh kolom idurut_view (patch lpb_patch01_numeric4.sql)
+        if (! $this->m_purchase->has_column('sc_tmp.lpb_dtl', 'idurut_view')) {
+            return $this->response->setJSON([
+                'status'  => false,
+                'message' => 'Fitur ubah urutan belum aktif: kolom idurut_view belum ada di database'
             ]);
         }
 
@@ -11751,7 +11800,7 @@ $data[] = $row;
 
         }
         /* Item Entry Master Check */
-        $param = " and coalesce(inputby,'')='$nama'";
+        $param = " and coalesce(inputby,'')='$nama' and coalesce(status,'')<>'C'";
         $dtl = $this->m_purchase->q_returbeli_master_temp($param);
         $logindate = trim($this->session->get('logindate'));
         $periode   = date('ym', strtotime($logindate));
@@ -12249,41 +12298,58 @@ $data[] = $row;
 
     function clearEntryReturBeli()
     {
-        $nama=trim($this->session->get('nama'));
-        $param = " and coalesce(inputby,'')='$nama'";
+        $nama = trim($this->session->get('nama'));
+
+        /* Ambil draft yang masih aktif (E = entry, I = insert) saja.
+           Baris lama berstatus C tidak boleh ikut terambil. */
+        $param = " and coalesce(inputby,'')='$nama'
+                   and coalesce(status,'') in ('E','I')
+                   order by idurut desc";
+
         $dtl = $this->m_purchase->q_returbeli_master_temp($param);
-        if(empty($dtl->getRowArray())){
-            return redirect()->to(base_url('purchase/trans/returbeli'));
-        }
-        $status = trim($dtl->getRowArray()['status']);
-        $builder = $this->db->table('sc_tmp.returbeli');
-        $builder_dtl = $this->db->table('sc_tmp.returbeli_dtl');
 
-        if ($status==='I') {
-            // $builder= $this->db->table('sc_tmp.standart_usage_mst');
-            $builder->where('inputby',$nama);
-            $builder->delete();
-            // $builderDtl= $this->db->table('sc_tmp.pp');
-            // $builderDtl->where('inputby',$nama);
-            // $builderDtl->delete();
-            return redirect()->to(base_url('purchase/trans/returbeli'));
-        } else if ($status==='E') {
-            $builder->where('inputby',$nama);
-            if ($builder->update(array('status' => 'C'))) {
-                $result = array('status' => true, 'messages' => 'Sukses Di Proses');
-                echo json_encode($result);
-                return redirect()->to(base_url('purchase/trans/returbeli'));
-            }
-            else {
-                $result = array('status' => false, 'messages' => 'Data Gagal Di Proses Ada Kesalahan Data');
-                echo json_encode($result);
-            }
-        } else {
-            // $result = array('status' => false, 'messages' => 'Data Gagal Di Proses Ada Kesalahan Data');
-            // echo json_encode($result);
+        if (!$dtl || $dtl->getNumRows() == 0) {
             return redirect()->to(base_url('purchase/trans/returbeli'));
         }
 
+        $row   = $dtl->getRowArray();
+        $docno = trim((string) ($row['docno'] ?? ''));
+        $status = trim((string) ($row['status'] ?? ''));
+
+        if ($status === 'I') {
+
+            /* Belum pernah disimpan detail -> hapus header & detail */
+            $this->db->query("
+                DELETE FROM sc_tmp.returbeli
+                 WHERE COALESCE(inputby, '') = ?
+                   AND TRIM(docno) = ?
+            ", [$nama, $docno]);
+
+            $this->db->query("
+                DELETE FROM sc_tmp.returbeli_dtl
+                 WHERE COALESCE(inputby, '') = ?
+                   AND TRIM(docno) = ?
+            ", [$nama, $docno]);
+
+        } elseif ($status === 'E') {
+
+            /* Draft E -> C (pola LPB), detail draft ikut dibersihkan
+               supaya tidak muncul lagi di grid halaman input. */
+            $this->db->query("
+                UPDATE sc_tmp.returbeli
+                   SET status = 'C'
+                 WHERE COALESCE(inputby, '') = ?
+                   AND TRIM(docno) = ?
+            ", [$nama, $docno]);
+
+            $this->db->query("
+                DELETE FROM sc_tmp.returbeli_dtl
+                 WHERE COALESCE(inputby, '') = ?
+                   AND TRIM(docno) = ?
+            ", [$nama, $docno]);
+        }
+
+        return redirect()->to(base_url('purchase/trans/returbeli'));
     }
 
     function addReturBeli()
@@ -12326,7 +12392,7 @@ $data[] = $row;
 
         }
 
-        $param = " and trim(inputby)='$nama'";
+        $param = " and trim(inputby)='$nama' and coalesce(status,'')<>'C'";
         $data['mst'] = $this->m_purchase->q_returbeli_master_temp($param)->getRowArray();
         $logindate = trim($this->session->get('logindate'));
 
@@ -12346,7 +12412,7 @@ $data[] = $row;
 
         $data['typeform'] = 'INPUT';
         $data['userlogin'] = $nama;
-        $param = " and trim(inputby)='$nama'";
+        $param = " and trim(inputby)='$nama' and coalesce(status,'')<>'C'";
         $data['dtldata'] = $this->m_purchase->q_returbeli_master_temp($param)->getRowArray();
         $logindate  = trim($this->session->get('logindate'));
         $ts    = strtotime($logindate);
@@ -12525,12 +12591,12 @@ $data[] = $row;
             ->get()
             ->getRowArray();
 
-        // Jika data PO tidak ditemukan, beri response error
+        // Jika data LPB tidak ditemukan, beri response error
         if (!$lpbData) {
             $db->transRollback();
             return $this->response->setJSON([
                 'success' => false,
-                'message' => "Data PO dengan nomor {$docnopo} tidak ditemukan"
+                'message' => "Data LPB dengan nomor {$docnolpb} tidak ditemukan"
             ]);
         }
 
@@ -12540,48 +12606,94 @@ $data[] = $row;
         // =====================================================
         $builderHeader = $db->table('sc_tmp.returbeli');
 
-        $exists = $builderHeader
+        /* Nilai dari LPB sumber: dipakai saat insert header DAN untuk
+           melengkapi header yang sudah ada (mis. dibuat lebih dulu). */
+        $lpbCurrcode = strtoupper(trim((string) ($lpbData['currcode'] ?? '')));
+        $lpbIdtax    = strtoupper(trim((string) ($lpbData['idtax'] ?? '')));
+        $lpbKurs     = (float) ($lpbData['kurs'] ?? 0);
+        $lpbIncl     = strtoupper(trim((string) ($lpbData['isinclusive'] ?? 'NO')));
+        $lpbIncl     = ($lpbIncl === 'YES') ? 'YES' : 'NO';
+
+        $existingHeader = $db->table('sc_tmp.returbeli')
             ->where('docno', $docno)
             ->where('inputby', $nama)
-            ->countAllResults();
+            ->get()
+            ->getRowArray();
+
+        /* Header berstatus C (sudah di-clear) dianggap tidak ada,
+           sehingga bisa dipakai ulang sebagai draft baru. */
+        $exists = (!empty($existingHeader)
+            && strtoupper(trim((string) ($existingHeader['status'] ?? ''))) !== 'C') ? 1 : 0;
 
         $reload = false;
         // Untuk pengambilan data dari POST
 
         if ($exists == 0) {
-            $currcode   = trim($lpbData['currcode']) ?? '';
-            $kurs       = trim($lpbData['kurs']) ?? 0;
-            $idtax      = trim($lpbData['idtax']) ?? '';
-            $isinclusive = strtoupper(trim($poData['isinclusive'] ?? 'NO'));
-            $isinclusive = ($isinclusive === 'YES') ? 'YES' : 'NO';
+            $headerData = [
+                'docno'          => $docno,
+                'cabang'         => $this->request->getPost('cabang'),
+                'docdate'        => date('Y-m-d', strtotime(trim($this->request->getPost('docdate')))),
+                'jthtempo'       => $this->request->getPost('jthtempo'),
+                'isinclusive'    => $lpbIncl,
+                'kdsupplier'     => strtoupper($this->request->getPost('kdsupplier')),
+                'alamatsupplier' => strtoupper($this->request->getPost('alamatsupplier')),
+                'idtax'          => $lpbIdtax,
+                'currcode'       => $lpbCurrcode,
+                'kurs'           => ($lpbKurs > 0 ? $lpbKurs : 1),
+                'keterangan'     => strtoupper($this->request->getPost('keterangan')),
+                'complain'       => strtoupper($this->request->getPost('complain')),
+                'status'         => 'E',
+                'inputby'        => $nama,
+                'inputdate'      => date('Y-m-d H:i:s'),
+            ];
 
+            if (!empty($existingHeader)) {
+                /* Header lama status C dengan docno sama -> aktifkan kembali */
+                $headerData['dpp']         = 0;
+                $headerData['jumlahpajak'] = 0;
+                $headerData['total']       = 0;
+                $headerData['updateby']    = $nama;
+                $headerData['updatedate']  = date('Y-m-d H:i:s');
 
-            $builderHeader->insert([
-                'docno'     => $docno,
-                'cabang'     => $this->request->getPost('cabang'),
-                'docdate'   => date('Y-m-d', strtotime(trim($this->request->getPost('docdate')))),
-                // 'senddate'   => date('Y-m-d', strtotime(trim($this->request->getPost('senddate')))),
-                'jthtempo'     => $this->request->getPost('jthtempo'),
-                'isinclusive'     => $isinclusive,
+                $db->table('sc_tmp.returbeli')
+                    ->where('docno', $docno)
+                    ->where('inputby', $nama)
+                    ->update($headerData);
+            } else {
+                $builderHeader->insert($headerData);
+                $reload = true;
+            }
+        } else {
+            /* Header sudah ada: lengkapi field yang masih kosong dari LPB
+               (idtax, currcode, kurs, isinclusive). Tanpa ini header bisa
+               tersimpan kosong bila dibuat oleh proses lain lebih dulu. */
+            $sync = [];
 
-                'kdsupplier'    => strtoupper($this->request->getPost('kdsupplier')),
-                'alamatsupplier'    => strtoupper($this->request->getPost('alamatsupplier')),
-                // 'alamatkirim'    => strtoupper($this->request->getPost('alamatkirim')),
-                'idtax'         => strtoupper($idtax),                        // ← Dari PO
-                // 'biayavol'    => ($this->request->getPost('biayavol')),
-                // 'biayavol2'    => ($this->request->getPost('biayavol2')),
-                // 'nosj'    => strtoupper($this->request->getPost('nosj')),
-                // 'nofaktur'    => strtoupper($this->request->getPost('nofaktur')),
-                'currcode'      => strtoupper($currcode),                     // ← Dari PO
-                'kurs'          => $kurs ?? 1,                                     // ← Dari PO
-                'keterangan'    => strtoupper($this->request->getPost('keterangan')),
-                'complain'    => strtoupper($this->request->getPost('complain')),
-                'status'    => 'E',
-                'inputby'   => $nama,
-                'inputdate' => date('Y-m-d H:i:s')
-            ]);
+            if (trim((string) ($existingHeader['idtax'] ?? '')) === '' && $lpbIdtax !== '') {
+                $sync['idtax'] = $lpbIdtax;
+            }
 
-            $reload = true;
+            if (trim((string) ($existingHeader['currcode'] ?? '')) === '' && $lpbCurrcode !== '') {
+                $sync['currcode'] = $lpbCurrcode;
+            }
+
+            if ((float) ($existingHeader['kurs'] ?? 0) <= 0 && $lpbKurs > 0) {
+                $sync['kurs'] = $lpbKurs;
+            }
+
+            if (trim((string) ($existingHeader['isinclusive'] ?? '')) === '') {
+                $sync['isinclusive'] = $lpbIncl;
+            }
+
+            if (!empty($sync)) {
+                $sync['updateby']   = $nama;
+                $sync['updatedate'] = date('Y-m-d H:i:s');
+
+                $db->table('sc_tmp.returbeli')
+                    ->where('docno', $docno)
+                    ->where('inputby', $nama)
+                    ->update($sync);
+            }
         }
 
         $builderDetail = $db->table('sc_tmp.returbeli_dtl');
@@ -12644,6 +12756,8 @@ $data[] = $row;
                     'harga'        => $harga,
                     'multidisc'    => $multidisc,
                     'nilai'        => $nilai,
+                    // WAJIB angka (bukan NULL): dipakai trigger accounting
+                    'nilaipajak'   => 0,
                     // 'volitem'      => $volitem,
 
                     // 'biaya'      => $biaya,
@@ -12665,8 +12779,9 @@ $data[] = $row;
 
         } else {
             // =====================================================
-            // MODE ADD - INSERT DATA DARI PP
+            // MODE ADD - INSERT DATA DARI LPB
             // =====================================================
+            // Catatan: sc_trx.lpb_dtl TIDAK memiliki kolom idspec.
             $lpbDetails = $db->query("
                 SELECT 
                     docno,
@@ -12678,12 +12793,14 @@ $data[] = $row;
                     qty,
                     qtyretur,
                     idgudang,
-                    idspec,
                     multidisc,
                     harga,
                     nilai,
                     descriptionpo,
-                    descriptionpp
+                    descriptionpp,
+                    idtax,
+                    currcode,
+                    kurs
                 FROM sc_trx.lpb_dtl
                 WHERE TRIM(docno) = ?
             ", [$docnolpb])->getResult();
@@ -12692,7 +12809,7 @@ $data[] = $row;
                 $db->transRollback();
                 return $this->response->setJSON([
                     'success' => false,
-                    'message' => 'Data PO tidak ditemukan'
+                    'message' => 'Detail LPB tidak ditemukan'
                 ]);
             }
 
@@ -12735,7 +12852,8 @@ $data[] = $row;
                         'unit'          => $row->unit,
                         'qty'           => $row->qty,
                         'idgudang'           => $row->idgudang,
-                        'idspec'           => $row->idspec,
+                        // sc_trx.lpb_dtl tidak punya kolom idspec -> kosongkan
+                        'idspec'           => '',
                         // 'qtybonus'      => 0, // Default 0 untuk new insert
                         'harga'         => $row->harga, // Default 0 untuk new insert
                         'multidisc'     => 0, // Default 0 untuk new insert
@@ -12743,8 +12861,15 @@ $data[] = $row;
                         // 'biaya'     => 0, // Default 0 untuk new insert
                         // 'biaya2'     => 0, // Default 0 untuk new insert
                         'nilai'         => $row->nilai, // Default 0 untuk new insert
+                        // WAJIB angka (bukan NULL): trigger accounting memakai
+                        // total = nilai + nilaipajak; NULL membuat jurnal tidak balance
+                        'nilaipajak'    => 0,
                         'descriptionpp' => $row->descriptionpp,
                         'descriptionpo' => $row->descriptionpo,
+                        // idtax / currcode / kurs per baris dari LPB detail
+                        'idtax'         => trim((string) ($row->idtax ?? '')),
+                        'currcode'      => trim((string) ($row->currcode ?? '')),
+                        'kurs'          => ((float) ($row->kurs ?? 0) > 0 ? (float) $row->kurs : 1),
                         'inputby'       => $nama,
                         'inputdate'     => date('Y-m-d H:i:s')
                     ]);
@@ -13140,6 +13265,52 @@ $data[] = $row;
         echo $this->fiky_encryption->jDatatable($output);
     }
 
+    /**
+     * Baris detail draft Retur Beli untuk grid inline (JSON).
+     * Menggantikan DataTables server-side lama.
+     */
+    public function list_tmp_returbeli_dtl_grid()
+    {
+        $nama  = trim($this->session->get('nama'));
+        $rows  = $this->m_purchase->q_returbeli_dtl_temp_grid($nama);
+        $items = array();
+        $totalQty   = 0;
+        $totalNilai = 0;
+
+        foreach ($rows as $row) {
+            $qty   = (float) ($row['qty'] ?? 0);
+            $nilai = (float) ($row['nilai'] ?? 0);
+
+            $totalQty   += $qty;
+            $totalNilai += $nilai;
+
+            $items[] = array(
+                'idurut'        => (int) $row['idurut'],
+                'docno'         => trim((string) ($row['docno'] ?? '')),
+                'docnolpb'      => trim((string) ($row['docnolpb'] ?? '')),
+                'uniqueid'      => trim((string) ($row['uniqueid'] ?? '')),
+                'idbarang'      => trim((string) ($row['idbarang'] ?? '')),
+                'nmbarang'      => trim((string) ($row['nmbarang'] ?? '')),
+                'capexno'       => trim((string) ($row['capexno'] ?? '')),
+                'idgudang'      => trim((string) ($row['idgudang'] ?? '')),
+                'idspec'        => trim((string) ($row['idspec'] ?? '')),
+                'unit'          => trim((string) ($row['unit'] ?? '')),
+                'qty'           => $qty,
+                'harga'         => (float) ($row['harga'] ?? 0),
+                'multidisc'     => (float) ($row['multidisc'] ?? 0),
+                'nilai'         => $nilai,
+                'descriptionpo' => trim((string) ($row['descriptionpo'] ?? '')),
+                'descriptionpp' => trim((string) ($row['descriptionpp'] ?? '')),
+            );
+        }
+
+        return $this->response->setJSON(array(
+            'success' => true,
+            'items'   => $items,
+            'totals'  => array('qty' => $totalQty, 'nilai' => $totalNilai),
+        ));
+    }
+
     function list_trx_returbeli_dtl(){
         $docno = trim($this->request->getPost('docno')); // ambil dari POST
         $list = $this->m_purchase->get_t_returbeli_dtl_view($docno);
@@ -13186,12 +13357,13 @@ $data[] = $row;
     function finalEntryReturBeli(){
         $nama = trim($this->session->get('nama'));
         // $loccode = trim($this->session->get('loccode'));
-        $param = " and coalesce(inputby,'')='$nama'";
+        $param = " and coalesce(inputby,'')='$nama' and coalesce(status,'')<>'C'";
         $paramdtl = " AND COALESCE(inputby, '') = '$nama' AND (COALESCE(unit, '') = ''  OR qty = '0.00' OR qty = '0' OR COALESCE(nmbarang, '') = '' OR COALESCE(descriptionpo, '') = '') ";
         $paramdtl2 = " and coalesce(inputby,'')='$nama'";
 
         $header = $this->m_purchase->q_returbeli_master_temp($param);
-        $status = trim($header->getRowArray()['status']);
+        $headerRow = $header->getRowArray() ?: [];
+        $status = trim((string) ($headerRow['status'] ?? ''));
         $cek = $this->m_purchase->q_returbeli_dtl_temp($paramdtl);
         $cek2 = $this->m_purchase->q_returbeli_dtl_temp($paramdtl2);
 
@@ -13233,17 +13405,65 @@ $data[] = $row;
             $idtax   = trim($this->request->getPost('idtax'));
             $keterangan   = trim($this->request->getPost('keterangan'));
             $complain   = trim($this->request->getPost('complain'));
-            $isinclusive = $this->request->getPost('isinclusive') ? 'YES' : 'NO';
 
+            /* ------------------------------------------------------------
+             * currcode / idtax / isinclusive di form = DISABLED sehingga
+             * tidak ikut ter-POST. Jangan menimpa header dengan nilai kosong:
+             * pakai nilai header yang ada, lalu fallback ke header LPB.
+             * ------------------------------------------------------------ */
+            if ($currcode === '') {
+                $currcode = trim((string) ($headerRow['currcode'] ?? ''));
+            }
 
+            if ($idtax === '') {
+                $idtax = trim((string) ($headerRow['idtax'] ?? ''));
+            }
+
+            $isinclusivePost = $this->request->getPost('isinclusive');
+            $isinclusive = ($isinclusivePost === null)
+                ? strtoupper(trim((string) ($headerRow['isinclusive'] ?? 'NO')))
+                : ($isinclusivePost ? 'YES' : 'NO');
 
             // **BERSIHKAN FORMAT KURS**
-            $kurs = trim($this->request->getPost('kurs'));
+            $kurs = trim((string) $this->request->getPost('kurs'));
             $kurs_clean = 0;
-            if (!empty($kurs)) {
-                $kurs_clean = str_replace(',', '', $kurs);
-                // $kurs_clean = str_replace('.', '.', $kurs_clean);
-                // $kurs_clean = floatval($kurs_clean);
+            if ($kurs !== '') {
+                $kurs_clean = (float) str_replace(',', '', $kurs);
+            }
+
+            /* Fallback terakhir: ambil dari header LPB sumber (detail pertama) */
+            if ($currcode === '' || $idtax === '' || $kurs_clean <= 0) {
+                $lpbSource = $this->db->query("
+                    SELECT l.idtax, l.currcode, l.kurs, l.isinclusive
+                      FROM sc_tmp.returbeli_dtl d
+                      JOIN sc_trx.lpb l ON TRIM(l.docno) = TRIM(d.docnolpb)
+                     WHERE COALESCE(d.inputby, '') = ?
+                       AND TRIM(d.docno) = TRIM(?)
+                     ORDER BY d.idurut
+                     LIMIT 1
+                ", [$nama, trim((string) ($headerRow['docno'] ?? ''))])->getRowArray();
+
+                if ($lpbSource) {
+                    if ($currcode === '') {
+                        $currcode = trim((string) ($lpbSource['currcode'] ?? ''));
+                    }
+
+                    if ($idtax === '') {
+                        $idtax = trim((string) ($lpbSource['idtax'] ?? ''));
+                    }
+
+                    if ($kurs_clean <= 0) {
+                        $kurs_clean = (float) ($lpbSource['kurs'] ?? 0);
+                    }
+
+                    if (trim((string) ($headerRow['isinclusive'] ?? '')) === '') {
+                        $isinclusive = strtoupper(trim((string) ($lpbSource['isinclusive'] ?? 'NO')));
+                    }
+                }
+            }
+
+            if ($kurs_clean <= 0) {
+                $kurs_clean = 1;
             }
 
             // Convert expdate ke format YYYY-MM-DD
@@ -13252,27 +13472,56 @@ $data[] = $row;
                 $docdateph = date('Y-m-d', strtotime($docdate));
             }
 
-            // $senddateph = null;
-            // if (!empty($senddate)) {
-            //     $senddateph = date('Y-m-d', strtotime(str_replace('-', '/', $senddate)));
-            // }
-
             // Update data header dulu sebelum set status F
             $updateHeader = [
                 'docdate'        => $docdateph,
-                // 'senddate'       => $senddateph,
                 'jthtempo'       => $jthtempo,
                 'kdsupplier'     => strtoupper($kdsupplier),
                 'alamatsupplier' => strtoupper($alamatsupplier),
-                // 'alamatkirim'    => strtoupper($alamatkirim),
                 'keterangan'     => strtoupper($keterangan),
-                'complain'     => strtoupper($complain),
-                'currcode'       => $currcode,
-                'kurs'           => $kurs_clean,
-                'isinclusive'    => strtoupper($isinclusive),
-                'idtax'          => strtoupper($idtax),
-                // 'pemohon'       => $pemohon (jika masih diperlukan nanti bisa ditambahkan)
+                'complain'       => strtoupper($complain),
+                'isinclusive'    => ($isinclusive === 'YES') ? 'YES' : 'NO',
             ];
+
+            if ($currcode !== '') {
+                $updateHeader['currcode'] = strtoupper($currcode);
+            }
+
+            if ($idtax !== '') {
+                $updateHeader['idtax'] = strtoupper($idtax);
+            }
+
+            if ($kurs_clean > 0) {
+                $updateHeader['kurs'] = $kurs_clean;
+            }
+
+            /* ------------------------------------------------------------
+             * NORMALISASI DETAIL SEBELUM FINAL
+             * Trigger sc_tmp.tr_returbeli_finalize menulis ke
+             * sc_trx.transaction_dt dengan:
+             *     total = r_dtl.nilai + r_dtl.nilaipajak
+             * Bila nilaipajak NULL maka total NULL -> baris DEBET (AP)
+             * tidak terbentuk dan fn_post_accounting_transaction
+             * melempar error "Jurnal ... tidak balance".
+             * ------------------------------------------------------------ */
+            $this->db->query("
+                UPDATE sc_tmp.returbeli_dtl
+                   SET nilai      = COALESCE(nilai, 0),
+                       nilaipajak = 0
+                 WHERE COALESCE(inputby, '') = ?
+            ", [$nama]);
+
+            /* Lengkapi idtax / currcode / kurs per baris dari header LPB
+               (detail lama bisa NULL karena tidak pernah diisi saat insert). */
+            $this->db->query("
+                UPDATE sc_tmp.returbeli_dtl d
+                   SET idtax    = COALESCE(NULLIF(TRIM(d.idtax), ''), NULLIF(TRIM(l.idtax), '')),
+                       currcode = COALESCE(NULLIF(TRIM(d.currcode), ''), NULLIF(TRIM(l.currcode), '')),
+                       kurs     = COALESCE(NULLIF(d.kurs, 0), NULLIF(l.kurs, 0), 1)
+                  FROM sc_trx.lpb l
+                 WHERE TRIM(l.docno) = TRIM(d.docnolpb)
+                   AND COALESCE(d.inputby, '') = ?
+            ", [$nama]);
 
             $builder->where('inputby', $nama);
             $builder->update($updateHeader);

@@ -406,21 +406,29 @@ function documentReadable() {
 
             $.ajax({
                 type: 'GET',
-                url: HOST_URL + 'api/globalmodule/list_unit' + '?var=' + item.buildunit,
+                url: HOST_URL + 'api/globalmodule/list_unit_item',
+                data: {
+                    idbarang: (item.idbarang_jadi || '').trim(),
+                    idunit:   (item.buildunit || '').trim()
+                },
                 dataType: 'json',
                 delay: 250,
             }).then(function (datax) {
-                // create the option and append to Select2
-                var option = new Option(datax.items[0].idunit, datax.items[0].idunit, true, true);
-                $('[name="buildunit"]').append(option).trigger('change');
+                // unit sesuai Barang Jadi; fallback ke nilai tersimpan
+                var row  = (datax.items || [])[0];
+                var unit = row ? (row.idunit || '').trim() : (item.buildunit || '').trim();
 
-                // manually trigger the `select2:select` event
-                $('[name="buildunit"]').trigger({
-                    type: 'select2:select',
-                    params: {
-                        data: datax
-                    }
-                });
+                if (unit !== '') {
+                    var option = new Option(unit, unit, true, true);
+                    $('[name="buildunit"]').append(option).trigger('change');
+
+                    // jaga-jaga bila event change #idbarang_jadi membersihkan pilihan
+                    setTimeout(function () {
+                        if (!$('#buildunit').val()) {
+                            $('#buildunit').val(unit).trigger('change');
+                        }
+                    }, 300);
+                }
             });
 
             $.ajax({
@@ -1346,36 +1354,31 @@ $("#idbarang_jadi").select2({
 
 
 var defaultInitialUnit = 'UNIT';
+// Unit mengikuti satuan milik Barang Jadi (sc_mst.mbarang_unit)
 $("#buildunit").select2({
-    placeholder: "Type/Chose Your Unit",
+    placeholder: "Type/Choose Your Unit",
     allowClear: true,
     ajax: {
-        url: HOST_URL + 'api/globalmodule/list_unit',
+        url: HOST_URL + 'api/globalmodule/list_unit_item',
         type: 'POST',
         dataType: 'json',
         delay: 250,
-        data: function(params) {
+        data: function (params) {
             return {
-                _search_: params.term, // search term
-                _page_: params.page,
-                _draw_: true,
-                _start_: 1,
-                _perpage_: 2,
-                _paramglobal_: defaultInitialUnit,
-                _parameterx_: defaultInitialUnit,
+                idbarang: ($('#idbarang_jadi').val() || '').trim(),
+                _search_: params.term || ''
             };
         },
-        processResults: function(data, params) {
-            // parse the results into the format expected by Select2
-            // since we are using custom formatting functions we do not need to
-            // alter the remote JSON data, except to indicate that infinite
-            // scrolling can be used
-            params.page = params.page || 1;
-
+        processResults: function (data) {
+            var items = (data.items || []).map(function (row) {
+                row.id   = (row.idunit || '').trim();
+                row.text = (row.idunit || '').trim();
+                return row;
+            });
             return {
-                results: data.items,
+                results: items,
                 pagination: {
-                    more: (params.page * 30) < data.total_count
+                    more: false
                 }
             };
         },
@@ -1384,11 +1387,18 @@ $("#buildunit").select2({
     escapeMarkup: function(markup) {
         return markup;
     }, // let our custom formatter work
-    // minimumInputLength: 1,
     templateResult: formatUnit, // omitted for brevity, see the source of this page
     templateSelection: formatUnitSelection // omitted for brevity, see the source of this page
 }).on("select2:selecting", function () {
 
+});
+
+// Unit hanya bisa dipilih setelah Barang Jadi dipilih;
+// ganti Barang Jadi -> daftar unit di-reset dan di-load ulang.
+$('#buildunit').prop('disabled', !(($('#idbarang_jadi').val() || '').trim())).trigger('change.select2');
+$('#idbarang_jadi').on('change', function () {
+    $('#buildunit').val(null).trigger('change.select2');
+    $('#buildunit').prop('disabled', !(($(this).val() || '').trim())).trigger('change.select2');
 });
 
 

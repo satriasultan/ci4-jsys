@@ -474,9 +474,101 @@ class M_Purchase extends Model
     from sc_trx.pp a 
     left outer join sc_mst.branchjob b on a.cabang=b.idbranch
     left outer join sc_mst.trxtype z on a.status=z.kdtrx and z.jenistrx='I.P.A.1'
-    where z.uraian != 'APPROVED' and z.uraian != 'DITARIK PO' and z.uraian != 'CETAK/PRINT' and z.uraian != 'CANCELED') as x";
+    where z.uraian != 'APPROVED' and z.uraian != 'DITARIK PO' and z.uraian != 'CETAK/PRINT' and z.uraian != 'VOID PP' and z.uraian != 'CANCELED') as x";
     var $t_front_pp_apprv_view_column = array('docno','docdate','pemohon','keterangan','nmbranch','status_desc');
     var $t_front_pp_apprv_view_order = array('inputdate' => 'desc'); // default order
+
+    /** Peta base kode role baru -> kddept (role UMUM/MANAGER). */
+    private function _pp_apprv_role_dept_map()
+    {
+        return array(
+            'QC'   => 'QC',
+            'SH'   => 'SH',
+            'FA'   => 'FA',
+            'M1'   => 'M1',
+            'M2'   => 'M2',
+            'SM'   => 'SM',
+            'RM'   => 'RM',
+            'PPIC' => 'PP',
+            'PC'   => 'PC',
+            'MK'   => 'MK',
+            'IRGA' => 'GA',
+            'SO'   => 'SO',
+            'D1'   => 'D1',
+            'D2'   => 'D2',
+            'EV'   => 'EV',
+            'HC'   => 'HC',
+            'EN'   => 'EN',
+            'IT'   => 'IT',
+        );
+    }
+
+    /**
+     * Dept penonton daftar approval PP.
+     *   - PCU / PCM : null  -> purchasing melihat semua PP (view only)
+     *   - role *U/*M: dept sesuai base role (SHU/SHM -> SH, IRGAU/IRGAM -> GA, ...)
+     *   - role lain : null  -> tanpa filter (kompatibilitas role lama/admin)
+     */
+    public function dept_approver_pp($roleid)
+    {
+        $role = strtoupper(trim((string) $roleid));
+
+        if ($role === '' || in_array($role, array('PCU', 'PCM'), true)) {
+            return null;
+        }
+
+        $base = preg_replace('/[UM]$/', '', $role);
+        $map  = $this->_pp_apprv_role_dept_map();
+
+        return isset($map[$base]) ? $map[$base] : null;
+    }
+
+    /**
+     * Dept pembuat PP berdasarkan inputby (NIK).
+     * PP lama (inputby = username WinAcc) tidak terpetakan -> null.
+     */
+    public function dept_pembuat_pp($inputby)
+    {
+        $inputby = trim((string) $inputby);
+        if ($inputby === '') {
+            return null;
+        }
+
+        $row = $this->db->query(
+            "select trim(kddept) as dept from sc_mst.user where trim(nik) = ? limit 1",
+            array($inputby)
+        )->getRowArray();
+
+        $dept = $row ? trim((string) $row['dept']) : '';
+
+        return ($dept === '') ? null : $dept;
+    }
+
+    /**
+     * Terapkan filter daftar approval PP sesuai dept penonton.
+     * Diabaikan bila dept null (mis. PCU/PCM yang melihat semua).
+     */
+    private function _apply_pp_apprv_scope($builder)
+    {
+        $session = \Config\Services::session();
+        $dept    = $this->dept_approver_pp($session->get('roleid'));
+
+        if ($dept === null) {
+            return;
+        }
+
+        $builder->where(
+            "exists (
+                select 1
+                  from sc_mst.user cu
+                 where trim(cu.nik) = trim(x.inputby)
+                   and trim(cu.kddept) = " . $this->db->escape($dept) . "
+             )",
+            null,
+            false
+        );
+    }
+
     private function _get_query_front_pp_apprv()
     {
         $this->session = \Config\Services::session();
@@ -494,6 +586,9 @@ class M_Purchase extends Model
         // );
         $builder->select("x.*");
         // $builder->where('inputby', $nama);
+        // filter daftar approval sesuai departemen penonton (PCU/PCM lihat semua)
+        $this->_apply_pp_apprv_scope($builder);
+
 
         $i = 0;
 
@@ -567,6 +662,7 @@ class M_Purchase extends Model
     public function count_pending_pp_apprv()
     {
         $builder = $this->db->table($this->t_front_pp_apprv_view);
+        $this->_apply_pp_apprv_scope($builder);
         return $builder->countAllResults();
     }
     public function get_t_front_pp_apprv_view_by_id($id)
@@ -2481,6 +2577,11 @@ class M_Purchase extends Model
         $builder = $this->db->table($this->t_lpb_dtl_view);
         $i = 0;
 
+        // urutan manual hanya dipakai jika kolom idurut_view tersedia (patch DB)
+        $orderView = $this->has_column($this->t_lpb_dtl_view, 'idurut_view')
+            ? 'COALESCE(idurut_view, idurut)'
+            : 'idurut';
+
         $builder->where("docno = '$docnoParam'");
         foreach ($this->t_lpb_dtl_view_column as $mrp)
         {
@@ -2509,13 +2610,13 @@ class M_Purchase extends Model
                 $builder->orderBy($this->t_lpb_dtl_view_column[$_POST['order']['0']['column']-1], $_POST['order']['0']['dir']);
             } else {
                 // urutan manual detail (idurut_view), fallback urutan input
-                $builder->orderBy('COALESCE(idurut_view, idurut)', 'asc', false);
+                $builder->orderBy($orderView, 'asc', false);
                 $builder->orderBy('idurut', 'asc');
             }
         }
         else if(isset($this->t_lpb_dtl_view_order))
         {
-            $builder->orderBy('COALESCE(idurut_view, idurut)', 'asc', false);
+            $builder->orderBy($orderView, 'asc', false);
             $builder->orderBy('idurut', 'asc');
         }
         return $builder;
@@ -2559,6 +2660,38 @@ class M_Purchase extends Model
         return $this->db->query("select * from sc_tmp.lpb where docno is not null $param");
     }
 
+    /** cache hasil pengecekan kolom (per request) */
+    private $column_exists_cache = [];
+
+    /**
+     * Cek keberadaan kolom pada tabel (read-only).
+     * Dipakai untuk kolom idurut_view yang berasal dari patch database
+     * (DatabaseChanges/PEMBELIAN/lpb_patch01_numeric4.sql) supaya query
+     * tetap berjalan walau patch belum diterapkan pada database.
+     */
+    public function has_column($schemaTable, $column)
+    {
+        $key = $schemaTable . '.' . $column;
+
+        if (! array_key_exists($key, $this->column_exists_cache)) {
+            [$schema, $tabel] = array_pad(explode('.', (string) $schemaTable, 2), 2, 'public');
+
+            $row = $this->db->query(
+                "select 1
+                   from information_schema.columns
+                  where table_schema = ?
+                    and table_name = ?
+                    and column_name = ?
+                  limit 1",
+                [$schema, $tabel, $column]
+            )->getRowArray();
+
+            $this->column_exists_cache[$key] = ! empty($row);
+        }
+
+        return $this->column_exists_cache[$key];
+    }
+
     public function q_lpb_dtl_temp($param)
     {
         return $this->db->query("select * from sc_tmp.lpb_dtl where docno is not null $param order by idurut desc");
@@ -2571,6 +2704,10 @@ class M_Purchase extends Model
     {
         $session = \Config\Services::session();
         $nama    = trim((string) $session->get('nama'));
+
+        $orderBy = $this->has_column('sc_tmp.lpb_dtl', 'idurut_view')
+            ? 'COALESCE(idurut_view, idurut) ASC, idurut ASC'
+            : 'idurut ASC';
 
         return $this->db->query(
             "SELECT idurut, docno, docnopo, idbarang, nmbarang, capexno,
@@ -2594,7 +2731,7 @@ class M_Purchase extends Model
                FROM sc_tmp.lpb_dtl
               WHERE docno IS NOT NULL
                 AND TRIM(inputby) = ?
-              ORDER BY COALESCE(idurut_view, idurut) ASC, idurut ASC",
+              ORDER BY " . $orderBy,
             [$nama]
         )->getResultArray();
     }
@@ -2605,15 +2742,51 @@ class M_Purchase extends Model
      */
     public function get_lpb_dtl_temp_order($nama)
     {
+        $orderBy = $this->has_column('sc_tmp.lpb_dtl', 'idurut_view')
+            ? 'COALESCE(idurut_view, idurut) ASC, idurut ASC'
+            : 'idurut ASC';
+
         return $this->db->query(
             "SELECT idurut
                FROM sc_tmp.lpb_dtl
               WHERE TRIM(inputby) = ?
-              ORDER BY COALESCE(idurut_view, idurut) ASC, idurut ASC",
+              ORDER BY " . $orderBy,
             [trim((string) $nama)]
         )->getResultArray();
     }
 
+
+    /**
+     * Baris detail draft Retur Beli untuk grid inline (JSON).
+     */
+    public function q_returbeli_dtl_temp_grid($nama)
+    {
+        /* Baris detail milik header yang sudah dibatalkan (status C)
+           tidak boleh tampil di grid halaman input. */
+        return $this->db->query(
+            "SELECT d.idurut, d.docno, d.docnolpb, d.uniqueid, d.idbarang, d.nmbarang, d.capexno,
+                    COALESCE(d.idgudang, '')      AS idgudang,
+                    COALESCE(d.idspec, '')        AS idspec,
+                    COALESCE(d.unit, '')          AS unit,
+                    COALESCE(d.qty, 0)            AS qty,
+                    COALESCE(d.harga, 0)          AS harga,
+                    COALESCE(d.multidisc, 0)      AS multidisc,
+                    COALESCE(d.nilai, 0)          AS nilai,
+                    COALESCE(d.descriptionpo, '') AS descriptionpo,
+                    COALESCE(d.descriptionpp, '') AS descriptionpp
+               FROM sc_tmp.returbeli_dtl d
+              WHERE TRIM(d.inputby) = ?
+                AND NOT EXISTS (
+                        SELECT 1
+                          FROM sc_tmp.returbeli h
+                         WHERE TRIM(h.docno) = TRIM(d.docno)
+                           AND TRIM(COALESCE(h.inputby, '')) = TRIM(COALESCE(d.inputby, ''))
+                           AND COALESCE(h.status, '') = 'C'
+                    )
+              ORDER BY d.idurut ASC",
+            [trim((string) $nama)]
+        )->getResultArray();
+    }
 
     public function q_lpb_master($param)
     {
@@ -2663,6 +2836,11 @@ class M_Purchase extends Model
 
         $builder = $this->db->table($this->t_lpb_dtl_temp_view);
 
+        // urutan manual hanya dipakai jika kolom idurut_view tersedia (patch DB)
+        $orderView = $this->has_column($this->t_lpb_dtl_temp_view, 'idurut_view')
+            ? 'COALESCE(idurut_view, idurut)'
+            : 'idurut';
+
         // $builder->where("docno = '$docno'");
         $builder->where("inputby = '$nama'");
 
@@ -2696,7 +2874,7 @@ class M_Purchase extends Model
 
         // default / tie-breaker : urutan manual detail (idurut_view) lalu urutan input
         // COALESCE dipakai agar baris lama yang idurut_view-nya masih NULL tetap terurut
-        $builder->orderBy('COALESCE(idurut_view, idurut)', 'asc', false);
+        $builder->orderBy($orderView, 'asc', false);
         $builder->orderBy('idurut', 'asc');
 
         return $builder;

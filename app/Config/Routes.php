@@ -744,6 +744,8 @@ $routes->group('/purchase/trans', ["namespace" => "App\Controllers\Purchase"], f
     $routes->add('detailLPB', 'Purchase::detailLPB');
     $routes->add('list_tmp_lpb_dtl', 'Purchase::list_tmp_lpb_dtl');
     $routes->add('list_tmp_lpb_dtl_grid', 'Purchase::list_tmp_lpb_dtl_grid');
+    // Grid inline detail Retur Beli (pola sama dengan LPB)
+    $routes->add('list_tmp_returbeli_dtl_grid', 'Purchase::list_tmp_returbeli_dtl_grid');
     // Pindah urutan detail draft LPB (tombol ▲ / ▼) memakai idurut_view
     $routes->add('moveLPBDetailOrder', 'Purchase::moveLPBDetailOrder');
     // $routes->add('showing_sikbsp_mst', 'Purchase::showing_sikbsp_mst');

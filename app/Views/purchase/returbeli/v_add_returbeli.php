@@ -68,6 +68,13 @@
     }
 
 
+        /* ===== Grid inline detail Retur Beli (tema & class sama dengan LPB) ===== */
+        .corp-form-container .lpb-detail-footer {
+            display: flex; justify-content: space-between; align-items: center;
+            margin-top: 8px; font-size: 12.5px; color: #555;
+        }
+        .corp-form-container .lpb-detail-footer strong { color: #111; }
+        .corp-form-container .lpb-detail-footer-right { color: #777; }
 </style>
 <div class="content-header">
     <div class="container-fluid">
@@ -96,6 +103,18 @@
 <?php
     $isIT = isset($userinfo['rolename']) && trim($userinfo['rolename']) === 'IT';
     $disabled = $isIT ? '' : 'disabled';
+
+    /* =====================================================
+     * VALIDASI INPUT AWAL CABANG / JOB
+     * Cabang mengikuti session user login (pola Add PO / Add LPB).
+     * Hanya PT JATIM TAMAN STEEL yang boleh memilih bebas.
+     * ===================================================== */
+    $sessionBranchId   = trim((string) session()->get('idbranchjob'));
+    $sessionBranchName = strtoupper(trim((string) session()->get('nmbranchjob')));
+
+    $sessionBranchKey = preg_replace('/[^A-Z0-9]/', '', $sessionBranchName);
+    $canChooseBranch  = $sessionBranchKey !== ''
+            && strpos($sessionBranchKey, 'PTJATIMTAMANSTEEL') === 0;
 ?>
 <div class="corp-form-container">
 <div class="row">
@@ -123,7 +142,11 @@
                                         <div class="col-md-8">
                                             <div class="form-group">
                                                 <label for="cabang">Cabang / Job</label>
-                                                <select name="cabang" id="cabang" class="form-control" required></select>
+                                                <select name="cabang" id="cabang" class="form-control" required
+                                                        data-session-branch-id="<?= esc($sessionBranchId) ?>"
+                                                        data-session-branch-name="<?= esc($sessionBranchName) ?>"
+                                                        data-can-choose-branch="<?= $canChooseBranch ? '1' : '0' ?>"
+                                                        data-draft-cabang="<?= esc(trim((string) ($dtldata['cabang'] ?? ''))) ?>"></select>
                                             </div>
                                         </div>
 
@@ -348,67 +371,73 @@
                         Detail LPB & Barang
                     </h3>
 
-                    <div class="float-right d-flex align-items-center gap-2">
+                    <div class="float-right header-actions d-flex align-items-center gap-2">
                         <button type="button"
                                 class="btn btn-success btn-lg action-btn"
+                                id="btnReturDetailAdd"
                                 data-bs-toggle="tooltip"
-                                title="Input Data"
-                                onclick="btnInputDetail()">
+                                title="Input Data (Ctrl + Q)">
                             <i class="fa fa-plus"></i>
                         </button>
 
                         <button type="button"
-                                class="btn btn-warning btn-lg action-btn"
-                                data-bs-toggle="tooltip"
-                                title="Update Data"
-                                onclick="btnUpdateDetail()">
-                            <i class="fa fa-edit"></i>
-                        </button>
-
-                        <button type="button"
                                 class="btn btn-danger btn-lg action-btn"
+                                id="btnReturDetailDelete"
                                 data-bs-toggle="tooltip"
-                                title="Hapus Data"
-                                onclick="btnDeleteDetail()">
+                                title="Hapus Data (Ctrl + D)">
                             <i class="fa fa-trash"></i>
                         </button>
-
-
                     </div>
                 </div>
                 <div class="card-body">
                     <div class="row">
                         <div class="col-md-12">
-                            <div class="table-responsive" style="overflow-x: auto;">
-                                <table id="tabreturbelidtl" class="table table-bordered table-striped" style="width:100%;" cellspacing="0">
-                                    <thead class="bg-primary text-white">
-                                        <tr>
-                                            <th width="30">
-                                                <input type="checkbox" id="checkAll">
-                                            </th>
-                                            <th>LPB</th>
-                                            <th>ID Barang</th>
-                                            <th>Nama Barang</th>
-                                            <th>No. Capex</th>
-                                            <!-- <th>Principal</th> -->
-                                            <th>Gudang</th>
-                                            <th>Spec</th>
-                                            <th>Satuan</th>
-                                            <th>Qty</th>
-                                            <!-- <th>Bonus Qty</th> -->
-                                            <th>Harga</th>
-                                            <th>Multi Disc</th>
-                                            <!-- <th>Vol/Item</th>
-                                            <th>Biaya 1</th>
-                                            <th>Biaya 2</th> -->
-                                            <th>Nilai</th>
-                                            <!-- <th>Keterangan PO</th>
-                                            <th>Keterangan PP</th> -->
-                                        </tr>
+                            <div class="lpb-grid-toolbar">
+                                <label class="mr-2 mb-0">Search:</label>
+                                <input type="text" id="lpbGridSearch" class="form-control form-control-sm" style="width:280px;" placeholder="Cari LPB / barang / gudang..." autocomplete="off">
+                                <span class="ml-3"><i class="fa fa-list-ol"></i> Total: <strong id="lpbDetailTotalRow">0</strong> baris</span>
+                            </div>
+                            <div class="lpb-detail-scroll">
+                                <table id="lpbGrid" class="table table-bordered table-striped">
+                                    <thead>
+                                    <tr>
+                                        <th style="width:34px;"><input type="checkbox" id="checkAll"></th>
+                                        <th class="lpb-sortable" data-key="docnolpb" style="min-width:180px;">LPB</th>
+                                        <th class="lpb-sortable" data-key="idbarang" style="min-width:190px;">ID Barang</th>
+                                        <th class="lpb-sortable" data-key="nmbarang" style="min-width:200px;">Nama Barang</th>
+                                        <th class="lpb-sortable" data-key="capexno" style="min-width:130px;">No. Capex</th>
+                                        <th class="lpb-sortable" data-key="idgudang" style="min-width:120px;">Gudang</th>
+                                        <th class="lpb-sortable" data-key="idspec" style="min-width:120px;">Spec</th>
+                                        <th class="lpb-sortable text-center" data-key="unit" style="min-width:80px;">Satuan</th>
+                                        <th class="lpb-sortable text-end" data-key="qty" style="min-width:100px;">Qty</th>
+                                        <th class="lpb-sortable text-end" data-key="harga" style="min-width:120px;">Harga</th>
+                                        <th class="lpb-sortable text-end" data-key="multidisc" style="min-width:100px;">Multi Disc</th>
+                                        <th class="lpb-sortable text-end" data-key="nilai" style="min-width:120px;">Nilai</th>
+                                        <th class="lpb-sortable" data-key="descriptionpo" style="min-width:170px;">Keterangan PO</th>
+                                        <th style="width:90px;">Aksi</th>
+                                    </tr>
                                     </thead>
-                                    <tbody>
+                                    <tbody id="lpbGridBody">
                                     </tbody>
+                                    <tfoot>
+                                    <tr>
+                                        <td colspan="8" class="text-end">GRAND TOTAL :</td>
+                                        <td class="text-end" id="totalQty">0.0000</td>
+                                        <td></td>
+                                        <td></td>
+                                        <td class="text-end" id="totalNilai">0.0000</td>
+                                        <td colspan="2"></td>
+                                    </tr>
+                                    </tfoot>
                                 </table>
+                            </div>
+                            <div class="lpb-detail-footer">
+                                <div class="lpb-detail-footer-left">
+                                    <i class="fa fa-list-ol"></i>
+                                    Total detail terinput:
+                                    <strong id="lpbDetailTotalRowFooter">0</strong> baris
+                                </div>
+                                <div class="lpb-detail-footer-right" id="lpbDetailFilterInfo"></div>
                             </div>
                         </div>
                     </div>
@@ -546,300 +575,20 @@
 
 
 
-<!-- ================= MODAL TAX DETAIL ================= -->
-<div class="modal fade" id="modalDetailReturBeli" tabindex="-1" role="dialog" aria-labelledby="modalDetailReturBeliLabel" aria-hidden="true">
-    <div class="modal-dialog modal-md" role="document">
-        <div class="modal-content">
-
-            <!-- HEADER -->
-            <div class="modal-header bg-primary">
-                <h5 class="modal-title" id="modalDetailReturBeliLabel">
-                    </i> Input Item Detail
-                </h5>
-                <button type="button" class="close text-white" data-bs-dismiss="modal">
-                    <span>&times;</span>
-                </button>
-            </div>
-
-            <!-- FORM -->
-            <form id="formReturBeliDetail">
-                <div class="modal-body">
-
-                    <!-- hidden -->
-                    <input type="hidden" name="idurut" id="idurut">
-                    <input type="hidden" name="docno" id="docno">
-                    <!-- <input type="hidden" name="status" id="status" value="P">
-                    <input type="hidden" name="chold" id="chold" value="NO"> -->
-
-                    <!-- ROW 1 -->
-                    <div class="row">
-                        <div class="col-md-12">
-                            <div class="form-group">
-                                <label>LPB</label>
-                                <select name="docnolpb" id="docnolpb"
-                                        class="form-control select2"
-                                        style="width:100%"></select>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- FOOTER -->
-                <div class="modal-footer bg-light">
-                    <button type="button"
-                            class="btn btn-primary"
-                            onclick="saveReturBeliDetail()">
-                        <i class="fa fa-save"></i> Simpan
-                    </button>
-                    <button type="button"
-                            class="btn btn-secondary"
-                            data-bs-dismiss="modal"
-                            onclick="$('#modalDetailReturBeli').modal('hide')">
-                        <i class="fa fa-times"></i> Batal
-                    </button>
-
-                    
-                </div>
-            </form>
-        </div>
-    </div>
-</div>
-
-
-<div class="modal fade" id="modalUpdateReturBeli" tabindex="-1" role="dialog" aria-labelledby="modalUpdateReturBeliLabel" aria-hidden="true">
-    <div class="modal-dialog modal-xl" role="document">
-        <div class="modal-content">
-
-            <!-- HEADER -->
-            <div class="modal-header bg-primary">
-                <h5 class="modal-title" id="modalUpdateReturBeliLabel">
-                    </i> Edit Item Detail
-                </h5>
-                <button type="button" class="close text-white" data-bs-dismiss="modal">
-                    <span>&times;</span>
-                </button>
-            </div>
-
-            <!-- FORM -->
-            <form id="formReturBeliUpdate">
-                <div class="modal-body">
-
-                    <!-- hidden -->
-                    <input type="hidden" name="idurut" id="idurut">
-                    <input type="hidden" name="uniqueid" id="uniqueid">
-                    <input type="hidden" name="docno" id="docno">
-                    <!-- <input type="hidden" name="status" id="status" value="P">
-                    <input type="hidden" name="chold" id="chold" value="NO"> -->
-
-                    <!-- ROW 1 -->
-                    <div class="row">
-                        <div class="col-md-3">
-                            <div class="form-group">
-                                <label>LPB</label>
-                                <input name="docnolpbmodal" id="docnolpbmodal"
-                                        class="form-control"
-                                        style="width:100%" readonly>
-                            </div>
-                        </div>
-                        <div class="col-md-3">
-                            <div class="form-group">
-                                <label>ID Barang</label>
-                                <input name="idbarang" id="idbarang"
-                                        class="form-control"
-                                        style="width:100%" readonly>
-                            </div>
-                        </div>
-
-                        <div class="col-md-6">
-                            <div class="form-group">
-                                <label>Nama Barang</label>
-                                <input type="text"
-                                        name="nmbarang"
-                                        id="nmbarang"
-                                        class="form-control"
-                                        placeholder="Nama Barang"
-                                        style="text-transform:uppercase" readonly>
-                            </div>
-                        </div>
-                    </div>
-                    <div class="row">
-                        <!-- <div class="col-md-4">
-                            <div class="form-group">
-                                <label>Principal</label>
-                                <select name="idprincipal" id="idprincipal"
-                                        class="form-control select2"
-                                        style="width:100%"></select>
-                            </div>
-                        </div> -->
-                        <div class="col-md-4">
-                            <div class="form-group">
-                                <label>Gudang</label>
-                                <select name="idgudang" id="idgudang"
-                                        class="form-control select2"
-                                        style="width:100%"></select>
-                            </div>
-                        </div>
-                        <!-- SPEC -->
-                        <div class="col-md-4">
-                            <label for="idspec" class="form-label">
-                                Batch / Specification
-                            </label>
-                            <div class="d-flex align-items-center">
-                                <div class="flex-grow-1">
-                                    <select
-                                            name="idspec"
-                                            id="idspec"
-                                            class="form-control select2"
-                                            style="width: 100%;">
-                                    </select>
-                                </div>
-                                <button
-                                        type="button"
-                                        id="btnNew"
-                                        class="btn btn-primary ms-1"
-                                        onclick="new_spec()"
-                                        title="New Specification">
-                                    <i class="fa fa-plus"></i>
-                                    New
-                                </button>
-                            </div>
-                        </div>
-                        <div class="col-md-2">
-                            <div class="form-group">
-                                <label>Satuan</label>
-                                <input name="unit" id="unit"
-                                        class="form-control select2"
-                                        style="width:100%" readonly>
-                            </div>
-                        </div>
-
-                        <div class="col-md-2">
-                            <div class="form-group">
-                                <label>Quantity</label>
-                                <input type="text"
-                                        name="qty"
-                                        id="qty"
-                                        class="form-control jtsseparator ratakanan"
-                                        placeholder="0.00">
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- ROW 2 -->
-                    <div class="row">
-                        <div class="col-md-2">
-                            <div class="form-group">
-                                <label>Harga</label>
-                                <input type="text"
-                                        name="harga"
-                                        id="harga"
-                                        class="form-control jtsseparator ratakanan"
-                                        placeholder="0.00">
-                            </div>
-                        </div>
-                        <div class="col-md-2">
-                            <div class="form-group">
-                                <label>Multi Disc (%)</label>
-                                <input type="text"
-                                        name="multidisc"
-                                        id="multidisc"
-                                        class="form-control jtsseparator ratakanan"
-                                        placeholder="0.00">
-                            </div>
-                        </div>
-                        <!-- <div class="col-md-2">
-                            <div class="form-group">
-                                <label>Vol/Item</label>
-                                <input type="text"
-                                        name="volitem"
-                                        id="volitem"
-                                        class="form-control jtsseparator ratakanan"
-                                        
-                                        placeholder="0.00">
-                            </div>
-                        </div>
-                        <div class="col-md-2">
-                            <div class="form-group">
-                                <label>Biaya 1</label>
-                                <input type="text"
-                                        name="biaya"
-                                        id="biaya"
-                                        class="form-control jtsseparator ratakanan"
-                                        
-                                        placeholder="0.00">
-                            </div>
-                        </div>
-                        <div class="col-md-2">
-                            <div class="form-group">
-                                <label>Biaya 2</label>
-                                <input type="text"
-                                        name="biaya2"
-                                        id="biaya2"
-                                        class="form-control jtsseparator ratakanan"
-                                        
-                                        placeholder="0.00">
-                            </div>
-                        </div> -->
-                        <div class="col-md-2">
-                            <div class="form-group">
-                                <label>Nilai</label>
-                                <input type="text"
-                                        name="nilai"
-                                        id="nilai"
-                                        class="form-control jtsseparator ratakanan"
-                                        readonly
-                                        placeholder="0.00">
-                            </div>
-                        </div>
-                        <div class="col-md-3">
-                            <div class="form-group">
-                                <label>Keterangan PO</label>
-                                <textarea type="text"
-                                        name="descriptionpo"
-                                        rows="4"
-                                        style="text-transform: uppercase;"
-                                        id="descriptionpo"
-                                        class="form-control" readonly></textarea>
-                            </div>
-                        </div>
-                        <div class="col-md-3">
-                            <div class="form-group">
-                                <label>Keterangan PP</label>
-                                <textarea type="text"
-                                        name="descriptionpp"
-                                        rows="4"
-                                        style="text-transform: uppercase;"
-                                        id="descriptionpp"
-                                        class="form-control" readonly></textarea>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- FOOTER -->
-                <div class="modal-footer bg-light">
-                    <button type="button"
-                            class="btn btn-primary"
-                            onclick="saveReturBeliDetail()">
-                        <i class="fa fa-save"></i> Simpan
-                    </button>
-                    <button type="button"
-                            class="btn btn-secondary"
-                            data-bs-dismiss="modal"
-                            onclick="$('#modalUpdateReturBeli').modal('hide')">
-                        <i class="fa fa-times"></i> Batal
-                    </button>
-
-                    
-                </div>
-            </form>
-        </div>
-    </div>
-</div>
 
 
 
 <script type="application/javascript" src="<?= base_url('assets/pagejs/purchase/returbeli.js') ?>"></script>
+<?php
+$retur_grid_js_path = ROOTPATH . 'assets/pagejs/purchase/returbeli/returbeli_add_grid.js';
+$retur_grid_js_ver  = is_file($retur_grid_js_path) ? filemtime($retur_grid_js_path) : date('Ymd');
+?>
+<script type="application/javascript" src="<?= base_url('assets/pagejs/purchase/returbeli/returbeli_add_grid.js') ?>?v=<?= $retur_grid_js_ver ?>"></script>
+<?php
+$retur_branch_js_path = FCPATH . 'assets/pagejs/purchase/purchase_branch_autofill.js';
+$retur_branch_js_ver  = is_file($retur_branch_js_path) ? filemtime($retur_branch_js_path) : date('Ymd');
+?>
+<script type="application/javascript" src="<?= base_url('assets/pagejs/purchase/purchase_branch_autofill.js') ?>?v=<?= $retur_branch_js_ver ?>"></script>
 <script type="text/javascript">
     $(function() {
         $("#example1").dataTable();

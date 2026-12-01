@@ -390,21 +390,22 @@ function documentReadable() {
 
             $.ajax({
                 type: 'GET',
-                url: HOST_URL + 'api/globalmodule/list_unit' + '?var=' + item.buildunit,
+                url: HOST_URL + 'api/globalmodule/list_unit_item',
+                data: {
+                    idbarang: (item.idbarang_jadi || '').trim(),
+                    idunit:   (item.buildunit || '').trim()
+                },
                 dataType: 'json',
                 delay: 250,
             }).then(function (datax) {
-                // create the option and append to Select2
-                var option = new Option(datax.items[0].idunit, datax.items[0].idunit, true, true);
-                $('[name="buildunit"]').append(option).trigger('change').prop('disabled',true);
+                // unit sesuai Barang Jadi; fallback ke nilai tersimpan
+                var row  = (datax.items || [])[0];
+                var unit = row ? (row.idunit || '').trim() : (item.buildunit || '').trim();
 
-                // manually trigger the `select2:select` event
-                $('[name="buildunit"]').trigger({
-                    type: 'select2:select',
-                    params: {
-                        data: datax
-                    }
-                });
+                if (unit !== '') {
+                    var option = new Option(unit, unit, true, true);
+                    $('[name="buildunit"]').append(option).trigger('change').prop('disabled', true);
+                }
             });
 
             $.ajax({

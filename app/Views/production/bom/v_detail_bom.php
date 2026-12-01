@@ -1471,10 +1471,6 @@
                                             <label for="from">Unit</label>
                                             <select name="buildunit" id="buildunit" class="form-control">
                                                 <option value="">-- Pilih --</option>
-                                                <option value="Actual Cost">Actual Cost</option>
-                                                <option value="Last Cost">Last Cost</option>
-                                                <option value="New Cost">New Cost</option>
-
                                             </select>
                                         </div>
                                         <div class="col-md-3">

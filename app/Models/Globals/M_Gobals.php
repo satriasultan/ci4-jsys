@@ -523,7 +523,7 @@ group by docno order by docno asc");
             INNER JOIN sc_trx.lpb_dtl ON lpb.docno = lpb_dtl.docno 
             WHERE coalesce(trim(lpb.docno),'') != '' 
                 AND (lpb_dtl.qty - (coalesce(lpb_dtl.qtyretur, 0))) > 0
-                AND (trim(lpb.status) = 'P')
+                AND (trim(lpb.status) = 'F')
                 $param
         ");
     }

@@ -187,6 +187,10 @@ $('#cabang').on('change', function () {
                 }
 
                 $el.val(selectedDate.format('DD-MM-YYYY'));
+
+                // Active Date: default sama dengan docdate (tanggal hari ini),
+                // tetap bisa diubah user dan tidak terikat perubahan docdate.
+                $('#activedate').val(selectedDate.format('DD-MM-YYYY'));
             }
 
             $('#docno').val(
@@ -346,11 +350,14 @@ function documentReadable() {
             $('[name="suffix"]').val(prefixParts[2]).prop('readonly', true);
             loadNextSuffixSCP()
 
+            var docDate = moment(item.docdate);
+            var actDate = item.activedate ? moment(item.activedate) : moment(item.docdate);
+
             $('[name="docdate"]')
-                .val(moment(item.docdate).format('DD-MM-YYYY'))
+                .val(docDate.format('DD-MM-YYYY'))
                 .prop('disabled', true);
             $('[name="activedate"]')
-                .val(moment(item.activedate).format('DD-MM-YYYY'))
+                .val(actDate.isValid() ? actDate.format('DD-MM-YYYY') : '')
                 .prop('disabled', true);
                 
             $('[name="docref"]').val(item.docref).prop('disabled', false);
@@ -620,6 +627,12 @@ function save_standart_cost() {
         formData.set('lastcost', lastCost);
         formData.set('newcost', newCOst);
         formData.set('uniqueid', uniqueid);
+
+        // jaring aman: bila Active Date masih kosong, pakai docdate
+        if ((!activedate || activedate.trim() === '') && ($('#docdate').val() || '').trim() !== '') {
+            activedate = ($('#docdate').val() || '').trim();
+            $('#activedate').val(activedate);
+        }
 
         if (!activedate || activedate.trim() === '') {
             Swal.fire({
