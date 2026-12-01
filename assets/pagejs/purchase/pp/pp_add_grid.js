@@ -12,6 +12,11 @@
  *    panah atas/bawah = pindah baris, Space = centang baris.
  *  - Select2 barang / batch / capex otomatis membuka pencarian saat fokus via TAB.
  *  - Search & sort client-side + GRAND TOTAL qty.
+ *  - Tampilan angka (Qty, Stok, GRAND TOTAL, dan input Qty saat edit inline)
+ *    memakai 2 angka desimal (PP_GRID_QTY_DEC); ke server tetap dikirim 4
+ *    desimal sehingga tidak mengubah struktur data.
+ *  - Edit baris tersimpan dilakukan IN-PLACE (editor muncul di posisi baris
+ *    yang diedit), bukan dipindah ke baris paling bawah.
  *
  * Endpoint (tidak ada perubahan struktur database):
  *  - GET/POST purchase/trans/list_tmp_pp_dtl_grid  -> daftar baris draft
@@ -28,6 +33,11 @@ var PP_GRID = {
     del: 'purchase/trans/delete_pp_detail',
     move: 'purchase/trans/movePPDetailOrder'
 };
+
+/* jumlah angka di belakang koma untuk TAMPILAN qty (kolom Qty, grand total,
+   dan input qty saat edit inline). Nilai yang dikirim ke server tetap
+   dikirim 4 desimal (lihat ppGridSaveRow) agar tidak mengubah struktur data. */
+var PP_GRID_QTY_DEC = 2;
 
 var ppGridState = {
     rows: [],
@@ -254,7 +264,7 @@ function ppGridSavedRow(row) {
         '  <td title="' + ppGridEsc(row.batch) + '"><span class="pp-readonly-text">' + ppGridEsc($.trim(row.batch || '')) + '</span></td>' +
         '  <td>' + ppGridEsc($.trim(row.capexno || '')) + '</td>' +
         '  <td class="text-center">' + ppGridEsc($.trim(row.unit || '')) + '</td>' +
-        '  <td class="text-end"><span class="pp-readonly-number">' + ppGridDec(qty, 4) + '</span></td>' +
+        '  <td class="text-end"><span class="pp-readonly-number">' + ppGridDec(qty, PP_GRID_QTY_DEC) + '</span></td>' +
         '  <td class="text-end"><span class="pp-readonly-number">-</span></td>' +
         '  <td title="' + ppGridEsc(row.description) + '"><span class="pp-readonly-text">' + ppGridEsc($.trim(row.description || '')) + '</span></td>' +
         '  <td class="pp-col-aksi">' +
@@ -327,7 +337,7 @@ function ppGridTotals() {
         qty += ppGridNum(r.qty);
     });
 
-    $('#totalQty').text(ppGridDec(qty, 4));
+    $('#totalQty').text(ppGridDec(qty, PP_GRID_QTY_DEC));
     $('#ppDetailTotalRow').text((ppGridState.rows || []).length);
 
     var checked = ppGridBody().find('.row-check:checked').length;
@@ -351,35 +361,52 @@ function ppGridApply() {
 
     var $body = ppGridBody();
     var $editor = $body.children('tr.pp-row-draft').detach();
+    var editorPlaced = false;
 
     $body.empty();
 
     $.each(ppGridVisibleRows(), function (i, row) {
+        /* baris yang sedang diedit → editor inline ditampilkan DI POSISI
+           BARIS ITU (in-place), bukan selalu dipindah ke baris paling bawah */
         if (ppGridState.editing && String(row.idurut) === String(ppGridState.editing)) {
+            if (!editorPlaced) {
+                if (!$editor.length) {
+                    $editor = ppGridEditorRow(row);
+                    ppGridInitEditorRow($editor, row);
+                }
+
+                $body.append($editor);
+                editorPlaced = true;
+            }
+
             return;
         }
 
         $body.append(ppGridSavedRow(row));
     });
 
-    if ($editor.length) {
-        $body.append($editor);
-    } else if (ppGridState.editing) {
-        var editRow = null;
+    /* Draft baris baru (atau editor baris edit yang tidak ikut tampil karena
+       tersaring search) tetap ditampilkan di baris paling bawah. */
+    if (!editorPlaced) {
+        if ($editor.length) {
+            $body.append($editor);
+        } else if (ppGridState.editing) {
+            var editRow = null;
 
-        $.each(ppGridState.rows || [], function (i, r) {
-            if (String(r.idurut) === String(ppGridState.editing)) {
-                editRow = r;
-                return false;
+            $.each(ppGridState.rows || [], function (i, r) {
+                if (String(r.idurut) === String(ppGridState.editing)) {
+                    editRow = r;
+                    return false;
+                }
+            });
+
+            if (editRow) {
+                var $edit = ppGridEditorRow(editRow);
+                $body.append($edit);
+                ppGridInitEditorRow($edit, editRow);
+            } else {
+                ppGridState.editing = false;
             }
-        });
-
-        if (editRow) {
-            var $edit = ppGridEditorRow(editRow);
-            $body.append($edit);
-            ppGridInitEditorRow($edit, editRow);
-        } else {
-            ppGridState.editing = false;
         }
     }
 
@@ -448,15 +475,15 @@ function ppGridEditorRow(data) {
             .append(new Option('-- Pilih --', ''))
     ));
 
-    /* 7. qty */
+    /* 7. qty (tampilan & input 2 angka desimal) */
     $tr.append($('<td class="pp-cell"></td>').append(
-        $('<input type="text" class="pp-cell-input text-end pp-num pp-input" data-field="qty" data-dec="4" placeholder="0.0000">')
-            .val(data.qty !== undefined && data.qty !== null ? ppGridDec(data.qty, 4) : '')
+        $('<input type="text" class="pp-cell-input text-end pp-num pp-input" data-field="qty" data-dec="' + PP_GRID_QTY_DEC + '" placeholder="0.00">')
+            .val(data.qty !== undefined && data.qty !== null ? ppGridDec(data.qty, PP_GRID_QTY_DEC) : '')
     ));
 
-    /* 8. info stok (readonly) */
+    /* 8. info stok (readonly, tampilan 2 desimal) */
     $tr.append($('<td class="pp-cell"></td>').append(
-        $('<input type="text" class="pp-cell-input text-end pp-stock" data-field="stok" readonly tabindex="-1" placeholder="0.0000">')
+        $('<input type="text" class="pp-cell-input text-end pp-stock" data-field="stok" readonly tabindex="-1" placeholder="0.00">')
     ));
 
     /* 9. keterangan (kolom terakhir -> Enter / Tab menyimpan) */
@@ -1032,7 +1059,7 @@ function ppGridInitCapexSelect($tr, selected) {
 /* SATUAN + STOK                                                      */
 /* ------------------------------------------------------------------ */
 function ppGridSetStock($tr, value) {
-    $tr.find('input[data-field="stok"]').val(ppGridDec(value, 4));
+    $tr.find('input[data-field="stok"]').val(ppGridDec(value, PP_GRID_QTY_DEC));
 }
 
 function ppGridLoadUnits($tr, selected) {

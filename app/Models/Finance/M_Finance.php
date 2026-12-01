@@ -580,11 +580,12 @@ class M_Finance extends Model
     d.namakotakab AS nmkota,
     z.uraian as status_desc
     from sc_trx.umt a
+    left outer join sc_tmp.umt e on trim(e.docno)=trim(a.docno)
     left outer join sc_mst.branchjob b on a.cabang=b.idbranch
     left outer join sc_mst.mstsupplier s on trim(a.kdsupplier)=trim(s.kdsupplier)
     left outer join sc_mst.customer c on trim(a.kdcustomer)=trim(c.kdcustomer)
     left outer join sc_mst.kotakab d on coalesce(s.idkota, c.kota_kantor)=d.kodekotakab
-    left outer join sc_mst.trxtype z on a.status=z.kdtrx and z.jenistrx='I.P.A.3') as x";
+    left outer join sc_mst.trxtype z on z.kdtrx=(case when e.docno is not null then 'E' else a.status end) and z.jenistrx='I.P.A.3') as x";
     var $t_front_umt_view_column = array('docno', 'docdate', 'status_desc', 'tipe_um', 'kdsupplier', 'kdcustomer', 'nmsplr', 'alamatsplr', 'nmkota', 'currcode', 'jthtempo', 'keterangan', 'nmbranch');
     var $t_front_umt_view_order = array('inputdate' => 'desc'); // default order
 

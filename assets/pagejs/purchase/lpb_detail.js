@@ -237,9 +237,9 @@ function documentReadable(){
             $('[name="nosj"]').val(json.dataTables.items[0].nosj).prop('disabled',true);
             // $('[name="syarat"]').val(json.dataTables.items[0].syarat);
 
-            setJtsValue('[name="dpp"]', convertToDbNumber(json.dataTables.items[0].dpp));
-            setJtsValue('[name="jumlahpajak"]', convertToDbNumber(json.dataTables.items[0].jumlahpajak));
-            setJtsValue('[name="total"]', convertToDbNumber(json.dataTables.items[0].total));
+            setLpbDetailMoneyValue('[name="dpp"]', json.dataTables.items[0].dpp);
+            setLpbDetailMoneyValue('[name="jumlahpajak"]', json.dataTables.items[0].jumlahpajak);
+            setLpbDetailMoneyValue('[name="total"]', json.dataTables.items[0].total);
             // $('[name="estpakai"]').val(json.dataTables.items[0].estpakai);
             
 
@@ -538,6 +538,30 @@ $("#idtax").select2({
 function setJtsValue(selector, value) {
     $(selector).val(value);
     _jtsseparator($(selector)[0]);
+}
+
+/* Nilai uang pada VIEW detail LPB : pemisah ribuan "," dan desimal ".",
+   minimal 2 digit desimal (".00"), maksimal 4 digit agar presisi
+   numeric(18,4) tidak hilang (dipakai untuk DPP / Jumlah Pajak / Total). */
+function lpbDetailMoney(value) {
+    var num = convertToDbNumber(value);
+
+    if (!isFinite(num)) {
+        num = 0;
+    }
+
+    return num.toLocaleString('en-US', {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 4
+    });
+}
+
+function setLpbDetailMoneyValue(selector, value) {
+    var el = $(selector)[0];
+
+    if (!el) return;
+
+    el.value = lpbDetailMoney(value);
 }
 
 

@@ -953,12 +953,27 @@ function poApplySeparatorFormat(el, maxDec) {
     poSetCaretByDigits(el, formatted, digitsBefore);
 }
 
+/* Jumlah desimal minimal yang selalu ditampilkan.
+   Diisi oleh halaman yang membutuhkan tampilan uang ".00"
+   (mis. v_add_po.php -> window.PO_MIN_DECIMALS = 2).
+   Halaman lain yang tidak mengisi tetap memakai perilaku lama. */
+function poMinDecimals(el) {
+    let minDec = parseInt(window.PO_MIN_DECIMALS, 10) || 0;
+
+    if (minDec <= 0) return 0;
+
+    let maxDec = poMaxDecimals(el);
+
+    return Math.max(0, Math.min(minDec, maxDec));
+}
+
 /* Nilai siap pakai (dipakai setJtsValue & saat blur) :
    dibulatkan lalu dipadding tepat sesuai jumlah desimal kolom.
-   Bila seluruh digit desimalnya 0 (mis. 33.333,0000) maka ditampilkan
-   tanpa desimal (33.333); bila ada digit selain 0 (mis. 33.333,5000)
-   tetap ditampilkan 4 digit desimal. */
-function poFormatValue(value, maxDec) {
+   - minDec = 0 : perilaku lama, bila seluruh digit desimalnya 0
+     (mis. 33.333,0000) ditampilkan tanpa desimal (33.333).
+   - minDec = 2 : minimal 2 digit desimal selalu tampil (33,333.00),
+     sisa digit desimal selain 0 tetap diperlihatkan (33,333.50). */
+function poFormatValue(value, maxDec, minDec) {
     let raw = (value === null || value === undefined) ? '' : String(value).trim();
 
     if (raw === '' || raw === '.') return '';
@@ -973,6 +988,9 @@ function poFormatValue(value, maxDec) {
         return Math.round(num).toLocaleString('en-US');
     }
 
+    let min = (minDec === null || minDec === undefined) ? 0 : (parseInt(minDec, 10) || 0);
+    min = Math.max(0, Math.min(min, maxDec));
+
     let text = num.toLocaleString('en-US', {
         minimumFractionDigits: maxDec,
         maximumFractionDigits: maxDec
@@ -980,11 +998,19 @@ function poFormatValue(value, maxDec) {
 
     let dotPos = text.lastIndexOf('.');
 
-    if (dotPos !== -1 && /^0+$/.test(text.substring(dotPos + 1))) {
-        return text.substring(0, dotPos);
+    if (dotPos === -1) return text;
+
+    let intPart = text.substring(0, dotPos);
+    let decPart = text.substring(dotPos + 1).replace(/0+$/, '');
+
+    /* padding sampai jumlah desimal minimal */
+    while (decPart.length < min) {
+        decPart += '0';
     }
 
-    return text;
+    if (decPart === '') return intPart;
+
+    return intPart + '.' + decPart;
 }
 
 function setJtsValue(selector, value) {
@@ -992,7 +1018,7 @@ function setJtsValue(selector, value) {
 
     if (!el) return;
 
-    el.value = poFormatValue(value, poMaxDecimals(el));
+    el.value = poFormatValue(value, poMaxDecimals(el), poMinDecimals(el));
 }
 
 /* Rapikan angka yang sudah terlanjur tampil, misalnya :
@@ -1005,7 +1031,7 @@ function poNormalizeSeparatorFields() {
         if (!/[0-9]/.test(this.value)) return;
 
         let maxDec = poMaxDecimals(this);
-        let formatted = poFormatValue(this.value, maxDec);
+        let formatted = poFormatValue(this.value, maxDec, poMinDecimals(this));
 
         if (formatted !== this.value) {
             this.value = formatted;
@@ -1033,7 +1059,7 @@ $(document).on('input', '.jtsseparator', function () {
 $(document).on('focusout', '.jtsseparator', function () {
     if ($.trim(this.value) === '') return;
 
-    this.value = poFormatValue(this.value, poMaxDecimals(this));
+    this.value = poFormatValue(this.value, poMaxDecimals(this), poMinDecimals(this));
 });
 
 /* Saat halaman siap : rapikan semua angka yang sudah terisi. */

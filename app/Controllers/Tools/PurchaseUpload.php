@@ -4,6 +4,8 @@ namespace App\Controllers\Tools;
 
 use App\Controllers\BaseController;
 use App\Models\Tools\M_PurchaseUpload;
+use PhpOffice\PhpSpreadsheet\Cell\Coordinate;
+use PhpOffice\PhpSpreadsheet\Cell\DataType;
 use PhpOffice\PhpSpreadsheet\IOFactory;
 use PhpOffice\PhpSpreadsheet\Shared\Date;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
@@ -123,6 +125,9 @@ class PurchaseUpload extends BaseController
         'hargapo'                              => 'harga_po',
         'harga'                                => 'harga_po',
         'totalprice'                           => 'total_price',
+        // Template_Import_Outstanding_PO memakai header "Total Price (INCLUDE PAJAK)".
+        'totalpriceincludepajak'               => 'total_price',
+        'totalpriceincludeppn'                 => 'total_price',
         'realpricenilai'                       => 'real_price',
         'realprice'                            => 'real_price',
         'nilai'                                => 'real_price',
@@ -612,12 +617,58 @@ class PurchaseUpload extends BaseController
             $sheetName = $worksheet->getTitle();
         }
 
-        $rows = $worksheet->toArray(null, true, false, false);
+        $rows = $this->readWorksheetRows($worksheet);
 
         $spreadsheet->disconnectWorksheets();
         unset($spreadsheet, $reader);
 
         return [$sheetName, $rows];
+    }
+
+    /**
+     * Ambil isi worksheet sebagai matriks baris x kolom.
+     *
+     * Nilai sel formula TIDAK dihitung ulang. Sheet "template_import" pada
+     * Template_Import_Outstanding_PO berisi ribuan sel VLOOKUP ke sheet master
+     * (MASTER PPN, master kurs & currency, master etd, Kode PO) sehingga
+     * perhitungan formula saat membaca file membuat upload menggantung.
+     * Yang dipakai adalah hasil hitung terakhir yang tersimpan pada file
+     * (cached value) seperti yang tampil di Excel.
+     *
+     * @return array<int, array<int, mixed>>
+     */
+    private function readWorksheetRows($worksheet): array
+    {
+        $highestRow    = (int) $worksheet->getHighestDataRow();
+        $highestColumn = Coordinate::columnIndexFromString($worksheet->getHighestDataColumn());
+        $rows          = [];
+
+        for ($rowIndex = 1; $rowIndex <= $highestRow; $rowIndex++) {
+            $row = [];
+
+            for ($columnIndex = 1; $columnIndex <= $highestColumn; $columnIndex++) {
+                $coordinate = Coordinate::stringFromColumnIndex($columnIndex) . $rowIndex;
+
+                if (! $worksheet->cellExists($coordinate)) {
+                    $row[] = null;
+                    continue;
+                }
+
+                $cell  = $worksheet->getCell($coordinate);
+                $value = $cell->getValue();
+
+                if ($cell->getDataType() === DataType::TYPE_FORMULA) {
+                    $cached = $cell->getOldCalculatedValue();
+                    $value  = $cached ?? $value;
+                }
+
+                $row[] = $value;
+            }
+
+            $rows[] = $row;
+        }
+
+        return $rows;
     }
 
     /**
@@ -627,6 +678,7 @@ class PurchaseUpload extends BaseController
     {
         $map = [];
 
+        // Tahap 1: kecocokan persis terhadap nama header ternormalisasi.
         foreach ($headerRow as $position => $label) {
             $column = $aliases[$this->normalizeHeader($label)] ?? null;
 
@@ -635,7 +687,29 @@ class PurchaseUpload extends BaseController
             }
         }
 
+        // Tahap 2: header yang belum terpetakan dicoba tanpa keterangan dalam
+        // tanda kurung, mis. "Total Price (INCLUDE PAJAK)" -> "Total Price".
+        foreach ($headerRow as $position => $label) {
+            if (isset($aliases[$this->normalizeHeader($label)])) {
+                continue;
+            }
+
+            $column = $aliases[$this->normalizeHeader($this->stripHeaderNote($label))] ?? null;
+
+            if ($column !== null && ! array_key_exists($column, $map)) {
+                $map[$column] = $position;
+            }
+        }
+
         return $map;
+    }
+
+    /**
+     * Buang keterangan tambahan dalam tanda kurung pada header template.
+     */
+    private function stripHeaderNote($label): string
+    {
+        return (string) preg_replace('/\([^)]*\)/', ' ', (string) $label);
     }
 
     /**
@@ -750,7 +824,15 @@ class PurchaseUpload extends BaseController
             return (string) $value;
         }
 
-        return trim((string) $value);
+        $value = trim((string) $value);
+
+        // Sel formula yang berakhir dengan error Excel (#N/A, #VALUE!, #REF!, ...)
+        // dianggap kosong supaya tidak tersimpan sebagai teks pada kolom angka/tanggal.
+        if (preg_match('/^#(N\/A|VALUE!|REF!|DIV\/0!|NAME\?|NUM!|NULL!|SPILL!|CALC!|GETTING_DATA)$/i', $value) === 1) {
+            return '';
+        }
+
+        return $value;
     }
 
     /**

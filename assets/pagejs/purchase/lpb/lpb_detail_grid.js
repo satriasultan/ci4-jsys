@@ -14,6 +14,19 @@ function lpbDetailDec(v, dec) {
     dec = dec == null ? 4 : dec;
     return lpbDetailNum(v).toLocaleString('en-US', { minimumFractionDigits: dec, maximumFractionDigits: dec });
 }
+/* Tampilan angka pada VIEW detail : pemisah ribuan "," dan desimal ".",
+   minimal 2 digit desimal (".00"), maksimal 4 digit agar presisi numeric(18,4)
+   tidak hilang. */
+function lpbDetailView(v) {
+    if (typeof lpbFormatView === 'function') {
+        return lpbFormatView(v);
+    }
+
+    return lpbDetailNum(v).toLocaleString('en-US', {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 4
+    });
+}
 function lpbDetailDate(v) {
     if (!v) return '';
     var m = String(v).match(/^(\d{4})-(\d{2})-(\d{2})/);
@@ -84,10 +97,10 @@ function lpbDetailRender() {
             '<td class="text-center">' + lpbDetailEsc(lpbDetailDate(r.etd)) + '</td>' +
             '<td>' + lpbDetailEsc($.trim(r.etdnotes || '')) + '</td>' +
             '<td class="text-center">' + lpbDetailEsc($.trim(r.unit || '')) + '</td>' +
-            '<td class="text-end">' + lpbDetailDec(r.qty, 4) + '</td>' +
-            '<td class="text-end">' + lpbDetailDec(r.harga, 4) + '</td>' +
-            '<td class="text-end">' + lpbDetailDec(r.nilai, 4) + '</td>' +
-            '<td class="text-end">' + lpbDetailDec(r.nilaikonversi, 4) + '</td>' +
+            '<td class="text-end">' + lpbDetailView(r.qty) + '</td>' +
+            '<td class="text-end">' + lpbDetailView(r.harga) + '</td>' +
+            '<td class="text-end">' + lpbDetailView(r.nilai) + '</td>' +
+            '<td class="text-end">' + lpbDetailView(r.nilaikonversi) + '</td>' +
             '<td>' + lpbDetailEsc($.trim(r.descriptionpo || '')) + '</td>' +
             '<td>' + lpbDetailEsc($.trim(r.descriptionpp || '')) + '</td>' +
             '<td>' + lpbDetailStatus(r.status) + '</td>' +
@@ -107,9 +120,9 @@ function lpbDetailRender() {
         nilaiIdr += lpbDetailNum(r.nilaikonversi);
     });
 
-    $('#lpbDetailTotalQty').text(lpbDetailDec(qty, 4));
-    $('#lpbDetailTotalNilai').text(lpbDetailDec(nilai, 4));
-    $('#lpbDetailTotalNilaiIdr').text(lpbDetailDec(nilaiIdr, 4));
+    $('#lpbDetailTotalQty').text(lpbDetailView(qty));
+    $('#lpbDetailTotalNilai').text(lpbDetailView(nilai));
+    $('#lpbDetailTotalNilaiIdr').text(lpbDetailView(nilaiIdr));
     $('#lpbDetailRowCount').text((lpbDetailState.rows || []).length);
 
     $('#lpbGrid thead th.lpb-sortable').each(function () {

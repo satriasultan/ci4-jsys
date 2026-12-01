@@ -141,17 +141,17 @@ function documentReadable(){
                 delay: 250,
             }).then(function (datax) {
 
-            // Tambahkan data alamat dan phone ke object
+                // Tambahkan data alamat dan phone ke object
                 if (!datax || !datax.items || !datax.items.length) { return; }
 
                 var supplierData = datax.items[0];
                 supplierData.alamat = json.dataTables.items[0].alamatsupplier;
                 // supplierData.phone = data.phone;
-                
+
                 // create the option dan simpan data lengkap
                 var option = new Option(supplierData.nmsupplier, supplierData.kdsupplier, true, true);
                 $(option).data('supplier-data', supplierData); // Simpan data lengkap
-                
+
                 $('[name="kdsupplier"]').append(option).trigger('change');
                 defaultInitialSupLPB = json.dataTables.items[0].kdsupplier
 
@@ -215,13 +215,13 @@ function documentReadable(){
                 var currencyData = datax.items[0];
                 currencyData.kurs = json.dataTables.items[0].kurs;
                 // currencyData.phone = data.phone;
-                
+
                 // create the option dan simpan data lengkap
                 var option = new Option(currencyData.currname, currencyData.currcode, true, true);
                 $(option).data('currency-data', currencyData); // Simpan data lengkap
-                
+
                 $('[name="currcode"]').append(option).trigger('change');
-                
+
                 // Set alamat dan phone langsung
                 setJtsValue('[name="kurs"]', convertToDbNumber(json.dataTables.items[0].kurs));
                 $('[name="kurs"]').prop('readonly', true);
@@ -249,7 +249,7 @@ function documentReadable(){
             setJtsValue('[name="jumlahpajak"]', convertToDbNumber(json.dataTables.items[0].jumlahpajak));
             setJtsValue('[name="total"]', convertToDbNumber(json.dataTables.items[0].total));
             // $('[name="estpakai"]').val(json.dataTables.items[0].estpakai);
-            
+
 
             // $('[name="keterangan"]').val(json.dataTables.items[0].keterangan);
             //$('[name="chold"]').val(json.dataTables.items[0].chold.trim()).trigger('change');
@@ -274,7 +274,7 @@ function documentReadable(){
 
 
 function formatPrincipal(repo) {
-if (repo.loading) return repo.text;
+    if (repo.loading) return repo.text;
     var markup ="<div class='select2-result-repository__description'>" + repo.idprincipal +"   <i class='fa fa-circle'></i>   "+ repo.nmprincipal +"  </div>";
     return markup;
 }
@@ -414,65 +414,65 @@ var defaultInitialSupLPB = '';
 
 /* modal detail sudah diganti grid inline (returbeli_add_grid.js) */
 if ($('#docnolpb').length) {
-$("#docnolpb").select2({
-    placeholder: "Choose Your LPB",
-    dropdownParent: $('#modalDetailReturBeli .modal-body'),
-    allowClear: true,
-    width:'100%',
-    ajax: {
-        url: HOST_URL + 'api/globalmodule/list_lpb',
-        type: 'POST',
-        dataType: 'json',
-        delay: 250,
-        data: function(params) {
-            return {
-                _search_: params.term, // search term
-                _page_: params.page,
-                _draw_: true,
-                _start_: 1,
-                _perpage_: 2,
-                _paramglobal_: defaultInitialLPB,
-                _paramglobalsup_: defaultInitialSupLPB,
-                _parameterx_: defaultInitialLPB,
-                term: params.term,
-            };
-        },
-        processResults: function (data, params) {
-            // var searchTerm = $("#idbarang").data("select2").$dropdown.find("input").val();
-            // if (data.items.length === 1 && data.items[0].text === searchTerm) {
-            //     var option = new Option(data.items[0].nmbarang, data.items[0].idbarang, true, true);
-            //     $('#idbarang').append(option).trigger('change').select2("close");
-            //     // manually trigger the `select2:select` event
-            //     $('#idbarang').trigger({
-            //         type: 'select2:select',
-            //         params: {
-            //             data: data
-            //         }
-            //     });
-            // }
-            params.page = params.page || 1;
-            return {
-                results: data.items,
-                pagination: {
-                    more: (params.page * 30) < data.total_count
-                }
-            };
-        },
+    $("#docnolpb").select2({
+        placeholder: "Choose Your LPB",
+        dropdownParent: $('#modalDetailReturBeli .modal-body'),
+        allowClear: true,
+        width:'100%',
+        ajax: {
+            url: HOST_URL + 'api/globalmodule/list_lpb',
+            type: 'POST',
+            dataType: 'json',
+            delay: 250,
+            data: function(params) {
+                return {
+                    _search_: params.term, // search term
+                    _page_: params.page,
+                    _draw_: true,
+                    _start_: 1,
+                    _perpage_: 2,
+                    _paramglobal_: defaultInitialLPB,
+                    _paramglobalsup_: defaultInitialSupLPB,
+                    _parameterx_: defaultInitialLPB,
+                    term: params.term,
+                };
+            },
+            processResults: function (data, params) {
+                // var searchTerm = $("#idbarang").data("select2").$dropdown.find("input").val();
+                // if (data.items.length === 1 && data.items[0].text === searchTerm) {
+                //     var option = new Option(data.items[0].nmbarang, data.items[0].idbarang, true, true);
+                //     $('#idbarang').append(option).trigger('change').select2("close");
+                //     // manually trigger the `select2:select` event
+                //     $('#idbarang').trigger({
+                //         type: 'select2:select',
+                //         params: {
+                //             data: data
+                //         }
+                //     });
+                // }
+                params.page = params.page || 1;
+                return {
+                    results: data.items,
+                    pagination: {
+                        more: (params.page * 30) < data.total_count
+                    }
+                };
+            },
 
-        cache: false
-    },
-    escapeMarkup: function(markup) {
-        return markup;
-    }, // let our custom formatter work
-    // minimumInputLength: 1,
-    templateResult: formatLPB, // omitted for brevity, see the source of this page
-    templateSelection: formatLPBSelection // omitted for brevity, see the source of this page
-}).on("select2:select", function (e) {
-    var data = e.params.data;
-    // $('[name="nmbarang"]').val(data.nmbarang.trim()).prop("readonly", true);
-    // $('[name="unit"]').val(data.unit.trim()).prop("readonly", true);
-    // $("#batch").val(null).trigger('change');
-});
+            cache: false
+        },
+        escapeMarkup: function(markup) {
+            return markup;
+        }, // let our custom formatter work
+        // minimumInputLength: 1,
+        templateResult: formatLPB, // omitted for brevity, see the source of this page
+        templateSelection: formatLPBSelection // omitted for brevity, see the source of this page
+    }).on("select2:select", function (e) {
+        var data = e.params.data;
+        // $('[name="nmbarang"]').val(data.nmbarang.trim()).prop("readonly", true);
+        // $('[name="unit"]').val(data.unit.trim()).prop("readonly", true);
+        // $("#batch").val(null).trigger('change');
+    });
 }
 
 /* Format Group */
@@ -488,7 +488,7 @@ function formatLPBSelection(repo) {
 
 
 function formatCurrency(repo) {
-if (repo.loading) return repo.text;
+    if (repo.loading) return repo.text;
     var markup ="<div class='select2-result-repository__description'>" + repo.currcode +"   <i class='fa fa-circle'></i>   "+ repo.currname +"   <i class='fa fa-circle'></i>   "+  repo.kurs +"  </div>";
     return markup;
 }
@@ -550,7 +550,7 @@ $("#currcode").select2({
 
 
 function formatTax(repo) {
-if (repo.loading) return repo.text;
+    if (repo.loading) return repo.text;
     var markup ="<div class='select2-result-repository__description'>" + repo.idtax +"   <i class='fa fa-circle'></i>   "+ repo.nmtax +"  </div>";
     return markup;
 }
@@ -627,7 +627,7 @@ $(document).on('input', '.jtsseparator', function () {
 
 /* TABLE PO DETAIL */
 function tableReturBeliDetail(){
-        /* Tabel PO Detail */
+    /* Tabel PO Detail */
     var initTable = function () {
         var table = $('#tabreturbelidtl');
         table.DataTable({
@@ -684,13 +684,13 @@ function tableReturBeliDetail(){
             if ($(e.target).is('input[type="checkbox"]')) {
                 return;
             }
-            
+
             // Cari checkbox di dalam baris ini
             var checkbox = $(this).find('input[type="checkbox"].row-check');
-            
+
             // Toggle status checkbox
             checkbox.prop('checked', !checkbox.prop('checked'));
-            
+
             // Trigger event change jika diperlukan
             checkbox.trigger('change');
         });
@@ -1142,7 +1142,7 @@ $("#idgudang").select2({
     templateResult: formatLocation, // omitted for brevity, see the source of this page
     templateSelection: formatLocationSelection // omitted for brevity, see the source of this page
 }).on("change", function () {
-   /*Sementara TUtup Location */
+    /*Sementara TUtup Location */
 });
 /* Format Group */
 function formatLocation(repo) {
@@ -1167,19 +1167,19 @@ $(document).on('input', '.form-control', function () {
         let qty = parseFloat($('#qty').val().replace(/,/g, '')) || 0;
         let harga = parseFloat($('#harga').val().replace(/,/g, '')) || 0;
         let multidisc = parseFloat($('#multidisc').val().replace(/,/g, '')) || 0;
-        
+
         // Hitung nilai awal (qty * harga)
         let nilaiAwal = qty * harga;
-        
+
         // Hitung diskon
         let diskon = (nilaiAwal * multidisc) / 100;
-        
+
         // Hitung nilai akhir setelah diskon
         let nilaiAkhir = nilaiAwal - diskon;
-        
+
         // Format ke en-US: separator ribuan = koma, desimal = titik
         $('#nilai').val(nilaiAkhir.toLocaleString('en-US', {
-            minimumFractionDigits: 2, 
+            minimumFractionDigits: 2,
             maximumFractionDigits: 2
         }));
     }
@@ -1386,7 +1386,7 @@ function saveReturBeliDetail() {
         formData.set('idgudang', $('#idgudang').val());
         formData.set('idspec', $('#idspec').val());
         formData.set('docnolpb', $('#docnolpb').val());
-        
+
         // formData.set('descriptionpo', convertToDbNumber(qty));
 
         $.ajax({
@@ -1465,7 +1465,7 @@ function saveReturBeliDetail() {
 }
 
 function btnInputDetail() {
-    
+
     let cabang = $('#cabang').val();
     let kdsupplier = $('#kdsupplier').val();
 
@@ -1484,7 +1484,7 @@ function btnInputDetail() {
 
     $('#formReturBeliDetail')[0].reset();
 
-    
+
     // 🔹 Clear select2
     $('#docnolpb').val(null).trigger('change');
 
@@ -1556,7 +1556,7 @@ $("#kdsupplier").select2({
 }).on("select2:select", function (e) {
     if (e.params && e.params.data) {
         var selectedData = e.params.data;
-        
+
         $("#alamatsupplier").val(selectedData.alamat || '').prop('disabled', true);
         defaultInitialSupLPB = selectedData.kdsupplier
         $("#jthtempo").val(selectedData.jthtempo || '')
@@ -1576,162 +1576,162 @@ $('#cabang').on('change', function () {
 
     if(idbranch){
         $.ajax({
-                url: HOST_URL + '/purchase/trans/getBranchInfoReturBeli',
-                method: 'GET',
-                data: { idbranch: idbranch },
-                dataType: 'json',
-                success: function (res) {
-                    if (!res.success) {
-                        Swal.fire('Error', res.message, 'warning');
-                        return;
-                    }
-
-                    currentKodeSuffix = res.kode_suffix; // PT / PA / PB
-                    $('#infix').val(res.infix);          // YYMM
-                    var prefix = res.prefix;
-                    $('#prefix').val(prefix);             // default
-                    loadNextSuffixReturBeli()
-                    defaultInitialLPB = currentKodeSuffix;
-
-                    var infix = (res.infix || '').toString();
-                    if (infix.length === 4) {
-                        $('#docdate').prop('disabled', false);
-                        var yy = infix.substring(0,2);
-                        var mm = infix.substring(2,4);
-                        var year = 2000 + parseInt(yy,10);
-                        var month = parseInt(mm,10) - 1; // moment month index
-
-                        // Gunakan logindate dari response sebagai default
-                        var logindate = res.logindate ? moment(res.logindate, 'DD-MM-YYYY') : moment();
-                        
-                        // Pastikan logindate dalam range bulan infix
-                        var startDate = moment([year, month, 1]);
-                        var endDate = moment(startDate).endOf('month');
-                        
-                        // Jika logindate dalam range, gunakan logindate,否则 gunakan startDate
-                        var selectedDate = logindate.isBetween(startDate, endDate, 'day', '[]') 
-                            ? logindate 
-                            : startDate;
-
-                        var $el = $('#docdate');
-                        var drp = $el.data('daterangepicker');
-
-                        if (drp) {
-                            // update limits & selected date
-                            drp.minDate = startDate;
-                            drp.maxDate = endDate;
-                            drp.setStartDate(selectedDate);
-                            drp.setEndDate(selectedDate);
-                        } else {
-                            // fallback: (re)initialize with limits
-                            $el.daterangepicker({
-                                autoUpdateInput: false,
-                                singleDatePicker: true,
-                                showDropdowns: true,
-                                startDate: selectedDate,
-                                minDate: startDate,
-                                maxDate: endDate,
-                                locale: { format: 'DD-MM-YYYY' },
-                                cancelLabel: 'Clear'
-                            });
-                            // rebind handlers
-                            $el.on('apply.daterangepicker', function(ev, picker) {
-                                $(this).val(picker.startDate.format('DD-MM-YYYY'));
-                                // Trigger change untuk update kurs
-                                $(this).trigger('change');
-                            });
-                            $el.on('cancel.daterangepicker', function(ev, picker) {
-                                $(this).val('');
-                                // Trigger change untuk reset kurs
-                                $(this).trigger('change');
-                            });
-                        }
-
-                        // isi input dengan selectedDate
-                        $el.val(selectedDate.format('DD-MM-YYYY'));
-                    }
-
-                    $('#docno').val(
-                        prefix + '/' + res.infix + '/' + currentKodeSuffix + '0001'
-                    );
-
-                     // Ambil docdate dari field
-                    var docdate = $('#docdate').val() || '';
-                    
-                    // Load Currency dengan docdate
-                    if (res.currcode) {
-                        // Kosongkan Select2 terlebih dahulu
-                        $('[name="currcode"]').empty().trigger('change');
-                        
-                        // Panggil API dengan docdate
-                        var url = HOST_URL + 'api/globalmodule/list_currency' + '?var=' + res.currcode;
-                        if (docdate) {
-                            url += '&docdate=' + encodeURIComponent(docdate);
-                        }
-                        
-                        $.ajax({
-                            type: 'GET',
-                            url: url,
-                            dataType: 'json',
-                            delay: 250,
-                        }).then(function (datax) {
-                            if (datax.items && datax.items.length > 0) {
-                                // create the option and append to Select2
-                                var currencyData = datax.items[0];
-                                
-                                
-                                // create the option dan simpan data lengkap
-                                var option = new Option(currencyData.currname, currencyData.currcode, true, true);
-                                $(option).data('currency-data', currencyData); // Simpan data lengkap
-                                
-                                $('[name="currcode"]').append(option).trigger('change');
-                                
-                                // Set kurs
-                                setJtsValue('[name="kurs"]', convertToDbNumber(currencyData.kurs || 1));
-                                $('[name="kurs"]').prop('readonly', false);
-                            }
-                        }).fail(function() {
-                            console.error('Failed to load currency data');
-                        });
-                    }
-
-                    // Load Tax
-                    if (res.idtax) {
-                        // Kosongkan Select2 terlebih dahulu
-                        $('[name="idtax"]').empty().trigger('change');
-                        
-                        $.ajax({
-                            type: 'GET',
-                            url: HOST_URL + 'api/globalmodule/list_tax' + '?var=' + res.idtax,
-                            dataType: 'json',
-                            delay: 250,
-                        }).then(function (datax) {
-                            if (datax.items && datax.items.length > 0) {
-                                // create the option and append to Select2
-                                var option = new Option(datax.items[0].nmtax, datax.items[0].idtax, true, true);
-                                $('[name="idtax"]').append(option).trigger('change');
-
-                                // manually trigger the `select2:select` event
-                                $('[name="idtax"]').trigger({
-                                    type: 'select2:select',
-                                    params: {
-                                        data: datax
-                                    }
-                                });
-                            }
-                        }).fail(function() {
-                            console.error('Failed to load tax data');
-                        });
-                    }
+            url: HOST_URL + '/purchase/trans/getBranchInfoReturBeli',
+            method: 'GET',
+            data: { idbranch: idbranch },
+            dataType: 'json',
+            success: function (res) {
+                if (!res.success) {
+                    Swal.fire('Error', res.message, 'warning');
+                    return;
                 }
-            });
+
+                currentKodeSuffix = res.kode_suffix; // PT / PA / PB
+                $('#infix').val(res.infix);          // YYMM
+                var prefix = res.prefix;
+                $('#prefix').val(prefix);             // default
+                loadNextSuffixReturBeli()
+                defaultInitialLPB = currentKodeSuffix;
+
+                var infix = (res.infix || '').toString();
+                if (infix.length === 4) {
+                    $('#docdate').prop('disabled', false);
+                    var yy = infix.substring(0,2);
+                    var mm = infix.substring(2,4);
+                    var year = 2000 + parseInt(yy,10);
+                    var month = parseInt(mm,10) - 1; // moment month index
+
+                    // Gunakan logindate dari response sebagai default
+                    var logindate = res.logindate ? moment(res.logindate, 'DD-MM-YYYY') : moment();
+
+                    // Pastikan logindate dalam range bulan infix
+                    var startDate = moment([year, month, 1]);
+                    var endDate = moment(startDate).endOf('month');
+
+                    // Jika logindate dalam range, gunakan logindate,否则 gunakan startDate
+                    var selectedDate = logindate.isBetween(startDate, endDate, 'day', '[]')
+                        ? logindate
+                        : startDate;
+
+                    var $el = $('#docdate');
+                    var drp = $el.data('daterangepicker');
+
+                    if (drp) {
+                        // update limits & selected date
+                        drp.minDate = startDate;
+                        drp.maxDate = endDate;
+                        drp.setStartDate(selectedDate);
+                        drp.setEndDate(selectedDate);
+                    } else {
+                        // fallback: (re)initialize with limits
+                        $el.daterangepicker({
+                            autoUpdateInput: false,
+                            singleDatePicker: true,
+                            showDropdowns: true,
+                            startDate: selectedDate,
+                            minDate: startDate,
+                            maxDate: endDate,
+                            locale: { format: 'DD-MM-YYYY' },
+                            cancelLabel: 'Clear'
+                        });
+                        // rebind handlers
+                        $el.on('apply.daterangepicker', function(ev, picker) {
+                            $(this).val(picker.startDate.format('DD-MM-YYYY'));
+                            // Trigger change untuk update kurs
+                            $(this).trigger('change');
+                        });
+                        $el.on('cancel.daterangepicker', function(ev, picker) {
+                            $(this).val('');
+                            // Trigger change untuk reset kurs
+                            $(this).trigger('change');
+                        });
+                    }
+
+                    // isi input dengan selectedDate
+                    $el.val(selectedDate.format('DD-MM-YYYY'));
+                }
+
+                $('#docno').val(
+                    prefix + '/' + res.infix + '/' + currentKodeSuffix + '0001'
+                );
+
+                // Ambil docdate dari field
+                var docdate = $('#docdate').val() || '';
+
+                // Load Currency dengan docdate
+                if (res.currcode) {
+                    // Kosongkan Select2 terlebih dahulu
+                    $('[name="currcode"]').empty().trigger('change');
+
+                    // Panggil API dengan docdate
+                    var url = HOST_URL + 'api/globalmodule/list_currency' + '?var=' + res.currcode;
+                    if (docdate) {
+                        url += '&docdate=' + encodeURIComponent(docdate);
+                    }
+
+                    $.ajax({
+                        type: 'GET',
+                        url: url,
+                        dataType: 'json',
+                        delay: 250,
+                    }).then(function (datax) {
+                        if (datax.items && datax.items.length > 0) {
+                            // create the option and append to Select2
+                            var currencyData = datax.items[0];
+
+
+                            // create the option dan simpan data lengkap
+                            var option = new Option(currencyData.currname, currencyData.currcode, true, true);
+                            $(option).data('currency-data', currencyData); // Simpan data lengkap
+
+                            $('[name="currcode"]').append(option).trigger('change');
+
+                            // Set kurs
+                            setJtsValue('[name="kurs"]', convertToDbNumber(currencyData.kurs || 1));
+                            $('[name="kurs"]').prop('readonly', false);
+                        }
+                    }).fail(function() {
+                        console.error('Failed to load currency data');
+                    });
+                }
+
+                // Load Tax
+                if (res.idtax) {
+                    // Kosongkan Select2 terlebih dahulu
+                    $('[name="idtax"]').empty().trigger('change');
+
+                    $.ajax({
+                        type: 'GET',
+                        url: HOST_URL + 'api/globalmodule/list_tax' + '?var=' + res.idtax,
+                        dataType: 'json',
+                        delay: 250,
+                    }).then(function (datax) {
+                        if (datax.items && datax.items.length > 0) {
+                            // create the option and append to Select2
+                            var option = new Option(datax.items[0].nmtax, datax.items[0].idtax, true, true);
+                            $('[name="idtax"]').append(option).trigger('change');
+
+                            // manually trigger the `select2:select` event
+                            $('[name="idtax"]').trigger({
+                                type: 'select2:select',
+                                params: {
+                                    data: datax
+                                }
+                            });
+                        }
+                    }).fail(function() {
+                        console.error('Failed to load tax data');
+                    });
+                }
+            }
+        });
     }
-    
+
 });
 
 
 function loadNextSuffixReturBeli() {
-    
+
     let prefix = $.trim($('#prefix').val()).toUpperCase();
     let infix = $.trim($('#infix').val());
 
@@ -1979,7 +1979,7 @@ $(document).ready(function() {
     // }
     //console.log($('[name="type"]').val());
     // if ($('[name="typeform"]').val() === 'INPUT' || $('[name="typeform"]').val() === 'UPDATE' || $('[name="typeform"]').val() === 'DELETE' ) {
-        documentReadable();
+    documentReadable();
     // }
     $("#loadMe").modal("hide");
 

@@ -2121,10 +2121,10 @@
                                         <tfoot>
                                         <tr>
                                             <td colspan="9" class="text-right">GRAND TOTAL :</td>
-                                            <td class="text-end" id="totalQty">0.0000</td>
+                                            <td class="text-end" id="totalQty">0.00</td>
                                             <td></td>
-                                            <td class="text-end" id="totalNilai">0.0000</td>
-                                            <td class="text-end" id="totalNilaiIdr">0.0000</td>
+                                            <td class="text-end" id="totalNilai">0.00</td>
+                                            <td class="text-end" id="totalNilaiIdr">0.00</td>
                                             <td colspan="3"></td>
                                         </tr>
                                         </tfoot>
@@ -2412,7 +2412,7 @@
                                            id="nilai"
                                            class="form-control jtsseparator ratakanan"
                                            readonly
-                                           value="0">
+                                           value="0.00">
                                 </div>
                             </div>
 
@@ -2643,6 +2643,11 @@
     $po_js_path = ROOTPATH . 'assets/pagejs/purchase/po.js';
     $po_js_ver  = is_file($po_js_path) ? filemtime($po_js_path) : date('Ymd');
 ?>
+<script type="application/javascript">
+    /* Tampilan angka di addPO : minimal 2 digit desimal (".00").
+       Dibaca oleh poMinDecimals() di po.js. */
+    window.PO_MIN_DECIMALS = 2;
+</script>
 <script type="application/javascript" src="<?= base_url('assets/pagejs/purchase/po.js') ?>?v=<?= $po_js_ver ?>"></script>
 <script type="application/javascript" src="<?= base_url('assets/pagejs/purchase/purchase_branch_autofill.js') ?>"></script>
 <?php

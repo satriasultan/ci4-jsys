@@ -66,6 +66,20 @@ function lpbGridDec(value, dec) {
     });
 }
 
+/* Tampilan angka pada VIEW grid : pemisah ribuan "," dan desimal ".",
+   minimal 2 digit desimal (".00") supaya rapi seperti format uang,
+   maksimal 4 digit agar presisi numeric(18,4) tetap terlihat. */
+function lpbGridView(value) {
+    if (typeof lpbFormatView === 'function') {
+        return lpbFormatView(value);
+    }
+
+    return lpbGridNum(value).toLocaleString('en-US', {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 4
+    });
+}
+
 function lpbGridFormatNumberInput(el, dec) {
     var opts = { maxDecimals: (dec === null || dec === undefined) ? 4 : dec };
 
@@ -99,7 +113,11 @@ function lpbGridNormalizeNumberInput(el, dec) {
         return;
     }
 
-    el.value = lpbGridDec(raw, (dec === null || dec === undefined) ? 4 : dec);
+    var d = (dec === null || dec === undefined) ? 4 : dec;
+
+    /* d >= 2 : tampilkan minimal 2 desimal (".00"), maksimal 4 -> presisi aman.
+       d <  2 : tetap seperti sebelumnya (bilangan bulat). */
+    el.value = (d >= 2) ? lpbGridView(raw) : lpbGridDec(raw, d);
     lpbGridFormatNumberInput(el, dec);
 }
 
@@ -361,11 +379,20 @@ function lpbGridInitBranchAutofill() {
         lpbGridApplyInitialBranch(item, !lockBranch, !hasDraftDoc);
     });
 
-    /* form final dikirim native: select disabled tidak ikut ter-POST */
+    /* form final dikirim native: field disabled tidak ikut ter-POST */
     $(document).off('submit.vppbranch', '#formPO').on('submit.vppbranch', '#formPO', function () {
         if ($('#cabang').prop('disabled')) {
             $('#cabang').prop('disabled', false);
         }
+
+        /* Mata Uang, Payment Type, PO Lokal / Import & Pajak dikunci
+           (readonly) di header -> aktifkan sesaat saat submit agar
+           nilainya tetap ikut ter-POST pada Simpan Final. */
+        $('#currcode, #paymenttype, #polokal, #idtax').each(function () {
+            if ($(this).prop('disabled')) {
+                $(this).prop('disabled', false);
+            }
+        });
     });
 }
 
@@ -462,7 +489,7 @@ function lpbGridDateDisplay(v) {
 
 function lpbGridEmptyRow() {
     return '' +
-        '<tr class="lpb-empty-row"><td colspan="17" tabindex="0">' +
+        '<tr class="lpb-empty-row"><td colspan="12" tabindex="0">' +
         '   <i class="fa fa-inbox"></i> Belum ada data detail. ' +
         '   Klik tombol <b>+</b> (atau tekan <b>Ctrl+Q</b> / <b>Alt+N</b>), lalu pilih <b>No. PO</b> untuk menarik item.' +
         '</td></tr>';
@@ -471,9 +498,6 @@ function lpbGridEmptyRow() {
 function lpbGridSavedRow(row) {
     var idurut = lpbGridEsc(row.idurut);
     var qty = lpbGridNum(row.qty);
-    var harga = lpbGridNum(row.harga);
-    var nilai = lpbGridNum(row.nilai);
-    var nilaiIdr = lpbGridNum(row.nilaikonversi);
 
     return '' +
         '<tr class="lpb-row-saved" tabindex="0" data-idurut="' + idurut + '">' +
@@ -484,13 +508,8 @@ function lpbGridSavedRow(row) {
         '  <td>' + lpbGridEsc($.trim(row.capexno || '')) + '</td>' +
         '  <td title="' + lpbGridEsc(row.idgudang) + '">' + lpbGridEsc($.trim(row.idgudang || '')) + '</td>' +
         '  <td title="' + lpbGridEsc(row.batch) + '">' + lpbGridEsc($.trim(row.batch || '')) + '</td>' +
-        '  <td class="text-center">' + lpbGridEsc(lpbGridDateDisplay(row.etd)) + '</td>' +
-        '  <td title="' + lpbGridEsc(row.etdnotes) + '">' + lpbGridEsc($.trim(row.etdnotes || '')) + '</td>' +
         '  <td class="text-center">' + lpbGridEsc($.trim(row.unit || '')) + '</td>' +
-        '  <td class="text-end"><span class="lpb-readonly-number">' + lpbGridDec(qty, 4) + '</span></td>' +
-        '  <td class="text-end"><span class="lpb-readonly-number">' + lpbGridDec(harga, 4) + '</span></td>' +
-        '  <td class="text-end"><span class="lpb-readonly-number">' + lpbGridDec(nilai, 4) + '</span></td>' +
-        '  <td class="text-end"><span class="lpb-readonly-number">' + lpbGridDec(nilaiIdr, 4) + '</span></td>' +
+        '  <td class="text-end"><span class="lpb-readonly-number">' + lpbGridView(qty) + '</span></td>' +
         '  <td title="' + lpbGridEsc(row.descriptionpo) + '"><span class="lpb-readonly-text">' + lpbGridEsc($.trim(row.descriptionpo || '')) + '</span></td>' +
         '  <td title="' + lpbGridEsc(row.descriptionpp) + '"><span class="lpb-readonly-text">' + lpbGridEsc($.trim(row.descriptionpp || '')) + '</span></td>' +
         '  <td class="lpb-col-aksi">' +
@@ -574,10 +593,10 @@ function lpbGridRefreshSummary() {
             }
 
             var setMoney = function (selector, value) {
-                if (typeof setJtsValue === 'function') {
-                    setJtsValue(selector, lpbGridNum(value));
+                if (typeof setLpbViewValue === 'function') {
+                    setLpbViewValue(selector, value);
                 } else {
-                    $(selector).val(lpbGridDec(value, 4));
+                    $(selector).val(lpbGridView(value));
                 }
             };
 
@@ -590,18 +609,12 @@ function lpbGridRefreshSummary() {
 
 function lpbGridTotals() {
     var qty = 0;
-    var nilai = 0;
-    var nilaiIdr = 0;
 
     $.each(lpbGridState.rows || [], function (i, r) {
         qty += lpbGridNum(r.qty);
-        nilai += lpbGridNum(r.nilai);
-        nilaiIdr += lpbGridNum(r.nilaikonversi);
     });
 
-    $('#totalQty').text(lpbGridDec(qty, 4));
-    $('#totalNilai').text(lpbGridDec(nilai, 4));
-    $('#totalNilaiIdr').text(lpbGridDec(nilaiIdr, 4));
+    $('#totalQty').text(lpbGridView(qty));
     $('#lpbDetailTotalRow').text((lpbGridState.rows || []).length);
     $('#lpbDetailTotalRowFooter').text((lpbGridState.rows || []).length);
 
@@ -621,41 +634,67 @@ function lpbGridApply() {
     }
 
     var $body = lpbGridBody();
-    var $editor = $body.children('tr.lpb-row-draft').detach();
+    var $draft = $body.children('tr.lpb-row-draft').last();
+    var editId = $.trim(String(lpbGridState.editing === false ? '' : (lpbGridState.editing || '')));
+
+    var editRow = null;
+
+    if (editId !== '') {
+        $.each(lpbGridState.rows || [], function (i, r) {
+            if (String(r.idurut) === editId) {
+                editRow = r;
+                return false;
+            }
+        });
+
+        if (!editRow) {
+            lpbGridState.editing = false;
+            editId = '';
+        }
+    }
+
+    /* Baris editor :
+       - mode edit  -> dipasang TEPAT di posisi baris yang diklik
+                       (bukan di baris paling bawah grid).
+       - mode tambah -> tetap di bawah seperti sebelumnya. */
+    var $editor = null;
+    var initEditor = false;
+
+    if (editRow) {
+        if ($draft.length && $.trim(String($draft.attr('data-idurut') || '')) === editId) {
+            $editor = $draft.detach();
+        } else {
+            $editor = lpbGridEditorRow(editRow);
+            initEditor = true;
+        }
+    } else if ($draft.length) {
+        $editor = $draft.detach();
+    }
 
     $body.empty();
 
+    var placed = false;
+
     $.each(lpbGridVisibleRows(), function (i, row) {
-        if (lpbGridState.editing && String(row.idurut) === String(lpbGridState.editing)) {
+        if (editId !== '' && String(row.idurut) === editId) {
+            $body.append($editor);
+            placed = true;
             return;
         }
 
         $body.append(lpbGridSavedRow(row));
     });
 
-    if ($editor.length) {
+    if ($editor && $editor.length && !placed) {
         $body.append($editor);
-    } else if (lpbGridState.editing) {
-        var editRow = null;
-
-        $.each(lpbGridState.rows || [], function (i, r) {
-            if (String(r.idurut) === String(lpbGridState.editing)) {
-                editRow = r;
-                return false;
-            }
-        });
-
-        if (editRow) {
-            var $edit = lpbGridEditorRow(editRow);
-            $body.append($edit);
-            lpbGridInitEditorRow($edit, editRow);
-        } else {
-            lpbGridState.editing = false;
-        }
     }
 
     if (!$body.children('tr').length) {
         $body.append(lpbGridEmptyRow());
+    }
+
+    if (initEditor && $editor && $editor.length) {
+        lpbGridInitEditorRow($editor, editRow);
     }
 
     lpbGridSortIndicator();
@@ -680,6 +719,11 @@ function lpbGridEditorRow(data) {
         .attr('data-kurs', lpbGridNum(data.kurs))
         .attr('data-idtax', $.trim(data.idtax || ''))
         .attr('data-currcode', $.trim(data.currcode || ''))
+        /* Harga / ETD / ETD Notes tidak ditampilkan di grid, tetapi nilainya
+           tetap dibawa (data-*) agar payload simpan tidak berubah. */
+        .attr('data-harga', lpbGridNum(data.harga))
+        .attr('data-etd', lpbGridDateDisplay(data.etd))
+        .attr('data-etdnotes', $.trim(String(data.etdnotes || '')))
         .attr('data-mode', isEdit ? 'edit' : 'new')
         .toggleClass('lpb-row-edit', isEdit);
 
@@ -746,75 +790,38 @@ function lpbGridEditorRow(data) {
 
     $tr.append($batchCell);
 
-    /* 8. ETD */
-    $tr.append($('<td class="lpb-cell"></td>').append(
-        isEdit
-            ? $('<input type="text" class="lpb-cell-input text-center lpb-input" data-field="etd" placeholder="DD-MM-YYYY" autocomplete="off">').val(lpbGridDateDisplay(data.etd))
-            : $('<input type="text" class="lpb-cell-input text-center" data-field="etd" readonly tabindex="-1">').val(lpbGridDateDisplay(data.etd))
-    ));
-
-    /* 9. ETD Notes */
-    $tr.append($('<td class="lpb-cell"></td>').append(
-        isEdit
-            ? $('<input type="text" class="lpb-cell-input lpb-input" data-field="etdnotes" maxlength="100" style="text-transform:uppercase">').val($.trim(data.etdnotes || ''))
-            : $('<input type="text" class="lpb-cell-input" data-field="etdnotes" readonly tabindex="-1">').val($.trim(data.etdnotes || ''))
-    ));
-
-    /* 10. satuan (readonly) */
+    /* 8. satuan (readonly) */
     $tr.append($('<td class="lpb-cell"></td>').append(
         $('<input type="text" class="lpb-cell-input text-center" data-field="unit" readonly tabindex="-1">')
             .val($.trim(data.unit || ''))
     ));
-    /* 11. qty */
+
+    /* 9. qty */
     if (isEdit) {
         $tr.append($('<td class="lpb-cell"></td>').append(
-            $('<input type="text" class="lpb-cell-input text-end lpb-num lpb-input" data-field="qty" data-dec="4" placeholder="0.0000">')
-                .val(lpbGridDec(data.qty, 4))
+            $('<input type="text" class="lpb-cell-input text-end lpb-num lpb-input" data-field="qty" data-dec="4" placeholder="0.00">')
+                .val(lpbGridView(data.qty))
         ));
     } else {
         $tr.append($('<td class="lpb-cell"></td>').append(
-            $('<input type="text" class="lpb-cell-input text-end" data-field="qty" readonly tabindex="-1" placeholder="0.0000">')
+            $('<input type="text" class="lpb-cell-input text-end" data-field="qty" readonly tabindex="-1" placeholder="0.00">')
         ));
     }
 
-    /* 12. harga */
-    if (isEdit) {
-        $tr.append($('<td class="lpb-cell"></td>').append(
-            $('<input type="text" class="lpb-cell-input text-end lpb-num lpb-input" data-field="harga" data-dec="4" placeholder="0.0000">')
-                .val(lpbGridDec(data.harga, 4))
-        ));
-    } else {
-        $tr.append($('<td class="lpb-cell"></td>').append(
-            $('<input type="text" class="lpb-cell-input text-end" data-field="harga" readonly tabindex="-1" placeholder="0.0000">')
-        ));
-    }
-
-    /* 13. nilai */
-    $tr.append($('<td class="lpb-cell"></td>').append(
-        $('<input type="text" class="lpb-cell-input text-end" data-field="nilai" readonly tabindex="-1" placeholder="0.0000">')
-            .val(lpbGridDec(data.nilai, 4))
-    ));
-
-    /* 14. nilai IDR */
-    $tr.append($('<td class="lpb-cell"></td>').append(
-        $('<input type="text" class="lpb-cell-input text-end" data-field="nilaikonversi" readonly tabindex="-1" placeholder="0.0000">')
-            .val(lpbGridDec(data.nilaikonversi, 4))
-    ));
-
-    /* 15. keterangan PO */
+    /* 10. keterangan PO */
     $tr.append($('<td class="lpb-cell"></td>').append(
         isEdit
             ? $('<textarea class="lpb-cell-input lpb-input" data-field="descriptionpo" rows="2" style="text-transform:uppercase"></textarea>').val($.trim(data.descriptionpo || ''))
             : $('<textarea class="lpb-cell-input" data-field="descriptionpo" rows="2" readonly tabindex="-1"></textarea>')
     ));
 
-    /* 16. keterangan PP (readonly) */
+    /* 11. keterangan PP (readonly) */
     $tr.append($('<td class="lpb-cell"></td>').append(
         $('<textarea class="lpb-cell-input" data-field="descriptionpp" rows="2" readonly tabindex="-1"></textarea>')
             .val($.trim(data.descriptionpp || ''))
     ));
 
-    /* 17. aksi */
+    /* 12. aksi */
     var $act = $('<td class="lpb-col-aksi"></td>');
 
     $act.append('<button type="button" class="lpb-btn lpb-btn-save" data-act="save" title="Simpan (Ctrl + E / Enter / Tab di kolom terakhir)">' +
@@ -882,19 +889,6 @@ function lpbGridInitEditorRow($tr, data) {
 
         $tr.on('blur.vppgrid change.vppgrid', 'input.lpb-num', function () {
             lpbGridNormalizeNumberInput(this, parseInt($(this).attr('data-dec') || '4', 10));
-        });
-
-        $tr.on('input.vppgrid', 'input[data-field="qty"], input[data-field="harga"]', function () {
-            var q = lpbGridNum($tr.find('input[data-field="qty"]').val());
-            var h = lpbGridNum($tr.find('input[data-field="harga"]').val());
-            var kurs = lpbGridNum($tr.attr('data-kurs') || $('#kurs').val());
-
-            if (kurs <= 0) {
-                kurs = 1;
-            }
-
-            $tr.find('input[data-field="nilai"]').val(lpbGridDec(q * h, 4));
-            $tr.find('input[data-field="nilaikonversi"]').val(lpbGridDec((q * h) * kurs, 4));
         });
 
         lpbGridInitGudangSelect($tr, $.trim(data.idgudang || ''));
@@ -1427,9 +1421,11 @@ function lpbGridSaveRow($tr) {
 
     if (isEdit) {
         var qty = lpbGridNum($tr.find('input[data-field="qty"]').val());
-        var harga = lpbGridNum($tr.find('input[data-field="harga"]').val());
+        /* Harga / ETD / ETD Notes tidak tampil di grid -> ambil dari data-*
+           baris editor supaya payload simpan tetap sama. */
+        var harga = lpbGridNum($tr.attr('data-harga'));
         var nilai = qty * harga;
-        var etdRaw = $.trim(String($tr.find('input[data-field="etd"]').val() || ''));
+        var etdRaw = $.trim(String($tr.attr('data-etd') || ''));
         var etdDb = etdRaw;
 
         if (/^\d{2}-\d{2}-\d{4}$/.test(etdRaw)) {
@@ -1442,8 +1438,6 @@ function lpbGridSaveRow($tr) {
             return;
         }
 
-        $tr.find('input[data-field="nilai"]').val(lpbGridDec(nilai, 4));
-
         fd.append('idurut', idurut);
         fd.append('uniqueid', $.trim(String($tr.attr('data-uniqueid') || '')));
         fd.append('docnopo', $.trim(String($tr.find('input[data-field="docnopo"]').val() || '')));
@@ -1451,7 +1445,7 @@ function lpbGridSaveRow($tr) {
         fd.append('idgudang', $.trim(String($tr.find('select[data-field="idgudang"]').val() || '')));
         fd.append('batch', $.trim(String($tr.find('select[data-field="batch"]').val() || '')));
         fd.append('etd', etdDb);
-        fd.append('etdnotes', $.trim(String($tr.find('input[data-field="etdnotes"]').val() || '')));
+        fd.append('etdnotes', $.trim(String($tr.attr('data-etdnotes') || '')));
         fd.append('qty', qty.toFixed(4));
         fd.append('harga', harga.toFixed(4));
         fd.append('nilai', nilai.toFixed(4));

@@ -2086,13 +2086,8 @@
                                             <th class="lpb-sortable" data-key="capexno" style="min-width:130px;">No. Capex</th>
                                             <th class="lpb-sortable" data-key="idgudang" style="min-width:120px;">Gudang</th>
                                             <th class="lpb-sortable" data-key="batch" style="min-width:120px;">Batch</th>
-                                            <th class="lpb-sortable text-center" data-key="etd" style="min-width:100px;">ETD</th>
-                                            <th class="lpb-sortable" data-key="etdnotes" style="min-width:140px;">ETD Notes</th>
                                             <th class="lpb-sortable text-center" data-key="unit" style="min-width:80px;">Satuan</th>
                                             <th class="lpb-sortable text-end" data-key="qty" style="min-width:100px;">Qty</th>
-                                            <th class="lpb-sortable text-end" data-key="harga" style="min-width:120px;">Harga</th>
-                                            <th class="lpb-sortable text-end" data-key="nilai" style="min-width:120px;">Nilai</th>
-                                            <th class="lpb-sortable text-end" data-key="nilaikonversi" style="min-width:130px;">Nilai (IDR)</th>
                                             <th class="lpb-sortable" data-key="descriptionpo" style="min-width:170px;">Keterangan PO</th>
                                             <th class="lpb-sortable" data-key="descriptionpp" style="min-width:170px;">Keterangan PP</th>
                                             <th style="width:90px;">Aksi</th>
@@ -2102,11 +2097,8 @@
                                         </tbody>
                                         <tfoot>
                                         <tr>
-                                            <td colspan="10" class="text-right">GRAND TOTAL :</td>
-                                            <td class="text-end" id="totalQty">0.0000</td>
-                                            <td></td>
-                                            <td class="text-end" id="totalNilai">0.0000</td>
-                                            <td class="text-end" id="totalNilaiIdr">0.0000</td>
+                                            <td colspan="8" class="text-right">GRAND TOTAL :</td>
+                                            <td class="text-end" id="totalQty">0.00</td>
                                             <td colspan="3"></td>
                                         </tr>
                                         </tfoot>
@@ -2148,7 +2140,7 @@
                                         <input type="text"
                                                name="dpp"
                                                id="dpp"
-                                               class="form-control jtsseparator ratakanan"
+                                               class="form-control ratakanan lpb-view-money"
                                                readonly>
                                     </div>
 
@@ -2157,7 +2149,7 @@
                                         <input type="text"
                                                name="jumlahpajak"
                                                id="jumlahpajak"
-                                               class="form-control jtsseparator ratakanan"
+                                               class="form-control ratakanan lpb-view-money"
                                                readonly>
                                     </div>
 
@@ -2166,7 +2158,7 @@
                                         <input type="text"
                                                name="total"
                                                id="total"
-                                               class="form-control jtsseparator ratakanan"
+                                               class="form-control ratakanan lpb-view-money"
                                                readonly>
                                     </div>
                                 </div>

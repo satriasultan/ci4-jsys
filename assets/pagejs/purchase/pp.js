@@ -138,8 +138,9 @@ function tablePPApprvTrx(){
                     json.data = json.dataTables.data;
 
                     // update badge merah "Daftar PP Belum Approve"
+                    // (disembunyikan otomatis bila jumlahnya 0)
                     var jmlPending = json.dataTables.recordsTotal || 0;
-                    $('#pending-count').text(jmlPending);
+                    setPendingBadge(jmlPending);
 
                     return JSON.stringify(json); // return JSON string
                 }
@@ -156,9 +157,10 @@ function tablePPApprvTrx(){
             "drawCallback": function () {
                 // Pastikan badge selalu mengikuti recordsTotal terbaru
                 // setiap kali tabel selesai di-draw / di-reload.
+                // Jumlah 0 → badge tidak ditampilkan merah.
                 var json = this.api().ajax.json();
                 if (json) {
-                    $('#pending-count').text(json.recordsTotal || 0);
+                    setPendingBadge(json.recordsTotal || 0);
                 }
             },
 
@@ -175,6 +177,22 @@ function reload_tablePPApprvTrx()
     var table = $('#tableppapprvTrx');
     table.DataTable().ajax.reload(); //reload datatable ajax
     //console.log('HALO HALO BANDUNG');
+}
+
+// Atur tampilan badge jumlah "Daftar PP Belum Approve".
+//  - jumlah = 0 → badge disembunyikan (tidak ada tanda merah)
+//  - jumlah > 0 → badge tampil merah (bg-danger) dengan angka terbaru
+function setPendingBadge(total)
+{
+    var $badge = $('#pending-count');
+    if (!$badge.length) return;
+
+    total = parseInt(total, 10);
+    if (isNaN(total) || total < 0) total = 0;
+
+    $badge.text(total)
+          .toggleClass('bg-danger', total > 0)
+          .css('display', total > 0 ? '' : 'none');
 }
 
 // Ambil jumlah "Belum Approve" langsung dari server agar badge
@@ -204,7 +222,7 @@ function loadPendingCount()
                 total = res.recordsTotal;
             }
 
-            $('#pending-count').text(total || 0);
+            setPendingBadge(total || 0);
         },
         error: function () {
             // Jika request gagal, biarkan nilai badge yang sedang tampil.

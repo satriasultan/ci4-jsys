@@ -13,6 +13,69 @@ class M_Purchase extends Model
     var $t_pp_view = "sc_trx.pp";
     var $t_pp_view_column = array('docno','docref','description');
     var $t_pp_view_order = array("docname" => 'desc'); // default order
+
+    /** Cache hasil pemeriksaan kolom: 'skema.tabel.kolom' => bool. */
+    private $columnCache = [];
+
+    /**
+     * Cek apakah sebuah kolom benar-benar ada di database.
+     *
+     * Dipakai untuk fitur opsional yang bergantung pada patch DB
+     * (mis. kolom idurut_view pada sc_tmp.lpb_dtl / sc_trx.lpb_dtl),
+     * sehingga aplikasi tetap jalan walau patch belum dipasang.
+     *
+     * Nama tabel boleh memakai nama skema: 'sc_tmp.lpb_dtl' atau 'lpb_dtl'.
+     * Bila skema tidak disebut, dicari pada skema aktif koneksi.
+     */
+    public function has_column(string $table, string $column): bool
+    {
+        $table  = trim($table);
+        $column = strtolower(trim($column));
+
+        if ($table === '' || $column === '') {
+            return false;
+        }
+
+        $schema = null;
+        if (strpos($table, '.') !== false) {
+            [$schema, $table] = explode('.', $table, 2);
+            $schema = strtolower(trim($schema, " \t\n\r\0\x0B\""));
+        }
+
+        $table = strtolower(trim($table, " \t\n\r\0\x0B\""));
+        $key   = ($schema ?? '') . '.' . $table . '.' . $column;
+
+        if (array_key_exists($key, $this->columnCache)) {
+            return $this->columnCache[$key];
+        }
+
+        $sql   = "SELECT 1
+                    FROM information_schema.columns
+                   WHERE table_name = ?
+                     AND column_name = ?";
+        $binds = [$table, $column];
+
+        if ($schema !== null && $schema !== '') {
+            $sql    .= " AND table_schema = ?";
+            $binds[] = $schema;
+        } else {
+            $sql .= " AND table_schema = ANY (current_schemas(false))";
+        }
+
+        $sql .= " LIMIT 1";
+
+        try {
+            $found = $this->db->query($sql, $binds)->getRowArray() !== null;
+        } catch (\Throwable $e) {
+            log_message('error', 'CEK KOLOM ' . $key . ' GAGAL: ' . $e->getMessage());
+            $found = false;
+        }
+
+        $this->columnCache[$key] = $found;
+
+        return $found;
+    }
+
     private function _get_query_t_pp()
     {
         $this->session = \Config\Services::session();
@@ -478,6 +541,7 @@ class M_Purchase extends Model
     var $t_front_pp_apprv_view_column = array('docno','docdate','pemohon','keterangan','nmbranch','status_desc');
     var $t_front_pp_apprv_view_order = array('inputdate' => 'desc'); // default order
 
+
     /** Peta base kode role baru -> kddept (role UMUM/MANAGER). */
     private function _pp_apprv_role_dept_map()
     {
@@ -568,7 +632,6 @@ class M_Purchase extends Model
             false
         );
     }
-
     private function _get_query_front_pp_apprv()
     {
         $this->session = \Config\Services::session();
@@ -588,8 +651,6 @@ class M_Purchase extends Model
         // $builder->where('inputby', $nama);
         // filter daftar approval sesuai departemen penonton (PCU/PCM lihat semua)
         $this->_apply_pp_apprv_scope($builder);
-
-
         $i = 0;
 
         //$builder->where("docno = '$nama'");
@@ -2576,7 +2637,6 @@ class M_Purchase extends Model
 
         $builder = $this->db->table($this->t_lpb_dtl_view);
         $i = 0;
-
         // urutan manual hanya dipakai jika kolom idurut_view tersedia (patch DB)
         $orderView = $this->has_column($this->t_lpb_dtl_view, 'idurut_view')
             ? 'COALESCE(idurut_view, idurut)'
@@ -2610,13 +2670,13 @@ class M_Purchase extends Model
                 $builder->orderBy($this->t_lpb_dtl_view_column[$_POST['order']['0']['column']-1], $_POST['order']['0']['dir']);
             } else {
                 // urutan manual detail (idurut_view), fallback urutan input
-                $builder->orderBy($orderView, 'asc', false);
+                $builder->orderBy('COALESCE(idurut_view, idurut)', 'asc', false);
                 $builder->orderBy('idurut', 'asc');
             }
         }
         else if(isset($this->t_lpb_dtl_view_order))
         {
-            $builder->orderBy($orderView, 'asc', false);
+            $builder->orderBy('COALESCE(idurut_view, idurut)', 'asc', false);
             $builder->orderBy('idurut', 'asc');
         }
         return $builder;
@@ -2660,38 +2720,6 @@ class M_Purchase extends Model
         return $this->db->query("select * from sc_tmp.lpb where docno is not null $param");
     }
 
-    /** cache hasil pengecekan kolom (per request) */
-    private $column_exists_cache = [];
-
-    /**
-     * Cek keberadaan kolom pada tabel (read-only).
-     * Dipakai untuk kolom idurut_view yang berasal dari patch database
-     * (DatabaseChanges/PEMBELIAN/lpb_patch01_numeric4.sql) supaya query
-     * tetap berjalan walau patch belum diterapkan pada database.
-     */
-    public function has_column($schemaTable, $column)
-    {
-        $key = $schemaTable . '.' . $column;
-
-        if (! array_key_exists($key, $this->column_exists_cache)) {
-            [$schema, $tabel] = array_pad(explode('.', (string) $schemaTable, 2), 2, 'public');
-
-            $row = $this->db->query(
-                "select 1
-                   from information_schema.columns
-                  where table_schema = ?
-                    and table_name = ?
-                    and column_name = ?
-                  limit 1",
-                [$schema, $tabel, $column]
-            )->getRowArray();
-
-            $this->column_exists_cache[$key] = ! empty($row);
-        }
-
-        return $this->column_exists_cache[$key];
-    }
-
     public function q_lpb_dtl_temp($param)
     {
         return $this->db->query("select * from sc_tmp.lpb_dtl where docno is not null $param order by idurut desc");
@@ -2704,10 +2732,6 @@ class M_Purchase extends Model
     {
         $session = \Config\Services::session();
         $nama    = trim((string) $session->get('nama'));
-
-        $orderBy = $this->has_column('sc_tmp.lpb_dtl', 'idurut_view')
-            ? 'COALESCE(idurut_view, idurut) ASC, idurut ASC'
-            : 'idurut ASC';
 
         return $this->db->query(
             "SELECT idurut, docno, docnopo, idbarang, nmbarang, capexno,
@@ -2731,7 +2755,7 @@ class M_Purchase extends Model
                FROM sc_tmp.lpb_dtl
               WHERE docno IS NOT NULL
                 AND TRIM(inputby) = ?
-              ORDER BY " . $orderBy,
+              ORDER BY COALESCE(idurut_view, idurut) ASC, idurut ASC",
             [$nama]
         )->getResultArray();
     }
@@ -2742,51 +2766,15 @@ class M_Purchase extends Model
      */
     public function get_lpb_dtl_temp_order($nama)
     {
-        $orderBy = $this->has_column('sc_tmp.lpb_dtl', 'idurut_view')
-            ? 'COALESCE(idurut_view, idurut) ASC, idurut ASC'
-            : 'idurut ASC';
-
         return $this->db->query(
             "SELECT idurut
                FROM sc_tmp.lpb_dtl
               WHERE TRIM(inputby) = ?
-              ORDER BY " . $orderBy,
+              ORDER BY COALESCE(idurut_view, idurut) ASC, idurut ASC",
             [trim((string) $nama)]
         )->getResultArray();
     }
 
-
-    /**
-     * Baris detail draft Retur Beli untuk grid inline (JSON).
-     */
-    public function q_returbeli_dtl_temp_grid($nama)
-    {
-        /* Baris detail milik header yang sudah dibatalkan (status C)
-           tidak boleh tampil di grid halaman input. */
-        return $this->db->query(
-            "SELECT d.idurut, d.docno, d.docnolpb, d.uniqueid, d.idbarang, d.nmbarang, d.capexno,
-                    COALESCE(d.idgudang, '')      AS idgudang,
-                    COALESCE(d.idspec, '')        AS idspec,
-                    COALESCE(d.unit, '')          AS unit,
-                    COALESCE(d.qty, 0)            AS qty,
-                    COALESCE(d.harga, 0)          AS harga,
-                    COALESCE(d.multidisc, 0)      AS multidisc,
-                    COALESCE(d.nilai, 0)          AS nilai,
-                    COALESCE(d.descriptionpo, '') AS descriptionpo,
-                    COALESCE(d.descriptionpp, '') AS descriptionpp
-               FROM sc_tmp.returbeli_dtl d
-              WHERE TRIM(d.inputby) = ?
-                AND NOT EXISTS (
-                        SELECT 1
-                          FROM sc_tmp.returbeli h
-                         WHERE TRIM(h.docno) = TRIM(d.docno)
-                           AND TRIM(COALESCE(h.inputby, '')) = TRIM(COALESCE(d.inputby, ''))
-                           AND COALESCE(h.status, '') = 'C'
-                    )
-              ORDER BY d.idurut ASC",
-            [trim((string) $nama)]
-        )->getResultArray();
-    }
 
     public function q_lpb_master($param)
     {
@@ -2836,11 +2824,6 @@ class M_Purchase extends Model
 
         $builder = $this->db->table($this->t_lpb_dtl_temp_view);
 
-        // urutan manual hanya dipakai jika kolom idurut_view tersedia (patch DB)
-        $orderView = $this->has_column($this->t_lpb_dtl_temp_view, 'idurut_view')
-            ? 'COALESCE(idurut_view, idurut)'
-            : 'idurut';
-
         // $builder->where("docno = '$docno'");
         $builder->where("inputby = '$nama'");
 
@@ -2874,7 +2857,7 @@ class M_Purchase extends Model
 
         // default / tie-breaker : urutan manual detail (idurut_view) lalu urutan input
         // COALESCE dipakai agar baris lama yang idurut_view-nya masih NULL tetap terurut
-        $builder->orderBy($orderView, 'asc', false);
+        $builder->orderBy('COALESCE(idurut_view, idurut)', 'asc', false);
         $builder->orderBy('idurut', 'asc');
 
         return $builder;
@@ -3558,4 +3541,35 @@ class M_Purchase extends Model
         return $this->db->query($sql, [$idbranch, $idbarang]);
     }
 
+    /**
+     * Baris detail draft Retur Beli untuk grid inline (JSON).
+     */
+    public function q_returbeli_dtl_temp_grid($nama)
+    {
+        /* Baris detail milik header yang sudah dibatalkan (status C)
+           tidak boleh tampil di grid halaman input. */
+        return $this->db->query(
+            "SELECT d.idurut, d.docno, d.docnolpb, d.uniqueid, d.idbarang, d.nmbarang, d.capexno,
+                    COALESCE(d.idgudang, '')      AS idgudang,
+                    COALESCE(d.idspec, '')        AS idspec,
+                    COALESCE(d.unit, '')          AS unit,
+                    COALESCE(d.qty, 0)            AS qty,
+                    COALESCE(d.harga, 0)          AS harga,
+                    COALESCE(d.multidisc, 0)      AS multidisc,
+                    COALESCE(d.nilai, 0)          AS nilai,
+                    COALESCE(d.descriptionpo, '') AS descriptionpo,
+                    COALESCE(d.descriptionpp, '') AS descriptionpp
+               FROM sc_tmp.returbeli_dtl d
+              WHERE TRIM(d.inputby) = ?
+                AND NOT EXISTS (
+                        SELECT 1
+                          FROM sc_tmp.returbeli h
+                         WHERE TRIM(h.docno) = TRIM(d.docno)
+                           AND TRIM(COALESCE(h.inputby, '')) = TRIM(COALESCE(d.inputby, ''))
+                           AND COALESCE(h.status, '') = 'C'
+                    )
+              ORDER BY d.idurut ASC",
+            [trim((string) $nama)]
+        )->getResultArray();
+    }
 }

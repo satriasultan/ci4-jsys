@@ -348,3 +348,13 @@ PENTING:
 ============================================================================
 */
 
+--tambahkan
+
+select * from sc_trx.bom_mst
+select * from sc_tmp.bom_mst
+select * from sc_trx.bom_dtl
+select * from sc_tmp.bom_dtl
+
+
+
+

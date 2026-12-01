@@ -199,9 +199,9 @@ function documentReadable(){
             lastAutoPolokalPO = $.trim(json.dataTables.items[0].polokal || '').toUpperCase();
             $('[name="syarat"]').val(json.dataTables.items[0].syarat);
 
-            setJtsValue('[name="dpp"]', convertToDbNumber(json.dataTables.items[0].dpp));
-            setJtsValue('[name="jumlahpajak"]', convertToDbNumber(json.dataTables.items[0].jumlahpajak));
-            setJtsValue('[name="total"]', convertToDbNumber(json.dataTables.items[0].total));
+            setLpbViewValue('[name="dpp"]', json.dataTables.items[0].dpp);
+            setLpbViewValue('[name="jumlahpajak"]', json.dataTables.items[0].jumlahpajak);
+            setLpbViewValue('[name="total"]', json.dataTables.items[0].total);
 
             $("#loadMe").modal("hide");
         },
@@ -639,6 +639,12 @@ $("#idtax").select2({
 }).on("select2:select", function (e) {
 });
 
+/* Field informasi header LPB (Mata Uang, Jatuh Tempo, Payment Type,
+   PO Lokal/Import, Pajak) hanya untuk ditampilkan, tidak boleh diubah.
+   Nilai tetap ikut tersimpan karena lpb.js membaca nilainya langsung
+   dari $('#field').val() saat FormData disusun. */
+lockLPBHeaderInfoFields();
+
 
 
 /* =========================================================
@@ -788,6 +794,30 @@ function setJtsValue(selector, value) {
     if (!el) return;
 
     el.value = lpbFormatValue(value, lpbMaxDecimals(el));
+}
+
+/* Format tampilan angka pada VIEW LPB (read only / tampilan grid) :
+   - pemisah ribuan "," dan desimal "."
+   - minimal 2 digit desimal (".00")
+   - maksimal 4 digit desimal supaya presisi numeric(18,4) tidak hilang
+   Dipakai untuk DPP / Jumlah Pajak / Total dan angka pada grid detail. */
+function lpbFormatView(value) {
+    let num = convertToDbNumber(value);
+
+    if (!isFinite(num)) return '0.00';
+
+    return num.toLocaleString('en-US', {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 4
+    });
+}
+
+function setLpbViewValue(selector, value) {
+    let el = $(selector)[0];
+
+    if (!el) return;
+
+    el.value = lpbFormatView(value);
 }
 
 /* Rapikan angka yang sudah terlanjur tampil, mis. sisa format lama
@@ -2642,6 +2672,37 @@ $('#btnDeleteLPB').on('click', function () {
 
 });
 
+/* =========================================================
+ * FIELD INFORMASI LPB YANG TIDAK BOLEH DIUBAH ADMIN
+ * Mata Uang (currcode), Jatuh Tempo (jthtempo), Payment Type,
+ * PO Lokal / Import (polokal), Pajak (idtax).
+ * Informasi tetap tampil dan nilainya tetap dikirim saat simpan,
+ * karena simpan LPB memakai $('#field').val() (bukan serialize form).
+ * Perubahan otomatis dari data PO / supplier tetap berjalan karena
+ * dilakukan secara program (set nilai lewat JS).
+ * ========================================================= */
+function lockLPBHeaderInfoFields() {
+
+    if (!$('#currcode').length) {
+        return; /* bukan halaman input LPB */
+    }
+
+    $('#jthtempo').prop('readonly', true);
+
+    $('#currcode').prop('disabled', true);
+
+    $('#paymenttype').prop('disabled', true);
+
+    $('#polokal').prop('disabled', true);
+
+    $('#idtax').prop('disabled', true);
+
+    $('#currcode').trigger('change.select2');
+    $('#paymenttype').trigger('change.select2');
+    $('#polokal').trigger('change.select2');
+    $('#idtax').trigger('change.select2');
+}
+
 function setLPBHeaderLock(isLocked) {
 
     $('#cabang').prop('disabled', isLocked);
@@ -2669,6 +2730,10 @@ function setLPBHeaderLock(isLocked) {
     $('#currcode').trigger('change.select2');
     $('#paymenttype').trigger('change.select2');
     $('#polokal').trigger('change.select2');
+
+    /* Field informasi (mata uang, jatuh tempo, payment type,
+       lokal/import, pajak) tetap tidak boleh diubah. */
+    lockLPBHeaderInfoFields();
 }
 
 

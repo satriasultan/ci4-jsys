@@ -1174,3 +1174,15 @@ COMMIT;
 --   AND table_name IN ('po','po_dtl')
 --   AND data_type = 'numeric'
 -- ORDER BY table_schema, table_name, ordinal_position;
+
+
+ALTER TABLE IF EXISTS sc_tmp.po_dtl DROP CONSTRAINT IF EXISTS po_dtl_pkey;
+
+ALTER TABLE IF EXISTS sc_tmp.po_dtl
+    ADD CONSTRAINT po_dtl_pkey PRIMARY KEY (idurut,idurut_view,docno,idbarang,uniqueidpo);
+-- Constraint: po_dtl_pkey
+
+ALTER TABLE IF EXISTS sc_trx.po_dtl DROP CONSTRAINT IF EXISTS po_dtl_pkey;
+
+ALTER TABLE IF EXISTS sc_trx.po_dtl
+    ADD CONSTRAINT po_dtl_pkey PRIMARY KEY (idurut,idurut_view,docno,idbarang,uniqueidpo);

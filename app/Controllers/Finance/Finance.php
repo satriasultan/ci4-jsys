@@ -2235,15 +2235,32 @@ class Finance extends BaseController
             }
 
         }
+        /* Pesan kegagalan proses (update / clear entry) */
+        $flashError = $this->session->getFlashdata('umt_error');
+        if (!empty($flashError)) {
+            $data['message'] .= "<div class='alert alert-danger'>" . esc($flashError) . "</div>";
+        }
         /* Item Entry Master Check */
         $param = " and coalesce(inputby,'')='$nama'";
         $dtl = $this->m_finance->q_umt_master_temp($param);
+        /* Header sisa revisi (status E) yang draftnya sudah tidak ada */
+        $paramstale = " and coalesce(inputby,'')='$nama' and trim(status)='E'";
+        $dtlstale = $this->m_finance->q_umt_master($paramstale);
         $logindate = trim($this->session->get('logindate'));
 
-        if ($dtl->getNumRows()>0) {
+        if ($dtl->getNumRows()>0 || $dtlstale->getNumRows()>0) {
             $title = "WARNING !!!";
             $urlclear = base_url('ka/finance/clearEntryUMT');
             $urlnext = base_url('ka/finance/addUMT');
+            /* Bila yang menggantung hanya header sisa revisi (draftnya sudah tidak ada),
+               Continue diarahkan ke updateUMT supaya dokumen yang sama dilanjutkan
+               dan tidak meninggalkan header berstatus E. */
+            if ($dtl->getNumRows() === 0) {
+                $rowStale = $dtlstale->getRowArray();
+                if (!empty($rowStale['docno'])) {
+                    $urlnext = base_url('ka/finance/updateUMT') . '/?id=' . bin2hex(trim($rowStale['docno'])) . '&docno=' . bin2hex(trim($rowStale['docno']));
+                }
+            }
             $body = " Entry not finished found....!!!";
             $data['showUnfinish'] = $this->m_trxerror->unfinish($nama, $urlclear, $urlnext, $title, $body);
         } else { $data['showUnfinish'] = '' ; }
@@ -2337,6 +2354,8 @@ class Finance extends BaseController
             $status = strtoupper(trim($lm->status_desc));
             $docno  = trim($lm->docno);
             $docnoHex = bin2hex($docno);
+            /* Revisi milik user sendiri tetap boleh dibuka kembali dari daftar */
+            $isOwnDraft = ($status === 'REVISION/EDITING' && trim($lm->inputby) === $nama);
 
 
             $updateBtn = '';
@@ -2349,7 +2368,7 @@ class Finance extends BaseController
             // Build button by access
             // =========================
 
-            if ($canUpdate && $status != "REVISION/EDITING" && $status != "APPROVED") {
+            if ($canUpdate && $status != "APPROVED" && ($status != "REVISION/EDITING" || $isOwnDraft)) {
                 $updateBtn = '
                 <a class="dropdown-item bg-warning" 
                     href="' . base_url('ka/finance/updateUMT') . '/?id=' . $docnoHex . '&docno=' . $docnoHex . '" 
@@ -2527,40 +2546,79 @@ class Finance extends BaseController
 
     function clearEntryUMT()
     {
-        $nama=trim($this->session->get('nama'));
-        $param = " and coalesce(inputby,'')='$nama'";
-        $dtl = $this->m_finance->q_umt_master_temp($param);
-        // if(isEmpty($dtl->getRowArray()['status'])){
-        //     return redirect()->to(base_url('ka/finance/pp'));
-        // }
-        $status = trim($dtl->getRowArray()['status']);
-        $builder = $this->db->table('sc_tmp.umt');
+        $nama = trim($this->session->get('nama'));
+        $db   = $this->db;
 
-        if ($status==='I') {
-            // $builder= $this->db->table('sc_tmp.standart_usage_mst');
-            $builder->where('inputby',$nama);
-            $builder->delete();
-            // $builderDtl= $this->db->table('sc_tmp.pp');
-            // $builderDtl->where('inputby',$nama);
-            // $builderDtl->delete();
-            return redirect()->to(base_url('ka/finance/umt'));
-        } else if ($status==='E') {
-            $builder->where('inputby',$nama);
-            if ($builder->update(array('status' => 'C'))) {
-                $result = array('status' => true, 'messages' => 'Sukses Di Proses');
-                echo json_encode($result);
-                return redirect()->to(base_url('ka/finance/umt'));
-            }
-            else {
-                $result = array('status' => false, 'messages' => 'Data Gagal Di Proses Ada Kesalahan Data');
-                echo json_encode($result);
-            }
-        } else {
-            // $result = array('status' => false, 'messages' => 'Data Gagal Di Proses Ada Kesalahan Data');
-            // echo json_encode($result);
+        /* Draft (entry baru / revisi) milik user */
+        $drafts = $db->table('sc_tmp.umt')
+            ->select('docno')
+            ->where('trim(inputby)', $nama)
+            ->get()->getResultArray();
+
+        /* Header sisa revisi yang statusnya masih E */
+        $leftovers = $db->table('sc_trx.umt')
+            ->select('docno')
+            ->where('trim(inputby)', $nama)
+            ->where('trim(status)', 'E')
+            ->get()->getResultArray();
+
+        if ($drafts === array() && $leftovers === array()) {
             return redirect()->to(base_url('ka/finance/umt'));
         }
 
+        $db->transBegin();
+
+        try {
+            /* 1. Buang draft milik user (DRAFT / REVISI).
+                  Header final + jurnal tidak pernah dihapus saat revisi dibuka,
+                  jadi dokumen otomatis tampil kembali dengan status semula. */
+            if ($drafts !== array()) {
+                $db->table('sc_tmp.umt')->where('trim(inputby)', $nama)->delete();
+            }
+
+            /* 2. Rapikan header yang tertinggal berstatus E (revisi lama) */
+            foreach ($leftovers as $row) {
+                $docno = trim((string) $row['docno']);
+
+                if ($docno === '') {
+                    continue;
+                }
+
+                $adaJurnal = $db->table('sc_trx.transaction_dt')
+                    ->where('trim(docno)', $docno)
+                    ->where('doctype', 'UMT')
+                    ->countAllResults();
+
+                if ($adaJurnal > 0) {
+                    /* Jurnal masih ada -> kembalikan ke status final */
+                    $db->table('sc_trx.umt')
+                        ->where('trim(docno)', $docno)
+                        ->update(array(
+                            'status'     => 'F',
+                            'docnotmp'   => '',
+                            'updateby'   => $nama,
+                            'updatedate' => date('Y-m-d H:i:s'),
+                        ));
+                } else {
+                    /* Jurnal sudah tidak ada -> header sisa hasil unpost, hapus */
+                    $db->table('sc_trx.umt')
+                        ->where('trim(docno)', $docno)
+                        ->delete();
+                }
+            }
+
+            if ($db->transStatus() === false) {
+                throw new \RuntimeException('Gagal membersihkan data Uang Muka Titipan.');
+            }
+
+            $db->transCommit();
+        } catch (\Throwable $e) {
+            $db->transRollback();
+            log_message('error', 'clearEntryUMT: ' . $e->getMessage());
+            $this->session->setFlashdata('umt_error', 'Gagal membersihkan data Uang Muka Titipan.');
+        }
+
+        return redirect()->to(base_url('ka/finance/umt'));
     }
 
     function addUMT()
@@ -3020,29 +3078,125 @@ class Finance extends BaseController
 
 
 
+    /**
+     * Buat draft revisi (sc_tmp.umt) dari header final (sc_trx.umt).
+     *
+     * Header final dan jurnal lamanya TIDAK diubah/dihapus di sini, sehingga
+     * pembatalan revisi (Clear Entry) cukup membuang draft dan dokumen
+     * otomatis kembali ke status semula tanpa kehilangan data.
+     * Trigger sc_tmp.tr_umt_finalize() tetap dipakai saat Final Entry
+     * (FLOW 2) untuk mengganti header + jurnal.
+     */
+    private function createUMTRevisionDraft($header, $docno, $nama)
+    {
+        $tipe = trim((string) $header['tipe_um']);
+
+        $draft = array(
+            'idurut'      => $header['idurut'],
+            'docno'       => $docno,
+            'docdate'     => trim((string) $header['docdate']),
+            'tipe_um'     => ($tipe !== '') ? $tipe : 'P',
+            'cabang'      => $header['cabang'],
+            'pemohon'     => $header['pemohon'],
+            'kdsupplier'  => $header['kdsupplier'],
+            'nmsupplier'  => $header['nmsupplier'],
+            'kdcustomer'  => $header['kdcustomer'],
+            'nmcustomer'  => $header['nmcustomer'],
+            'prkkas'      => $header['prkkas'],
+            'prkum'       => $header['prkum'],
+            'idtax'       => $header['idtax'],
+            'isinclusive' => $header['isinclusive'],
+            'currcode'    => $header['currcode'],
+            'kurs'        => $header['kurs'],
+            'dpp'         => $header['dpp'],
+            'jumlahpajak' => $header['jumlahpajak'],
+            'total'       => $header['total'],
+            'jthtempo'    => $header['jthtempo'],
+            'keterangan'  => $header['keterangan'],
+            'status'      => 'E',
+            'inputby'     => $nama,
+            'inputdate'   => $header['inputdate'],
+            'updateby'    => $nama,
+            'updatedate'  => date('Y-m-d H:i:s'),
+            'docnotmp'    => $docno,
+        );
+
+        $this->db->transBegin();
+
+        try {
+            $this->db->table('sc_tmp.umt')->insert($draft);
+
+            if ($this->db->transStatus() === false) {
+                throw new \RuntimeException('Gagal menyimpan draft revisi Uang Muka Titipan.');
+            }
+
+            $this->db->transCommit();
+            return true;
+        } catch (\Throwable $e) {
+            $this->db->transRollback();
+            log_message('error', 'createUMTRevisionDraft(' . $docno . '): ' . $e->getMessage());
+            return false;
+        }
+    }
+
+
     function updateUMT()
     {
         $nama = trim($this->session->get('nama'));
-        $docno = hex2bin($this->request->getGet('id'));
-        $param = " and coalesce(docno,'')='$docno'";
-        $dtl = $this->m_finance->q_umt_master($param)->getRowArray();
-        $status = trim($dtl['status']);
+        $hex  = (string) $this->request->getGet('id');
+        $docno = (ctype_xdigit($hex) && strlen($hex) % 2 === 0) ? trim((string) hex2bin($hex)) : '';
 
-        if ($status === 'F' || $status === 'P') {
-            // Update hanya status di tabel sc_trx.standart_usage_mst
-            $info = array(
-                'status' => 'E',
-            );
-            $builder = $this->db->table('sc_trx.umt');
-            $builder->where('trim(docno)', $docno);
-            $builder->update($info);
-
-            // Redirect ke halaman addStdUsage
-            return redirect()->to(base_url('ka/finance/addUMT'));
-        } else {
-            // Jika status bukan 'F', redirect ke halaman mrpgroup
+        if ($docno === '') {
             return redirect()->to(base_url('ka/finance/umt'));
         }
+
+        $db = $this->db;
+
+        $header = $db->table('sc_trx.umt')
+            ->where('trim(docno)', $docno)
+            ->where('trim(inputby)', $nama)
+            ->get()->getRowArray();
+
+        if (!$header) {
+            return redirect()->to(base_url('ka/finance/umt'));
+        }
+
+        $status = trim((string) $header['status']);
+
+        if (!in_array($status, array('F', 'P', 'E'), true)) {
+            return redirect()->to(base_url('ka/finance/umt'));
+        }
+
+        $draft = $db->table('sc_tmp.umt')
+            ->where('trim(docno)', $docno)
+            ->get()->getRowArray();
+
+        /* addUMT() hanya membaca satu draft per user -> pastikan tidak ada
+           draft lain yang masih menggantung supaya data tidak tertukar. */
+        $draftLain = $db->table('sc_tmp.umt')
+            ->select('docno')
+            ->where('trim(inputby)', $nama)
+            ->get()->getResultArray();
+
+        foreach ($draftLain as $row) {
+            if (trim((string) $row['docno']) !== $docno) {
+                $this->session->setFlashdata('umt_error', 'Masih ada entry Uang Muka Titipan lain yang belum selesai. Silakan Final Entry atau Clear Entry terlebih dahulu.');
+                return redirect()->to(base_url('ka/finance/umt'));
+            }
+        }
+
+        if ($draft) {
+            /* Draft sudah ada: lanjutkan draft yang tersimpan, jangan ditimpa */
+            if (trim((string) $draft['inputby']) !== $nama) {
+                $this->session->setFlashdata('umt_error', "Dokumen $docno sedang direvisi oleh user lain.");
+                return redirect()->to(base_url('ka/finance/umt'));
+            }
+        } else if (!$this->createUMTRevisionDraft($header, $docno, $nama)) {
+            $this->session->setFlashdata('umt_error', "Gagal membuka revisi dokumen $docno.");
+            return redirect()->to(base_url('ka/finance/umt'));
+        }
+
+        return redirect()->to(base_url('ka/finance/addUMT'));
     }
 
     function showing_umttrx(){
@@ -3150,7 +3304,7 @@ class Finance extends BaseController
         }
 
         /* =========================================================
-           EDIT DARI TRANSAKSI (sc_trx.umt F -> E)
+           LENGKAPI HEADER DARI DRAFT
            Saat revisi, sebagian field header bisa tidak terkirim
            (mis. cabang dikunci di UI). Ambil ulang dari draft
            sc_tmp.umt / sc_trx.umt agar header tetap lengkap.

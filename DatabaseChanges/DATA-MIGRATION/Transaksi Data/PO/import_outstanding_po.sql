@@ -273,6 +273,12 @@ FROM sc_mst.mstsupplier AS sup
 WHERE TRIM(po.kdsupplier) = TRIM(sup.kdsupplier) and trim(keterangan)='';
 
 
+update sc_trx.po set cabang ='01.01' where docno like '%PA%';
+update sc_trx.po set cabang ='01.02' where docno like '%PB%';
+
+update sc_trx.po set inputby='SYSTEM' where inputby='IMPORT_TEMPLATE_PO';
+update sc_trx.po_dtl set inputby='SYSTEM' where inputby='IMPORT_TEMPLATE_PO';
+
 -- Verifikasi struktur staging dan prosedur terpasang.
 SELECT column_name, data_type
 FROM information_schema.columns

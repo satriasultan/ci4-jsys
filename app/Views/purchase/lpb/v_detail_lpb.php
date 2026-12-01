@@ -575,10 +575,10 @@
                                     <tfoot>
                                     <tr>
                                         <td colspan="9" class="text-right">GRAND TOTAL :</td>
-                                        <td class="text-end" id="lpbDetailTotalQty">0.0000</td>
+                                        <td class="text-end" id="lpbDetailTotalQty">0.00</td>
                                         <td></td>
-                                        <td class="text-end" id="lpbDetailTotalNilai">0.0000</td>
-                                        <td class="text-end" id="lpbDetailTotalNilaiIdr">0.0000</td>
+                                        <td class="text-end" id="lpbDetailTotalNilai">0.00</td>
+                                        <td class="text-end" id="lpbDetailTotalNilaiIdr">0.00</td>
                                         <td colspan="3"></td>
                                     </tr>
                                     </tfoot>
@@ -613,7 +613,7 @@
                                                     <input type="text"
                                                         name="dpp"
                                                         id="dpp"
-                                                        class="form-control jtsseparator ratakanan"
+                                                        class="form-control ratakanan lpb-view-money"
                                                         readonly>
                                                 </div>
                                             </div>
@@ -632,7 +632,7 @@
                                                     <input type="text"
                                                         name="jumlahpajak"
                                                         id="jumlahpajak"
-                                                        class="form-control jtsseparator ratakanan"
+                                                        class="form-control ratakanan lpb-view-money"
                                                         readonly>
                                                 </div>
                                             </div>
@@ -652,7 +652,7 @@
                                                         name="total"
                                                         id="total"
                                                         style="font-weight: bold;"
-                                                        class="form-control jtsseparator ratakanan"
+                                                        class="form-control ratakanan lpb-view-money"
                                                         readonly>
                                                 </div>
                                             </div>
@@ -1080,8 +1080,16 @@
     </div>
 </div>
 <script type="text/javascript">window.LPB_DTL_ROWS = <?= json_encode($dtldetail ?? []) ?>;</script>
-<script type="application/javascript" src="<?= base_url('assets/pagejs/purchase/lpb/lpb_detail_grid.js') ?>"></script>
-<script type="application/javascript" src="<?= base_url('assets/pagejs/purchase/lpb_detail.js') ?>"></script>
+<?php
+    /* cache-buster : memastikan browser memakai versi terbaru file JS detail LPB. */
+    $lpb_dtl_grid_path = ROOTPATH . 'assets/pagejs/purchase/lpb/lpb_detail_grid.js';
+    $lpb_dtl_grid_ver  = is_file($lpb_dtl_grid_path) ? filemtime($lpb_dtl_grid_path) : date('Ymd');
+
+    $lpb_dtl_js_path = ROOTPATH . 'assets/pagejs/purchase/lpb_detail.js';
+    $lpb_dtl_js_ver  = is_file($lpb_dtl_js_path) ? filemtime($lpb_dtl_js_path) : date('Ymd');
+?>
+<script type="application/javascript" src="<?= base_url('assets/pagejs/purchase/lpb/lpb_detail_grid.js') ?>?v=<?= $lpb_dtl_grid_ver ?>"></script>
+<script type="application/javascript" src="<?= base_url('assets/pagejs/purchase/lpb_detail.js') ?>?v=<?= $lpb_dtl_js_ver ?>"></script>
 <script type="text/javascript">
     $(function() {
         $("#example1").dataTable();

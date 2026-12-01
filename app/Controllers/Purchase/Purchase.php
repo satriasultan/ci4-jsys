@@ -343,12 +343,12 @@ class Purchase extends BaseController
                     break;
             }
 
-                        $row[] = trim((string) ($lm->inputby ?? ''));
+            $row[] = trim((string) ($lm->inputby ?? ''));
             $row[] = !empty($lm->inputdate) ? date('d-m-Y', strtotime($lm->inputdate)) : '';
             $row[] = !empty($lm->updatedate) ? date('d-m-Y', strtotime($lm->updatedate)) : '';
             $row[] = '<div class="text-center"><span style="font-size:12px" class="badge ' . $badgeClass . ' w-100">' . htmlspecialchars($status) . '</span></div>';
 
-$data[] = $row;
+            $data[] = $row;
         }
 
         $output = array(
@@ -1573,7 +1573,7 @@ $data[] = $row;
                 ->with(
                     'error',
                     'Cabang / Job pada dokumen belum diisi. '
-                        . 'Silakan hapus draft PP lalu input ulang.'
+                    . 'Silakan hapus draft PP lalu input ulang.'
                 );
         }
 
@@ -1592,7 +1592,7 @@ $data[] = $row;
                 ->with(
                     'error',
                     'Cabang / Job pada dokumen tidak sesuai dengan cabang user login ('
-                        . $sessionBranchLabel . ').'
+                    . $sessionBranchLabel . ').'
                 );
         }
 
@@ -2235,13 +2235,13 @@ $data[] = $row;
                     break;
             }
 
-                        $row[] = trim((string) ($lm->inputby ?? ''));
+            $row[] = trim((string) ($lm->inputby ?? ''));
             $row[] = !empty($lm->inputdate) ? date('d-m-Y', strtotime($lm->inputdate)) : '';
             $row[] = !empty($lm->updatedate) ? date('d-m-Y', strtotime($lm->updatedate)) : '';
             $row[] = '<div class="text-center"><span style="font-size:12px" class="badge ' . $badgeClass . ' w-100">' . htmlspecialchars($status) . '</span></div>';
 
 
-$data[] = $row;
+            $data[] = $row;
         }
 
         $output = array(
@@ -3566,13 +3566,13 @@ $data[] = $row;
 
             $row[] = $lm->keterangan;
             $row[] = $lm->nmbranch;
-                        $row[] = trim((string) ($lm->inputby ?? ''));
+            $row[] = trim((string) ($lm->inputby ?? ''));
             $row[] = !empty($lm->inputdate) ? date('d-m-Y', strtotime($lm->inputdate)) : '';
             $row[] = !empty($lm->updatedate) ? date('d-m-Y', strtotime($lm->updatedate)) : '';
             $row[] = '<div class="text-center"><span style="font-size:12px" class="badge ' . $badgeClass . ' w-100">' . htmlspecialchars($status) . '</span></div>';
 
 
-$data[] = $row;
+            $data[] = $row;
         }
 
         $output = array(
@@ -4421,7 +4421,7 @@ $data[] = $row;
             $polokal = strtoupper(trim((string) $this->request->getPost('polokal')));
             $polokal = in_array($polokal, ['LOKAL', 'IMPORT'], true) ? $polokal : null;
 
-            $builderHeader->insert([
+            if ($builderHeader->insert([
                 'docno'          => $docno,
                 'cabang'         => $this->request->getPost('cabang'),
                 'docdate'        => date('Y-m-d', strtotime(trim($this->request->getPost('docdate')))),
@@ -4441,7 +4441,15 @@ $data[] = $row;
                 'status'         => 'E',
                 'inputby'        => $nama,
                 'inputdate'      => date('Y-m-d H:i:s')
-            ]);
+            ]) === false) {
+                log_message('error', '[savePODetail] HEADER INSERT FAILED: ' . json_encode($db->error()));
+                $db->transRollback();
+
+                return $this->response->setJSON([
+                    'success' => false,
+                    'message' => 'Gagal membuat header PO (transaksi dibatalkan). Cek log server untuk detailnya.'
+                ]);
+            }
 
             $reload = true;
         }
@@ -4455,12 +4463,12 @@ $data[] = $row;
         // =====================================================
         $senddateDefault = null;
 
-        $headerPO = $builderHeader
+        $qHeaderPO = $builderHeader
             ->select('senddate')
             ->where('docno', $docno)
             ->where('inputby', $nama)
-            ->get()
-            ->getRowArray();
+            ->get();
+        $headerPO = $qHeaderPO ? $qHeaderPO->getRowArray() : null;
 
         if ($headerPO && !empty($headerPO['senddate'])) {
             $senddateDefault = $headerPO['senddate'];
@@ -4494,25 +4502,47 @@ $data[] = $row;
             // =====================================================
             // VALIDASI QTY TERHADAP SISA QTY PP
             // =====================================================
-            $ppDetail = $db->query("
+            // qty_pengurang = qty PP yang sudah dipakai PO LAIN + qty void
+            //  - p1 : baris PO temp (draft) yang BELUM difinalkan, yaitu baris
+            //         yang belum punya pasangan di sc_trx.po_dtl (uniqueid +
+            //         docno). Baris yang sedang diedit dikecualikan.
+            //         Tanpa syarat ini baris draft hasil buka ulang (docnotmp)
+            //         akan terhitung dua kali (temp + final).
+            //  - p2 : baris PO final, DIKECUALIKAN bila docno-nya = dokumen ini
+            //         (saat dokumen dibuka ulang, barisnya sudah ada di
+            //         sc_trx.po_dtl sehingga tidak boleh dihitung sebagai
+            //         pemakaian → dulu sisa qty PP selalu 0 dan qty ditolak)
+            //  - p3 : qty void PP
+            // Dijumlah (bukan COALESCE) supaya pemakaian dari beberapa sumber
+            // tetap terhitung seluruhnya.
+            // ppd.qtypo tidak dipakai lagi karena nilainya = total
+            // sc_trx.po_dtl (termasuk baris milik dokumen ini).
+            $qPPDetail = $db->query("
             SELECT
                 ppd.qty,
                 ppd.qtypo,
                 ppd.qtyvoid,
-                COALESCE(p1.qty, p2.qty, p3.qty,
-                         COALESCE(ppd.qtypo, 0) + COALESCE(ppd.qtyvoid, 0),
-                         0) AS qty_pengurang
+                COALESCE(p1.qty, 0)
+                    + COALESCE(p2.qty, 0)
+                    + COALESCE(p3.qty, 0) AS qty_pengurang
             FROM sc_trx.pp_dtl ppd
             LEFT JOIN LATERAL (
                 SELECT SUM(qty) AS qty
-                FROM sc_tmp.po_dtl
-                WHERE uniqueid = ppd.uniqueid
-                  AND rtrim(uniqueidpo) != rtrim(?)
+                FROM sc_tmp.po_dtl d
+                WHERE d.uniqueid = ppd.uniqueid
+                  AND rtrim(d.uniqueidpo) != rtrim(?)
+                  AND NOT EXISTS (
+                      SELECT 1
+                      FROM sc_trx.po_dtl tx
+                      WHERE tx.uniqueid = d.uniqueid
+                        AND rtrim(tx.docno) = rtrim(d.docno)
+                  )
             ) p1 ON TRUE
             LEFT JOIN LATERAL (
                 SELECT SUM(qty) AS qty
                 FROM sc_trx.po_dtl
                 WHERE uniqueid = ppd.uniqueid
+                  AND rtrim(docno) != rtrim(?)
             ) p2 ON TRUE
             LEFT JOIN LATERAL (
                 SELECT SUM(qty) AS qty
@@ -4521,7 +4551,9 @@ $data[] = $row;
             ) p3 ON TRUE
             WHERE TRIM(ppd.uniqueid) = TRIM(?)
             LIMIT 1
-        ", [$uniqueidpo, $uniqueid])->getRow();
+        ", [$uniqueidpo, $docno, $uniqueid]);
+
+            $ppDetail = $qPPDetail ? $qPPDetail->getRow() : null;
 
             if (!$ppDetail) {
                 $db->transRollback();
@@ -4619,7 +4651,16 @@ $data[] = $row;
             //   - baris lama JANGAN di-update
             //   - cegah double insert dalam 1x request via tracking array
             // =====================================================
-            $ppDetails = $db->query("
+            // qty_pengurang = qty PP yang sudah dipakai + qty void
+            //  - p1 : seluruh baris PO temp (termasuk dokumen ini) → cegah tarik ulang
+            //  - p2 : baris PO final, DIKECUALIKAN bila docno-nya = dokumen ini
+            //         (barisnya sudah ada di sc_trx.po_dtl saat dokumen dibuka
+            //         ulang, jadi tidak boleh dihitung sebagai pemakaian)
+            //  - p3 : qty void PP
+            // Dijumlah (bukan COALESCE) supaya semua sumber pemakaian terhitung.
+            // ppd.qtypo tidak dipakai lagi karena nilainya = total sc_trx.po_dtl
+            // (termasuk baris milik dokumen ini).
+            $qPPDetails = $db->query("
         SELECT
             ppd.docno,
             ppd.idbarang,
@@ -4633,9 +4674,9 @@ $data[] = $row;
             ppd.description,
             COALESCE(ppd.batch, '') AS batch,
 
-            COALESCE(p1.qty, p2.qty, p3.qty,
-                     COALESCE(ppd.qtypo, 0) + COALESCE(ppd.qtyvoid, 0),
-                     0) AS qty_pengurang
+            COALESCE(p1.qty, 0)
+                + COALESCE(p2.qty, 0)
+                + COALESCE(p3.qty, 0) AS qty_pengurang
 
         FROM sc_trx.pp_dtl ppd
 
@@ -4650,6 +4691,7 @@ $data[] = $row;
             SELECT SUM(qty) AS qty
             FROM sc_trx.po_dtl
             WHERE uniqueid = ppd.uniqueid
+              AND rtrim(docno) != rtrim(?)
         ) p2 ON TRUE
 
         LEFT JOIN LATERAL (
@@ -4662,7 +4704,9 @@ $data[] = $row;
           AND TRIM(COALESCE(ppd.status,'')) <> 'VP'
 
         ORDER BY ppd.idurut
-    ", [$docnopp])->getResult();
+    ", [$docno, $docnopp]);
+
+            $ppDetails = $qPPDetails ? $qPPDetails->getResult() : [];
 
             if (empty($ppDetails)) {
                 $db->transRollback();
@@ -4674,6 +4718,9 @@ $data[] = $row;
 
             // 🔹 Tracking per request — cegah double insert untuk sisa yang sama
             $insertedKeys = [];
+
+            // 🔹 Satu timestamp untuk seluruh baris pada request ini
+            $inputDate = date('Y-m-d H:i:s');
 
             foreach ($ppDetails as $row) {
 
@@ -4706,7 +4753,11 @@ $data[] = $row;
 
                 // =====================================================
                 // INSERT BARIS BARU
-                // — uniqueidpo di-generate otomatis oleh trigger
+                // — uniqueidpo WAJIB dikirim dari sini, karena kolom
+                //   sc_tmp.po_dtl.uniqueidpo NOT NULL tanpa default
+                //   (trigger AFTER INSERT tidak bisa menolong).
+                //   Format md5 32 karakter, sama seperti data lama.
+                //   Keunikan dijamin oleh uniqueid PP + idbarang + rand.
                 // =====================================================
                 // =============================================
                 // 🔹 ETD: kalau user tidak isi → pakai senddate
@@ -4721,6 +4772,7 @@ $data[] = $row;
                     'docnopp'         => $docnopp,
                     'idbarang'        => $row->idbarang,
                     'uniqueid'        => $row->uniqueid,
+                    'uniqueidpo'      => md5(mt_rand(0, 99999) . $docno . $row->uniqueid . $row->idbarang . $inputDate),
                     'nmbarang'        => $row->nmbarang,
                     'unit'            => $row->unit,
                     'capexno'         => $row->capexno,
@@ -4741,7 +4793,7 @@ $data[] = $row;
                     'etd'             => $etdFinal,      // 🔹 default = senddate kalau kosong
                     'etdnotes'        => $etdnotes,
                     'inputby'         => $nama,
-                    'inputdate'       => date('Y-m-d H:i:s')
+                    'inputdate'       => $inputDate
                 ];
 
                 $ok = $builderDetail->insert($payload);
@@ -4761,30 +4813,47 @@ $data[] = $row;
         }
 
         // =====================================================
+        // CEGAH TRANSAKSI ABORTED (ADD & EDIT)
+        // Kalau ada query yang gagal, PostgreSQL menandai transaksi
+        // "aborted" sehingga semua query berikutnya ikut gagal dan
+        // memicu "Call to a member function getRowArray() on false".
+        // =====================================================
+        if (!$db->transStatus()) {
+            log_message('error', '[savePODetail] Transaksi dibatalkan: ' . json_encode($db->error()));
+            $db->transRollback();
+
+            return $this->response->setJSON([
+                'success' => false,
+                'message' => 'Gagal menyimpan detail PO (transaksi dibatalkan). Cek log server untuk detailnya.'
+            ]);
+        }
+
+        // =====================================================
         // HITUNG ULANG DPP & TOTAL HEADER
         // =====================================================
-        $poHeader = $builderHeader->select('idtax')
+        $qHeader  = $builderHeader->select('idtax')
             ->where('docno', $docno)
             ->where('inputby', $nama)
-            ->get()->getRowArray();
-        $idtax = $poHeader['idtax'] ?? '';
+            ->get();
+        $poHeader = $qHeader ? $qHeader->getRowArray() : null;
+        $idtax    = $poHeader['idtax'] ?? '';
 
-        $totalDpp = $db->table('sc_tmp.po_dtl')
+        $qTotalDpp = $db->table('sc_tmp.po_dtl')
             ->select('COALESCE(SUM(nilai), 0) as total_dpp')
             ->where('docno', $docno)
             ->where('inputby', $nama)
-            ->get()
-            ->getRowArray();
+            ->get();
+        $totalDpp = $qTotalDpp ? $qTotalDpp->getRowArray() : null;
 
         $dpp = $totalDpp['total_dpp'] ?? 0;
 
         $jumlahPajak = 0;
         if (!empty($idtax) && trim($idtax) !== 'NON' && $dpp > 0) {
-            $taxDetails = $db->table('sc_mst.tax_dtl')
+            $qTax = $db->table('sc_mst.tax_dtl')
                 ->select('percentation')
                 ->where('idtax', $idtax)
-                ->get()
-                ->getResultArray();
+                ->get();
+            $taxDetails = $qTax ? $qTax->getResultArray() : [];
 
             foreach ($taxDetails as $tax) {
                 $persentase = $tax['percentation'] ?? 0;
@@ -6605,13 +6674,13 @@ $data[] = $row;
 
             $row[] = $lm->keterangan;
             $row[] = $lm->nmbranch;
-                        $row[] = trim((string) ($lm->inputby ?? ''));
+            $row[] = trim((string) ($lm->inputby ?? ''));
             $row[] = !empty($lm->inputdate) ? date('d-m-Y', strtotime($lm->inputdate)) : '';
             $row[] = !empty($lm->updatedate) ? date('d-m-Y', strtotime($lm->updatedate)) : '';
             $row[] = '<div class="text-center"><span style="font-size:12px" class="badge ' . $badgeClass . ' w-100">' . htmlspecialchars($status) . '</span></div>';
 
 
-$data[] = $row;
+            $data[] = $row;
         }
 
         $output = array(
@@ -8348,13 +8417,13 @@ $data[] = $row;
             $row[] = '<div class="ratakanan">'. number_format($lm->dpp, 0, '.', ',') . '</div>';
             $row[] = $lm->keterangan;
 
-                        $row[] = trim((string) ($lm->inputby ?? ''));
+            $row[] = trim((string) ($lm->inputby ?? ''));
             $row[] = !empty($lm->inputdate) ? date('d-m-Y', strtotime($lm->inputdate)) : '';
             $row[] = !empty($lm->updatedate) ? date('d-m-Y', strtotime($lm->updatedate)) : '';
             $row[] = $lm->nmbranch;
 
 
-$data[] = $row;
+            $data[] = $row;
         }
 
         $output = array(
@@ -9644,13 +9713,13 @@ $data[] = $row;
 //            $row[] = $lm->nosj;
 
             $row[] = $lm->nmbranch;
-                        $row[] = trim((string) ($lm->inputby ?? ''));
+            $row[] = trim((string) ($lm->inputby ?? ''));
             $row[] = !empty($lm->inputdate) ? date('d-m-Y', strtotime($lm->inputdate)) : '';
             $row[] = !empty($lm->updatedate) ? date('d-m-Y', strtotime($lm->updatedate)) : '';
             $row[] = '<div class="text-center"><span style="font-size:12px" class="badge ' . $badgeClass . ' w-100">' . htmlspecialchars($status) . '</span></div>';
 
 
-$data[] = $row;
+            $data[] = $row;
         }
 
         $output = array(
@@ -10348,11 +10417,33 @@ $data[] = $row;
                 ]);
             }
 
-            if ($qty > $poDetail->sisa_qty) {
+            // =====================================================
+            // 🔧 FIX: baris yang diedit bisa berasal dari LPB yang sudah
+            //    final (dibuka ulang via docnotmp). Qty baris tersebut
+            //    SUDAH ikut terhitung di sc_trx.po_dtl.qtylpb oleh trigger
+            //    finalisasi, sehingga harus dikreditkan kembali — kalau
+            //    tidak, qty yang tidak berubah pun dianggap melebihi sisa
+            //    (mis. Qty Penerimaan (1) melebihi sisa (0.0000)).
+            //    Pola ini sama dengan validasi void PO di controller ini.
+            // =====================================================
+            $rowLama = $db->query("
+            SELECT COALESCE(SUM(qty), 0) AS qty_lama
+            FROM sc_trx.lpb_dtl
+            WHERE TRIM(docno) = ?
+              AND TRIM(uniqueid) = ?
+        ", [$docno, $uniqueid])->getRow();
+
+            $qtyLamaSendiri = (float) ($rowLama->qty_lama ?? 0);
+
+            // sisa PO + qty baris ini yang sudah tercatat di LPB final
+            $sisaTersedia = (float) $poDetail->sisa_qty + $qtyLamaSendiri;
+
+            if ($qty > $sisaTersedia) {
                 $db->transRollback();
                 return $this->response->setJSON([
                     'success' => false,
-                    'message' => 'Qty Penerimaan (' . $qty . ') melebihi sisa qty PO yang bisa diterima (' . $poDetail->sisa_qty . ')'
+                    'message' => 'Qty Penerimaan (' . $qty . ') melebihi sisa qty PO yang bisa diterima ('
+                        . number_format($sisaTersedia, 4, '.', '') . ')'
                 ]);
             }
 
@@ -12085,13 +12176,13 @@ $data[] = $row;
             // $row[] = $lm->nosj;
 
             $row[] = $lm->nmbranch;
-                        $row[] = trim((string) ($lm->inputby ?? ''));
+            $row[] = trim((string) ($lm->inputby ?? ''));
             $row[] = !empty($lm->inputdate) ? date('d-m-Y', strtotime($lm->inputdate)) : '';
             $row[] = !empty($lm->updatedate) ? date('d-m-Y', strtotime($lm->updatedate)) : '';
             $row[] = '<div class="text-center"><span style="font-size:12px" class="badge ' . $badgeClass . ' w-100">' . htmlspecialchars($status) . '</span></div>';
 
 
-$data[] = $row;
+            $data[] = $row;
         }
 
         $output = array(
@@ -14128,7 +14219,7 @@ $data[] = $row;
             if (
                 $row
                 && $this->ppCanonicalBranchName($row['nmbranch'] ?? '')
-                    === $this->ppCanonicalBranchName($sessionBranchName)
+                === $this->ppCanonicalBranchName($sessionBranchName)
             ) {
                 return true;
             }

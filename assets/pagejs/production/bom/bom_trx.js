@@ -506,10 +506,10 @@ function btnInputDetail() {
     // title modal
     $('#modalDtlStandartCostTitle').text('Tambah Item Detail');
 
-/*    // destroy jika sudah pernah init
-    if ($('#idbarang').hasClass("select2-hidden-accessible")) {
-        $('#idbarang').select2('destroy');
-    }*/
+    /*    // destroy jika sudah pernah init
+        if ($('#idbarang').hasClass("select2-hidden-accessible")) {
+            $('#idbarang').select2('destroy');
+        }*/
 
 
 
@@ -622,119 +622,119 @@ function formatItemSelection(repo) {
 function save_bom() {
 
 
-        // ===============================
-        // Ambil dan validasi qty
-        // ===============================
-        let activedate = $('#activedate').val();
-        let qtyactualcost = $('#actualcost').val();
-        let qtylastcost = $('#lastcost').val();
-        let qtynewcost = $('#newcost').val();
+    // ===============================
+    // Ambil dan validasi qty
+    // ===============================
+    let activedate = $('#activedate').val();
+    let qtyactualcost = $('#actualcost').val();
+    let qtylastcost = $('#lastcost').val();
+    let qtynewcost = $('#newcost').val();
 
 
 
-        let actualCost = parseFloat(convertToDbNumber(qtyactualcost)) || 0;
-        let lastCost = parseFloat(convertToDbNumber(qtylastcost)) || 0;
-        let newCOst = parseFloat(convertToDbNumber(qtynewcost)) || 0;
+    let actualCost = parseFloat(convertToDbNumber(qtyactualcost)) || 0;
+    let lastCost = parseFloat(convertToDbNumber(qtylastcost)) || 0;
+    let newCOst = parseFloat(convertToDbNumber(qtynewcost)) || 0;
 
 
 
-        // ===============================
-        // Siapkan FormData
-        // ===============================
+    // ===============================
+    // Siapkan FormData
+    // ===============================
 
-        let formData = new FormData(document.getElementById('formStandartCostDtl'));
+    let formData = new FormData(document.getElementById('formStandartCostDtl'));
 
 
 
-        formData.append('docref', $('#docref').val());
-        formData.append('cabang', $('#cabang').val());
-        formData.append('pemohon', $('#pemohon').val());
-        formData.append('docno', $('#docno').val());
-        formData.append('docdate', $('#docdate').val());
-        formData.append('activedate', $('#activedate').val());
-        formData.append('penyesuaian_a', $('#penyesuaian_a').val());
-        formData.append('penyesuaian_b', $('#penyesuaian_b').val());
-        formData.append('idcostcenter', $('#idcostcenter').val());
-        formData.append('keterangan', $('#keterangan').val());
+    formData.append('docref', $('#docref').val());
+    formData.append('cabang', $('#cabang').val());
+    formData.append('pemohon', $('#pemohon').val());
+    formData.append('docno', $('#docno').val());
+    formData.append('docdate', $('#docdate').val());
+    formData.append('activedate', $('#activedate').val());
+    formData.append('penyesuaian_a', $('#penyesuaian_a').val());
+    formData.append('penyesuaian_b', $('#penyesuaian_b').val());
+    formData.append('idcostcenter', $('#idcostcenter').val());
+    formData.append('keterangan', $('#keterangan').val());
 
-        formData.append('idlocation', $('#idlocation').val());
-        formData.append('description', $('#description').val());
+    formData.append('idlocation', $('#idlocation').val());
+    formData.append('description', $('#description').val());
 
-        // Gabungkan docno
-        formData.set(
-            'docno',
-            $('#prefix').val() + '/' +
-            $('#infix').val() + '/' +
-            $('#sufix').val()
-        );
+    // Gabungkan docno
+    formData.set(
+        'docno',
+        $('#prefix').val() + '/' +
+        $('#infix').val() + '/' +
+        $('#sufix').val()
+    );
 
-        // Set numeric value yang sudah divalidasi
-        formData.set('actualcost', actualCost);
-        formData.set('lastcost', lastCost);
-        formData.set('newcost', newCOst);
+    // Set numeric value yang sudah divalidasi
+    formData.set('actualcost', actualCost);
+    formData.set('lastcost', lastCost);
+    formData.set('newcost', newCOst);
 
-        if (!activedate || activedate.trim() === '') {
-            Swal.fire({
-                icon: 'warning',
-                title: 'Validasi',
-                text: 'Activate Date tidak boleh kosong!'
-            });
-            $('#activedate').focus();
-            return;
-        }
-        // ===============================
-        // AJAX SAVE
-        // ===============================
+    if (!activedate || activedate.trim() === '') {
+        Swal.fire({
+            icon: 'warning',
+            title: 'Validasi',
+            text: 'Activate Date tidak boleh kosong!'
+        });
+        $('#activedate').focus();
+        return;
+    }
+    // ===============================
+    // AJAX SAVE
+    // ===============================
 
-        $.ajax({
-            url: HOST_URL + 'production/trans/save_bom_mst',
-            type: 'POST',
-            data: formData,
-            dataType: 'json',
-            processData: false,
-            contentType: false,
+    $.ajax({
+        url: HOST_URL + 'production/trans/save_bom_mst',
+        type: 'POST',
+        data: formData,
+        dataType: 'json',
+        processData: false,
+        contentType: false,
 
-            success: function (res) {
+        success: function (res) {
 
-                if (res.success) {
-
-                    Swal.fire({
-                        icon: 'success',
-                        title: 'Berhasil',
-                        text: res.message || 'Data Saved Success fully',
-                        timer: 800,
-                        showConfirmButton: false
-                    });
-
-                    if (res.reload === true) {
-                        window.location.reload();
-                        return;
-                    }
-
-                    $('#modalDtlStandartCost').modal('hide');
-                    reload_bom_dtl();
-                    $('#formStandartCostDtl')[0].reset();
-
-                } else {
-
-                    Swal.fire({
-                        icon: 'warning',
-                        title: 'Gagal',
-                        text: res.message || 'Gagal menyimpan data'
-                    });
-                }
-            },
-
-            error: function (xhr) {
-                console.error(xhr.responseText);
+            if (res.success) {
 
                 Swal.fire({
-                    icon: 'error',
-                    title: 'Server Error',
-                    text: 'Terjadi kesalahan server'
+                    icon: 'success',
+                    title: 'Berhasil',
+                    text: res.message || 'Data Saved Success fully',
+                    timer: 800,
+                    showConfirmButton: false
+                });
+
+                if (res.reload === true) {
+                    window.location.reload();
+                    return;
+                }
+
+                $('#modalDtlStandartCost').modal('hide');
+                reload_bom_dtl();
+                $('#formStandartCostDtl')[0].reset();
+
+            } else {
+
+                Swal.fire({
+                    icon: 'warning',
+                    title: 'Gagal',
+                    text: res.message || 'Gagal menyimpan data'
                 });
             }
-        });
+        },
+
+        error: function (xhr) {
+            console.error(xhr.responseText);
+
+            Swal.fire({
+                icon: 'error',
+                title: 'Server Error',
+                text: 'Terjadi kesalahan server'
+            });
+        }
+    });
 
 
 }

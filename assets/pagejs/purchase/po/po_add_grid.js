@@ -69,6 +69,18 @@ function poGridDec(value, dec) {
     });
 }
 
+/* Tampilan angka pada grid PO : pemisah ribuan "," dan desimal ".",
+   minimal 2 digit desimal ("1,000.00") supaya .00 tetap tampil seperti
+   format uang, maksimal 4 digit agar presisi numeric(18,4) tidak hilang. */
+function poGridView(value) {
+    var n = poGridNum(value);
+
+    return n.toLocaleString('en-US', {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 4
+    });
+}
+
 function poGridFormatNumberInput(el, dec) {
     var opts = { maxDecimals: (dec === null || dec === undefined) ? 4 : dec };
 
@@ -102,7 +114,9 @@ function poGridNormalizeNumberInput(el, dec) {
         return;
     }
 
-    el.value = poGridDec(raw, (dec === null || dec === undefined) ? 4 : dec);
+    var d = (dec === null || dec === undefined) ? 4 : dec;
+
+    el.value = (d >= 2) ? poGridView(raw) : poGridDec(raw, d);
     poGridFormatNumberInput(el, dec);
 }
 
@@ -489,10 +503,10 @@ function poGridSavedRow(row) {
         '  <td class="text-center">' + poGridEsc(poGridDateDisplay(row.etd)) + '</td>' +
         '  <td title="' + poGridEsc(row.etdnotes) + '">' + poGridEsc($.trim(row.etdnotes || '')) + '</td>' +
         '  <td class="text-center">' + poGridEsc($.trim(row.unit || '')) + '</td>' +
-        '  <td class="text-end"><span class="po-readonly-number">' + poGridDec(qty, 4) + '</span></td>' +
-        '  <td class="text-end"><span class="po-readonly-number">' + poGridDec(harga, 4) + '</span></td>' +
-        '  <td class="text-end"><span class="po-readonly-number">' + poGridDec(nilai, 4) + '</span></td>' +
-        '  <td class="text-end"><span class="po-readonly-number">' + poGridDec(nilaiIdr, 4) + '</span></td>' +
+        '  <td class="text-end"><span class="po-readonly-number">' + poGridView(qty) + '</span></td>' +
+        '  <td class="text-end"><span class="po-readonly-number">' + poGridView(harga) + '</span></td>' +
+        '  <td class="text-end"><span class="po-readonly-number">' + poGridView(nilai) + '</span></td>' +
+        '  <td class="text-end"><span class="po-readonly-number">' + poGridView(nilaiIdr) + '</span></td>' +
         '  <td title="' + poGridEsc(row.descriptionpo) + '"><span class="po-readonly-text">' + poGridEsc($.trim(row.descriptionpo || '')) + '</span></td>' +
         '  <td title="' + poGridEsc(row.descriptionpp) + '"><span class="po-readonly-text">' + poGridEsc($.trim(row.descriptionpp || '')) + '</span></td>' +
         '  <td class="po-col-aksi">' +
@@ -579,7 +593,7 @@ function poGridRefreshSummary() {
                 if (typeof setJtsValue === 'function') {
                     setJtsValue(selector, poGridNum(value));
                 } else {
-                    $(selector).val(poGridDec(value, 4));
+                    $(selector).val(poGridView(value));
                 }
             };
 
@@ -601,9 +615,9 @@ function poGridTotals() {
         nilaiIdr += poGridNum(r.nilaikonversi);
     });
 
-    $('#totalQty').text(poGridDec(qty, 4));
-    $('#totalNilai').text(poGridDec(nilai, 4));
-    $('#totalNilaiIdr').text(poGridDec(nilaiIdr, 4));
+    $('#totalQty').text(poGridView(qty));
+    $('#totalNilai').text(poGridView(nilai));
+    $('#totalNilaiIdr').text(poGridView(nilaiIdr));
     $('#poDetailTotalRow').text((poGridState.rows || []).length);
     $('#poDetailTotalRowFooter').text((poGridState.rows || []).length);
 
@@ -623,41 +637,67 @@ function poGridApply() {
     }
 
     var $body = poGridBody();
-    var $editor = $body.children('tr.po-row-draft').detach();
+    var $draft = $body.children('tr.po-row-draft').last();
+    var editId = $.trim(String(poGridState.editing === false ? '' : (poGridState.editing || '')));
+
+    var editRow = null;
+
+    if (editId !== '') {
+        $.each(poGridState.rows || [], function (i, r) {
+            if (String(r.idurut) === editId) {
+                editRow = r;
+                return false;
+            }
+        });
+
+        if (!editRow) {
+            poGridState.editing = false;
+            editId = '';
+        }
+    }
+
+    /* Baris editor :
+       - mode edit  -> dipasang TEPAT di posisi baris yang diklik
+                       (bukan di baris paling bawah grid).
+       - mode tambah -> tetap di bawah seperti sebelumnya. */
+    var $editor = null;
+    var initEditor = false;
+
+    if (editRow) {
+        if ($draft.length && $.trim(String($draft.attr('data-idurut') || '')) === editId) {
+            $editor = $draft.detach();
+        } else {
+            $editor = poGridEditorRow(editRow);
+            initEditor = true;
+        }
+    } else if ($draft.length) {
+        $editor = $draft.detach();
+    }
 
     $body.empty();
 
+    var placed = false;
+
     $.each(poGridVisibleRows(), function (i, row) {
-        if (poGridState.editing && String(row.idurut) === String(poGridState.editing)) {
+        if (editId !== '' && String(row.idurut) === editId) {
+            $body.append($editor);
+            placed = true;
             return;
         }
 
         $body.append(poGridSavedRow(row));
     });
 
-    if ($editor.length) {
+    if ($editor && $editor.length && !placed) {
         $body.append($editor);
-    } else if (poGridState.editing) {
-        var editRow = null;
-
-        $.each(poGridState.rows || [], function (i, r) {
-            if (String(r.idurut) === String(poGridState.editing)) {
-                editRow = r;
-                return false;
-            }
-        });
-
-        if (editRow) {
-            var $edit = poGridEditorRow(editRow);
-            $body.append($edit);
-            poGridInitEditorRow($edit, editRow);
-        } else {
-            poGridState.editing = false;
-        }
     }
 
     if (!$body.children('tr').length) {
         $body.append(poGridEmptyRow());
+    }
+
+    if (initEditor && $editor && $editor.length) {
+        poGridInitEditorRow($editor, editRow);
     }
 
     poGridSortIndicator();
@@ -752,12 +792,12 @@ function poGridEditorRow(data) {
     /* 10. qty */
     if (isEdit) {
         $tr.append($('<td class="po-cell"></td>').append(
-            $('<input type="text" class="po-cell-input text-end po-num po-input" data-field="qty" data-dec="4" placeholder="0.0000">')
-                .val(poGridDec(data.qty, 4))
+            $('<input type="text" class="po-cell-input text-end po-num po-input" data-field="qty" data-dec="4" placeholder="0.00">')
+                .val(poGridView(data.qty))
         ));
     } else {
         $tr.append($('<td class="po-cell"></td>').append(
-            $('<input type="text" class="po-cell-input text-end" data-field="qty" readonly tabindex="-1" placeholder="0.0000">')
+            $('<input type="text" class="po-cell-input text-end" data-field="qty" readonly tabindex="-1" placeholder="0.00">')
         ));
     }
 
@@ -766,8 +806,8 @@ function poGridEditorRow(data) {
         var $hargaWrap = $('<div class="po-harga-wrap"></div>');
 
         $hargaWrap.append(
-            $('<input type="text" class="po-cell-input text-end po-num po-input" data-field="harga" data-dec="4" placeholder="0.0000">')
-                .val(poGridDec(data.harga, 4))
+            $('<input type="text" class="po-cell-input text-end po-num po-input" data-field="harga" data-dec="4" placeholder="0.00">')
+                .val(poGridView(data.harga))
         );
         $hargaWrap.append('<button type="button" class="po-btn po-btn-history" data-act="history" title="History Harga">' +
             '<i class="fa fa-history"></i></button>');
@@ -775,20 +815,20 @@ function poGridEditorRow(data) {
         $tr.append($('<td class="po-cell"></td>').append($hargaWrap));
     } else {
         $tr.append($('<td class="po-cell"></td>').append(
-            $('<input type="text" class="po-cell-input text-end" data-field="harga" readonly tabindex="-1" placeholder="0.0000">')
+            $('<input type="text" class="po-cell-input text-end" data-field="harga" readonly tabindex="-1" placeholder="0.00">')
         ));
     }
 
     /* 12. nilai */
     $tr.append($('<td class="po-cell"></td>').append(
-        $('<input type="text" class="po-cell-input text-end" data-field="nilai" readonly tabindex="-1" placeholder="0.0000">')
-            .val(poGridDec(data.nilai, 4))
+        $('<input type="text" class="po-cell-input text-end" data-field="nilai" readonly tabindex="-1" placeholder="0.00">')
+            .val(poGridView(data.nilai))
     ));
 
     /* 13. nilai IDR */
     $tr.append($('<td class="po-cell"></td>').append(
-        $('<input type="text" class="po-cell-input text-end" data-field="nilaikonversi" readonly tabindex="-1" placeholder="0.0000">')
-            .val(poGridDec(data.nilaikonversi, 4))
+        $('<input type="text" class="po-cell-input text-end" data-field="nilaikonversi" readonly tabindex="-1" placeholder="0.00">')
+            .val(poGridView(data.nilaikonversi))
     ));
 
     /* 14. keterangan PO */
@@ -850,7 +890,7 @@ function poGridHistoryHarga($tr) {
                 html = '<tr><td colspan="7" class="text-center">Tidak ada history harga</td></tr>';
             } else {
                 $.each(res.data, function (i, row) {
-                    var hargaFormatted = poGridDec(row.harga, 4);
+                    var hargaFormatted = poGridView(row.harga);
 
                     html += '<tr>' +
                         '<td class="text-center">' + (i + 1) + '</td>' +
@@ -880,7 +920,7 @@ $(document).off('click.poGridPickHarga', '.pilihHarga').on('click.poGridPickHarg
         return;
     }
 
-    $tr.find('input[data-field="harga"]').val(poGridDec(harga, 4)).trigger('input');
+    $tr.find('input[data-field="harga"]').val(poGridView(harga)).trigger('input');
 
     if (window.bootstrap && window.bootstrap.Modal) {
         try { window.bootstrap.Modal.getInstance(document.getElementById('modalHistoryHarga')).hide(); } catch (e) { /* abaikan */ }
@@ -952,8 +992,8 @@ function poGridInitEditorRow($tr, data) {
                 kurs = 1;
             }
 
-            $tr.find('input[data-field="nilai"]').val(poGridDec(q * h, 4));
-            $tr.find('input[data-field="nilaikonversi"]').val(poGridDec((q * h) * kurs, 4));
+            $tr.find('input[data-field="nilai"]').val(poGridView(q * h));
+            $tr.find('input[data-field="nilaikonversi"]').val(poGridView((q * h) * kurs));
         });
     } else {
         poGridInitPpSelect($tr);
@@ -1359,7 +1399,7 @@ function poGridSaveRow($tr) {
             return;
         }
 
-        $tr.find('input[data-field="nilai"]').val(poGridDec(nilai, 4));
+        $tr.find('input[data-field="nilai"]').val(poGridView(nilai));
 
         fd.append('idurut', idurut);
         fd.append('uniqueid', $.trim(String($tr.attr('data-uniqueid') || '')));

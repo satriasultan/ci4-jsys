@@ -255,7 +255,7 @@
                                 <tfoot>
                                 <tr>
                                     <td colspan="6" class="text-right">GRAND TOTAL :</td>
-                                    <td class="text-end" id="totalQty">0.0000</td>
+                                    <td class="text-end" id="totalQty">0.00</td>
                                     <td></td>
                                     <td></td>
                                     <td></td>

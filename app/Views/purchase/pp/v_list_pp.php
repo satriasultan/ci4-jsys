@@ -67,7 +67,10 @@
                             type="button" 
                             role="tab">
                         Daftar PP Belum Approve
-                        <span class="badge bg-danger ms-1" id="pending-count"><?= (int) ($pendingCount ?? 0) ?></span>
+                        <?php $pendingCountInit = (int) ($pendingCount ?? 0); ?>
+                        <span class="badge <?= $pendingCountInit > 0 ? 'bg-danger' : '' ?> ms-1"
+                              id="pending-count"
+                              <?= $pendingCountInit > 0 ? '' : 'style="display:none;"' ?>><?= $pendingCountInit ?></span>
                     </button>
                 </li>
             </ul>
@@ -183,7 +186,7 @@
 <!-- /.modal -->
 
 
-<script type="application/javascript" src="<?= base_url('assets/pagejs/purchase/pp.js') ?>?v=20261111"></script>
+<script type="application/javascript" src="<?= base_url('assets/pagejs/purchase/pp.js') ?>?v=20260112"></script>
 <script type="text/javascript">
     $(function() {
         $("#example1").dataTable();

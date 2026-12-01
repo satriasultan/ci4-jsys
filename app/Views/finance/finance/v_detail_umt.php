@@ -418,7 +418,7 @@
 
 
 
-<script type="application/javascript" src="<?= base_url('assets/pagejs/finance/umt_detail.js') ?>"></script>
+<script type="application/javascript" src="<?= base_url('assets/pagejs/finance/umt_detail.js') ?>?v=20261130a"></script>
 <script type="text/javascript">
     $(function() {
         $("#example1").dataTable();

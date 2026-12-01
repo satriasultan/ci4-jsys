@@ -313,7 +313,8 @@ function documentReadable(){
                 // currencyData.phone = data.phone;
                 
                 // create the option dan simpan data lengkap
-                var option = new Option(currencyData.currname, currencyData.currcode, true, true);
+                // tampilkan currcode saja (bukan nama mata uang)
+                var option = new Option((currencyData.currcode || '').trim(), currencyData.currcode, true, true);
                 $(option).data('currency-data', currencyData); // Simpan data lengkap
                 
                 $('[name="currcode"]').append(option).trigger('change');
@@ -424,7 +425,10 @@ if (repo.loading) return repo.text;
     return markup;
 }
 function formatCurrencySelection(repo) {
-    return repo.currname || repo.text;
+    // Tampilkan kode mata uang saja (mis. IDR), bukan nama lengkapnya
+    var currcode = (repo.currcode || repo.id || '').toString().trim();
+    if (currcode !== '') return currcode;
+    return repo.text;
 }
 
 // ======================= PEMBELIAN ==================================
