@@ -1,10 +1,10 @@
 {
-  "ReportGuid": "98877c97d378984a94c1172c87e0e179",
+  "ReportGuid": "f9faa558836e2c3a620a6b11d45489fe",
   "ReportName": "Report",
   "ReportAlias": "Report",
   "ReportFile": "report_pp.mrt",
   "ReportCreated": "/Date(1731911425000+0700)/",
-  "ReportChanged": "/Date(1795741972000+0700)/",
+  "ReportChanged": "/Date(1796204837000+0700)/",
   "EngineVersion": "EngineV2",
   "CalculationMode": "Interpretation",
   "ReportUnit": "Centimeters",
@@ -59,7 +59,7 @@
             "Type": "System.String"
           }
         },
-        "NameInSource": "api_pp.branch"
+        "NameInSource": "api_pp2.branch"
       },
       "1": {
         "Ident": "StiDataTableSource",
@@ -67,146 +67,174 @@
         "Alias": "detail",
         "Columns": {
           "0": {
+            "Name": "batch",
+            "Index": -1,
+            "NameInSource": "batch",
+            "Alias": "batch",
+            "Type": "System.String"
+          },
+          "1": {
+            "Name": "capexno",
+            "Index": -1,
+            "NameInSource": "capexno",
+            "Alias": "capexno",
+            "Type": "System.String"
+          },
+          "2": {
             "Name": "currcode",
             "Index": -1,
             "NameInSource": "currcode",
             "Alias": "currcode",
             "Type": "System.String"
           },
-          "1": {
+          "3": {
             "Name": "description",
             "Index": -1,
             "NameInSource": "description",
             "Alias": "description",
             "Type": "System.String"
           },
-          "2": {
+          "4": {
             "Name": "docno",
             "Index": -1,
             "NameInSource": "docno",
             "Alias": "docno",
             "Type": "System.String"
           },
-          "3": {
+          "5": {
             "Name": "docnotmp",
             "Index": -1,
             "NameInSource": "docnotmp",
             "Alias": "docnotmp",
             "Type": "System.String"
           },
-          "4": {
+          "6": {
             "Name": "idbarang",
             "Index": -1,
             "NameInSource": "idbarang",
             "Alias": "idbarang",
             "Type": "System.String"
           },
-          "5": {
+          "7": {
             "Name": "idtax",
             "Index": -1,
             "NameInSource": "idtax",
             "Alias": "idtax",
             "Type": "System.String"
           },
-          "6": {
+          "8": {
             "Name": "idurut",
             "Index": -1,
             "NameInSource": "idurut",
             "Alias": "idurut",
             "Type": "System.String"
           },
-          "7": {
+          "9": {
+            "Name": "idurut_view",
+            "Index": -1,
+            "NameInSource": "idurut_view",
+            "Alias": "idurut_view",
+            "Type": "System.String"
+          },
+          "10": {
             "Name": "inputby",
             "Index": -1,
             "NameInSource": "inputby",
             "Alias": "inputby",
             "Type": "System.String"
           },
-          "8": {
+          "11": {
             "Name": "inputdate",
             "Index": -1,
             "NameInSource": "inputdate",
             "Alias": "inputdate",
             "Type": "System.String"
           },
-          "9": {
+          "12": {
             "Name": "kurs",
             "Index": -1,
             "NameInSource": "kurs",
             "Alias": "kurs",
             "Type": "System.String"
           },
-          "10": {
+          "13": {
             "Name": "nilaikonversi",
             "Index": -1,
             "NameInSource": "nilaikonversi",
             "Alias": "nilaikonversi",
             "Type": "System.String"
           },
-          "11": {
+          "14": {
             "Name": "nilaipajak",
             "Index": -1,
             "NameInSource": "nilaipajak",
             "Alias": "nilaipajak",
             "Type": "System.String"
           },
-          "12": {
+          "15": {
             "Name": "nmbarang",
             "Index": -1,
             "NameInSource": "nmbarang",
             "Alias": "nmbarang",
             "Type": "System.String"
           },
-          "13": {
+          "16": {
             "Name": "qty",
             "Index": -1,
             "NameInSource": "qty",
             "Alias": "qty",
             "Type": "System.String"
           },
-          "14": {
+          "17": {
             "Name": "qtypo",
             "Index": -1,
             "NameInSource": "qtypo",
             "Alias": "qtypo",
             "Type": "System.String"
           },
-          "15": {
+          "18": {
             "Name": "qtyvoid",
             "Index": -1,
             "NameInSource": "qtyvoid",
             "Alias": "qtyvoid",
             "Type": "System.String"
           },
-          "16": {
+          "19": {
+            "Name": "source_uniqueid",
+            "Index": -1,
+            "NameInSource": "source_uniqueid",
+            "Alias": "source_uniqueid",
+            "Type": "System.String"
+          },
+          "20": {
             "Name": "status",
             "Index": -1,
             "NameInSource": "status",
             "Alias": "status",
             "Type": "System.String"
           },
-          "17": {
+          "21": {
             "Name": "uniqueid",
             "Index": -1,
             "NameInSource": "uniqueid",
             "Alias": "uniqueid",
             "Type": "System.String"
           },
-          "18": {
+          "22": {
             "Name": "unit",
             "Index": -1,
             "NameInSource": "unit",
             "Alias": "unit",
             "Type": "System.String"
           },
-          "19": {
+          "23": {
             "Name": "updateby",
             "Index": -1,
             "NameInSource": "updateby",
             "Alias": "updateby",
             "Type": "System.String"
           },
-          "20": {
+          "24": {
             "Name": "updatedate",
             "Index": -1,
             "NameInSource": "updatedate",
@@ -214,7 +242,7 @@
             "Type": "System.String"
           }
         },
-        "NameInSource": "api_pp.detail"
+        "NameInSource": "api_pp2.detail"
       },
       "2": {
         "Ident": "StiDataTableSource",
@@ -257,7 +285,7 @@
             "Type": "System.String"
           }
         },
-        "NameInSource": "api_pp.info"
+        "NameInSource": "api_pp2.info"
       },
       "3": {
         "Ident": "StiDataTableSource",
@@ -349,27 +377,34 @@
             "Type": "System.String"
           },
           "12": {
+            "Name": "printcount",
+            "Index": -1,
+            "NameInSource": "printcount",
+            "Alias": "printcount",
+            "Type": "System.String"
+          },
+          "13": {
             "Name": "printdate",
             "Index": -1,
             "NameInSource": "printdate",
             "Alias": "printdate",
             "Type": "System.String"
           },
-          "13": {
+          "14": {
             "Name": "status",
             "Index": -1,
             "NameInSource": "status",
             "Alias": "status",
             "Type": "System.String"
           },
-          "14": {
+          "15": {
             "Name": "updateby",
             "Index": -1,
             "NameInSource": "updateby",
             "Alias": "updateby",
             "Type": "System.String"
           },
-          "15": {
+          "16": {
             "Name": "updatedate",
             "Index": -1,
             "NameInSource": "updatedate",
@@ -377,15 +412,15 @@
             "Type": "System.String"
           }
         },
-        "NameInSource": "api_pp.master"
+        "NameInSource": "api_pp2.master"
       }
     },
     "Databases": {
       "0": {
         "Ident": "StiJsonDatabase",
-        "Name": "api_pp",
-        "Alias": "api_pp",
-        "PathData": "C:\\xampp\\htdocs\\ci4-jsys\\assets\\json\\api_pp.json"
+        "Name": "api_pp2",
+        "Alias": "api_pp2",
+        "PathData": "C:\\xampp\\htdocs\\ci4-jsys\\assets\\json\\api_pp2.json"
       }
     }
   },
@@ -415,7 +450,7 @@
               "Ident": "StiText",
               "Name": "Text12",
               "Guid": "d8089557cbd3a7b83190cc83b84df25f",
-              "ClientRectangle": "17.8,1,2.6,0.4",
+              "ClientRectangle": "17.8,1.2,2.6,0.4",
               "Interaction": {
                 "Ident": "StiInteraction"
               },
@@ -424,7 +459,7 @@
               },
               "HorAlignment": "Right",
               "VertAlignment": "Center",
-              "Font": ";9;;",
+              "Font": "Arial Narrow;10;;",
               "Border": ";;;;;;;solid:0,0,0",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -444,7 +479,7 @@
               "Ident": "StiText",
               "Name": "Text14",
               "Guid": "97396d25a9a99ec85f2bb35e1c466ad9",
-              "ClientRectangle": "16.6,0.6,3.8,0.4",
+              "ClientRectangle": "16.6,0.8,3.8,0.4",
               "Interaction": {
                 "Ident": "StiInteraction"
               },
@@ -453,7 +488,7 @@
               },
               "HorAlignment": "Right",
               "VertAlignment": "Center",
-              "Font": ";9;;",
+              "Font": "Arial Narrow;10;;",
               "Border": ";;;;;;;solid:Black",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -469,7 +504,7 @@
               "Ident": "StiText",
               "Name": "Text15",
               "Guid": "c06bbc1ea028a5a89808b9bce16d5bda",
-              "ClientRectangle": "5.2,0,10.4,0.4",
+              "ClientRectangle": "5.2,0.2,10.4,0.4",
               "Interaction": {
                 "Ident": "StiInteraction"
               },
@@ -478,7 +513,7 @@
               },
               "HorAlignment": "Center",
               "VertAlignment": "Center",
-              "Font": ";12;;",
+              "Font": "Arial Narrow;12;;",
               "Border": ";;;;;;;solid:Black",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -494,7 +529,7 @@
               "Ident": "StiText",
               "Name": "Text17",
               "Guid": "acc43052e8b86469b2e098237afd29f5",
-              "ClientRectangle": "17.6,1,0.2,0.4",
+              "ClientRectangle": "17.6,1.2,0.2,0.4",
               "Interaction": {
                 "Ident": "StiInteraction"
               },
@@ -502,7 +537,7 @@
                 "Value": ":"
               },
               "HorAlignment": "Center",
-              "Font": ";9;;",
+              "Font": "Arial Narrow;10;;",
               "Border": ";;;;;;;solid:Black",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -518,7 +553,7 @@
               "Ident": "StiText",
               "Name": "Text18",
               "Guid": "75ae405c23e7b45b48422552e6a896bd",
-              "ClientRectangle": "14.6,1,3,0.4",
+              "ClientRectangle": "14.6,1.2,3,0.4",
               "Interaction": {
                 "Ident": "StiInteraction"
               },
@@ -526,7 +561,7 @@
                 "Value": "Tanggal Pemintaan"
               },
               "VertAlignment": "Center",
-              "Font": ";9;;",
+              "Font": "Arial Narrow;10;;",
               "Border": ";;;;;;;solid:Black",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -542,7 +577,7 @@
               "Ident": "StiImage",
               "Name": "Image1",
               "Guid": "2ccb9491438e4cdab21312c5b3136f64",
-              "ClientRectangle": "0.2,0,1.2,0.8",
+              "ClientRectangle": "0.2,0.2,1.2,0.8",
               "Interaction": {
                 "Ident": "StiInteraction"
               },
@@ -566,7 +601,7 @@
               },
               "HorAlignment": "Center",
               "VertAlignment": "Center",
-              "Font": ";9;;",
+              "Font": "Arial Narrow;9;;",
               "Border": "Top, Bottom;;;;;;;solid:0,0,0",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -591,7 +626,7 @@
               },
               "HorAlignment": "Center",
               "VertAlignment": "Center",
-              "Font": ";9;;",
+              "Font": "Arial Narrow;9;;",
               "Border": "Top, Bottom;;;;;;;solid:0,0,0",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -615,7 +650,7 @@
                 "Value": "Nama Barang / Keterangan"
               },
               "VertAlignment": "Center",
-              "Font": ";9;;",
+              "Font": "Arial Narrow;9;;",
               "Border": "Top, Bottom;;;;;;;solid:0,0,0",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -640,7 +675,7 @@
               },
               "HorAlignment": "Center",
               "VertAlignment": "Center",
-              "Font": ";9;;",
+              "Font": "Arial Narrow;9;;",
               "Border": "Top, Bottom;;;;;;;solid:0,0,0",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -656,7 +691,7 @@
               "Ident": "StiText",
               "Name": "Text1",
               "Guid": "0bbd96fc5332e9ae4cef927332776061",
-              "ClientRectangle": "8,0.4,1,0.4",
+              "ClientRectangle": "8,0.6,1,0.4",
               "Interaction": {
                 "Ident": "StiInteraction"
               },
@@ -664,7 +699,7 @@
                 "Value": "No. :"
               },
               "VertAlignment": "Center",
-              "Font": ";10;;",
+              "Font": "Arial Narrow;11;;",
               "Border": ";;;;;;;solid:Black",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -680,7 +715,7 @@
               "Ident": "StiText",
               "Name": "Text2",
               "Guid": "ea60ffd261c046b30d10cb882f939dbd",
-              "ClientRectangle": "9,0.4,3.8,0.4",
+              "ClientRectangle": "9,0.6,3.8,0.4",
               "Interaction": {
                 "Ident": "StiInteraction"
               },
@@ -688,7 +723,7 @@
                 "Value": "{master.docno}"
               },
               "VertAlignment": "Center",
-              "Font": ";10;;",
+              "Font": "Arial Narrow;11;;",
               "Border": ";;;;;;;solid:Black",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -704,7 +739,7 @@
               "Ident": "StiText",
               "Name": "Text3",
               "Guid": "1dbbc9dfed6bcb8a8e28e36248fd9115",
-              "ClientRectangle": "17.6,1.4,0.2,0.4",
+              "ClientRectangle": "17.6,1.6,0.2,0.4",
               "Interaction": {
                 "Ident": "StiInteraction"
               },
@@ -712,7 +747,7 @@
                 "Value": ":"
               },
               "HorAlignment": "Center",
-              "Font": ";9;;",
+              "Font": "Arial Narrow;10;;",
               "Border": ";;;;;;;solid:Black",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -728,7 +763,7 @@
               "Ident": "StiText",
               "Name": "Text4",
               "Guid": "5a2f88fe25670ae055c1e0bb77f466eb",
-              "ClientRectangle": "14.8,1.4,2.8,0.4",
+              "ClientRectangle": "14.8,1.6,2.8,0.4",
               "Interaction": {
                 "Ident": "StiInteraction"
               },
@@ -736,7 +771,7 @@
                 "Value": "Est. tanggal pakai"
               },
               "VertAlignment": "Center",
-              "Font": ";9;;",
+              "Font": "Arial Narrow;10;;",
               "Border": ";;;;;;;solid:Black",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -752,7 +787,7 @@
               "Ident": "StiText",
               "Name": "Text5",
               "Guid": "d3759f808ac4c5e0c4bd1781a5addfb5",
-              "ClientRectangle": "17.8,1.4,2.6,0.4",
+              "ClientRectangle": "17.8,1.6,2.6,0.4",
               "Interaction": {
                 "Ident": "StiInteraction"
               },
@@ -761,7 +796,7 @@
               },
               "HorAlignment": "Right",
               "VertAlignment": "Center",
-              "Font": ";9;;",
+              "Font": "Arial Narrow;10;;",
               "Border": ";;;;;;;solid:0,0,0",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -790,7 +825,7 @@
               },
               "HorAlignment": "Center",
               "VertAlignment": "Center",
-              "Font": ";9;;",
+              "Font": "Arial Narrow;9;;",
               "Border": "Top, Bottom;;;;;;;solid:0,0,0",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -806,7 +841,7 @@
               "Ident": "StiText",
               "Name": "Text22",
               "Guid": "8feaaef0fdfa62977043b70de3a283a2",
-              "ClientRectangle": "8.6,0.8,3.6,0.4",
+              "ClientRectangle": "8.6,1,3.6,0.4",
               "Interaction": {
                 "Ident": "StiInteraction"
               },
@@ -815,7 +850,7 @@
               },
               "HorAlignment": "Center",
               "VertAlignment": "Center",
-              "Font": ";10;;",
+              "Font": "Arial Narrow;10;;",
               "Border": ";;;;;;;solid:Black",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -831,7 +866,7 @@
               "Ident": "StiText",
               "Name": "Text23",
               "Guid": "929715fdfc579708bc500c1700837671",
-              "ClientRectangle": "9.2,1.2,1.2,0.4",
+              "ClientRectangle": "9.2,1.4,1.2,0.4",
               "Interaction": {
                 "Ident": "StiInteraction"
               },
@@ -840,7 +875,7 @@
               },
               "HorAlignment": "Center",
               "VertAlignment": "Center",
-              "Font": ";10;;",
+              "Font": "Arial Narrow;9;;",
               "Border": ";;;;;;;solid:Black",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -856,7 +891,7 @@
               "Ident": "StiText",
               "Name": "Text24",
               "Guid": "562853b6390ff96a2e7f57bb9f98302a",
-              "ClientRectangle": "10.4,1.2,0.2,0.4",
+              "ClientRectangle": "10.4,1.4,0.2,0.4",
               "Interaction": {
                 "Ident": "StiInteraction"
               },
@@ -864,7 +899,7 @@
                 "Value": ":"
               },
               "HorAlignment": "Center",
-              "Font": ";9;;",
+              "Font": "Arial Narrow;9;;",
               "Border": ";;;;;;;solid:Black",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -880,7 +915,7 @@
               "Ident": "StiText",
               "Name": "Text25",
               "Guid": "99aac65df9d9c4015ad449609bff92d3",
-              "ClientRectangle": "10.6,1.2,0.6,0.4",
+              "ClientRectangle": "10.6,1.4,0.6,0.4",
               "Interaction": {
                 "Ident": "StiInteraction"
               },
@@ -888,7 +923,7 @@
                 "Value": "00"
               },
               "HorAlignment": "Center",
-              "Font": ";9;;",
+              "Font": "Arial Narrow;9;;",
               "Border": ";;;;;;;solid:Black",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -925,7 +960,7 @@
                 "Value": "{Line}"
               },
               "HorAlignment": "Center",
-              "Font": ";9;;",
+              "Font": "Arial Narrow;9;;",
               "Border": ";;;;;;;solid:0,0,0",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -958,7 +993,7 @@
                 "Value": "{Trim(detail.idbarang)}"
               },
               "HorAlignment": "Center",
-              "Font": ";9;;",
+              "Font": "Arial Narrow;9;;",
               "Border": ";;;;;;;solid:0,0,0",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -979,9 +1014,9 @@
                 "Ident": "StiInteraction"
               },
               "Text": {
-                "Value": "{Trim(detail.nmbarang)} - {Trim(detail.description)}"
+                "Value": "{Trim(detail.nmbarang)} - {Trim(detail.batch)} - {Trim(detail.description)}"
               },
-              "Font": ";9;;",
+              "Font": "Arial Narrow;9;;",
               "Border": ";;;;;;;solid:0,0,0",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -1007,7 +1042,7 @@
               "Text": {
                 "Value": "{detail.unit}"
               },
-              "Font": ";9;;",
+              "Font": "Arial Narrow;9;;",
               "Border": ";;;;;;;solid:0,0,0",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -1034,7 +1069,7 @@
                 "Value": "{detail.qty}"
               },
               "HorAlignment": "Right",
-              "Font": ";9;;",
+              "Font": "Arial Narrow;9;;",
               "Border": ";;;;;;;solid:0,0,0",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -1067,7 +1102,7 @@
         "2": {
           "Ident": "StiFooterBand",
           "Name": "FooterBand1",
-          "ClientRectangle": "0,5,20.6,3",
+          "ClientRectangle": "0,5,20.6,6.4",
           "Interaction": {
             "Ident": "StiInteraction"
           },
@@ -1086,6 +1121,7 @@
                 "Value": "Ket"
               },
               "VertAlignment": "Center",
+              "Font": "Arial Narrow;9;;",
               "Border": ";;;;;;;solid:Black",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -1109,6 +1145,7 @@
                 "Value": ":"
               },
               "HorAlignment": "Center",
+              "Font": "Arial Narrow;9;;",
               "Border": ";;;;;;;solid:Black",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -1132,6 +1169,7 @@
                 "Value": "{Trim(master.keterangan)}"
               },
               "VertAlignment": "Center",
+              "Font": "Arial Narrow;9;;",
               "Border": ";;;;;;;solid:0,0,0",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -1155,7 +1193,7 @@
                 "Value": "Dicetak pada"
               },
               "HorAlignment": "Right",
-              "Font": ";6;Italic;",
+              "Font": "Arial Narrow;7;Italic;",
               "Border": ";;;;;;;solid:0,0,0",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -1178,7 +1216,7 @@
               "Text": {
                 "Value": "{Today}"
               },
-              "Font": ";6;Italic;",
+              "Font": "Arial Narrow;7;Italic;",
               "Border": ";;;;;;;solid:0,0,0",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -1205,7 +1243,7 @@
               "Text": {
                 "Value": "oleh"
               },
-              "Font": ";6;Italic;",
+              "Font": "Arial Narrow;7;Italic;",
               "Border": ";;;;;;;solid:0,0,0",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -1228,7 +1266,7 @@
               "Text": {
                 "Value": "{master.namauser}"
               },
-              "Font": ";6;Italic;",
+              "Font": "Arial Narrow;7;Italic;",
               "Border": ";;;;;;;solid:0,0,0",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -1257,7 +1295,7 @@
               },
               "HorAlignment": "Center",
               "VertAlignment": "Center",
-              "Font": ";7;;",
+              "Font": "Arial Narrow;9;;",
               "Border": "Top, Bottom;;;;;;;solid:0,0,0",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -1282,7 +1320,7 @@
               },
               "HorAlignment": "Center",
               "VertAlignment": "Center",
-              "Font": ";7;;",
+              "Font": "Arial Narrow;9;;",
               "Border": "Top, Bottom;;;;;;;solid:0,0,0",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -1305,7 +1343,7 @@
               "Text": {
                 "Value": "Disetujui oleh:"
               },
-              "Font": ";7;;",
+              "Font": "Arial Narrow;;;",
               "Border": ";;;;;;;solid:0,0,0",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -1328,7 +1366,7 @@
               "Text": {
                 "Value": "Diperiksa oleh:"
               },
-              "Font": ";7;;",
+              "Font": "Arial Narrow;;;",
               "Border": ";;;;;;;solid:0,0,0",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -1351,7 +1389,7 @@
               "Text": {
                 "Value": "Diminta oleh:"
               },
-              "Font": ";7;;",
+              "Font": "Arial Narrow;;;",
               "Border": ";;;;;;;solid:0,0,0",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -1374,7 +1412,7 @@
               "Text": {
                 "Value": "{Time}"
               },
-              "Font": ";6;Italic;",
+              "Font": "Arial Narrow;7;Italic;",
               "Border": ";;;;;;;solid:0,0,0",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -1401,7 +1439,7 @@
               "Text": {
                 "Value": "Catatan:"
               },
-              "Font": ";7;Underline;",
+              "Font": "Arial Narrow;;Underline;",
               "Border": ";;;;;;;solid:0,0,0",
               "Brush": "solid:",
               "TextBrush": "solid:Black",

@@ -1,10 +1,10 @@
 {
-  "ReportGuid": "05df381a6730bc3d26ea319e18800d38",
+  "ReportGuid": "e2a05231327c9c0e4d3bf3f250c21ed4",
   "ReportName": "Report",
   "ReportAlias": "Report",
   "ReportFile": "report_po.mrt",
   "ReportCreated": "/Date(1731911425000+0700)/",
-  "ReportChanged": "/Date(1795684001000+0700)/",
+  "ReportChanged": "/Date(1796201740000+0700)/",
   "EngineVersion": "EngineV2",
   "CalculationMode": "Interpretation",
   "ReportUnit": "Centimeters",
@@ -660,7 +660,7 @@
               "Ident": "StiText",
               "Name": "Text12",
               "Guid": "d8089557cbd3a7b83190cc83b84df25f",
-              "ClientRectangle": "18.6,0,1.8,0.4",
+              "ClientRectangle": "18.6,0.2,1.8,0.4",
               "Interaction": {
                 "Ident": "StiInteraction"
               },
@@ -669,6 +669,7 @@
               },
               "HorAlignment": "Right",
               "VertAlignment": "Center",
+              "Font": "Arial Narrow;9;;",
               "Border": ";;;;;;;solid:0,0,0",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -688,16 +689,15 @@
               "Ident": "StiText",
               "Name": "Text14",
               "Guid": "97396d25a9a99ec85f2bb35e1c466ad9",
-              "ClientRectangle": "0.2,0,3.8,0.4",
+              "ClientRectangle": "0.2,0.2,3.8,0.4",
               "Interaction": {
                 "Ident": "StiInteraction"
               },
               "Text": {
                 "Value": "PT. JATIM TAMAN STEEL"
               },
-              "HorAlignment": "Right",
               "VertAlignment": "Center",
-              "Font": ";9;;",
+              "Font": "Arial Narrow;10;;",
               "Border": ";;;;;;;solid:Black",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -713,7 +713,7 @@
               "Ident": "StiText",
               "Name": "Text15",
               "Guid": "c06bbc1ea028a5a89808b9bce16d5bda",
-              "ClientRectangle": "6.2,0,7.6,0.4",
+              "ClientRectangle": "6.2,0.2,7.6,0.4",
               "Interaction": {
                 "Ident": "StiInteraction"
               },
@@ -722,7 +722,7 @@
               },
               "HorAlignment": "Center",
               "VertAlignment": "Center",
-              "Font": ";10;;",
+              "Font": "Arial Narrow;11;;",
               "Border": ";;;;;;;solid:Black",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -746,6 +746,7 @@
                 "Value": "Tanggal"
               },
               "VertAlignment": "Center",
+              "Font": "Arial Narrow;10;;",
               "Border": ";;;;;;;solid:Black",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -761,7 +762,7 @@
               "Ident": "StiImage",
               "Name": "Image1",
               "Guid": "2ccb9491438e4cdab21312c5b3136f64",
-              "ClientRectangle": "14.4,0,1.2,0.8",
+              "ClientRectangle": "14.4,0.2,1.2,0.8",
               "Interaction": {
                 "Ident": "StiInteraction"
               },
@@ -785,6 +786,7 @@
               },
               "HorAlignment": "Center",
               "VertAlignment": "Center",
+              "Font": "Arial Narrow;9;;",
               "Border": "Top, Bottom;;;;;;;solid:0,0,0",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -809,6 +811,7 @@
               },
               "HorAlignment": "Center",
               "VertAlignment": "Center",
+              "Font": "Arial Narrow;9;;",
               "Border": "Top, Bottom;;;;;;;solid:0,0,0",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -833,6 +836,7 @@
               },
               "HorAlignment": "Center",
               "VertAlignment": "Center",
+              "Font": "Arial Narrow;9;;",
               "Border": "Top, Bottom;;;;;;;solid:0,0,0",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -857,6 +861,7 @@
               },
               "HorAlignment": "Center",
               "VertAlignment": "Center",
+              "Font": "Arial Narrow;9;;",
               "Border": "Top, Bottom;;;;;;;solid:0,0,0",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -872,7 +877,7 @@
               "Ident": "StiText",
               "Name": "Text1",
               "Guid": "0bbd96fc5332e9ae4cef927332776061",
-              "ClientRectangle": "8,0.4,1,0.4",
+              "ClientRectangle": "8,0.6,1,0.4",
               "Interaction": {
                 "Ident": "StiInteraction"
               },
@@ -880,7 +885,7 @@
                 "Value": "No. :"
               },
               "VertAlignment": "Center",
-              "Font": ";10;Bold;",
+              "Font": "Arial Narrow;11;Bold;",
               "Border": ";;;;;;;solid:Black",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -896,7 +901,7 @@
               "Ident": "StiText",
               "Name": "Text2",
               "Guid": "ea60ffd261c046b30d10cb882f939dbd",
-              "ClientRectangle": "9,0.4,3.8,0.4",
+              "ClientRectangle": "9,0.6,3.8,0.4",
               "Interaction": {
                 "Ident": "StiInteraction"
               },
@@ -904,7 +909,7 @@
                 "Value": "{master.docno}"
               },
               "VertAlignment": "Center",
-              "Font": ";10;Bold;",
+              "Font": "Arial Narrow;11;Bold;",
               "Border": ";;;;;;;solid:Black",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -928,6 +933,7 @@
                 "Value": ":"
               },
               "HorAlignment": "Center",
+              "Font": "Arial Narrow;10;;",
               "Border": ";;;;;;;solid:Black",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -943,7 +949,7 @@
               "Ident": "StiText",
               "Name": "Text4",
               "Guid": "5a2f88fe25670ae055c1e0bb77f466eb",
-              "ClientRectangle": "0.2,0.4,2.8,0.4",
+              "ClientRectangle": "0.2,0.6,2.8,0.4",
               "Interaction": {
                 "Ident": "StiInteraction"
               },
@@ -951,7 +957,7 @@
                 "Value": "Taman - Sidoarjo"
               },
               "VertAlignment": "Center",
-              "Font": ";6;;",
+              "Font": "Arial Narrow;9;;",
               "Border": ";;;;;;;solid:Black",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -976,6 +982,7 @@
               },
               "HorAlignment": "Right",
               "VertAlignment": "Center",
+              "Font": "Arial Narrow;10;;",
               "Border": ";;;;;;;solid:0,0,0",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -1004,6 +1011,7 @@
               },
               "HorAlignment": "Center",
               "VertAlignment": "Center",
+              "Font": "Arial Narrow;9;;",
               "Border": "Top, Bottom;;;;;;;solid:0,0,0",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -1019,7 +1027,7 @@
               "Ident": "StiText",
               "Name": "Text23",
               "Guid": "21bee2e245ea53e515687c7e20121d04",
-              "ClientRectangle": "18.6,0.4,1,0.4",
+              "ClientRectangle": "18.6,0.6,1,0.4",
               "Interaction": {
                 "Ident": "StiInteraction"
               },
@@ -1028,6 +1036,7 @@
               },
               "HorAlignment": "Center",
               "VertAlignment": "Center",
+              "Font": "Arial Narrow;9;;",
               "Border": ";;;;;;;solid:Black",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -1043,7 +1052,7 @@
               "Ident": "StiText",
               "Name": "Text24",
               "Guid": "7c7a3e90be9c8cefb0df41f3ada1fbc3",
-              "ClientRectangle": "19.6,0.4,0.2,0.4",
+              "ClientRectangle": "19.6,0.6,0.2,0.4",
               "Interaction": {
                 "Ident": "StiInteraction"
               },
@@ -1052,6 +1061,7 @@
               },
               "HorAlignment": "Center",
               "VertAlignment": "Center",
+              "Font": "Arial Narrow;9;;",
               "Border": ";;;;;;;solid:Black",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -1067,7 +1077,7 @@
               "Ident": "StiText",
               "Name": "Text25",
               "Guid": "d06a5a4475521c75b9dcbbdb6b9e8583",
-              "ClientRectangle": "19.8,0.4,0.6,0.4",
+              "ClientRectangle": "19.8,0.6,0.6,0.4",
               "Interaction": {
                 "Ident": "StiInteraction"
               },
@@ -1075,6 +1085,7 @@
                 "Value": "00"
               },
               "VertAlignment": "Center",
+              "Font": "Arial Narrow;9;;",
               "Border": ";;;;;;;solid:Black",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -1090,7 +1101,7 @@
               "Ident": "StiText",
               "Name": "Text17",
               "Guid": "89e1cfc8041e294b380a099ee1c29489",
-              "ClientRectangle": "0.2,1.2,1.4,0.4",
+              "ClientRectangle": "0.2,1.4,1.4,0.4",
               "Interaction": {
                 "Ident": "StiInteraction"
               },
@@ -1098,7 +1109,7 @@
                 "Value": "Kepada"
               },
               "VertAlignment": "Center",
-              "Font": ";9;;",
+              "Font": "Arial Narrow;10;;",
               "Border": ";;;;;;;solid:Black",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -1114,7 +1125,7 @@
               "Ident": "StiText",
               "Name": "Text22",
               "Guid": "0623c4f597387a33b078ce1c8c68ebfd",
-              "ClientRectangle": "1.6,1.2,0.2,0.4",
+              "ClientRectangle": "1.6,1.4,0.2,0.4",
               "Interaction": {
                 "Ident": "StiInteraction"
               },
@@ -1122,6 +1133,7 @@
                 "Value": ":"
               },
               "HorAlignment": "Center",
+              "Font": "Arial Narrow;10;;",
               "Border": ";;;;;;;solid:Black",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -1137,7 +1149,7 @@
               "Ident": "StiText",
               "Name": "Text27",
               "Guid": "84e69ab3d7d25f5aba74c8e15f3b513e",
-              "ClientRectangle": "1.8,1.2,5.8,0.4",
+              "ClientRectangle": "1.8,1.4,5.8,0.4",
               "Interaction": {
                 "Ident": "StiInteraction"
               },
@@ -1145,7 +1157,7 @@
                 "Value": "{master.nmsupplierdata}"
               },
               "VertAlignment": "Center",
-              "Font": ";9;;",
+              "Font": "Arial Narrow;10;;",
               "Border": ";;;;;;;solid:Black",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -1161,14 +1173,14 @@
               "Ident": "StiText",
               "Name": "Text28",
               "Guid": "a9bfa9927d785dc0e184c6ef7a77d8f1",
-              "ClientRectangle": "1.8,1.6,5.8,1",
+              "ClientRectangle": "1.8,1.8,5.8,1",
               "Interaction": {
                 "Ident": "StiInteraction"
               },
               "Text": {
                 "Value": "{master.alamatsupplier}"
               },
-              "Font": ";9;;",
+              "Font": "Arial Narrow;10;;",
               "Border": ";;;;;;;solid:Black",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -1196,6 +1208,7 @@
               },
               "HorAlignment": "Center",
               "VertAlignment": "Center",
+              "Font": "Arial Narrow;9;;",
               "Border": "Top, Bottom;;;;;;;solid:0,0,0",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -1220,6 +1233,7 @@
               },
               "HorAlignment": "Center",
               "VertAlignment": "Center",
+              "Font": "Arial Narrow;9;;",
               "Border": "Top, Bottom;;;;;;;solid:0,0,0",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -1243,6 +1257,7 @@
                 "Value": "Mata Uang"
               },
               "VertAlignment": "Center",
+              "Font": "Arial Narrow;10;;",
               "Border": ";;;;;;;solid:Black",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -1266,6 +1281,7 @@
                 "Value": ":"
               },
               "HorAlignment": "Center",
+              "Font": "Arial Narrow;10;;",
               "Border": ";;;;;;;solid:Black",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -1290,6 +1306,7 @@
               },
               "HorAlignment": "Right",
               "VertAlignment": "Center",
+              "Font": "Arial Narrow;10;;",
               "Border": ";;;;;;;solid:Black",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -1314,6 +1331,7 @@
               },
               "HorAlignment": "Right",
               "VertAlignment": "Center",
+              "Font": "Arial Narrow;10;;",
               "Border": ";;;;;;;solid:Black",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -1337,6 +1355,7 @@
                 "Value": ":"
               },
               "HorAlignment": "Center",
+              "Font": "Arial Narrow;10;;",
               "Border": ";;;;;;;solid:Black",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -1360,6 +1379,7 @@
                 "Value": "{PageNumber}"
               },
               "VertAlignment": "Center",
+              "Font": "Arial Narrow;10;;",
               "Border": ";;;;;;;solid:Black",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -1380,10 +1400,11 @@
                 "Ident": "StiInteraction"
               },
               "Text": {
-                "Value": "ETD"
+                "Value": "Jadwal Kirim"
               },
               "HorAlignment": "Center",
               "VertAlignment": "Center",
+              "Font": "Arial Narrow;9;;",
               "Border": "Top, Bottom;;;;;;;solid:0,0,0",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -1398,7 +1419,7 @@
             "31": {
               "Ident": "StiHorizontalLinePrimitive",
               "Name": "HorizontalLinePrimitive1",
-              "ClientRectangle": "0.2,1,20.2,0.0254",
+              "ClientRectangle": "0.2,1.2,20.2,0.0254",
               "Interaction": {
                 "Ident": "StiInteraction"
               },
@@ -1430,6 +1451,7 @@
                 "Value": "{Line}"
               },
               "HorAlignment": "Center",
+              "Font": "Arial Narrow;9;;",
               "Border": ";;;;;;;solid:0,0,0",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -1461,6 +1483,7 @@
               "Text": {
                 "Value": "{Trim(detail.nmbarang)}"
               },
+              "Font": "Arial Narrow;9;;",
               "Border": ";;;;;;;solid:0,0,0",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -1486,6 +1509,7 @@
               "Text": {
                 "Value": "{detail.descriptionpp}"
               },
+              "Font": "Arial Narrow;9;;",
               "Border": ";;;;;;;solid:0,0,0",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -1511,6 +1535,7 @@
               "Text": {
                 "Value": "{detail.unit}"
               },
+              "Font": "Arial Narrow;9;;",
               "Border": ";;;;;;;solid:0,0,0",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -1537,6 +1562,7 @@
                 "Value": "{detail.qty}"
               },
               "HorAlignment": "Right",
+              "Font": "Arial Narrow;9;;",
               "Border": ";;;;;;;solid:0,0,0",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -1570,6 +1596,7 @@
                 "Value": "{detail.harga}"
               },
               "HorAlignment": "Right",
+              "Font": "Arial Narrow;9;;",
               "Border": ";;;;;;;solid:0,0,0",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -1602,6 +1629,7 @@
                 "Value": "{detail.multidisc}"
               },
               "HorAlignment": "Right",
+              "Font": "Arial Narrow;9;;",
               "Border": ";;;;;;;solid:0,0,0",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -1628,6 +1656,7 @@
                 "Value": "{detail.nilai}"
               },
               "HorAlignment": "Right",
+              "Font": "Arial Narrow;9;;",
               "Border": ";;;;;;;solid:0,0,0",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -1660,6 +1689,7 @@
                 "Value": "%"
               },
               "HorAlignment": "Right",
+              "Font": "Arial Narrow;9;;",
               "Border": ";;;;;;;solid:0,0,0",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -1686,6 +1716,7 @@
                 "Value": "{detail.etd}"
               },
               "HorAlignment": "Center",
+              "Font": "Arial Narrow;9;;",
               "Border": ";;;;;;;solid:0,0,0",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -1736,6 +1767,7 @@
                 "Value": "Terbilang"
               },
               "VertAlignment": "Center",
+              "Font": "Arial Narrow;10;;",
               "Border": ";;;;;;;solid:Black",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -1758,7 +1790,7 @@
               "Text": {
                 "Value": "{master.terbilang} {master.currname}"
               },
-              "Font": ";;Italic;",
+              "Font": "Arial Narrow;10;Italic;",
               "Border": ";;;;;;;solid:Black",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -1786,6 +1818,7 @@
               },
               "HorAlignment": "Right",
               "VertAlignment": "Center",
+              "Font": "Arial Narrow;10;;",
               "Border": "Top, Left;;;;;;;solid:0,0,0",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -1837,6 +1870,7 @@
                 "Value": "Waktu Penyerahan Barang"
               },
               "VertAlignment": "Center",
+              "Font": "Arial Narrow;10;;",
               "Border": ";;;;;;;solid:Black",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -1860,6 +1894,7 @@
                 "Value": ":"
               },
               "HorAlignment": "Center",
+              "Font": "Arial Narrow;10;;",
               "Border": ";;;;;;;solid:Black",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -1883,6 +1918,7 @@
                 "Value": "Paling lambat tanggal {Format(\"{0:dd/MM/yyyy}\", master.senddate)} diterima di\r\n{Trim(master.alamatkirim)}"
               },
               "VertAlignment": "Center",
+              "Font": "Arial Narrow;10;;",
               "Border": ";;;;;;;solid:0,0,0",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -1906,6 +1942,7 @@
                 "Value": "Syarat-syarat"
               },
               "VertAlignment": "Center",
+              "Font": "Arial Narrow;10;;",
               "Border": ";;;;;;;solid:Black",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -1929,6 +1966,7 @@
                 "Value": ":"
               },
               "HorAlignment": "Center",
+              "Font": "Arial Narrow;10;;",
               "Border": ";;;;;;;solid:Black",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -1951,6 +1989,7 @@
               "Text": {
                 "Value": "{master.syarat}"
               },
+              "Font": "Arial Narrow;10;;",
               "Border": ";;;;;;;solid:0,0,0",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -1978,6 +2017,7 @@
               },
               "HorAlignment": "Right",
               "VertAlignment": "Center",
+              "Font": "Arial Narrow;10;;",
               "Border": "Left;;;;;;;solid:0,0,0",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -2002,6 +2042,7 @@
               },
               "HorAlignment": "Right",
               "VertAlignment": "Center",
+              "Font": "Arial Narrow;10;;",
               "Border": "Left;;;;;;;solid:0,0,0",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -2026,6 +2067,7 @@
               },
               "HorAlignment": "Right",
               "VertAlignment": "Center",
+              "Font": "Arial Narrow;10;;",
               "Border": "Left, Bottom;;;;;;;solid:0,0,0",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -2050,6 +2092,7 @@
               },
               "HorAlignment": "Right",
               "VertAlignment": "Center",
+              "Font": "Arial Narrow;10;;",
               "Border": ";;;;;;;solid:0,0,0",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -2080,6 +2123,7 @@
               },
               "HorAlignment": "Right",
               "VertAlignment": "Center",
+              "Font": "Arial Narrow;10;;",
               "Border": ";;;;;;;solid:0,0,0",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -2109,6 +2153,7 @@
                 "Value": "NPWP"
               },
               "VertAlignment": "Center",
+              "Font": "Arial Narrow;10;;",
               "Border": ";;;;;;;solid:Black",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -2132,6 +2177,7 @@
                 "Value": ":"
               },
               "HorAlignment": "Center",
+              "Font": "Arial Narrow;10;;",
               "Border": ";;;;;;;solid:Black",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -2155,6 +2201,7 @@
                 "Value": "001.109.104.8-641.000"
               },
               "VertAlignment": "Center",
+              "Font": "Arial Narrow;10;;",
               "Border": ";;;;;;;solid:Black",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -2178,7 +2225,7 @@
                 "Value": "Dicetak pada"
               },
               "HorAlignment": "Right",
-              "Font": ";6;Italic;",
+              "Font": ";7;Italic;",
               "Border": ";;;;;;;solid:0,0,0",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -2201,7 +2248,7 @@
               "Text": {
                 "Value": "{Today}"
               },
-              "Font": ";6;Italic;",
+              "Font": ";7;Italic;",
               "Border": ";;;;;;;solid:0,0,0",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -2221,14 +2268,14 @@
               "Ident": "StiText",
               "Name": "Text13",
               "Guid": "d9117f47282474728901e077d134faa8",
-              "ClientRectangle": "18.1,3.8,0.6,0.2",
+              "ClientRectangle": "18.3,3.8,0.6,0.2",
               "Interaction": {
                 "Ident": "StiInteraction"
               },
               "Text": {
                 "Value": "oleh"
               },
-              "Font": ";6;Italic;",
+              "Font": ";7;Italic;",
               "Border": ";;;;;;;solid:0,0,0",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -2244,14 +2291,14 @@
               "Ident": "StiText",
               "Name": "Text16",
               "Guid": "31b9028bcb697e2d8f4536b2949c5524",
-              "ClientRectangle": "18.7,3.8,1.6,0.2",
+              "ClientRectangle": "18.9,3.8,1.6,0.2",
               "Interaction": {
                 "Ident": "StiInteraction"
               },
               "Text": {
                 "Value": "{master.namauser}"
               },
-              "Font": ";6;Italic;",
+              "Font": ";7;Italic;",
               "Border": ";;;;;;;solid:0,0,0",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -2271,14 +2318,14 @@
               "Ident": "StiText",
               "Name": "Text26",
               "Guid": "46a528b01a204915eaaba74b9040189d",
-              "ClientRectangle": "16.8,3.8,1.3,0.2",
+              "ClientRectangle": "16.8,3.8,1.5,0.2",
               "Interaction": {
                 "Ident": "StiInteraction"
               },
               "Text": {
                 "Value": "{Time}"
               },
-              "Font": ";6;Italic;",
+              "Font": ";7;Italic;",
               "Border": ";;;;;;;solid:0,0,0",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -2298,7 +2345,7 @@
               "Ident": "StiText",
               "Name": "Text51",
               "Guid": "16f79204ada88d9a0f6cc371468388df",
-              "ClientRectangle": "5.6,4.2,3,0.4",
+              "ClientRectangle": "5.6,4.1,3,0.4",
               "Interaction": {
                 "Ident": "StiInteraction"
               },
@@ -2307,6 +2354,7 @@
               },
               "HorAlignment": "Center",
               "VertAlignment": "Center",
+              "Font": "Arial Narrow;10;;",
               "Border": ";;;;;;;solid:Black",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -2322,7 +2370,7 @@
               "Ident": "StiText",
               "Name": "Text52",
               "Guid": "a6d1858153c5156a85aa6b397a85f0b3",
-              "ClientRectangle": "12,4.2,3,0.4",
+              "ClientRectangle": "12,4.1,3,0.4",
               "Interaction": {
                 "Ident": "StiInteraction"
               },
@@ -2331,6 +2379,7 @@
               },
               "HorAlignment": "Center",
               "VertAlignment": "Center",
+              "Font": "Arial Narrow;10;;",
               "Border": ";;;;;;;solid:Black",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -2346,7 +2395,7 @@
               "Ident": "StiText",
               "Name": "Text53",
               "Guid": "bb18495a2045946315929d30f0d5fbf9",
-              "ClientRectangle": "4.4,4.6,5.6,0.4",
+              "ClientRectangle": "4.4,4.5,5.6,0.4",
               "Interaction": {
                 "Ident": "StiInteraction"
               },
@@ -2355,6 +2404,7 @@
               },
               "HorAlignment": "Center",
               "VertAlignment": "Center",
+              "Font": "Arial Narrow;10;;",
               "Border": ";;;;;;;solid:Black",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -2370,7 +2420,7 @@
               "Ident": "StiText",
               "Name": "Text54",
               "Guid": "141a57d957657ea88a2abc62e81043fd",
-              "ClientRectangle": "10.8,4.6,5.6,0.4",
+              "ClientRectangle": "10.8,4.5,5.6,0.4",
               "Interaction": {
                 "Ident": "StiInteraction"
               },
@@ -2379,6 +2429,7 @@
               },
               "HorAlignment": "Center",
               "VertAlignment": "Center",
+              "Font": "Arial Narrow;10;;",
               "Border": ";;;;;;;solid:Black",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -2402,6 +2453,7 @@
                 "Value": "PT. JATIM TAMAN STEEL\r\nJl. Raya Taman No. 01, Taman, Kab. Sidoarjo"
               },
               "VertAlignment": "Center",
+              "Font": "Arial Narrow;10;;",
               "Border": ";;;;;;;solid:Black",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -2426,6 +2478,7 @@
               },
               "HorAlignment": "Right",
               "VertAlignment": "Center",
+              "Font": "Arial Narrow;9;;",
               "Border": ";;;;;;;solid:Black",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -2450,6 +2503,7 @@
               },
               "HorAlignment": "Right",
               "VertAlignment": "Center",
+              "Font": "Arial Narrow;10;;",
               "Border": ";;;;;;;solid:0,0,0",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -2480,6 +2534,7 @@
               },
               "HorAlignment": "Right",
               "VertAlignment": "Center",
+              "Font": "Arial Narrow;10;;",
               "Border": ";;;;;;;solid:0,0,0",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
