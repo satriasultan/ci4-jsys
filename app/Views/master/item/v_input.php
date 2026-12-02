@@ -475,20 +475,20 @@
                                         <div class="form-group">
                                             <input type="hidden" id="type" name="type" value="<?= $type ?>" autocomplete="off">
                                             <input type="hidden" id="id" name="id" value="<?= $id ?>" autocomplete="off">
-                                            <label for="idbarang">Item ID</label>
+                                            <label for="idbarang">Item ID <span class="text-danger">*</span></label>
                                             <input type="text" name="idbarang" class="form-control" id="idbarang" maxlength="20" placeholder="Item ID" style="text-transform:uppercase;">
                                         </div>
                                     </div>
                                     <div class="col-md-6">
                                         <div class="form-group">
-                                            <label for="nmbarang">Item Name</label>
+                                            <label for="nmbarang">Item Name <span class="text-danger">*</span></label>
                                             <input type="text" name="nmbarang" class="form-control" id="nmbarang" maxlength="60" placeholder="Item Name" style="text-transform:uppercase;">
                                         </div>
                                     </div>
                                     <div class="col-md-3">
                                         <div class="form-group">
                                             <label for="kdtax">Kode Tax</label>
-                                            <input type="text" name="kdtax" class="form-control" id="kdtax" maxlength="60" placeholder="Kode Tax" style="text-transform:uppercase;">
+                                            <input type="text" name="kdtax" class="form-control" id="kdtax" maxlength="50" placeholder="Kode Tax" style="text-transform:uppercase;">
                                         </div>
                                     </div>
                                     <div class="col-md-3">
@@ -550,7 +550,7 @@
                                     <div class="col-md-3">
                                         <div class="form-group">
                                             <label for="idbarcode">ID Barcode/SKU</label>
-                                            <input type="text" name="idbarcode" class="form-control" id="idbarcode" placeholder="ID Barcode/SKU">
+                                            <input type="text" name="idbarcode" class="form-control" id="idbarcode" placeholder="ID Barcode/SKU" maxlength="30" style="text-transform:uppercase;">
                                         </div>
                                     </div>
                                     <div class="col-md-3">
@@ -568,7 +568,7 @@
                                     <div class="col-md-3">
                                         <div class="form-group">
                                             <label for="maks_daystock">Max Save Life (Days)</label>
-                                            <input type="text" name="maks_daystock" class="form-control jtsseparator ratakanan" id="maks_daystock" placeholder="Maks Save life (Days)">
+                                            <input type="text" name="maks_daystock" class="form-control jtsseparator ratakanan" id="maks_daystock" placeholder="Maks Save life (Days)" maxlength="16" inputmode="numeric" value="0" title="Isi dengan angka (jumlah hari). Huruf tidak diperbolehkan.">
                                         </div>
                                     </div>
 
@@ -602,7 +602,7 @@
                                     <div class="col-md-3">
                                         <div class="form-group">
                                             <label for="minstock">Minimum Stock</label>
-                                            <input type="text" name="minstock" class="form-control jtsseparator ratakanan" id="minstock" placeholder="Set Your Minimum Stock" maxlength="18">
+                                            <input type="text" name="minstock" class="form-control jtsseparator ratakanan" id="minstock" placeholder="Set Your Minimum Stock" maxlength="18" inputmode="decimal" value="0" title="Isi dengan angka. Huruf tidak diperbolehkan.">
                                         </div>
                                     </div>
                                 </div>
@@ -621,19 +621,19 @@
                                     <div class="col-md-4">
                                         <div class="form-group">
                                             <label for="volume">Volume</label>
-                                            <input type="text" name="volume" class="form-control jtsseparator ratakanan" id="volume" placeholder="Volume" maxlength="18">
+                                            <input type="text" name="volume" class="form-control jtsseparator ratakanan" id="volume" placeholder="Volume" maxlength="18" inputmode="decimal" value="0" title="Isi dengan angka. Huruf tidak diperbolehkan.">
                                         </div>
                                     </div>
                                     <div class="col-md-4">
                                         <div class="form-group">
                                             <label for="berat">Berat (Gram)</label>
-                                            <input type="text" name="berat" class="form-control jtsseparator ratakanan" id="berat" placeholder="Berat" maxlength="18">
+                                            <input type="text" name="berat" class="form-control jtsseparator ratakanan" id="berat" placeholder="Berat" maxlength="18" inputmode="decimal" value="0" title="Isi dengan angka. Huruf tidak diperbolehkan.">
                                         </div>
                                     </div>
                                     <div class="col-md-4">
                                         <div class="form-group">
                                             <label for="gw">Gross Weight</label>
-                                            <input type="text" name="gw" class="form-control jtsseparator ratakanan" id="gw" placeholder="Gross Weight" maxlength="18">
+                                            <input type="text" name="gw" class="form-control jtsseparator ratakanan" id="gw" placeholder="Gross Weight" maxlength="18" inputmode="decimal" value="0" title="Isi dengan angka. Huruf tidak diperbolehkan.">
                                         </div>
                                     </div>
                                 </div>
@@ -645,7 +645,7 @@
                                     <div class="col-md-4">
                                         <div class="form-group">
                                             <label for="psize">Panjang</label>
-                                            <input type="text" name="psize" class="form-control jtsseparator ratakanan" placeholder="psize" maxlength="18">
+                                            <input type="text" name="psize" id="psize" class="form-control jtsseparator ratakanan" placeholder="psize" maxlength="18" inputmode="decimal" value="0" title="Isi dengan angka. Huruf tidak diperbolehkan.">
                                         </div>
                                     </div>
                                     <div class="col-md-4">
@@ -657,7 +657,7 @@
                                     <div class="col-md-4">
                                         <div class="form-group">
                                             <label for="tsize">Tinggi</label>
-                                            <input type="text" name="tsize" class="form-control jtsseparator ratakanan" placeholder="tsize" maxlength="18">
+                                            <input type="text" name="tsize" id="tsize" class="form-control jtsseparator ratakanan" placeholder="tsize" maxlength="18" inputmode="decimal" value="0" title="Isi dengan angka. Huruf tidak diperbolehkan.">
                                         </div>
                                     </div>
                                 </div>
@@ -681,7 +681,7 @@
                                     <div class="col-md-4">
                                         <div class="form-group">
                                             <label for="lokasireff">Lokasi (Reff)</label>
-                                            <input type="text" name="lokasireff" class="form-control" id="lokasireff" maxlength="60" placeholder="Lokasi (Reff)" style="text-transform:uppercase;">
+                                            <input type="text" name="lokasireff" class="form-control" id="lokasireff" maxlength="50" placeholder="Lokasi (Reff)" style="text-transform:uppercase;">
                                         </div>
                                     </div>
                                 </div>
@@ -700,7 +700,7 @@
                                 <div class="row">
                                     <div class="col-md-3">
                                         <div class="form-group">
-                                            <label for="unit">Unit</label>
+                                            <label for="unit">Unit <span class="text-danger">*</span></label>
                                             <select name="unit" id="unit" class="form-control" style="text-transform:uppercase;"></select>
 
                                             <!-- 🆕 HIDDEN BACKUP — terisi otomatis saat EDIT/DETAIL -->
@@ -902,6 +902,17 @@
         });
         $('#mfgdate').on('cancel.daterangepicker', function(ev, picker) {
             $(this).val('');
+        });
+
+        // =========================================================
+        // FIELD ANGKA DEFAULT 0
+        // Saat field difokuskan, angka 0 langsung terpilih sehingga
+        // admin bisa langsung mengetik nilai baru (tanpa hapus manual)
+        // =========================================================
+        $('#formInputItem').on('focus', '.jtsseparator', function () {
+            if ($(this).val() === '0') {
+                try { $(this)[0].select(); } catch (e) {}
+            }
         });
     });
 </script>

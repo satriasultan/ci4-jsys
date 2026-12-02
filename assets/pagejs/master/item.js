@@ -107,15 +107,15 @@ function documentReadable(){
             $('[name="lokasireff"]').val(json.dataTables.items[0].lokasireff);
             $('[name="satuantax"]').val(json.dataTables.items[0].satuantax);
 
-            setJtsValue('[name="berat"]',convertToDbNumber(json.dataTables.items[0].berat));
-            setJtsValue('[name="gw"]',convertToDbNumber(json.dataTables.items[0].gw));
-            setJtsValue('[name="volume"]',convertToDbNumber(json.dataTables.items[0].volume));
-            setJtsValue('[name="psize"]',convertToDbNumber(json.dataTables.items[0].psize));
-            setJtsValue('[name="lsize"]',convertToDbNumber(json.dataTables.items[0].lsize));
-            setJtsValue('[name="tsize"]',convertToDbNumber(json.dataTables.items[0].tsize));
+            setJtsValue('[name="berat"]',numberOrZero(json.dataTables.items[0].berat));
+            setJtsValue('[name="gw"]',numberOrZero(json.dataTables.items[0].gw));
+            setJtsValue('[name="volume"]',numberOrZero(json.dataTables.items[0].volume));
+            setJtsValue('[name="psize"]',numberOrZero(json.dataTables.items[0].psize));
+            setJtsValue('[name="lsize"]',trimStr(json.dataTables.items[0].lsize));
+            setJtsValue('[name="tsize"]',numberOrZero(json.dataTables.items[0].tsize));
 
-            setJtsValue('[name="maks_daystock"]',convertToDbNumber(json.dataTables.items[0].maks_daystock));
-            setJtsValue('[name="minstock"]',convertToDbNumber(json.dataTables.items[0].minstock1));
+            setJtsValue('[name="maks_daystock"]',numberOrZero(json.dataTables.items[0].maks_daystock));
+            setJtsValue('[name="minstock"]',numberOrZero(json.dataTables.items[0].minstock1));
 
             $('[name="discontinue"]').prop(
                     'checked',
@@ -504,7 +504,23 @@ function lockSatuanUtamaFields(mode) {
     });
 }
 $(document).on('input', '.jtsseparator', function () {
-    _jtsseparator(this);
+    // jtsseparator adalah plugin eksternal; kalau tidak tersedia
+    // jangan sampai memicu error saat mengetik di field angka
+    if (typeof _jtsseparator === 'function') {
+        _jtsseparator(this);
+    }
+});
+
+// ============================================================
+// FIELD WAJIB — langsung merah saat dikosongkan (blur)
+// Berlaku untuk Item ID, Item Name, Unit
+// ============================================================
+$(document).on('blur', '#formInputItem [name="idbarang"], #formInputItem [name="nmbarang"], #formInputItem [name="unit"]', function () {
+    var name = $(this).attr('name');
+    if (!name) return;
+    if (itemRequiredValue(name) === '') {
+        itemMarkInvalid(name);
+    }
 });
 /* FOR INPUT FUNCTION */
 
@@ -555,6 +571,213 @@ $('#formInputItem').bootstrapValidator({
     excluded: [':disabled']
 });
 let _saving = false;
+// ============================================================
+// VALIDASI FORM ITEM (angka & panjang karakter)
+// Tujuan: admin langsung tahu field mana yang salah, sebelum
+// data dikirim ke server (cegah error "invalid input syntax
+// for type numeric" / "value too long for type character").
+// ============================================================
+var ITEM_NUMERIC_FIELDS = {
+    maks_daystock: { label: 'Max Save Life (Days)', integer: true },
+    minstock: { label: 'Minimum Stock', integer: false },
+    volume: { label: 'Volume', integer: false },
+    berat: { label: 'Berat (Gram)', integer: false },
+    gw: { label: 'Gross Weight', integer: false },
+    psize: { label: 'Panjang (psize)', integer: false },
+    tsize: { label: 'Tinggi (tsize)', integer: false }
+};
+
+// Field yang WAJIB diisi (mengikuti validasi server di saveDataItem)
+var ITEM_REQUIRED_FIELDS = {
+    idbarang: { label: 'Item ID' },
+    nmbarang: { label: 'Item Name' },
+    unit: { label: 'Unit' }
+};
+
+var ITEM_MAXLEN_FIELDS = {
+    idbarang: { label: 'Item ID', max: 20 },
+    nmbarang: { label: 'Item Name', max: 150 },
+    idbarcode: { label: 'Barcode', max: 30 },
+    kdtax: { label: 'Kode Tax', max: 50 },
+    originalno: { label: 'Original No.', max: 100 },
+    lokasireff: { label: 'Lokasi (Reff)', max: 50 },
+    lsize: { label: 'Lebar (lsize)', max: 20 }
+};
+
+// ============================================================
+// PENANDA FIELD BERMASALAH (merah)
+// ============================================================
+// Tandai satu field dengan border merah + hapus tanda saat diubah
+function itemMarkInvalid(name) {
+    var $el = $('#formInputItem').find('[name="' + name + '"]').first();
+    if (!$el.length) {
+        return;
+    }
+
+    $el.addClass('is-invalid').css('border-color', '#dc3545');
+
+    // Select2 menyembunyikan <select> aslinya, jadi container visualnya
+    // juga diberi border merah supaya admin melihatnya.
+    var $s2 = $el.next('.select2-container').find('.select2-selection');
+    if ($s2.length) {
+        $s2.css('border-color', '#dc3545');
+    }
+
+    $el.one('input change select2:select', function() {
+        $(this).removeClass('is-invalid').css('border-color', '');
+        $s2.css('border-color', '');
+    });
+}
+
+// Bersihkan semua tanda merah di form (dipanggil sebelum validasi ulang)
+function itemClearInvalid() {
+    var $form = $('#formInputItem');
+    $form.find('.is-invalid').removeClass('is-invalid').css('border-color', '');
+    $form.find('.select2-selection').css('border-color', '');
+}
+
+// Nilai sebuah field wajib. Untuk Unit, nilainya bisa berada di
+// select2, hidden input (#unit_hidden), atau hidden submit (#unit_submit).
+function itemRequiredValue(name) {
+    var v = '';
+
+    var $el = $('#formInputItem').find('[name="' + name + '"]').first();
+    if ($el.length) {
+        v = ($el.val() || '').toString().trim();
+    }
+
+    if (name === 'unit') {
+        if (v === '') {
+            v = ($('#unit_hidden').val() || '').toString().trim();
+        }
+        if (v === '') {
+            v = ($('#unit_submit').val() || '').toString().trim();
+        }
+        if (v === '') {
+            try {
+                var s2data = $('#unit').select2('data');
+                if (s2data && s2data.length > 0) {
+                    v = (s2data[0].idunit || s2data[0].id || '').toString().trim();
+                }
+            } catch (e) {}
+        }
+    }
+
+    return v;
+}
+
+// Tampilkan & sorot field yang bermasalah (sekaligus buka tab-nya)
+function itemFocusField(name) {
+    var $el = $('#formInputItem').find('[name="' + name + '"]').first();
+    if (!$el.length) {
+        return;
+    }
+
+    var $pane = $el.closest('.tab-pane');
+    if ($pane.length) {
+        var paneId = $pane.attr('id');
+        var $tabBtn = $('.nav-link[data-bs-toggle="tab"][href="#' + paneId + '"]').first();
+        if ($tabBtn.length) {
+            try {
+                $tabBtn.trigger('click');
+            } catch (e) {}
+        }
+    }
+
+    setTimeout(function() {
+        $el.addClass('is-invalid').css('border-color', '#dc3545');
+        $el.one('input change', function() {
+            $(this).removeClass('is-invalid').css('border-color', '');
+        });
+        try {
+            $el[0].focus();
+            if ($el[0].scrollIntoView) {
+                $el[0].scrollIntoView({ block: 'center', behavior: 'smooth' });
+            }
+        } catch (e) {}
+    }, 150);
+}
+
+// Kembalikan daftar pesan kesalahan (array). Kosong = valid.
+function validateItemForm() {
+    var errors = [];
+    var invalid = [];
+    var firstField = '';
+
+    // Bersihkan tanda merah dari proses validasi sebelumnya
+    itemClearInvalid();
+
+    // 1) Field WAJIB — tidak boleh kosong
+    Object.keys(ITEM_REQUIRED_FIELDS).forEach(function(name) {
+        if (itemRequiredValue(name) === '') {
+            errors.push('- ' + ITEM_REQUIRED_FIELDS[name].label + ' wajib diisi (tidak boleh kosong).');
+            invalid.push(name);
+            if (firstField === '') firstField = name;
+        }
+    });
+
+    // 2) Field angka tidak boleh berisi teks
+    Object.keys(ITEM_NUMERIC_FIELDS).forEach(function(name) {
+        var spec = ITEM_NUMERIC_FIELDS[name];
+        var $el = $('#formInputItem').find('[name="' + name + '"]').first();
+        if (!$el.length) return;
+
+        var raw = ($el.val() || '').toString().trim();
+        if (raw === '') return;
+
+        var clean = raw.replace(/\s/g, '');
+        if (/^-?\d{1,3}(\.\d{3})+,\d+$/.test(clean)) {
+            clean = clean.replace(/\./g, '').replace(/,/g, '.');
+        } else if (/^-?\d{1,3}(,\d{3})+\.\d+$/.test(clean)) {
+            clean = clean.replace(/,/g, '');
+        } else if (/^-?\d{1,3}(\.\d{3})+$/.test(clean)) {
+            clean = clean.replace(/\./g, '');
+        } else if (/^-?\d{1,3}(,\d{3})+$/.test(clean)) {
+            clean = clean.replace(/,/g, '');
+        } else {
+            clean = clean.replace(/,/g, '.');
+        }
+
+        var pola = spec.integer ? /^-?\d+(\.0+)?$/ : /^-?\d+(\.\d+)?$/;
+        if (!pola.test(clean)) {
+            errors.push('- ' + spec.label + ' harus berupa angka' + (spec.integer ? ' bulat' : '') + '. Isian sekarang: "' + raw + '"');
+            invalid.push(name);
+            if (firstField === '') firstField = name;
+            return;
+        }
+
+        if (clean.split('.')[0].replace('-', '').length > 16) {
+            errors.push('- ' + spec.label + ' terlalu besar (maksimal 16 digit angka di depan koma).');
+            if (invalid.indexOf(name) === -1) invalid.push(name);
+            if (firstField === '') firstField = name;
+        }
+    });
+
+    // 3) Panjang karakter maksimal
+    Object.keys(ITEM_MAXLEN_FIELDS).forEach(function(name) {
+        var spec = ITEM_MAXLEN_FIELDS[name];
+        var $el = $('#formInputItem').find('[name="' + name + '"]').first();
+        if (!$el.length) return;
+
+        var val = ($el.val() || '').toString();
+        if (val.length > spec.max) {
+            errors.push('- ' + spec.label + ' maksimal ' + spec.max + ' karakter (yang diisi ' + val.length + ' karakter).');
+            if (invalid.indexOf(name) === -1) invalid.push(name);
+            if (firstField === '') firstField = name;
+        }
+    });
+
+    // Semua field bermasalah disorot merah (bukan hanya yang pertama)
+    invalid.forEach(function(name) {
+        itemMarkInvalid(name);
+    });
+
+    validateItemForm.firstField = firstField;
+    validateItemForm.invalidFields = invalid;
+    return errors;
+}
+
+
 
 function saveInputItem() {
     if (_saving) {
@@ -588,22 +811,13 @@ function saveInputItem() {
 
     // ============================================================
     // VALIDASI
+    // (Field wajib + tipe data + panjang karakter)
     // ============================================================
-    if (idbarang === '') {
-        alert('Item ID wajib diisi.');
-        $('#idbarang').focus();
-        return;
-    }
-
-    if (nmbarang === '') {
-        alert('Item Name wajib diisi.');
-        $('#nmbarang').focus();
-        return;
-    }
-
-    if (unit === '') {
-        alert('Unit wajib dipilih.');
-        $('#unit').focus();
+    var itemErrors = validateItemForm();
+    if (itemErrors.length > 0) {
+        alert('Data belum bisa disimpan:\n\n' + itemErrors.join('\n') +
+            '\n\nField yang bermasalah sudah disorot merah.');
+        itemFocusField(validateItemForm.firstField);
         return;
     }
 
@@ -637,11 +851,19 @@ function saveInputItem() {
                 alert(res.messages);
                 window.location.href = HOST_URL + 'master/data/barang';
             } else {
-                alert(res.messages);
+                alert('Data gagal disimpan:\n\n' + (res.messages || 'Terjadi kesalahan.'));
+                if (res.fields && res.fields.length > 0) {
+                    // Sorot SEMUA field yang ditolak server, fokus ke yang pertama
+                    res.fields.forEach(function (fname) {
+                        itemMarkInvalid(fname);
+                    });
+                    itemFocusField(res.fields[0]);
+                }
             }
         },
-        error: function() {
-            alert('Terjadi kesalahan pada server.');
+        error: function(xhr) {
+            alert('Terjadi kesalahan pada server (HTTP ' + xhr.status + ').\n' +
+                'Periksa isian angka / panjang karakter, lalu coba lagi.');
         },
         complete: function() {
             _saving = false;
@@ -1780,15 +2002,15 @@ function documentReadableDetail() {
             $('[name="idbarcode"]').val(trimStr(d.idbarcode));
             $('[name="description"]').val(d.description || '');
 
-            // Angka (pakai jtsseparator bila tersedia)
-            setJtsValue('[name="berat"]',         convertToDbNumber(d.berat));
-            setJtsValue('[name="gw"]',            convertToDbNumber(d.gw));
-            setJtsValue('[name="volume"]',        convertToDbNumber(d.volume));
-            setJtsValue('[name="psize"]',         convertToDbNumber(d.psize));
-            setJtsValue('[name="lsize"]',         convertToDbNumber(d.lsize));
-            setJtsValue('[name="tsize"]',         convertToDbNumber(d.tsize));
-            setJtsValue('[name="maks_daystock"]', convertToDbNumber(d.maks_daystock));
-            setJtsValue('[name="minstock"]',      convertToDbNumber(d.minstock || d.minstock1));
+            // Angka (pakai jtsseparator bila tersedia) — default 0
+            setJtsValue('[name="berat"]',         numberOrZero(d.berat));
+            setJtsValue('[name="gw"]',            numberOrZero(d.gw));
+            setJtsValue('[name="volume"]',        numberOrZero(d.volume));
+            setJtsValue('[name="psize"]',         numberOrZero(d.psize));
+            setJtsValue('[name="lsize"]',         trimStr(d.lsize));
+            setJtsValue('[name="tsize"]',         numberOrZero(d.tsize));
+            setJtsValue('[name="maks_daystock"]', numberOrZero(d.maks_daystock));
+            setJtsValue('[name="minstock"]',      numberOrZero(d.minstock || d.minstock1));
 
             // Checkbox
             $('[name="discontinue"]').prop('checked',
@@ -1971,6 +2193,39 @@ function setJtsValue(selector, value) {
         try { $el.val(value).trigger('change'); return; } catch (e) {}
     }
     $el.val(value);
+}
+
+/**
+ * Konversi nilai angka dari database menjadi teks angka biasa.
+ * (Sebelumnya fungsi ini dipakai tapi belum pernah didefinisikan di
+ *  item.js sehingga form edit bisa gagal / angka tidak terisi.)
+ */
+if (typeof window.convertToDbNumber !== 'function') {
+    window.convertToDbNumber = function (value) {
+        if (value === null || value === undefined) { return ''; }
+        var s = String(value).trim();
+        if (s === '') { return ''; }
+
+        // Format Indonesia: 1.234,56 -> 1234.56
+        if (/^-?\d{1,3}(\.\d{3})+(,\d+)?$/.test(s)) {
+            s = s.replace(/\./g, '').replace(',', '.');
+        } else {
+            s = s.replace(/,/g, '');
+        }
+
+        var n = parseFloat(s);
+        return isFinite(n) ? String(n) : '';
+    };
+}
+
+/**
+ * Nilai default field numeric master barang = 0.
+ * Dipakai saat form input/edit diisi dari database: kalau data kosong
+ * (NULL) maka ditampilkan 0, bukan kosong.
+ */
+function numberOrZero(value) {
+    var s = convertToDbNumber(value);
+    return (s === '' || s === 'NaN') ? '0' : s;
 }
 
 /** Format tanggal dari 'YYYY-MM-DD...' ke 'DD-MM-YYYY' */

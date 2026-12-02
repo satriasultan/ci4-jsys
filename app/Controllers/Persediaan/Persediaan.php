@@ -3881,15 +3881,36 @@ $data[] = $row;
 
             /* TUGAS 4: tombol Clear (finalisasi E -> F) hanya untuk status 'E'.
                Konfirmasi ditampilkan sebelum proses clear dijalankan.
-               URL tanpa trailing slash agar tidak terkena redirect 301. */
+               URL tanpa trailing slash agar tidak terkena redirect 301.
+               PERIODE TUTUP: Clear (salah satu bentuk edit) tidak diizinkan. */
             if ($canUpdate && $status === 'E') {
-                $clearBtn = '
-                    <a class="dropdown-item pmk-act-clear"
-                       style="background-color:#28a745;color:#ffffff;"
-                       href="' . base_url('persediaan/trans/clear_pmk_brng') . '?docno=' . $docnoHex . '&id=' . $docnoHex . '"
-                       onclick="return confirm(\'Yakin ingin mem-finalisasi transaksi ini? Data tidak dapat diubah setelahnya.\')">
-                        <i class="fa fa-check-circle"></i> Clear / Finalisasi
-                    </a>';
+
+                if ($isClosed) {
+
+                    $closedTitle = 'Tidak dapat difinalisasi, periode'
+                        . ($closingLabel !== '' ? ' ' . $closingLabel : '')
+                        . ' sudah ditutup.';
+
+                    $clearBtn = '
+                        <span class="dropdown-item bg-warning disabled pmk-item-closed"
+                              role="button"
+                              aria-disabled="true"
+                              title="' . htmlspecialchars($closedTitle, ENT_QUOTES, 'UTF-8') . '"
+                              style="cursor:not-allowed;pointer-events:auto;opacity:.65;">
+                            <i class="fa fa-check-circle"></i> Clear / Finalisasi
+                            <small style="font-weight:700;">(Periode Tutup)</small>
+                        </span>';
+
+                } else {
+
+                    $clearBtn = '
+                        <a class="dropdown-item pmk-act-clear"
+                           style="background-color:#28a745;color:#ffffff;"
+                           href="' . base_url('persediaan/trans/clear_pmk_brng') . '?docno=' . $docnoHex . '&id=' . $docnoHex . '"
+                           onclick="return confirm(\'Yakin ingin mem-finalisasi transaksi ini? Data tidak dapat diubah setelahnya.\')">
+                            <i class="fa fa-check-circle"></i> Clear / Finalisasi
+                        </a>';
+                }
             }
 
             // =========================
@@ -5167,6 +5188,44 @@ $data[] = $row;
         $data['docnoParam'] = $decoded_docno;
         $data['dtldata'] = $this->m_persediaan->q_trx_pmk_brng_mst($param)->getRowArray();
 
+        /* ==================================================================
+           STATUS PERIODE (TUTUP BULAN)
+           Bila periode sudah ditutup -> EDIT (Update) & HAPUS tidak diizinkan.
+           Sumber: sc_trx.closeperiod (Tools :: Proses Tutup Bulan)
+             a. periode tanggal login berstatus TUTUP      -> $periodeTutup
+             b. docdate transaksi  <= akhir periode TUTUP  -> $docClosedByPeriode
+           ================================================================== */
+        $logindate  = trim((string) $this->session->get('logindate'));
+        $periode    = $logindate !== '' ? date('ym', strtotime($logindate)) : date('ym');
+        $dtlPeriode = $this->m_persediaan->q_cek_periode($periode)->getRowArray();
+
+        $data['periodeTutup'] = false;
+
+        if ($dtlPeriode && strtoupper(trim((string) $dtlPeriode['flagproses'])) === 'TUTUP') {
+            $data['periodeTutup'] = true;
+            $data['periodeInfo']  = [
+                'periode'    => trim((string) $dtlPeriode['periode']),
+                'keterangan' => trim((string) $dtlPeriode['keterangan']),
+            ];
+        }
+
+        $closingPeriode = $this->m_persediaan->q_periode_closing_last()->getRowArray();
+        $docdateView    = trim((string) ($data['dtldata']['docdate'] ?? ''));
+
+        $data['docClosedByPeriode'] = (!empty($closingPeriode) && $docdateView !== ''
+            && $this->m_persediaan->isPeriodeClosed($docdateView, $closingPeriode)) ? 1 : 0;
+
+        $closingLabel = trim((string) ($closingPeriode['periode'] ?? ''));
+
+        if ($closingLabel === '') {
+            $closingLabel = trim((string) ($closingPeriode['tanggal_akhir'] ?? ''));
+        }
+
+        $data['closingLabel'] = $closingLabel;
+
+        /* dokumen terkunci (periode tutup) -> Hapus & Update tidak boleh dipakai */
+        $data['isTransLocked'] = ($data['periodeTutup'] || $data['docClosedByPeriode'] === 1) ? 1 : 0;
+
         /* ====== NAMA CABANG & COST CENTER (untuk tampilan detail) ====== */
         $cabang       = isset($data['dtldata']['cabang']) ? trim($data['dtldata']['cabang']) : '';
         $idcostcenter = isset($data['dtldata']['idcostcenter']) ? trim($data['dtldata']['idcostcenter']) : '';
@@ -5500,7 +5559,7 @@ $data[] = $row;
         }
 
         $db = \Config\Database::connect();
-        $builder = $db->table('sc_tmp.pmk_brng_dtl');
+        $builder = $db->table('sc_trx.pmk_brng_dtl');
 
         try {
 
@@ -5534,6 +5593,178 @@ $data[] = $row;
             ]);
         }
     }
+    /**
+     * HAPUS TRANSAKSI Pemakaian Barang (header + detail ter-posting).
+     *
+     * Tabel target : sc_trx.pmk_brng_mst (header) dan sc_trx.pmk_brng_dtl.
+     *
+     * Catatan posting (lihat clear_pmk_brng):
+     *  - stok (sc_trx.stkblc) dan jurnal (sc_trx.jurnal_hd/dt) TIDAK dihapus
+     *    manual. Baris sc_trx.pmk_brng_dtl diposting ke sc_trx.transaction_dt
+     *    oleh trigger sc_trx.tr_pmk_brng_dtl_to_transaction; pada operasi
+     *    DELETE trigger tersebut menghapus transaction_dt sehingga
+     *    trg_transaction_stock & trg_zz_transaction_accounting otomatis
+     *    membalik stok dan jurnal.
+     *  - Karena itu urutan hapus WAJIB detail dahulu, kemudian header.
+     *  - Bila stok sudah terpakai transaksi downstream, trigger
+     *    trg_block_delete_downstream_stock akan menolak (RAISE EXCEPTION);
+     *    seluruh proses di-rollback dan pesan error dikembalikan ke user.
+     *
+     * Hanya dokumen berstatus 'F' (final) yang boleh dihapus.
+     * Input POST : docno (plain atau hex) atau id (hex).
+     */
+    public function delete_trx_pmk_brng()
+    {
+        $nama = trim((string) $this->session->get('nama'));
+
+        if ($nama === '') {
+            return $this->response->setJSON([
+                'status'   => false,
+                'success'  => false,
+                'messages' => 'Session user tidak ditemukan, silakan login ulang.',
+            ]);
+        }
+
+        /* docno bisa dikirim plain atau hex (mengikuti tautan list) */
+        $raw = trim((string) ($this->request->getPost('docno') ?? ''));
+
+        if ($raw === '') {
+            $raw = trim((string) $this->request->getPost('id'));
+        }
+
+        $raw   = trim(urldecode($raw), " \t\n\r\0\x0B\"'");
+        $docno = $raw;
+
+        if ($raw !== '' && strpos($raw, '/') === false && ctype_xdigit($raw) && (strlen($raw) % 2 === 0)) {
+            $decoded = @hex2bin($raw);
+
+            if ($decoded !== false && trim($decoded) !== '') {
+                $docno = trim($decoded);
+            }
+        }
+
+        if ($docno === '') {
+            return $this->response->setJSON([
+                'status'   => false,
+                'success'  => false,
+                'messages' => 'Doc No Pemakaian Barang tidak ditemukan.',
+            ]);
+        }
+
+        $db = \Config\Database::connect();
+
+        $header = $db->query(
+            "SELECT TRIM(docno) AS docno, TRIM(COALESCE(status, '')) AS status, docdate
+               FROM sc_trx.pmk_brng_mst
+              WHERE BTRIM(docno) = ?",
+            [$docno]
+        )->getRowArray();
+
+        if (!$header) {
+            return $this->response->setJSON([
+                'status'   => false,
+                'success'  => false,
+                'messages' => 'Transaksi ' . $docno . ' tidak ditemukan pada sc_trx.pmk_brng_mst.',
+            ]);
+        }
+
+        $status = trim((string) $header['status']);
+
+        if ($status !== 'F') {
+            return $this->response->setJSON([
+                'status'   => false,
+                'success'  => false,
+                'messages' => 'Hanya transaksi berstatus FINAL (F) yang dapat dihapus. Status dokumen saat ini: '
+                    . ($status === '' ? '-' : $status) . '.',
+            ]);
+        }
+
+        /* ==================================================================
+           GUARD PERIODE TUTUP (anti bypass)
+           Bila docdate transaksi sudah masuk periode yang DITUTUP
+           (sc_trx.closeperiod.flagproses = 'TUTUP') maka HAPUS ditolak.
+           ================================================================== */
+        $closingPeriode = $this->m_persediaan->q_periode_closing_last()->getRowArray();
+
+        if (!empty($closingPeriode)
+            && $this->m_persediaan->isPeriodeClosed(trim((string) ($header['docdate'] ?? '')), $closingPeriode)
+        ) {
+            $closingLabel = trim((string) ($closingPeriode['periode'] ?? ''));
+
+            if ($closingLabel === '') {
+                $closingLabel = trim((string) ($closingPeriode['tanggal_akhir'] ?? ''));
+            }
+
+            return $this->response->setJSON([
+                'status'   => false,
+                'success'  => false,
+                'messages' => 'Transaksi ' . $docno . ' tidak dapat dihapus, periode '
+                    . ($closingLabel !== '' ? $closingLabel : '') . ' sudah ditutup.',
+            ]);
+        }
+
+        $db->transBegin();
+
+        try {
+
+            /* 1. DETAIL -> trigger membalik stok & jurnal otomatis */
+            $db->query("DELETE FROM sc_trx.pmk_brng_dtl WHERE BTRIM(docno) = ?", [$docno]);
+
+            if ($db->transStatus() === false) {
+                throw new \Exception('Gagal menghapus detail transaksi.');
+            }
+
+            /* 2. HEADER */
+            $db->query("DELETE FROM sc_trx.pmk_brng_mst WHERE BTRIM(docno) = ?", [$docno]);
+
+            /* 3. Sisa draft revisi di sc_tmp (bila ada) */
+            $db->query(
+                "DELETE FROM sc_tmp.pmk_brng_dtl
+                  WHERE BTRIM(docno) = ?
+                     OR BTRIM(COALESCE(docnotmp, '')) = ?",
+                [$docno, $docno]
+            );
+            $db->query(
+                "DELETE FROM sc_tmp.pmk_brng_mst
+                  WHERE BTRIM(docno) = ?
+                     OR BTRIM(COALESCE(docnotmp, '')) = ?",
+                [$docno, $docno]
+            );
+
+            if ($db->transStatus() === false) {
+                throw new \Exception('Transaksi gagal diproses.');
+            }
+
+            $db->transCommit();
+
+        } catch (\Throwable $e) {
+
+            $db->transRollback();
+
+            log_message('error', 'delete_trx_pmk_brng: ' . $e->getMessage());
+
+            return $this->response->setJSON([
+                'status'   => false,
+                'success'  => false,
+                'messages' => 'Gagal menghapus transaksi ' . $docno . ': ' . $e->getMessage(),
+            ]);
+        }
+
+        /* LOG transaksi (audit trail) */
+        try {
+            $this->m_global->insertlogtrans($docno, 'D', 'I.Q', 'I.Q.A.5');
+        } catch (\Throwable $e) {
+            log_message('error', 'delete_trx_pmk_brng log: ' . $e->getMessage());
+        }
+
+        return $this->response->setJSON([
+            'status'   => true,
+            'success'  => true,
+            'docno'    => $docno,
+            'messages' => 'Transaksi ' . $docno . ' berhasil dihapus. Stok dan jurnal terkait telah dibalik.',
+        ]);
+    }
+
     /**
      * CLEAR / FINALISASI transaksi Pemakaian Barang.
      *
@@ -5806,6 +6037,43 @@ $data[] = $row;
         /* =========================================================
          * B. DENGAN DOCNO — finalisasi / clear satu dokumen
          * ========================================================= */
+
+        /* B0. GUARD PERIODE TUTUP (anti bypass)
+         *     Finalisasi/clear satu dokumen termasuk bentuk EDIT. Bila
+         *     docdate dokumen sudah masuk periode TUTUP -> tolak. */
+        $docHdr = $db->query(
+            "SELECT docdate
+               FROM sc_trx.pmk_brng_mst
+              WHERE BTRIM(docno) = ?",
+            array($docno)
+        )->getRowArray();
+
+        $closingPeriode = $this->m_persediaan->q_periode_closing_last()->getRowArray();
+
+        if (!empty($closingPeriode)
+            && $this->m_persediaan->isPeriodeClosed(trim((string) ($docHdr['docdate'] ?? '')), $closingPeriode)
+        ) {
+            $closingLabel = trim((string) ($closingPeriode['periode'] ?? ''));
+
+            if ($closingLabel === '') {
+                $closingLabel = trim((string) ($closingPeriode['tanggal_akhir'] ?? ''));
+            }
+
+            $pesan = 'Clear gagal: transaksi ' . $docno . ' berada pada periode '
+                . ($closingLabel !== '' ? $closingLabel . ' ' : '') . 'yang sudah ditutup.';
+
+            if ($isAjax) {
+                return $this->response->setJSON(array(
+                    'status'   => false,
+                    'success'  => false,
+                    'messages' => $pesan,
+                    'message'  => $pesan,
+                ));
+            }
+
+            return redirect()->to(base_url('persediaan/trans/pmk_brng'))->with('error', $pesan);
+        }
+
         try {
 
             $db->transBegin();
@@ -6320,7 +6588,8 @@ $data[] = $row;
             $row[] = htmlspecialchars($cabangText, ENT_QUOTES, 'UTF-8');
             $row[] = htmlspecialchars($bagianText, ENT_QUOTES, 'UTF-8');
             $row[] = htmlspecialchars(trim((string) $lm->docref), ENT_QUOTES, 'UTF-8');
-            $row[] = number_format((float) $lm->total, 4, '.', ',');
+            /* Total Penerimaan Barang: cukup 2 digit desimal */
+            $row[] = number_format((float) $lm->total, 2, '.', ',');
                         $row[] = trim((string) ($lm->inputby ?? ''));
             $row[] = !empty($lm->inputdate) ? date('d-m-Y', strtotime($lm->inputdate)) : '';
             $row[] = !empty($lm->updatedate) ? date('d-m-Y', strtotime($lm->updatedate)) : '';
@@ -7365,6 +7634,26 @@ $data[] = $row;
         $data['dtldata'] = $header;
         $data['dtldetail'] = $detail;
 
+        /* ====== PERIODE TUTUP (sc_trx.closeperiod) : HAPUS DILARANG ======
+         * Tombol "Hapus Transaksi" pada halaman detail hanya aktif bila
+         * docdate transaksi BELUM masuk periode yang ditutup. */
+        $closingPeriode = $this->m_persediaan->q_periode_closing_last()->getRowArray();
+        $closingLabel   = '';
+
+        if (!empty($closingPeriode)) {
+            $closingLabel = trim((string) ($closingPeriode['periode'] ?? ''));
+
+            if ($closingLabel === '') {
+                $closingLabel = trim((string) ($closingPeriode['tanggal_akhir'] ?? ''));
+            }
+        }
+
+        $data['isTransLocked'] = (!empty($closingPeriode)
+            && $this->m_persediaan->isPeriodeClosed(trim((string) ($header['docdate'] ?? '')), $closingPeriode))
+            ? 1 : 0;
+
+        $data['closingLabel'] = $closingLabel;
+
         return $this->template->render('persediaan/pnm_brng/v_detail_pnm_brng', $data);
     }
 
@@ -7457,9 +7746,38 @@ $data[] = $row;
         ]);
     }
 
+    /**
+     * HAPUS data Penerimaan Barang (I.Q.A.6) — DUA MODE:
+     *
+     *  1. MODE DETAIL DRAFT (parameter `ids` = array idurut)
+     *     -> hapus baris sc_tmp.pnm_brng_dtl (dipakai halaman Entry/Edit).
+     *
+     *  2. MODE TRANSAKSI (parameter `docno` plain/hex atau `id` hex)
+     *     -> hapus dokumen sc_trx.pnm_brng_mst + sc_trx.pnm_brng_dtl
+     *        beserta sisa draft di sc_tmp.
+     *        Dipakai tombol "Hapus Transaksi" pada halaman DETAIL
+     *        (persediaan/trans/detail_pnm_brng_mst).
+     *
+     * Catatan stok & jurnal: DELETE pada sc_trx.pnm_brng_dtl diproses oleh
+     * trigger sc_trx.fn_pnm_brng_dtl_to_transaction yang menghapus baris
+     * sc_trx.transaction_dt (uniqueid = MD5(docno|iduniq), doctype 'PNMBRG'),
+     * sehingga stok & jurnal otomatis dibalik. Controller TIDAK boleh
+     * menambah/menghapus stok atau jurnal secara manual.
+     */
     public function delete_pnm_brng()
     {
         $ids = $this->request->getPost('ids');
+
+        /* ---------- MODE TRANSAKSI (halaman DETAIL) ---------- */
+        $raw = trim((string) ($this->request->getPost('docno') ?? ''));
+
+        if ($raw === '') {
+            $raw = trim((string) $this->request->getPost('id'));
+        }
+
+        if ((!$ids || !is_array($ids)) && $raw !== '') {
+            return $this->deleteTrxPnmBrng($raw);
+        }
 
         if (!$ids || !is_array($ids)) {
             return $this->response->setJSON([
@@ -7502,6 +7820,170 @@ $data[] = $row;
                 'message' => 'Gagal menghapus data: ' . $e->getMessage()
             ]);
         }
+    }
+
+
+    /**
+     * HAPUS SATU TRANSAKSI Penerimaan Barang (sc_trx.pnm_brng_mst/dtl).
+     * Dipanggil dari delete_pnm_brng() mode transaksi (halaman detail).
+     *
+     * @param string $raw docno asli atau hex
+     */
+    private function deleteTrxPnmBrng($raw)
+    {
+        $nama = trim((string) $this->session->get('nama'));
+
+        if ($nama === '') {
+            return $this->response->setJSON([
+                'status'   => false,
+                'success'  => false,
+                'message'  => 'Session user tidak ditemukan, silakan login ulang.',
+                'messages' => 'Session user tidak ditemukan, silakan login ulang.',
+            ]);
+        }
+
+        /* docno bisa dikirim plain atau hex (id parameter dari halaman list) */
+        $raw   = trim(urldecode($raw), " \t\n\r\0\x0B\"'");
+        $docno = $raw;
+
+        if ($raw !== '' && strpos($raw, '/') === false && ctype_xdigit($raw) && (strlen($raw) % 2 === 0)) {
+            $decoded = @hex2bin($raw);
+
+            if ($decoded !== false && trim($decoded) !== '') {
+                $docno = trim($decoded);
+            }
+        }
+
+        if ($docno === '') {
+            return $this->response->setJSON([
+                'status'   => false,
+                'success'  => false,
+                'message'  => 'Doc No Penerimaan Barang tidak ditemukan.',
+                'messages' => 'Doc No Penerimaan Barang tidak ditemukan.',
+            ]);
+        }
+
+        $db = \Config\Database::connect();
+
+        $header = $db->query(
+            "SELECT TRIM(docno) AS docno, TRIM(COALESCE(status, '')) AS status, docdate
+               FROM sc_trx.pnm_brng_mst
+              WHERE BTRIM(docno) = ?",
+            [$docno]
+        )->getRowArray();
+
+        if (!$header) {
+            return $this->response->setJSON([
+                'status'   => false,
+                'success'  => false,
+                'message'  => 'Transaksi ' . $docno . ' tidak ditemukan pada sc_trx.pnm_brng_mst.',
+                'messages' => 'Transaksi ' . $docno . ' tidak ditemukan pada sc_trx.pnm_brng_mst.',
+            ]);
+        }
+
+        $status = trim((string) $header['status']);
+
+        if ($status !== 'F') {
+            $pesan = 'Hanya transaksi berstatus FINAL (F) yang dapat dihapus. Status dokumen saat ini: '
+                . ($status === '' ? '-' : $status) . '.';
+
+            return $this->response->setJSON([
+                'status'   => false,
+                'success'  => false,
+                'message'  => $pesan,
+                'messages' => $pesan,
+            ]);
+        }
+
+        /* ==================================================================
+           GUARD PERIODE TUTUP (anti bypass) — sama seperti modul PMK.
+           Bila docdate transaksi sudah masuk periode yang ditutup
+           (sc_trx.closeperiod.flagproses = 'TUTUP') maka HAPUS ditolak.
+           ================================================================== */
+        $closingPeriode = $this->m_persediaan->q_periode_closing_last()->getRowArray();
+
+        if (!empty($closingPeriode)
+            && $this->m_persediaan->isPeriodeClosed(trim((string) ($header['docdate'] ?? '')), $closingPeriode)
+        ) {
+            $closingLabel = trim((string) ($closingPeriode['periode'] ?? ''));
+
+            if ($closingLabel === '') {
+                $closingLabel = trim((string) ($closingPeriode['tanggal_akhir'] ?? ''));
+            }
+
+            $pesan = 'Transaksi ' . $docno . ' tidak dapat dihapus, periode '
+                . $closingLabel . ' sudah ditutup.';
+
+            return $this->response->setJSON([
+                'status'   => false,
+                'success'  => false,
+                'message'  => $pesan,
+                'messages' => $pesan,
+            ]);
+        }
+
+        $db->transBegin();
+
+        try {
+
+            /* 1. DETAIL -> trigger membalik stok & jurnal otomatis */
+            $db->query("DELETE FROM sc_trx.pnm_brng_dtl WHERE BTRIM(docno) = ?", [$docno]);
+
+            if ($db->transStatus() === false) {
+                throw new \Exception('Gagal menghapus detail transaksi.');
+            }
+
+            /* 2. HEADER */
+            $db->query("DELETE FROM sc_trx.pnm_brng_mst WHERE BTRIM(docno) = ?", [$docno]);
+
+            /* 3. Sisa draft revisi di sc_tmp (bila ada) */
+            $db->query(
+                "DELETE FROM sc_tmp.pnm_brng_dtl
+                  WHERE BTRIM(docno) = ?
+                     OR BTRIM(COALESCE(docnotmp, '')) = ?",
+                [$docno, $docno]
+            );
+            $db->query(
+                "DELETE FROM sc_tmp.pnm_brng_mst
+                  WHERE BTRIM(docno) = ?
+                     OR BTRIM(COALESCE(docnotmp, '')) = ?",
+                [$docno, $docno]
+            );
+
+            if ($db->transStatus() === false) {
+                throw new \Exception('Transaksi gagal diproses.');
+            }
+
+            $db->transCommit();
+
+        } catch (\Throwable $e) {
+
+            $db->transRollback();
+
+            log_message('error', 'deleteTrxPnmBrng: ' . $e->getMessage());
+
+            return $this->response->setJSON([
+                'status'   => false,
+                'success'  => false,
+                'message'  => 'Gagal menghapus transaksi ' . $docno . ': ' . $e->getMessage(),
+                'messages' => 'Gagal menghapus transaksi ' . $docno . ': ' . $e->getMessage(),
+            ]);
+        }
+
+        /* LOG transaksi (audit trail) */
+        try {
+            $this->m_global->insertlogtrans($docno, 'D', 'I.Q', 'I.Q.A.6');
+        } catch (\Throwable $e) {
+            log_message('error', 'deleteTrxPnmBrng log: ' . $e->getMessage());
+        }
+
+        return $this->response->setJSON([
+            'status'   => true,
+            'success'  => true,
+            'docno'    => $docno,
+            'message'  => 'Transaksi ' . $docno . ' berhasil dihapus. Stok dan jurnal terkait telah dibalik.',
+            'messages' => 'Transaksi ' . $docno . ' berhasil dihapus. Stok dan jurnal terkait telah dibalik.',
+        ]);
     }
 
 

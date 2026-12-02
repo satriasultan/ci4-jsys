@@ -820,6 +820,12 @@ $routes->group('/sales/postsales', ["namespace" => "App\Controllers\Sales"], fun
     $routes->add('list_salesorder', 'PostSales::list_salesorder');
     $routes->add('list_salesorder_apprv', 'PostSales::list_salesorder_apprv');
 
+    /* Balance Order (monitoring sisa pengiriman per detail SO) */
+    $routes->add('salesorder_balance_order', 'PostSales::salesorder_balance_order');
+    $routes->add('list_salesorder_balance_order', 'PostSales::list_salesorder_balance_order');
+    $routes->add('updateStatusSalesOrderDtl', 'PostSales::updateStatusSalesOrderDtl');
+    $routes->add('justifikasiToleranceSalesOrder', 'PostSales::justifikasiToleranceSalesOrder');
+
     $routes->add('addSalesOrder', 'PostSales::addSalesOrder');
     $routes->add('detailSalesOrder', 'PostSales::detailSalesOrder');
     $routes->add('list_tmp_salesorder_dtl', 'PostSales::list_tmp_salesorder_dtl');
@@ -1519,6 +1525,8 @@ $routes->group('/persediaan/trans', ["namespace" => "App\Controllers\Persediaan"
     $routes->add('list_tmp_pmk_brng_dtl', 'Persediaan::list_tmp_pmk_brng_dtl');
     $routes->add('get_tmp_pmk_brng_dtl(:any)', 'Persediaan::get_tmp_pmk_brng_dtl$1');
     $routes->add('delete_pmk_brng', 'Persediaan::delete_pmk_brng');
+    /* Hapus transaksi Pemakaian Barang (header sc_trx.pmk_brng_mst + detail) */
+    $routes->post('delete_trx_pmk_brng', 'Persediaan::delete_trx_pmk_brng');
     $routes->add('final_pmk_barang', 'Persediaan::final_pmk_barang');
 
     $routes->add('updatePmkBrg', 'Persediaan::updatePmkBrg');

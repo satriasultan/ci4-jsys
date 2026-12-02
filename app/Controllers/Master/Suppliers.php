@@ -96,10 +96,20 @@ class Suppliers extends BaseController
                 $btnActions .= '<a class="dropdown-item text-info" href="#" onclick="detailSupplier(\'' . trim($lm->id) . '\');">
                         <i class="fa fa-eye"></i> Detail Data</a>';
             }
-            if ($canDelete && trim($lm->chold) != 'YES') {
-                $btnActions .= '<a class="dropdown-item text-danger" href="#" onclick="hapusSupplier(\'' . trim($lm->id) . '\');">
-                    <i class="fa fa-trash"></i> Hapus</a>';
-            }            
+            $isHold     = isset($lm->chold) && trim($lm->chold) === 'YES';
+            $isUsedInPo = isset($lm->haspo) && trim($lm->haspo) === 'YES';
+            if ($canDelete) {
+                if ($isHold || $isUsedInPo) {
+                    $reason = $isUsedInPo
+                        ? 'Tidak dapat dihapus, supplier sudah digunakan pada transaksi Purchase Order (PO)'
+                        : 'Tidak dapat dihapus, supplier berstatus HOLD';
+                    $btnActions .= '<a class="dropdown-item text-muted disabled" href="#" title="' . $reason . '" aria-disabled="true" tabindex="-1" onclick="return false;">
+                        <i class="fa fa-lock"></i> Hapus</a>';
+                } else {
+                    $btnActions .= '<a class="dropdown-item text-danger" href="#" onclick="hapusSupplier(\'' . trim($lm->id) . '\');">
+                        <i class="fa fa-trash"></i> Hapus</a>';
+                }
+            }
             //Default: Detail selalu ada
 
 
@@ -346,6 +356,16 @@ class Suppliers extends BaseController
             ]);
         }
 
+        // PROTEKSI : supplier yang sudah dipakai pada transaksi PO tidak boleh dihapus
+        $po = $this->m_suppliers->q_cek_supplier_po($supplier['kdsupplier']);
+        if (!empty($po)) {
+            return $this->response->setJSON([
+                'success' => false,
+                'message' => 'Data supplier ' . trim($supplier['kdsupplier']) . ' tidak dapat dihapus karena sudah digunakan pada transaksi Purchase Order (PO)'
+                    . (!empty($po['docno']) ? ' No. ' . trim($po['docno']) : '') . '.'
+            ]);
+        }
+
         // soft delete
         $builder->where('id', $id);
         $builder->update([
@@ -368,6 +388,26 @@ class Suppliers extends BaseController
         $id = trim($this->request->getGet('var'));
         $builder = $this->db->table('sc_mst.mstsupplier');
         $builder_trxerror = $this->db->table('sc_mst.trxerror');
+
+        // PROTEKSI : supplier yang sudah dipakai pada transaksi PO tidak boleh dihapus
+        $spl = $this->db->table('sc_mst.mstsupplier')->select('kdsupplier')->where('id',$id)->get()->getRowArray();
+        if (!empty($spl)) {
+            $po = $this->m_suppliers->q_cek_supplier_po($spl['kdsupplier']);
+            if (!empty($po)) {
+                $builder_trxerror->where('userid',$nama);
+                $builder_trxerror->where('modul','I.M.B.2');
+                $builder_trxerror->delete();
+                $infotrxerror = array (
+                    'userid' => $nama,
+                    'errorcode' => 1,
+                    'nomorakhir1' => trim($spl['kdsupplier']),
+                    'nomorakhir2' => '',
+                    'modul' => 'I.M.B.2',
+                );
+                $builder_trxerror->insert($infotrxerror);
+                return redirect()->to(base_url('master/data/supplier'));
+            }
+        }
 
         $builder->where('id',$id);
         $builder->delete();

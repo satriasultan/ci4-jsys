@@ -656,6 +656,232 @@ class M_Postsales extends Model
     }
 
 
+    /* =========================================================
+       BALANCE ORDER (MONITORING) — satu baris per detail SO.
+       Kolom delivery di-pivot dari deliveryorder_dtl (5 kiriman
+       pertama). Balance Order = qty SO - total qty delivery.
+       Baris yang sudah dijustifikasi tolerance berstatus 'C'.
+       ========================================================= */
+    var $t_front_salesorder_balance_view = "(select
+        btrim(h.docno) as docno, h.docdate, btrim(h.kdcustomer) as kdcustomer, h.nmcustomer,
+        btrim(h.pocust) as pocust, btrim(h.status) as status, z.uraian as status_desc,
+        d.idurut as dtl_idurut,
+        coalesce(nullif(btrim(m.idbarang), ''), btrim(d.idbarang)) as idbarang,
+        coalesce(nullif(btrim(m.nmbarang), ''), btrim(d.nmbarang)) as nmbarang,
+        btrim(d.idspec) as idspec, btrim(d.grade) as grade, btrim(d.sizes) as sizes,
+        btrim(d.unit) as unit, d.qty, coalesce(d.qtydo, 0) as qtydo,
+        coalesce(del.total_delivery, 0) as total_delivery,
+        greatest(coalesce(d.qty, 0) - coalesce(del.total_delivery, 0), 0) as balance_order,
+        coalesce(del.d1_qty, 0) as d1_qty, del.d1_docno,
+        coalesce(del.d2_qty, 0) as d2_qty, del.d2_docno,
+        coalesce(del.d3_qty, 0) as d3_qty, del.d3_docno,
+        coalesce(del.d4_qty, 0) as d4_qty, del.d4_docno,
+        coalesce(del.d5_qty, 0) as d5_qty, del.d5_docno,
+        btrim(d.status) as dtl_status, btrim(d.description) as description
+    from sc_trx.salesorder h
+    join sc_trx.salesorder_dtl d on btrim(d.docno) = btrim(h.docno)
+    left join sc_mst.mbarang m on btrim(m.idbarang) = btrim(d.idbarang)
+    left join sc_mst.trxtype z on h.status = z.kdtrx and z.jenistrx = 'I.S.B.1'
+    left join lateral (
+        select coalesce(sum(dd.qty), 0) as total_delivery,
+               (array_agg(dd.qty order by dh.docdate, btrim(dh.docno)))[1] as d1_qty,
+               (array_agg(btrim(dh.docno) order by dh.docdate, btrim(dh.docno)))[1] as d1_docno,
+               (array_agg(dd.qty order by dh.docdate, btrim(dh.docno)))[2] as d2_qty,
+               (array_agg(btrim(dh.docno) order by dh.docdate, btrim(dh.docno)))[2] as d2_docno,
+               (array_agg(dd.qty order by dh.docdate, btrim(dh.docno)))[3] as d3_qty,
+               (array_agg(btrim(dh.docno) order by dh.docdate, btrim(dh.docno)))[3] as d3_docno,
+               (array_agg(dd.qty order by dh.docdate, btrim(dh.docno)))[4] as d4_qty,
+               (array_agg(btrim(dh.docno) order by dh.docdate, btrim(dh.docno)))[4] as d4_docno,
+               (array_agg(dd.qty order by dh.docdate, btrim(dh.docno)))[5] as d5_qty,
+               (array_agg(btrim(dh.docno) order by dh.docdate, btrim(dh.docno)))[5] as d5_docno
+          from sc_trx.deliveryorder_dtl dd
+          join sc_trx.deliveryorder dh on btrim(dh.docno) = btrim(dd.docno)
+         where btrim(dd.docnoso) = btrim(d.docno)
+           and (dd.idurutso = d.idurut or (dd.idurutso is null and btrim(dd.uniqueidso) = btrim(d.uniqueid)))
+           and btrim(coalesce(dh.status, '')) in ('F', 'A', 'P', 'SJF', 'SJP')
+    ) del on true
+    where btrim(coalesce(h.status, '')) not in ('C', 'I')) as x";
+
+    var $t_front_salesorder_balance_view_column = array(
+        'docno', 'nmcustomer', 'kdcustomer', 'pocust', 'idbarang', 'nmbarang',
+        'idspec', 'grade', 'sizes', 'unit', 'status_desc', 'dtl_status'
+    );
+
+    var $t_front_salesorder_balance_view_colmap = [
+        null, null, 'docno', 'docdate', 'nmcustomer', 'idbarang', 'nmbarang',
+        'grade', 'sizes', 'unit', 'qty', 'd1_qty', 'd2_qty', 'd3_qty', 'd4_qty',
+        'd5_qty', 'total_delivery', 'balance_order', 'dtl_status'
+    ];
+
+    var $t_front_salesorder_balance_view_order = array('docno' => 'desc', 'dtl_idurut' => 'asc');
+
+    function get_t_front_salesorder_balance_view()
+    {
+        $builder = $this->_get_query_front_salesorder_balance();
+
+        if (isset($_POST['length']) && (int) $_POST['length'] !== -1) {
+            $builder->limit((int) $_POST['length'], isset($_POST['start']) ? (int) $_POST['start'] : 0);
+        }
+
+        return $builder->get()->getResult();
+    }
+
+    function t_front_salesorder_balance_view_count_filtered()
+    {
+        return $this->_get_query_front_salesorder_balance()->countAllResults(false);
+    }
+
+    public function t_front_salesorder_balance_view_count_all()
+    {
+        return $this->_get_query_front_salesorder_balance()->countAllResults();
+    }
+
+    private function _get_query_front_salesorder_balance()
+    {
+        $this->session = \Config\Services::session();
+        $this->request = \Config\Services::request();
+
+        $builder = $this->db->table($this->t_front_salesorder_balance_view);
+        $builder->select('x.*');
+
+        /* Filter kolom (No. SO / Customer / Barang) */
+        $filters = [
+            'f_docno'    => 'docno',
+            'f_customer' => 'nmcustomer',
+            'f_barang'   => 'nmbarang',
+        ];
+
+        foreach ($filters as $postKey => $column) {
+            $value = strtoupper(trim((string) $this->request->getPost($postKey)));
+
+            if ($value === '') {
+                continue;
+            }
+
+            $builder->like("upper(coalesce(x.{$column}, ''))", $value, 'both', false);
+        }
+
+        /* Filter status detail: OUT = outstanding, C = sudah justifikasi, ALL = semua */
+        $statusDtl = strtoupper(trim((string) $this->request->getPost('f_status_dtl')));
+
+        if ($statusDtl === 'C') {
+            $builder->where("coalesce(trim(x.dtl_status), '') = 'C'", null, false);
+        } else if ($statusDtl !== 'ALL') {
+            $builder->where("coalesce(trim(x.dtl_status), '') <> 'C'", null, false);
+        }
+
+        /* Pencarian global DataTables */
+        $i = 0;
+
+        foreach ($this->t_front_salesorder_balance_view_column as $field) {
+            if (!empty($_POST['search']['value'])) {
+                if ($i === 0) {
+                    $builder->groupStart();
+                    $builder->like("upper(cast(x.{$field} as varchar))", strtoupper($_POST['search']['value']));
+                } else {
+                    $builder->orLike("upper(cast(x.{$field} as varchar))", strtoupper($_POST['search']['value']));
+                }
+
+                if (count($this->t_front_salesorder_balance_view_column) - 1 === $i) {
+                    $builder->groupEnd();
+                }
+            }
+
+            $i++;
+        }
+
+        /* Urutan (klik header kolom) */
+        $orderField = null;
+        $orderDir   = 'asc';
+
+        if (isset($_POST['order'])) {
+            $orderColumn = isset($_POST['order'][0]['column']) ? (int) $_POST['order'][0]['column'] : -1;
+            $orderDir    = (isset($_POST['order'][0]['dir']) && strtolower($_POST['order'][0]['dir']) === 'desc') ? 'desc' : 'asc';
+            $orderField  = ($orderColumn >= 0 && isset($this->t_front_salesorder_balance_view_colmap[$orderColumn])) ? $this->t_front_salesorder_balance_view_colmap[$orderColumn] : null;
+        }
+
+        if ($orderField !== null && $orderField !== '') {
+            $builder->orderBy('x.' . $orderField, $orderDir);
+        }
+
+        foreach ($this->t_front_salesorder_balance_view_order as $key => $dir) {
+            if ($key !== $orderField) {
+                $builder->orderBy('x.' . $key, $dir);
+            }
+        }
+
+        return $builder;
+    }
+
+    /* =========================================================
+       UPDATE STATUS DETAIL SO (batch).
+       $items  : array of ['docno' => ..., 'idurut' => ...]
+       $status : 'C' (justifikasi tolerance / tutup baris) atau 'F'
+       $note   : keterangan tambahan (di-append ke description)
+       Return  : jumlah baris terupdate, -1 jika gagal.
+       ========================================================= */
+    function update_salesorder_dtl_batch($items, $status, $note, $nama)
+    {
+        if (!is_array($items) || count($items) === 0) {
+            return 0;
+        }
+
+        $this->db->transBegin();
+        $updated = 0;
+
+        foreach ($items as $item) {
+            $docno  = trim((string) ($item['docno'] ?? ''));
+            $idurut = (int) ($item['idurut'] ?? 0);
+
+            if ($docno === '' || $idurut <= 0) {
+                continue;
+            }
+
+            $row = $this->db->query(
+                "select btrim(coalesce(description, '')) as description
+                   from sc_trx.salesorder_dtl
+                  where btrim(docno) = ? and idurut = ?",
+                [$docno, $idurut]
+            )->getRowArray();
+
+            if (!$row) {
+                continue;
+            }
+
+            $description = trim((string) $row['description']);
+
+            if ($note !== '') {
+                $description = ($description === '') ? $note : $description . ' | ' . $note;
+            }
+
+            $this->db->query(
+                "update sc_trx.salesorder_dtl
+                    set status = ?, description = ?, updateby = ?, updatedate = ?
+                  where btrim(docno) = ? and idurut = ?",
+                [
+                    $status,
+                    ($description === '') ? null : $description,
+                    $nama,
+                    date('Y-m-d H:i:s'),
+                    $docno,
+                    $idurut,
+                ]
+            );
+
+            $updated++;
+        }
+
+        if ($this->db->transStatus() === false) {
+            $this->db->transRollback();
+            return -1;
+        }
+
+        $this->db->transCommit();
+
+        return $updated;
+    }
+
+
     var $t_front_salesorder_apprv_view = "(select a.*, 
     c.alamat_kantor as alamatcust,
     c.nmcustomer as nmcust,

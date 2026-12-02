@@ -11,7 +11,9 @@ class M_Suppliers extends Model
     var $suppliers_view = "(select a.*,
     b.namaprov, 
     c.namakotakab,
-    f.nmmarket from sc_mst.mstsupplier a 
+    f.nmmarket,
+    case when exists (select 1 from sc_trx.po p where p.kdsupplier = a.kdsupplier) then 'YES' else 'NO' end as haspo
+    from sc_mst.mstsupplier a 
     left outer join sc_mst.provinsi b on a.idprovinsi=b.kodeprov
     left outer join sc_mst.kotakab c on a.idkota=c.kodekotakab
     left outer join sc_mst.market f on a.idmarket=f.idmarket
@@ -97,6 +99,21 @@ class M_Suppliers extends Model
         return $this->db->query("select * from 
 (select a.* from sc_mst.mstsupplier a
 ) as x where id is not null $param ");
+    }
+
+    /* CEK PEMAKAIAN SUPPLIER PADA TRANSAKSI PURCHASE ORDER (PO) */
+    public function q_cek_supplier_po($kdsupplier){
+        $kd = trim((string) $kdsupplier);
+        if ($kd === '') {
+            return null;
+        }
+        return $this->db->table('sc_trx.po')
+            ->select('docno, docdate, status')
+            ->where('kdsupplier', $kd)
+            ->orderBy('docdate', 'desc')
+            ->limit(1)
+            ->get()
+            ->getRowArray();
     }
 
 }

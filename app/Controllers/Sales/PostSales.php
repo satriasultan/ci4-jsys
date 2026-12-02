@@ -1784,6 +1784,282 @@ class PostSales extends BaseController
     }
 
 
+    /* =========================================================
+     * BALANCE ORDER — monitoring sisa qty pengiriman per detail SO.
+     * ========================================================= */
+    public function salesorder_balance_order()
+    {
+        $data['title'] = "Sales Order Balance Order";
+        $nama = trim($this->session->get('nama'));
+        $kodemenu = 'I.S.B.1';
+        $versirelease = 'I.S.B.1/01';
+        $releasedate = date('2025-04-12 00:00:00');
+        $versidb = $this->fiky_version->version($kodemenu, $versirelease, $releasedate, $nama);
+        $x = $this->fiky_menu->menus($kodemenu, $versirelease, $releasedate);
+        $data['x'] = $x['rows']; $data['y'] = $x['res']; $data['t'] = $x['xn'];
+        $data['kodemenu'] = $kodemenu; $data['version'] = $versidb;
+        $data['message'] = '';
+        $data['showUnfinish'] = '';
+        $role = trim($this->session->get('roleid'));
+        $data['dtl_akses'] = $this->m_role->detail_user_akses($role, $kodemenu)->getRowArray();
+        return $this->template->render('sales/postsales/v_list_salesorder_balance_order', $data);
+    }
+
+    function list_salesorder_balance_order(){
+        /* Balance Order: satu baris per detail SO + sisa qty pengiriman */
+        $list = $this->m_postsales->get_t_front_salesorder_balance_view();
+        $data = array();
+        $no = isset($_POST['start']) ? (int) $_POST['start'] : 0;
+
+        foreach ($list as $lm) {
+            $no++;
+            $row = array();
+
+            $docno     = trim((string) $lm->docno);
+            $idurut    = (int) $lm->dtl_idurut;
+            $statusDtl = strtoupper(trim((string) $lm->dtl_status));
+            $balance   = (float) $lm->balance_order;
+            $unit      = strtoupper(trim((string) $lm->unit));
+
+            /* Checkbox (baris yang sudah dijustifikasi tidak bisa dipilih) */
+            $row[] = '<div class="text-center"><input type="checkbox" class="so-bo-check" value="'
+                . htmlspecialchars($docno . '|' . $idurut, ENT_QUOTES, 'UTF-8') . '"'
+                . ($statusDtl === 'C' ? ' disabled title="Sudah dijustifikasi tolerance"' : '') . '></div>';
+
+            $row[] = $no;
+            $row[] = '<b>' . htmlspecialchars($docno, ENT_QUOTES, 'UTF-8') . '</b>';
+            $row[] = !empty(trim((string) $lm->docdate)) ? date('d-m-Y', strtotime(trim($lm->docdate))) : '';
+
+            $custHtml = '<div class="so-bo-cust"><b>' . htmlspecialchars(trim((string) $lm->nmcustomer), ENT_QUOTES, 'UTF-8') . '</b>';
+            $custHtml .= '<div class="so-bo-sub">' . htmlspecialchars(trim((string) $lm->kdcustomer), ENT_QUOTES, 'UTF-8') . '</div>';
+            $custHtml .= '</div>';
+            $row[] = $custHtml;
+
+            $row[] = htmlspecialchars(trim((string) $lm->idbarang), ENT_QUOTES, 'UTF-8');
+            $row[] = htmlspecialchars(trim((string) $lm->nmbarang), ENT_QUOTES, 'UTF-8');
+            $row[] = htmlspecialchars(trim((string) $lm->grade), ENT_QUOTES, 'UTF-8');
+            $row[] = htmlspecialchars(trim((string) $lm->sizes), ENT_QUOTES, 'UTF-8');
+            $row[] = '<div class="text-center">' . htmlspecialchars($unit, ENT_QUOTES, 'UTF-8') . '</div>';
+
+            $row[] = '<div class="ratakanan">' . $this->soFormatGridNumber($lm->qty) . '</div>';
+
+            /* Kolom pengiriman (Deliveries) */
+            for ($i = 1; $i <= 5; $i++) {
+                $qtyField = 'd' . $i . '_qty';
+                $docField = 'd' . $i . '_docno';
+                $row[] = $this->soBalanceDeliveryCell($lm->$qtyField ?? 0, $lm->$docField ?? '');
+            }
+
+            $row[] = '<div class="ratakanan">' . $this->soFormatGridNumber($lm->total_delivery) . '</div>';
+
+            $balanceClass = $balance > 0 ? 'so-bo-balance' : 'so-bo-balance-done';
+            $row[] = '<div class="ratakanan ' . $balanceClass . '">' . $this->soFormatGridNumber($balance) . '</div>';
+
+            $row[] = $this->soBalanceStatusHtml($statusDtl);
+
+            $data[] = $row;
+        }
+
+        $output = array(
+            "draw" => isset($_POST['draw']) ? (int) $_POST['draw'] : 0,
+            "recordsTotal" => $this->m_postsales->t_front_salesorder_balance_view_count_all(),
+            "recordsFiltered" => $this->m_postsales->t_front_salesorder_balance_view_count_filtered(),
+            "data" => $data,
+        );
+        echo $this->fiky_encryption->jDatatable($output);
+    }
+
+    /* Update status detail SO (multi checkbox) — status 'C' = tutup baris, 'F' = aktif */
+    public function updateStatusSalesOrderDtl()
+    {
+        $nama = trim($this->session->get('nama'));
+
+        if ($nama === '') {
+            return $this->response->setJSON(['success' => false, 'message' => 'Session berakhir, silakan login ulang.']);
+        }
+
+        $status = strtoupper(trim((string) $this->request->getPost('status')));
+
+        if (!in_array($status, ['F', 'C'], true)) {
+            return $this->response->setJSON(['success' => false, 'message' => 'Status tidak valid.']);
+        }
+
+        $items = $this->soBalanceParseItems($this->request->getPost('items'));
+
+        if (count($items) === 0) {
+            return $this->response->setJSON(['success' => false, 'message' => 'Pilih minimal satu baris data.']);
+        }
+
+        $updated = $this->m_postsales->update_salesorder_dtl_batch($items, $status, '', $nama);
+
+        if ($updated < 0) {
+            return $this->response->setJSON(['success' => false, 'message' => 'Gagal update status detail sales order.']);
+        }
+
+        if ($updated === 0) {
+            return $this->response->setJSON(['success' => false, 'message' => 'Tidak ada baris detail yang terupdate.']);
+        }
+
+        $action = ($status === 'C') ? 'C' : 'U';
+        $logged = array();
+
+        foreach ($items as $item) {
+            if (isset($logged[$item['docno']])) {
+                continue;
+            }
+
+            $logged[$item['docno']] = true;
+            $this->m_global->insertlogtrans($item['docno'], $action, 'I.S', 'I.S.B.1');
+        }
+
+        return $this->response->setJSON([
+            'success' => true,
+            'updated' => $updated,
+            'message' => $updated . ' baris detail sales order berhasil diupdate.',
+        ]);
+    }
+
+    /* Simpan justifikasi tolerance untuk baris detail SO terpilih */
+    public function justifikasiToleranceSalesOrder()
+    {
+        $nama = trim($this->session->get('nama'));
+
+        if ($nama === '') {
+            return $this->response->setJSON(['success' => false, 'message' => 'Session berakhir, silakan login ulang.']);
+        }
+
+        $items       = $this->soBalanceParseItems($this->request->getPost('items'));
+        $justifikasi = trim((string) $this->request->getPost('justifikasi'));
+        $status      = strtoupper(trim((string) $this->request->getPost('status')));
+
+        if (count($items) === 0) {
+            return $this->response->setJSON(['success' => false, 'message' => 'Pilih minimal satu baris data.']);
+        }
+
+        if ($justifikasi === '') {
+            return $this->response->setJSON(['success' => false, 'message' => 'Justifikasi tolerance wajib diisi.']);
+        }
+
+        if (mb_strlen($justifikasi) > 500) {
+            $justifikasi = mb_substr($justifikasi, 0, 500);
+        }
+
+        if ($status === '') {
+            $status = 'C';
+        }
+
+        if (!in_array($status, ['F', 'C'], true)) {
+            return $this->response->setJSON(['success' => false, 'message' => 'Status tidak valid.']);
+        }
+
+        $note    = '[TOLERANCE ' . date('d-m-Y H:i') . ' - ' . $nama . '] ' . $justifikasi;
+        $updated = $this->m_postsales->update_salesorder_dtl_batch($items, $status, $note, $nama);
+
+        if ($updated < 0) {
+            return $this->response->setJSON(['success' => false, 'message' => 'Gagal menyimpan justifikasi tolerance.']);
+        }
+
+        if ($updated === 0) {
+            return $this->response->setJSON(['success' => false, 'message' => 'Tidak ada baris detail yang terupdate.']);
+        }
+
+        $action = ($status === 'C') ? 'C' : 'U';
+        $logged = array();
+
+        foreach ($items as $item) {
+            if (isset($logged[$item['docno']])) {
+                continue;
+            }
+
+            $logged[$item['docno']] = true;
+            $this->m_global->insertlogtrans($item['docno'], $action, 'I.S', 'I.S.B.1');
+        }
+
+        return $this->response->setJSON([
+            'success' => true,
+            'updated' => $updated,
+            'message' => 'Justifikasi tolerance berhasil disimpan untuk ' . $updated . ' baris detail.',
+        ]);
+    }
+
+    /* Parse item terpilih: JSON string / array "docno|idurut" */
+    private function soBalanceParseItems($raw)
+    {
+        if (is_string($raw)) {
+            $decoded = json_decode($raw, true);
+            $raw = is_array($decoded) ? $decoded : array();
+        }
+
+        if (!is_array($raw)) {
+            return array();
+        }
+
+        $items = array();
+
+        foreach ($raw as $value) {
+            if (is_array($value)) {
+                $docno  = trim((string) ($value['docno'] ?? ''));
+                $idurut = (int) ($value['idurut'] ?? 0);
+            } else {
+                $parts  = explode('|', (string) $value);
+                $docno  = trim((string) ($parts[0] ?? ''));
+                $idurut = (int) ($parts[1] ?? 0);
+            }
+
+            if ($docno === '' || $idurut <= 0) {
+                continue;
+            }
+
+            $items[$docno . '|' . $idurut] = array('docno' => $docno, 'idurut' => $idurut);
+        }
+
+        return array_values($items);
+    }
+
+    /* Cell qty pengiriman + dokumen DO */
+    private function soBalanceDeliveryCell($qty, $docno)
+    {
+        if ((float) $qty <= 0) {
+            return '<div class="ratakanan text-muted">-</div>';
+        }
+
+        $html = '<div class="ratakanan">' . $this->soFormatGridNumber($qty);
+
+        if (trim((string) $docno) !== '') {
+            $html .= '<div class="so-bo-sub">' . htmlspecialchars(trim((string) $docno), ENT_QUOTES, 'UTF-8') . '</div>';
+        }
+
+        return $html . '</div>';
+    }
+
+    /* Badge status detail SO */
+    private function soBalanceStatusHtml($status)
+    {
+        $status = strtoupper(trim((string) $status));
+
+        switch ($status) {
+            case 'C':
+                $label = 'JUSTIFIKASI';
+                $class = 'badge-success';
+                break;
+            case 'F':
+                $label = 'AKTIF';
+                $class = 'badge-info';
+                break;
+            case 'E':
+                $label = 'REVISI';
+                $class = 'badge-warning';
+                break;
+            default:
+                $label = ($status === '') ? '-' : $status;
+                $class = 'badge-secondary';
+                break;
+        }
+
+        return '<div class="text-center"><span style="font-size:12px" class="badge ' . $class . '">'
+            . htmlspecialchars($label, ENT_QUOTES, 'UTF-8') . '</span></div>';
+    }
+
     function list_salesorder_apprv(){
         $list = $this->m_postsales->get_t_front_salesorder_apprv_view();
         $data = array();

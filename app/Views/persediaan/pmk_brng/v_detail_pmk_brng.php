@@ -17,6 +17,14 @@ $vCc      = trim((string) ($nmcostcenter ?? ($dtldata['idcostcenter'] ?? '')));
 $vPemohon = trim((string) ($dtldata['pemohon'] ?? ($userlogin ?? '')));
 $vDesc    = trim((string) ($dtldata['description'] ?? ''));
 $vDate    = trim((string) ($dtldata['docdate'] ?? ''));
+$vStatus  = trim((string) ($dtldata['status'] ?? ''));
+
+/* ====== PERIODE TUTUP (sc_trx.closeperiod) : EDIT & HAPUS DILARANG ====== */
+$vLocked  = !empty($isTransLocked);
+$vClosing = trim((string) ($closingLabel ?? ''));
+$vLockMsg = $vClosing !== ''
+    ? 'Transaksi Pemakaian Barang ini tidak dapat diubah (edit) maupun dihapus, karena periode ' . $vClosing . ' sudah ditutup.'
+    : 'Transaksi Pemakaian Barang ini tidak dapat diubah (edit) maupun dihapus, karena periodenya sudah ditutup.';
 ?>
 <link rel="stylesheet" href="<?= base_url('assets/pagejs/persediaan/pmk_brng/pmk_brng_theme.css') ?>">
 
@@ -46,6 +54,15 @@ $vDate    = trim((string) ($dtldata['docdate'] ?? ''));
     </div>
 
     <?php echo $message; ?>
+
+    <?php if ($vLocked): ?>
+        <div class="alert alert-warning" role="alert">
+            <i class="fa fa-lock"></i>
+            <b> Periode sudah ditutup<?= $vClosing !== '' ? ' (' . esc($vClosing) . ')' : '' ?>.</b>
+            Transaksi Pemakaian Barang ini bersifat <b>read only</b> &mdash;
+            <b>edit (Update)</b> dan <b>Hapus Transaksi</b> tidak diperbolehkan.
+        </div>
+    <?php endif; ?>
 
     <div class="row">
         <form action="#" method="post" id="formPemakaianBarangView">
@@ -172,6 +189,31 @@ $vDate    = trim((string) ($dtldata['docdate'] ?? ''));
                            class="btn btn-default float-left">
                             <i class="fa fa-arrow-left"></i> Back
                         </a>
+                        <?php
+                        /* Hapus Transaksi hanya boleh bila status FINAL (F)
+                           dan periode transaksi BELUM ditutup. */
+                        $vCanDelete  = ($vStatus === 'F' && !$vLocked);
+                        $vHapusTitle = $vLocked
+                            ? $vLockMsg
+                            : ($vStatus === 'F'
+                                ? 'Hapus transaksi beserta seluruh detailnya'
+                                : 'Hapus hanya tersedia untuk transaksi berstatus FINAL (F)');
+                        ?>
+                        <button type="button"
+                                id="btnHapusTrxPmk"
+                                class="btn btn-danger float-left ml-2"
+                                data-docno="<?= esc($viewDocno) ?>"
+                                data-status="<?= esc($vStatus) ?>"
+                                data-locked="<?= $vLocked ? 1 : 0 ?>"
+                                <?= $vCanDelete ? '' : 'disabled' ?>
+                                title="<?= esc($vHapusTitle) ?>">
+                            <i class="fa fa-trash"></i> Hapus Transaksi
+                        </button>
+                        <?php if ($vLocked): ?>
+                            <span class="badge badge-warning ml-2 align-self-center p-2">
+                                <i class="fa fa-lock"></i> Periode tutup &mdash; tidak dapat diubah / dihapus
+                            </span>
+                        <?php endif; ?>
                         <button type="button"
                                 id="btnLaporanJurnalPmk"
                                 class="btn btn-primary float-right">
@@ -292,6 +334,110 @@ $vDate    = trim((string) ($dtldata['docdate'] ?? ''));
                 maximumFractionDigits: 2
             });
         }
+
+        /* ============================================================
+           HAPUS TRANSAKSI PEMAKAIAN BARANG
+           Header : sc_trx.pmk_brng_mst
+           Detail : sc_trx.pmk_brng_dtl
+           Stok & jurnal dibalik otomatis oleh trigger PostgreSQL
+           (sc_trx.fn_pmk_dtl_to_transaction -> sc_trx.transaction_dt).
+           ============================================================ */
+        $('#btnHapusTrxPmk').on('click', function () {
+
+            let btn    = $(this);
+            let docno  = $.trim(String(btn.data('docno') || $('#docno').val() || ''));
+            let status = $.trim(String(btn.data('status') || ''));
+
+            /* ============================================================
+               GUARD PERIODE TUTUP : edit & hapus tidak diperbolehkan
+               (flag data-locked dikirim dari server / sc_trx.closeperiod)
+               ============================================================ */
+            if (String(btn.data('locked')) === '1') {
+                Swal.fire({
+                    icon: 'error',
+                    title: 'PERIODE TUTUP',
+                    text: <?= json_encode($vLockMsg) ?>,
+                    confirmButtonText: 'Mengerti',
+                    confirmButtonColor: '#d33'
+                });
+                return;
+            }
+
+            if (docno === '') {
+                Swal.fire({
+                    icon: 'warning',
+                    title: 'Dokumen belum dipilih',
+                    text: 'Silahkan buka transaksi Pemakaian Barang terlebih dahulu'
+                });
+                return;
+            }
+
+            if (status !== 'F') {
+                Swal.fire({
+                    icon: 'info',
+                    title: 'Tidak dapat dihapus',
+                    text: 'Hanya transaksi berstatus FINAL (F) yang dapat dihapus.'
+                });
+                return;
+            }
+
+            Swal.fire({
+                icon: 'warning',
+                title: 'Hapus transaksi?',
+                html: 'Transaksi <b>' + docno + '</b> beserta seluruh detailnya akan dihapus.<br>' +
+                      'Stok dan jurnal yang sudah ter-posting akan dibalik otomatis.',
+                showCancelButton: true,
+                confirmButtonText: 'Ya, Hapus',
+                cancelButtonText: 'Batal',
+                confirmButtonColor: '#dc3545',
+                reverseButtons: true,
+                focusCancel: true
+            }).then(function (result) {
+
+                if (!result.isConfirmed) {
+                    return;
+                }
+
+                btn.prop('disabled', true);
+
+                $.ajax({
+                    url: '<?= base_url('persediaan/trans/delete_trx_pmk_brng') ?>',
+                    type: 'POST',
+                    dataType: 'json',
+                    data: { docno: docno },
+                    success: function (res) {
+
+                        if (res && (res.status === true || res.success === true)) {
+                            Swal.fire({
+                                icon: 'success',
+                                title: 'Berhasil',
+                                text: res.messages || 'Transaksi berhasil dihapus.',
+                                allowOutsideClick: false
+                            }).then(function () {
+                                window.location.href = '<?= base_url('persediaan/trans/pmk_brng') ?>';
+                            });
+                            return;
+                        }
+
+                        btn.prop('disabled', false);
+
+                        Swal.fire({
+                            icon: 'error',
+                            title: 'Gagal',
+                            text: (res && res.messages) ? res.messages : 'Transaksi gagal dihapus.'
+                        });
+                    },
+                    error: function (xhr) {
+                        btn.prop('disabled', false);
+                        Swal.fire({
+                            icon: 'error',
+                            title: 'Gagal',
+                            text: 'Respon server tidak valid (' + xhr.status + ').'
+                        });
+                    }
+                });
+            });
+        });
 
         $('#btnLaporanJurnalPmk').on('click', function () {
 

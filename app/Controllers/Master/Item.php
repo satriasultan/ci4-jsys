@@ -45,6 +45,11 @@ class Item extends BaseController
 
         }
         $kmenu = 'I.M.B.10';
+        // FIX: tampilkan pesan flash dari proses hapus / simpan
+        $flash = $this->session->getFlashdata('message');
+        if (!empty($flash)) {
+            $data['message'] = "<div class='alert alert-warning'>" . esc($flash) . "</div>";
+        }
         $role = trim($this->session->get('roleid'));
         $data['dtl_akses'] = $this->m_role->detail_user_akses($role, $kmenu)->getRowArray();        
         //auto insert unit
@@ -272,14 +277,22 @@ class Item extends BaseController
     // =========================================================
     // DELETE — perbaikan: cek dependensi + konfirmasi
     // =========================================================
-    public function del_item()
+    public function del_item($id = null)
     {
         $nama = trim($this->session->get('nama'));
-        // FIX: terima dari GET maupun POST
-        $id = trim($this->request->getGet('var') ?? $this->request->getPost('var'));
+
+        // FIX: ID bisa datang dari segment URI (master/item/del_item/<id>),
+        // dari GET ?var=<id>, atau dari POST var=<id>.
+        if ($id === null || trim((string) $id) === '') {
+            $id = $this->request->getGet('var');
+        }
+        if ($id === null || trim((string) $id) === '') {
+            $id = $this->request->getPost('var');
+        }
+        $id = trim((string) $id);
 
         if ($id === '') {
-            return redirect()->to(base_url('master/item'))
+            return redirect()->to(base_url('master/data/barang'))
                 ->with('message', 'ID Barang tidak ditemukan.');
         }
 
@@ -290,7 +303,7 @@ class Item extends BaseController
             ->get()->getRowArray();
 
         if (!$row) {
-            return redirect()->to(base_url('master/item'))
+            return redirect()->to(base_url('master/data/barang'))
                 ->with('message', 'Data tidak ditemukan.');
         }
         $idbarang = trim($row['idbarang']);
@@ -298,35 +311,35 @@ class Item extends BaseController
         // =====================================================
         // BLOCKING: cek apakah barang sudah dipakai transaksi
         // =====================================================
-        $dipakai = $this->db->query("
-            SELECT 1 FROM sc_mst.stkgdw WHERE TRIM(idbarang) = ? LIMIT 1
-        ", [$idbarang])->getNumRows();
-
-        if ($dipakai > 0) {
-            return redirect()->to(base_url('master/item'))
-                ->with('message', "Barang [$idbarang] tidak bisa dihapus karena sudah ada di kartu stock.");
+        $blocked = $this->itemUsage($idbarang);
+        if ($blocked !== null) {
+            return redirect()->to(base_url('master/data/barang'))
+                ->with('message', "Barang [$idbarang] tidak bisa dihapus karena sudah dipakai pada $blocked.");
         }
 
-        $this->db->transStart();
+        try {
+            $this->db->transBegin();
 
-        // Hapus unit terkait dulu (foreign key)
-        $this->db->table('sc_mst.mbarang_unit')
-            ->where('idbarang', $idbarang)
-            ->delete();
+            // Hapus satuan/unit terkait dulu
+            $this->db->table('sc_mst.mbarang_unit')
+                ->where('idbarang', $idbarang)
+                ->delete();
 
-        // Hapus master
-        $this->db->table('sc_mst.mbarang')
-            ->where('id', $id)
-            ->delete();
+            // Hapus master (PK = idbarang)
+            $this->db->table('sc_mst.mbarang')
+                ->where('id', $id)
+                ->delete();
 
-        $this->db->transComplete();
+            $this->db->transCommit();
+        } catch (\Throwable $e) {
+            $this->db->transRollback();
+            log_message('error', 'del_item: ' . $e->getMessage());
 
-        if ($this->db->transStatus() === false) {
-            return redirect()->to(base_url('master/item'))
-                ->with('message', 'Gagal menghapus data.');
+            return redirect()->to(base_url('master/data/barang'))
+                ->with('message', "Gagal menghapus barang [$idbarang]. Data masih dipakai / terkait tabel lain.");
         }
 
-        // Insert trx error
+        // Insert trx error (untuk info di halaman list)
         $builder_trxerror = $this->db->table('sc_mst.trxerror');
         $builder_trxerror->where('userid', $nama);
         $builder_trxerror->where('modul', 'I.M.B.10');
@@ -339,7 +352,45 @@ class Item extends BaseController
             'modul'       => 'I.M.B.10',
         ]);
 
-        return redirect()->to(base_url('master/item'));
+        return redirect()->to(base_url('master/data/barang'))
+            ->with('message', "Barang [$idbarang] berhasil dihapus.");
+    }
+
+    // =========================================================
+    // Helper: cek tabel mana yang masih memakai idbarang tertentu
+    // (dipakai sebelum hapus master barang)
+    // =========================================================
+    private function itemUsage(string $idbarang): ?string
+    {
+        $tables = [
+            'sc_mst.stkgdw'             => 'kartu stock',
+            'sc_trx.pnm_brng_dtl'       => 'Penerimaan Barang',
+            'sc_trx.pmk_brng_dtl'       => 'Pemakaian Barang',
+            'sc_trx.po_dtl'             => 'Purchase Order',
+            'sc_trx.penjualan_dtl'      => 'Penjualan',
+            'sc_trx.returbeli_dtl'      => 'Retur Beli',
+            'sc_trx.penerimaanbp_dtl'   => 'Penerimaan BP',
+            'sc_trx.soidtl'             => 'Sales Order',
+            'sc_trx.ajustment_stock_dtl'=> 'Adjustment Stock',
+        ];
+
+        foreach ($tables as $table => $label) {
+            try {
+                $ada = $this->db->query(
+                    "SELECT 1 FROM $table WHERE TRIM(idbarang) = ? LIMIT 1",
+                    [$idbarang]
+                )->getNumRows();
+
+                if ($ada > 0) {
+                    return "$label ($table)";
+                }
+            } catch (\Throwable $e) {
+                // tabel tidak ada / beda struktur -> abaikan
+                continue;
+            }
+        }
+
+        return null;
     }
 
     // =========================================================
@@ -368,28 +419,29 @@ class Item extends BaseController
         if ($subunit === '') {
             $subunit = trim($this->request->getPost('subunit_hidden') ?? '');
         }
-        $idbarcode   = trim($this->request->getPost('idbarcode'));
-        $maks_daystock = str_replace('.', '', trim($this->request->getPost('maks_daystock')));
-        $deflocation = trim($this->request->getPost('deflocation'));
-        $defarea     = trim($this->request->getPost('defarea'));
-        $chold       = trim($this->request->getPost('chold'));
+        $idbarcode   = trim((string) $this->request->getPost('idbarcode'));
+        // FIX: nilai mentah dulu, normalisasi angka dilakukan di blok validasi
+        $maks_daystock = trim((string) $this->request->getPost('maks_daystock'));
+        $deflocation = trim((string) $this->request->getPost('deflocation'));
+        $defarea     = trim((string) $this->request->getPost('defarea'));
+        $chold       = trim((string) $this->request->getPost('chold'));
 
-        $kdtax       = trim($this->request->getPost('kdtax'));
-        $originalno  = trim($this->request->getPost('originalno'));
-        $satuantax   = trim($this->request->getPost('satuantax'));
+        $kdtax       = trim((string) $this->request->getPost('kdtax'));
+        $originalno  = trim((string) $this->request->getPost('originalno'));
+        $satuantax   = trim((string) $this->request->getPost('satuantax'));
 
-        $volume  = trim($this->request->getPost('volume'));
-        $berat   = trim($this->request->getPost('berat'));
-        $gw      = trim($this->request->getPost('gw'));
-        $psize   = trim($this->request->getPost('psize'));
-        $lsize   = trim($this->request->getPost('lsize'));
-        $tsize   = trim($this->request->getPost('tsize'));
-        $lokasireff = trim($this->request->getPost('lokasireff'));
+        $volume  = trim((string) $this->request->getPost('volume'));
+        $berat   = trim((string) $this->request->getPost('berat'));
+        $gw      = trim((string) $this->request->getPost('gw'));
+        $psize   = trim((string) $this->request->getPost('psize'));
+        $lsize   = trim((string) $this->request->getPost('lsize'));
+        $tsize   = trim((string) $this->request->getPost('tsize'));
+        $lokasireff = trim((string) $this->request->getPost('lokasireff'));
 
-        $idgolonganbarang  = trim($this->request->getPost('idgolonganbarang'));
-        $idjenisproduk     = trim($this->request->getPost('idjenisproduk'));
-        $idkelompokbarang  = trim($this->request->getPost('idkelompokbarang'));
-        $idprincipal       = trim($this->request->getPost('idprincipal'));
+        $idgolonganbarang  = trim((string) $this->request->getPost('idgolonganbarang'));
+        $idjenisproduk     = trim((string) $this->request->getPost('idjenisproduk'));
+        $idkelompokbarang  = trim((string) $this->request->getPost('idkelompokbarang'));
+        $idprincipal       = trim((string) $this->request->getPost('idprincipal'));
 
         $ppersediaan = trim($this->request->getPost('ppersediaan') ?? '');
         $psj         = trim($this->request->getPost('psj') ?? '');
@@ -403,11 +455,15 @@ class Item extends BaseController
         $discontinue = strtoupper(trim($this->request->getPost('discontinue') ?? 'NO'));
         $issn        = strtoupper(trim($this->request->getPost('issn') ?? 'NO'));
 
-        $setminstock = trim($this->request->getPost('setminstock'));
-        $minstock    = str_replace('.', '', trim($this->request->getPost('minstock')));
-        $description = strtoupper(trim($this->request->getPost('description')));
-        $expdate = !$this->request->getPost('expdate') ? null : date('Y-m-d', strtotime($this->request->getPost('expdate')));
-        $mfgdate = !$this->request->getPost('mfgdate') ? null : date('Y-m-d', strtotime($this->request->getPost('mfgdate')));
+        $setminstock = trim((string) $this->request->getPost('setminstock'));
+        $minstock    = trim((string) $this->request->getPost('minstock'));
+        $description = strtoupper(trim((string) $this->request->getPost('description')));
+
+        // Simpan nilai mentah tanggal untuk validasi format
+        $expRaw = trim((string) $this->request->getPost('expdate'));
+        $mfgRaw = trim((string) $this->request->getPost('mfgdate'));
+        $expdate = ($expRaw === '' || strtotime($expRaw) === false) ? null : date('Y-m-d', strtotime($expRaw));
+        $mfgdate = ($mfgRaw === '' || strtotime($mfgRaw) === false) ? null : date('Y-m-d', strtotime($mfgRaw));
 
         $inputby   = $nama;
         $inputdate = date('Y-m-d H:i:s');
@@ -415,24 +471,24 @@ class Item extends BaseController
         // =====================================================
         // 🔒 BLOCKING SIMPAN — VALIDASI WAJIB
         // =====================================================
-        $errors = [];
+        $errors      = [];
+        $errorFields = [];
 
         if ($idbarang === '') {
             $errors[] = 'Item ID wajib diisi.';
+            $errorFields[] = 'idbarang';
         }
         if ($nmbarang === '') {
             $errors[] = 'Item Name wajib diisi.';
+            $errorFields[] = 'nmbarang';
         }
         if ($unit === '') {
             $errors[] = 'Unit wajib dipilih.';
+            $errorFields[] = 'unit';
         }
 
         // Cek duplikat untuk INPUT
         if ($type === 'INPUT' && $idbarang !== '') {
-            $cek = $this->db->table('sc_mst.mbarang')
-                ->where('TRIM(idbarang)', $idbarang)
-                ->countAllResults();
-
             // PostgreSQL pakai TRIM, jadi gunakan query manual
             $cek = $this->db->query(
                 "SELECT 1 FROM sc_mst.mbarang WHERE TRIM(idbarang) = ? LIMIT 1",
@@ -441,13 +497,99 @@ class Item extends BaseController
 
             if ($cek > 0) {
                 $errors[] = "Item ID [$idbarang] sudah terdaftar.";
+                $errorFields[] = 'idbarang';
             }
         }
+
+        // =====================================================
+        // VALIDASI TIPE DATA ANGKA
+        // Mencegah error PostgreSQL:
+        //   "invalid input syntax for type numeric: \"\""
+        // (mis. admin mengisi teks, atau mengosongkan kolom angka)
+        // =====================================================
+        $numericSpecs = [
+            'maks_daystock' => ['label' => 'Max Save Life (Days)', 'integer' => true,  'value' => $maks_daystock],
+            'minstock'      => ['label' => 'Minimum Stock',        'integer' => false, 'value' => $minstock],
+            'volume'        => ['label' => 'Volume',               'integer' => false, 'value' => $volume],
+            'berat'         => ['label' => 'Berat (Gram)',         'integer' => false, 'value' => $berat],
+            'gw'            => ['label' => 'Gross Weight',         'integer' => false, 'value' => $gw],
+            'psize'         => ['label' => 'Panjang (psize)',      'integer' => false, 'value' => $psize],
+            'tsize'         => ['label' => 'Tinggi (tsize)',       'integer' => false, 'value' => $tsize],
+        ];
+
+        $numClean = [];
+        foreach ($numericSpecs as $field => $spec) {
+            [$norm, $msg] = $this->normNumber($spec['value'], $spec['label'], $spec['integer']);
+            if ($msg !== null) {
+                $errors[]      = $msg;
+                $errorFields[] = $field;
+                continue;
+            }
+            // '' -> '0' (default field angka master barang)
+            $numClean[$field] = $norm;
+        }
+
+        // =====================================================
+        // VALIDASI PANJANG KARAKTER (mengikuti tipe kolom sc_mst.mbarang)
+        // Mencegah error PostgreSQL "value too long for type character(n)"
+        // =====================================================
+        $charSpecs = [
+            'idbarang'         => ['label' => 'Item ID',           'max' => 20,  'value' => $idbarang],
+            'nmbarang'         => ['label' => 'Item Name',         'max' => 150, 'value' => $nmbarang],
+            'idgroup'          => ['label' => 'Category Item',     'max' => 6,   'value' => $idgroup],
+            'subunitenable'    => ['label' => 'Sub Unit Enable',   'max' => 10,  'value' => $subunitenable],
+            'unit'             => ['label' => 'Unit',              'max' => 12,  'value' => $unit],
+            'subunit'          => ['label' => 'Sub Unit',          'max' => 12,  'value' => $subunit],
+            'idbarcode'        => ['label' => 'Barcode',           'max' => 30,  'value' => $idbarcode],
+            'chold'            => ['label' => 'Hold Item',         'max' => 6,   'value' => $chold],
+            'setminstock'      => ['label' => 'Set Minimum Stock', 'max' => 6,   'value' => $setminstock],
+            'kdtax'            => ['label' => 'Kode Tax',          'max' => 50,  'value' => $kdtax],
+            'originalno'       => ['label' => 'Original No.',      'max' => 100, 'value' => $originalno],
+            'satuantax'        => ['label' => 'Satuan Tax',        'max' => 30,  'value' => $satuantax],
+            'lsize'            => ['label' => 'Lebar (lsize)',     'max' => 20,  'value' => $lsize],
+            'lokasireff'       => ['label' => 'Lokasi (Reff)',     'max' => 50,  'value' => $lokasireff],
+            'deflocation'      => ['label' => 'Default Location',  'max' => 12,  'value' => $deflocation],
+            'defarea'          => ['label' => 'Default Area',      'max' => 30,  'value' => $defarea],
+            'idgolonganbarang' => ['label' => 'Golongan Barang',   'max' => 20,  'value' => $idgolonganbarang],
+            'idjenisproduk'    => ['label' => 'Jenis Produk',      'max' => 20,  'value' => $idjenisproduk],
+            'idkelompokbarang' => ['label' => 'Kelompok Barang',   'max' => 20,  'value' => $idkelompokbarang],
+            'idprincipal'      => ['label' => 'Principal',         'max' => 20,  'value' => $idprincipal],
+            'ppersediaan'      => ['label' => 'Akun Persediaan',   'max' => 20,  'value' => $ppersediaan],
+            'psj'              => ['label' => 'Akun Penjualan',    'max' => 20,  'value' => $psj],
+            'salesakun'        => ['label' => 'Akun Sales',        'max' => 20,  'value' => $salesakun],
+            'pcogs'            => ['label' => 'Akun COGS',         'max' => 20,  'value' => $pcogs],
+            'phpproduksi'      => ['label' => 'Akun HPP Produksi', 'max' => 20,  'value' => $phpproduksi],
+            'pjasa'            => ['label' => 'Akun Jasa',         'max' => 20,  'value' => $pjasa],
+            'pwaste'           => ['label' => 'Akun Waste',        'max' => 20,  'value' => $pwaste],
+            'grouptype'        => ['label' => 'Group Type',        'max' => 10,  'value' => $grouptype],
+            'discontinue'      => ['label' => 'Discontinue',       'max' => 6,   'value' => $discontinue],
+            'issn'             => ['label' => 'ISSN',              'max' => 6,   'value' => $issn],
+        ];
+
+        foreach ($charSpecs as $field => $spec) {
+            $len = mb_strlen($spec['value'], 'UTF-8');
+            if ($len > $spec['max']) {
+                $errors[] = sprintf('%s maksimal %d karakter (yang diisi %d karakter).', $spec['label'], $spec['max'], $len);
+                $errorFields[] = $field;
+            }
+        }
+
+        // Validasi format tanggal (hanya kalau diisi)
+        if ($expRaw !== '' && $expdate === null) {
+            $errors[] = 'Expired Date tidak valid. Gunakan format dd-mm-yyyy.';
+            $errorFields[] = 'expdate';
+        }
+        if ($mfgRaw !== '' && $mfgdate === null) {
+            $errors[] = 'Mfg Date tidak valid. Gunakan format dd-mm-yyyy.';
+            $errorFields[] = 'mfgdate';
+        }
+
 
         if (!empty($errors)) {
             return $this->response->setJSON([
                 'status'   => false,
-                'messages' => implode(' ', $errors),
+                'messages' => implode("\n", array_unique($errors)),
+                'fields'   => array_values(array_unique($errorFields)),
             ]);
         }
 
@@ -464,9 +606,9 @@ class Item extends BaseController
             'unit'             => $unit,
             'subunit'          => $subunit,
             'idbarcode'        => $idbarcode,
-            'maks_daystock'    => $maks_daystock,
+            'maks_daystock'    => $numClean['maks_daystock'],
             'setminstock'      => $setminstock,
-            'minstock'         => $minstock,
+            'minstock'         => $numClean['minstock'],
             'chold'            => $chold,
             'description'      => $description,
             'expdate'          => $expdate,
@@ -476,12 +618,12 @@ class Item extends BaseController
             'kdtax'            => $kdtax,
             'originalno'       => $originalno,
             'satuantax'        => $satuantax,
-            'volume'           => $volume,
-            'berat'            => $berat,
-            'gw'               => $gw,
-            'psize'            => $psize,
+            'volume'           => $numClean['volume'],
+            'berat'            => $numClean['berat'],
+            'gw'               => $numClean['gw'],
+            'psize'            => $numClean['psize'],
             'lsize'            => $lsize,
-            'tsize'            => $tsize,
+            'tsize'            => $numClean['tsize'],
             'lokasireff'       => $lokasireff,
             'idgolonganbarang' => $idgolonganbarang,
             'idjenisproduk'    => $idjenisproduk,
@@ -501,38 +643,44 @@ class Item extends BaseController
             'grouptype'        => $grouptype,
         ];
 
-        $this->db->transStart();
+        $this->db->transBegin();
 
-        if ($type === 'INPUT') {
-            $payload['idbarang'] = $idbarang;
-            $sukses = $builder_mbarang->insert($payload);
-            $modul  = 'I.M.B.10';
-        } else {
-            // EDIT: idbarang tidak boleh diubah (primary key)
-            $builder_mbarang->where('id', $id);
-            $sukses = $builder_mbarang->update($payload);
-            $modul  = 'I.M.B.10';
-        }
+        try {
+            if ($type === 'INPUT') {
+                $payload['idbarang'] = $idbarang;
+                $sukses = $builder_mbarang->insert($payload);
+                $modul  = 'I.M.B.10';
+            } else {
+                // EDIT: idbarang tidak boleh diubah (primary key)
+                $builder_mbarang->where('id', $id);
+                $sukses = $builder_mbarang->update($payload);
+                $modul  = 'I.M.B.10';
+            }
 
-        // Insert trx error (untuk info sukses)
-// Insert trx error (untuk info sukses)
-        $builder_trxerror->where('userid', $nama);
-        $builder_trxerror->where('modul', $modul);
-        $builder_trxerror->delete();
-        $builder_trxerror->insert([
-            'userid'      => $nama,
-            'errorcode'   => $sukses ? 0 : 1,
-            'nomorakhir1' => $idbarang,
-            'nomorakhir2' => '',
-            'modul'       => $modul,
-        ]);
+            if (!$sukses) {
+                throw new \RuntimeException('Query simpan tidak berhasil dijalankan.');
+            }
 
-        $this->db->transComplete();
+            // Insert trx error (untuk info sukses)
+            $builder_trxerror->where('userid', $nama);
+            $builder_trxerror->where('modul', $modul);
+            $builder_trxerror->delete();
+            $builder_trxerror->insert([
+                'userid'      => $nama,
+                'errorcode'   => 0,
+                'nomorakhir1' => $idbarang,
+                'nomorakhir2' => '',
+                'modul'       => $modul,
+            ]);
 
-        if ($this->db->transStatus() === false || !$sukses) {
+            $this->db->transCommit();
+        } catch (\Throwable $e) {
+            $this->db->transRollback();
+            log_message('error', 'saveDataItem: ' . $e->getMessage());
+
             return $this->response->setJSON([
                 'status'   => false,
-                'messages' => 'Gagal menyimpan data. Silakan coba lagi.',
+                'messages' => 'Gagal menyimpan data. ' . $this->humanizeDbError($e->getMessage()),
             ]);
         }
 
@@ -540,6 +688,90 @@ class Item extends BaseController
             'status'   => true,
             'messages' => 'Sukses Di Proses Nomor: ' . $idbarang,
         ]);
+    }
+
+    // =========================================================
+    // Helper: normalisasi angka dari input admin
+    // - ''            -> null (kolom numeric nullable)
+    // - '1.000'/'1000'-> format ribuan dibuang
+    // - '12,5'        -> desimal Indonesia
+    // Mengembalikan [nilai, pesanError|null]
+    // =========================================================
+    private function normNumber(string $value, string $label, bool $integer = false): array
+    {
+        $value = trim($value);
+
+        // FIX: field angka default 0 (bukan NULL), konsisten dengan
+        // nilai default "0" pada form input master barang. Ini juga
+        // mencegah error PostgreSQL "invalid input syntax for type numeric: ''"
+        if ($value === '') {
+            return ['0', null];
+        }
+
+        $clean = str_replace([' ', "\xC2\xA0"], '', $value);
+
+        // Format ribuan: 1.000 / 1.234.567 atau 1,000 / 1,234,567
+        if (preg_match('/^-?\d{1,3}(\.\d{3})+,\d+$/', $clean)) {
+            // 1.234,56 -> format Indonesia (titik ribuan, koma desimal)
+            $clean = str_replace('.', '', $clean);
+            $clean = str_replace(',', '.', $clean);
+        } elseif (preg_match('/^-?\d{1,3}(,\d{3})+\.\d+$/', $clean)) {
+            // 1,234.56 -> format Inggris (koma ribuan, titik desimal)
+            $clean = str_replace(',', '', $clean);
+        } elseif (preg_match('/^-?\d{1,3}(\.\d{3})+$/', $clean)) {
+            $clean = str_replace('.', '', $clean);
+        } elseif (preg_match('/^-?\d{1,3}(,\d{3})+$/', $clean)) {
+            $clean = str_replace(',', '', $clean);
+        } else {
+            // Desimal: koma -> titik
+            $clean = str_replace(',', '.', $clean);
+        }
+
+        if ($integer) {
+            if (!preg_match('/^-?\d+(\.0+)?$/', $clean)) {
+                return [null, sprintf('%s harus berupa angka bulat, bukan teks. Nilai yang diisi: "%s".', $label, $value)];
+            }
+            // buang bagian desimal ".000"
+            if (strpos($clean, '.') !== false) {
+                $clean = explode('.', $clean)[0];
+            }
+        } elseif (!preg_match('/^-?\d+(\.\d+)?$/', $clean)) {
+            return [null, sprintf('%s harus berupa angka, bukan teks. Nilai yang diisi: "%s".', $label, $value)];
+        }
+
+        // numeric(18,2) -> maksimal 16 digit di depan koma
+        $intPart = ltrim(explode('.', $clean)[0], '-');
+        if (strlen($intPart) > 16) {
+            return [null, sprintf('%s terlalu besar (maksimal 16 digit angka di depan koma).', $label)];
+        }
+
+        return [$clean, null];
+    }
+
+    // =========================================================
+    // Helper: ubah pesan error PostgreSQL menjadi pesan yang
+    // bisa dimengerti admin (tanpa membocorkan query)
+    // =========================================================
+    private function humanizeDbError(string $message): string
+    {
+        if (stripos($message, 'invalid input syntax for type numeric') !== false) {
+            return 'Ada kolom angka yang diisi teks atau dikosongkan. Periksa kembali Volume, Berat, Gross Weight, Panjang, Tinggi, Max Save Life, dan Minimum Stock.';
+        }
+        if (preg_match('/value too long for type character\((\d+)\)/i', $message, $m)) {
+            return 'Panjang data melebihi batas kolom (' . $m[1] . ' karakter). Perpendek isian yang terlalu panjang.';
+        }
+        if (stripos($message, 'numeric field overflow') !== false) {
+            return 'Nilai angka terlalu besar untuk kolom (maksimal 16 digit di depan koma).';
+        }
+        if (stripos($message, 'duplicate key') !== false) {
+            return 'Item ID tersebut sudah terdaftar.';
+        }
+        if (stripos($message, 'invalid input syntax for type timestamp') !== false
+            || stripos($message, 'invalid input syntax for type date') !== false) {
+            return 'Format tanggal tidak valid. Gunakan format dd-mm-yyyy.';
+        }
+
+        return 'Silakan periksa kembali isian.';
     }
 
     function import(){

@@ -117,6 +117,9 @@
                         <a class="dropdown-item" href="#"  onclick="reload_tablePOTrx()"><i class="fa fa-refresh"></i><?php echo '    Reload'; ?> </a>
                     </div>
                 </div>
+                <a class="btn btn-warning btn-sm" href="<?= base_url('sales/postsales/salesorder_balance_order') ?>" style="margin-left:6px;" title="Monitoring sisa qty / balance order per detail Sales Order">
+                    <i class="fa fa-balance-scale"></i><?php echo '   Balance Order'; ?>
+                </a>
             </div><!-- /.card-header -->
             <ul class="nav nav-tabs" id="soTab" role="tablist">
                 <li class="nav-item" role="presentation">

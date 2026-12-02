@@ -258,6 +258,41 @@ $pemohonText  = $val('nmpemohon') !== '' ? $val('nmpemohon') : $val('pemohon');
                         <i class="fa fa-arrow-left"></i> Back
                     </a>
 
+                    <?php
+                    /* =========================================================
+                     * HAPUS TRANSAKSI PENERIMAAN BARANG
+                     * Endpoint : persediaan/trans/delete_pnm_brng (mode transaksi)
+                     * Syarat   : status FINAL (F) dan periode BELUM ditutup
+                     *            (data-locked dikirim dari controller).
+                     * ========================================================= */
+                    $vLockedFlag = !empty($isTransLocked);
+                    $vClosingTxt = trim((string) ($closingLabel ?? ''));
+
+                    $vLockMsg = $vClosingTxt !== ''
+                        ? 'Transaksi Penerimaan Barang ini tidak dapat dihapus, karena periode '
+                            . $vClosingTxt . ' sudah ditutup.'
+                        : 'Transaksi Penerimaan Barang ini tidak dapat dihapus, karena periodenya sudah ditutup.';
+
+                    $vCanDelete = ($statusCode === 'F' && !$vLockedFlag);
+
+                    $vHapusTitle = $vLockedFlag
+                        ? $vLockMsg
+                        : ($statusCode === 'F'
+                            ? 'Hapus transaksi beserta seluruh detailnya'
+                            : 'Hapus hanya tersedia untuk transaksi berstatus FINAL (F)');
+                    ?>
+
+                    <button type="button"
+                            id="btnHapusTrxPnm"
+                            class="btn btn-danger float-left ml-2"
+                            data-docno="<?= esc($docno) ?>"
+                            data-status="<?= esc($statusCode) ?>"
+                            data-locked="<?= $vLockedFlag ? 1 : 0 ?>"
+                            <?= $vCanDelete ? '' : 'disabled' ?>
+                            title="<?= esc($vHapusTitle) ?>">
+                        <i class="fa fa-trash"></i> Hapus Transaksi
+                    </button>
+
                     <button type="button"
                             id="btnLaporanJurnal"
                             class="btn btn-primary float-right">
@@ -368,3 +403,118 @@ $pnmDetailJsVer = is_file($pnmDetailJsAbs) ? filemtime($pnmDetailJsAbs) : date('
     window.PNM_DTL_ROWS = <?= json_encode($rows ?? []) ?>;
 </script>
 <script type="application/javascript" src="<?= base_url('assets/pagejs/persediaan/pnm_brng/pnm_brng_detail_grid.js') ?>"></script>
+
+<script type="text/javascript">
+/* =========================================================================
+ * HAPUS TRANSAKSI PENERIMAAN BARANG (halaman detail)
+ * Endpoint : POST persediaan/trans/delete_pnm_brng (mode transaksi)
+ * Stok & jurnal dibalik otomatis oleh trigger
+ * sc_trx.fn_pnm_brng_dtl_to_transaction -> sc_trx.transaction_dt
+ * ========================================================================= */
+(function ($) {
+    'use strict';
+
+    var DELETE_URL = <?= json_encode(base_url('persediaan/trans/delete_pnm_brng')) ?>;
+    var LIST_URL   = <?= json_encode(base_url('persediaan/trans/pnm_barang')) ?>;
+
+    $(document).on('click', '#btnHapusTrxPnm', function () {
+
+        var btn    = $(this);
+        var docno  = $.trim(String(btn.data('docno') || $('#docno').val() || ''));
+        var status = $.trim(String(btn.data('status') || ''));
+
+        /* ---- GUARD PERIODE TUTUP (data dari server) ---- */
+        if (String(btn.data('locked')) === '1') {
+            Swal.fire({
+                icon: 'error',
+                title: 'PERIODE TUTUP',
+                text: <?= json_encode($vLockMsg) ?>,
+                confirmButtonText: 'Mengerti',
+                confirmButtonColor: '#d33'
+            });
+            return;
+        }
+
+        if (docno === '') {
+            Swal.fire({
+                icon: 'warning',
+                title: 'Dokumen belum dipilih',
+                text: 'Silahkan buka transaksi Penerimaan Barang terlebih dahulu'
+            });
+            return;
+        }
+
+        if (status !== 'F') {
+            Swal.fire({
+                icon: 'info',
+                title: 'Tidak dapat dihapus',
+                text: 'Hanya transaksi berstatus FINAL (F) yang dapat dihapus.'
+            });
+            return;
+        }
+
+        Swal.fire({
+            icon: 'warning',
+            title: 'Hapus Transaksi?',
+            html: 'Transaksi <b>' + docno + '</b> beserta <b>seluruh detailnya</b> akan dihapus.<br>'
+                + 'Stok dan jurnal terkait akan dibalik secara otomatis.',
+            showCancelButton: true,
+            confirmButtonText: 'Ya, Hapus',
+            cancelButtonText: 'Batal',
+            confirmButtonColor: '#d33',
+            cancelButtonColor: '#6c757d'
+        }).then(function (result) {
+
+            if (!result.isConfirmed) {
+                return;
+            }
+
+            btn.prop('disabled', true);
+
+            $.ajax({
+                url: DELETE_URL,
+                type: 'POST',
+                dataType: 'JSON',
+                data: {
+                    docno: docno,
+                    mode: 'trx'
+                }
+            }).done(function (resp) {
+
+                var ok = resp && (resp.status === true || resp.success === true);
+
+                if (!ok) {
+                    btn.prop('disabled', false);
+
+                    Swal.fire({
+                        icon: 'error',
+                        title: 'Gagal menghapus',
+                        text: (resp && (resp.messages || resp.message)) || 'Transaksi gagal dihapus.'
+                    });
+                    return;
+                }
+
+                Swal.fire({
+                    icon: 'success',
+                    title: 'Berhasil',
+                    text: (resp.messages || resp.message) || 'Transaksi berhasil dihapus.',
+                    confirmButtonText: 'OK'
+                }).then(function () {
+                    window.location.href = LIST_URL;
+                });
+
+            }).fail(function (xhr) {
+
+                btn.prop('disabled', false);
+
+                Swal.fire({
+                    icon: 'error',
+                    title: 'Error',
+                    text: 'Gagal menghubungi server (HTTP ' + xhr.status + ').'
+                });
+            });
+        });
+    });
+
+})(jQuery);
+</script>

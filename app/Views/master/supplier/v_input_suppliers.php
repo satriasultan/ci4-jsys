@@ -289,6 +289,25 @@
     }
 
     /* =========================================================
+       MODE DETAIL (READONLY) : seluruh field tidak dapat diubah
+    ========================================================= */
+    .corp-form-container .form-readonly .form-control,
+    .corp-form-container .form-readonly .select2-container .select2-selection--single {
+        background-color: var(--corp-bg-disabled) !important;
+        color: #202020 !important;
+        cursor: not-allowed !important;
+    }
+
+    .corp-form-container .form-readonly input[type="checkbox"] {
+        cursor: not-allowed;
+        accent-color: var(--corp-text-muted);
+    }
+
+    .corp-form-container .form-readonly .select2-container {
+        pointer-events: none;
+    }
+
+    /* =========================================================
        CHECKBOX & FORM CHECK
     ========================================================= */
     .corp-form-container input[type="checkbox"] {
@@ -515,7 +534,7 @@
 <?php echo $message;?>
 <?php
 $isIT = isset($userinfo['rolename']) && trim($userinfo['rolename']) === 'IT';
-$disabled = $isIT ? '' : 'disabled';
+$disabled = ($type == 'DETAIL' || !$isIT) ? 'disabled' : '';
 ?>
 <div class="row">
     <!-- left column -->
@@ -539,7 +558,7 @@ $disabled = $isIT ? '' : 'disabled';
                                     <label for="kdsupplier">Kode Supplier</label>
                                     <input type="hidden" id="type" name="type" value="<?= $type ?>" autocomplete="off">
                                     <input type="hidden" id="id" name="id" value="<?= $id ?>" autocomplete="off">
-                                    <input type="text" name="kdsupplier" class="form-control" id="kdsupplier" <?= $type == 'UPDATE' ? 'disabled' : '' ?> maxlength="20" placeholder="Kode Supplier" style="text-transform:uppercase;">
+                                    <input type="text" name="kdsupplier" class="form-control" id="kdsupplier" <?= in_array($type, array('UPDATE','DETAIL'), true) ? 'disabled' : '' ?> maxlength="20" placeholder="Kode Supplier" style="text-transform:uppercase;">
                                 </div>
                             </div>
 
@@ -805,7 +824,7 @@ $disabled = $isIT ? '' : 'disabled';
                 <!-- /.card-body -->
                 <div class="card-footer">
                     <a href="<?= base_url('master/data/supplier') ?>" class="btn btn-default">Kembali</a>
-                    <button type="button" id="btnSave" onclick="saveInputSupplier();" class="btn btn-primary float-right">Submit</button>
+                    <button type="button" id="btnSave" onclick="saveInputSupplier();" class="btn btn-primary float-right" <?= $type == 'DETAIL' ? 'style="display:none;"' : '' ?>>Submit</button>
                 </div>
             </form>
         </div>

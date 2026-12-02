@@ -89,6 +89,44 @@ $('#btn-reset').click(function(){ //button reset event click
     $('#filter').modal('hide');
 });
 
+/* =========================================================
+   MODE DETAIL : SEMUA FIELD SUPPLIER DI-DISABLE (TIDAK BISA DIUBAH)
+   ========================================================= */
+function setSupplierFormReadonly() {
+    var $form = $('#formInputSupplier');
+    if ($form.length === 0) {
+        return;
+    }
+
+    $form.addClass('form-readonly');
+
+    // seluruh input, textarea, dan select (hidden field tetap dibiarkan)
+    $form.find('input, textarea, select').not('[type="hidden"]').each(function () {
+        var $field = $(this);
+        $field.prop('disabled', true);
+        if (this.tagName !== 'SELECT') {
+            $field.prop('readonly', true);
+        }
+        $field.attr('tabindex', '-1');
+    });
+
+    // checkbox / radio
+    $form.find('input[type="checkbox"], input[type="radio"]').prop('disabled', true);
+
+    // widget select2 ikut di-disable (select2 4.x sync dari properti disabled)
+    $form.find('select').each(function () {
+        var $sel = $(this);
+        $sel.prop('disabled', true);
+        var $container = $sel.next('.select2-container');
+        if ($container.length > 0) {
+            $container.addClass('select2-container--disabled');
+        }
+    });
+
+    // tombol simpan tidak tersedia pada mode detail
+    $('#btnSave').hide();
+}
+
 //EDIT ITEM
 function documentReadable(){
     // $("#loadMe").modal({
@@ -224,8 +262,7 @@ function documentReadable(){
 
             var isDetail = $('[name="type"]').val() === 'DETAIL';
             if (isDetail) {
-                // disable semua input, textarea, select, dan checkbox/radio
-                $('input, textarea, select').prop('disabled', true);
+                setSupplierFormReadonly();
             }
 
             // Kalau mau readonly pada field tertentu:
@@ -864,7 +901,8 @@ $(document).ready(function() {
         documentReadable();
     }
     if ($('[name="type"]').val() === 'DETAIL') {
-        $('#btnSave').hide();
+        // kunci form lebih awal supaya field tidak sempat bisa diubah
+        setSupplierFormReadonly();
         documentReadable();
     }
 
