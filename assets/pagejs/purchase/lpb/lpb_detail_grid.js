@@ -90,7 +90,7 @@ function lpbDetailRender() {
             '<tr class="lpb-row-saved">' +
             '<td>' + lpbDetailEsc($.trim(r.docnopo || '')) + '</td>' +
             '<td>' + lpbDetailEsc($.trim(r.idbarang || '')) + '</td>' +
-            '<td><span class="lpb-readonly-text">' + lpbDetailEsc($.trim(r.nmbarang || '')) + '</span></td>' +
+            '<td class="lpb-col-nama"><span class="lpb-readonly-text">' + lpbDetailEsc($.trim(r.nmbarang || '')) + '</span></td>' +
             '<td>' + lpbDetailEsc($.trim(r.capexno || '')) + '</td>' +
             '<td>' + lpbDetailEsc($.trim(r.idgudang || '')) + '</td>' +
             '<td>' + lpbDetailEsc($.trim(r.batch || '')) + '</td>' +
@@ -101,8 +101,8 @@ function lpbDetailRender() {
             '<td class="text-end">' + lpbDetailView(r.harga) + '</td>' +
             '<td class="text-end">' + lpbDetailView(r.nilai) + '</td>' +
             '<td class="text-end">' + lpbDetailView(r.nilaikonversi) + '</td>' +
-            '<td>' + lpbDetailEsc($.trim(r.descriptionpo || '')) + '</td>' +
-            '<td>' + lpbDetailEsc($.trim(r.descriptionpp || '')) + '</td>' +
+            '<td class="lpb-col-desc">' + lpbDetailEsc($.trim(r.descriptionpo || '')) + '</td>' +
+            '<td class="lpb-col-desc">' + lpbDetailEsc($.trim(r.descriptionpp || '')) + '</td>' +
             '<td>' + lpbDetailStatus(r.status) + '</td>' +
             '</tr>'
         );

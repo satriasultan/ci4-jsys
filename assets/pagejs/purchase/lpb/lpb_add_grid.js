@@ -13,6 +13,8 @@
  *  - POST purchase/trans/saveLPBDetail      (mode add: docnopo; mode edit: idurut+uniqueid+qty)
  *  - POST purchase/trans/delete_lpb_detail  (ids = idurut[])
  *  - POST api/globalmodule/list_po
+ *  - POST api/globalmodule/list_batch_item  (pilihan batch per item baris)
+ *  - POST api/globalmodule/add_newbatch     (popup #modalNewSpec -> simpan batch baru)
  * ========================================================================= */
 
 var LPB_GRID = {
@@ -159,6 +161,104 @@ function lpbGridDropdownParent() {
     var $parent = $('.corp-form-container').first();
 
     return $parent.length ? $parent : $(document.body);
+}
+
+/* ------------------------------------------------------------------ */
+/* POSISI DROPDOWN SELECT2 GRID                                        */
+/* dropdownParent (.corp-form-container) membuat posisi dropdown        */
+/* meleset dari kolomnya ketika #lpbGrid (min-width 1400px) di-scroll   */
+/* di dalam .lpb-detail-scroll. Jadi setiap dropdown dibuka, posisinya  */
+/* dihitung ulang dari rect field-nya sendiri supaya tepat di bawah     */
+/* kolom Batch / Gudang / No. PP.                                       */
+/* ------------------------------------------------------------------ */
+function lpbGridAlignDropdown($select) {
+    var inst = $select && $select.data ? $select.data('select2') : null;
+
+    if (!inst || !inst.$container || !inst.$dropdownContainer) {
+        return;
+    }
+
+    var field = inst.$container[0];
+    var $dd = inst.$dropdownContainer;
+    var dd = $dd[0];
+
+    if (!field || !dd || !$dd.is(':visible')) {
+        return;
+    }
+
+    /* elemen acuan posisi absolute dropdown (bisa beda dengan dropdownParent) */
+    var ref = dd.offsetParent || document.body;
+    var $ref = $(ref);
+    var refRect = ref.getBoundingClientRect();
+    var fieldRect = field.getBoundingClientRect();
+
+    var left = fieldRect.left - refRect.left
+        - (parseFloat($ref.css('border-left-width')) || 0)
+        + (ref.scrollLeft || 0);
+
+    var top = fieldRect.top - refRect.top
+        - (parseFloat($ref.css('border-top-width')) || 0)
+        + (ref.scrollTop || 0);
+
+    if (inst.$dropdown && inst.$dropdown.hasClass('select2-dropdown--above')) {
+        top -= $dd.outerHeight(false) || 0;
+    } else {
+        top += fieldRect.height;
+    }
+
+    $dd.addClass('lpb-grid-dropdown').css({
+        left: Math.round(left) + 'px',
+        top: Math.round(top) + 'px'
+    });
+
+    if ($select.data('lpgddclass')) {
+        $dd.addClass($select.data('lpgddclass'));
+    }
+}
+
+function lpbGridBindDropdownAlign($select, extraClass) {
+    $select.off('.lpgddalign');
+    $select.data('lpgddclass', extraClass || '');
+
+    $select.on('select2:open.lpgddalign', function () {
+        lpbGridAlignDropdown($select);
+
+        window.setTimeout(function () { lpbGridAlignDropdown($select); }, 0);
+        window.setTimeout(function () { lpbGridAlignDropdown($select); }, 150);
+    });
+}
+
+/* dropdown tetap rapat saat halaman / grid di-scroll selama masih terbuka */
+function lpbGridAlignOpenDropdownsNow() {
+    $('#lpbGrid select.select2-hidden-accessible').each(function () {
+        var $select = $(this);
+        var inst = $select.data('select2');
+
+        if (inst && typeof inst.isOpen === 'function' && inst.isOpen()) {
+            lpbGridAlignDropdown($select);
+        }
+    });
+}
+
+function lpbGridAlignOpenDropdowns() {
+    if (!$('#lpbGrid .select2-container--open').length) {
+        return;
+    }
+
+    lpbGridAlignOpenDropdownsNow();
+
+    /* Select2 punya handler scroll/resize sendiri (_positionDropdown pada
+       dropdownParent) yang bisa menimpa posisi; jalankan sekali lagi
+       setelah handler Select2 selesai. */
+    window.setTimeout(lpbGridAlignOpenDropdownsNow, 0);
+}
+
+if (!window.lpbGridDropdownAlignBound) {
+    window.lpbGridDropdownAlignBound = true;
+
+    /* capture: ikut menangkap scroll dari .lpb-detail-scroll (event tidak bubble) */
+    document.addEventListener('scroll', lpbGridAlignOpenDropdowns, true);
+    window.addEventListener('resize', lpbGridAlignOpenDropdowns);
 }
 
 function lpbGridHeader(field) {
@@ -504,14 +604,14 @@ function lpbGridSavedRow(row) {
         '  <td class="lpb-col-no"><input type="checkbox" class="row-check" value="' + idurut + '"></td>' +
         '  <td title="' + lpbGridEsc(row.docnopo) + '">' + lpbGridEsc($.trim(row.docnopo || '')) + '</td>' +
         '  <td title="' + lpbGridEsc(row.idbarang) + '">' + lpbGridEsc($.trim(row.idbarang || '')) + '</td>' +
-        '  <td title="' + lpbGridEsc(row.nmbarang) + '"><span class="lpb-readonly-text">' + lpbGridEsc($.trim(row.nmbarang || '')) + '</span></td>' +
+        '  <td class="lpb-col-nama" title="' + lpbGridEsc(row.nmbarang) + '"><span class="lpb-readonly-text">' + lpbGridEsc($.trim(row.nmbarang || '')) + '</span></td>' +
         '  <td>' + lpbGridEsc($.trim(row.capexno || '')) + '</td>' +
         '  <td title="' + lpbGridEsc(row.idgudang) + '">' + lpbGridEsc($.trim(row.idgudang || '')) + '</td>' +
         '  <td title="' + lpbGridEsc(row.batch) + '">' + lpbGridEsc($.trim(row.batch || '')) + '</td>' +
         '  <td class="text-center">' + lpbGridEsc($.trim(row.unit || '')) + '</td>' +
         '  <td class="text-end"><span class="lpb-readonly-number">' + lpbGridView(qty) + '</span></td>' +
-        '  <td title="' + lpbGridEsc(row.descriptionpo) + '"><span class="lpb-readonly-text">' + lpbGridEsc($.trim(row.descriptionpo || '')) + '</span></td>' +
-        '  <td title="' + lpbGridEsc(row.descriptionpp) + '"><span class="lpb-readonly-text">' + lpbGridEsc($.trim(row.descriptionpp || '')) + '</span></td>' +
+        '  <td class="lpb-col-desc" title="' + lpbGridEsc(row.descriptionpo) + '"><span class="lpb-readonly-text">' + lpbGridEsc($.trim(row.descriptionpo || '')) + '</span></td>' +
+        '  <td class="lpb-col-desc" title="' + lpbGridEsc(row.descriptionpp) + '"><span class="lpb-readonly-text">' + lpbGridEsc($.trim(row.descriptionpp || '')) + '</span></td>' +
         '  <td class="lpb-col-aksi">' +
         '      <button type="button" class="lpb-btn lpb-btn-edit" data-act="edit" title="Edit Detail (Ctrl + E)">' +
         '          <i class="fa fa-pencil"></i></button>' +
@@ -811,13 +911,13 @@ function lpbGridEditorRow(data) {
     /* 10. keterangan PO */
     $tr.append($('<td class="lpb-cell"></td>').append(
         isEdit
-            ? $('<textarea class="lpb-cell-input lpb-input" data-field="descriptionpo" rows="2" style="text-transform:uppercase"></textarea>').val($.trim(data.descriptionpo || ''))
-            : $('<textarea class="lpb-cell-input" data-field="descriptionpo" rows="2" readonly tabindex="-1"></textarea>')
+            ? $('<textarea class="lpb-cell-input lpb-input lpb-autogrow" data-field="descriptionpo" rows="3" style="text-transform:uppercase"></textarea>').val($.trim(data.descriptionpo || ''))
+            : $('<textarea class="lpb-cell-input lpb-autogrow" data-field="descriptionpo" rows="3" readonly tabindex="-1"></textarea>')
     ));
 
     /* 11. keterangan PP (readonly) */
     $tr.append($('<td class="lpb-cell"></td>').append(
-        $('<textarea class="lpb-cell-input" data-field="descriptionpp" rows="2" readonly tabindex="-1"></textarea>')
+        $('<textarea class="lpb-cell-input lpb-autogrow" data-field="descriptionpp" rows="3" readonly tabindex="-1"></textarea>')
             .val($.trim(data.descriptionpp || ''))
     ));
 
@@ -861,12 +961,45 @@ function lpbGridIsLastEnabled($tr, el) {
     return $last.length > 0 && $last[0] === el;
 }
 
+/* ------------------------------------------------------------------ */
+/* AUTO-GROW TEXTAREA (Keterangan PO / PP)                            */
+/* Agar seluruh isi keterangan terbaca tanpa scroll di dalam kotak.   */
+/* ------------------------------------------------------------------ */
+function lpbGridAutoGrowTextarea(el) {
+    if (!el) {
+        return;
+    }
+
+    /* reset tinggi dulu supaya pengukuran tidak terpengaruh tinggi sebelumnya */
+    el.style.height = 'auto';
+
+    var h = el.scrollHeight;
+
+    /* +2px untuk border atas/bawah; min-height CSS (64px) jadi batas bawah */
+    el.style.height = (h > 0 ? (h + 2) : 64) + 'px';
+}
+
+function lpbGridAutoGrowTextareas($scope) {
+    $($scope).find('textarea.lpb-cell-input').each(function () {
+        lpbGridAutoGrowTextarea(this);
+    });
+}
+
 function lpbGridInitEditorRow($tr, data) {
     data = data || {};
 
     var isEdit = $.trim(String(data.idurut || '')) !== '';
 
     $tr.off('.vppgrid');
+
+    /* textarea Keterangan PO / PP tumbuh mengikuti isi (tambah baris
+       ke bawah otomatis) sehingga informasinya dapat dibaca semua */
+    lpbGridAutoGrowTextareas($tr);
+
+    $tr.off('input.vppgridta');
+    $tr.on('input.vppgridta', 'textarea.lpb-cell-input', function () {
+        lpbGridAutoGrowTextarea(this);
+    });
 
     if (isEdit) {
         $tr.on('keydown.vppgrid', 'input.lpb-input, textarea.lpb-input', function (e) {
@@ -973,6 +1106,9 @@ function lpbGridInitGudangSelect($tr, current) {
                 };
             },
             processResults: function (data) {
+                /* dropdown dirapatkan lagi setelah hasil tampil */
+                window.setTimeout(function () { lpbGridAlignDropdown($sel); }, 0);
+
                 return {
                     results: $.map(data.items || [], function (it) {
                         var id = $.trim(String(it.idlocation || it.id || ''));
@@ -986,6 +1122,8 @@ function lpbGridInitGudangSelect($tr, current) {
         },
         escapeMarkup: function (m) { return m; }
     });
+
+    lpbGridBindDropdownAlign($sel);
 
     if (current !== '') {
         $sel.append(new Option(current, current, true, true)).trigger('change.select2');
@@ -1009,6 +1147,7 @@ function lpbGridInitBatchSelect($tr, current) {
         placeholder: 'Pilih Batch',
         allowClear: true,
         width: '100%',
+        minimumInputLength: 0,
         dropdownParent: lpbGridDropdownParent(),
         ajax: {
             url: HOST_URL + 'api/globalmodule/list_batch_item',
@@ -1023,61 +1162,214 @@ function lpbGridInitBatchSelect($tr, current) {
                     _start_: 1,
                     _perpage_: 30,
                     _paramglobal_: '',
+                    /* ID barang baris ini (wajib: kalau kosong, API balikan list kosong) */
                     _parameterx_: $.trim(String($tr.find('[data-field="idbarang"]').val() || '')),
-                    _var_: current,
+                    /* _var_ sengaja dikosongkan: kalau terisi, API menambah filter
+                       "and trim(batch)='$var'?" sehingga daftar batch hanya berisi
+                       batch yang sedang terpilih. */
+                    _var_: '',
                     term: params.term
                 };
             },
             processResults: function (data) {
+                /* dropdown dirapatkan lagi setelah hasil tampil */
+                window.setTimeout(function () { lpbGridAlignDropdown($sel); }, 0);
+
                 return {
                     results: $.map(data.items || [], function (it) {
                         var b = $.trim(String(it.batch || it.id || ''));
 
-                        return { id: b, text: b };
+                        return { id: b, text: b, batch: b };
                     })
                 };
             },
-            cache: true
+            cache: false
         },
         escapeMarkup: function (m) { return m; }
     });
+
+    lpbGridBindDropdownAlign($sel, 'lpb-grid-dropdown-wide');
 
     if (current !== '') {
         $sel.append(new Option(current, current, true, true)).trigger('change.select2');
     }
 }
 
+/* ------------------------------------------------------------------ */
+/* NEW BATCH (POPUP #modalNewSpec)                                    */
+/* Batch baru disimpan ke master (api/globalmodule/add_newbatch) lalu  */
+/* langsung dipakai pada baris grid. Pilihan batch tetap diambil dari  */
+/* api/globalmodule/list_batch_item.                                   */
+/* ------------------------------------------------------------------ */
+function lpbGridHasOption($sel, value) {
+    var found = false;
+
+    $sel.find('option').each(function () {
+        if ($(this).val() === value) {
+            found = true;
+
+            return false;
+        }
+    });
+
+    return found;
+}
+
+function lpbGridBatchItemCode($tr) {
+    if (!$tr || !$tr.length) {
+        return '';
+    }
+
+    return $.trim(String($tr.find('[data-field="idbarang"]').val() || '')).toUpperCase();
+}
+
+function lpbGridHideNewBatchModal() {
+    var modalElement = document.getElementById('modalNewSpec');
+
+    if (!modalElement || !window.bootstrap) {
+        return;
+    }
+
+    var modalInstance = bootstrap.Modal.getInstance(modalElement);
+
+    if (modalInstance) {
+        modalInstance.hide();
+    }
+}
+
+function lpbGridApplyBatch($tr, batch) {
+    if (!$tr || !$tr.length || batch === '') {
+        return;
+    }
+
+    var $sel = $tr.find('.lpb-batch');
+
+    if (!$sel.length) {
+        return;
+    }
+
+    if (!lpbGridHasOption($sel, batch)) {
+        $sel.append(new Option(batch, batch, true, true));
+    }
+
+    $sel.val(batch).trigger('change.select2').trigger('change');
+}
+
 function lpbGridNewBatch($tr) {
-    Swal.fire({
-        title: 'Batch Baru',
-        input: 'text',
-        inputLabel: 'Kode Batch',
-        inputPlaceholder: 'Masukkan kode batch',
-        showCancelButton: true,
-        confirmButtonText: 'Gunakan',
-        cancelButtonText: 'Batal',
-        inputValidator: function (value) {
-            if (!value || $.trim(value) === '') {
-                return 'Kode batch wajib diisi.';
+    if (!$tr || !$tr.length) {
+        return;
+    }
+
+    var code = lpbGridBatchItemCode($tr);
+
+    if (code === '') {
+        lpbGridAlert('Item barang belum ada pada baris ini. Pilih No. PP terlebih dahulu.');
+        return;
+    }
+
+    var modalElement = document.getElementById('modalNewSpec');
+
+    if (!modalElement) {
+        lpbGridAlert('Modal New Batch tidak ditemukan pada halaman ini.');
+        return;
+    }
+
+    if (!window.bootstrap) {
+        lpbGridAlert('Bootstrap belum termuat, modal New Batch tidak dapat dibuka.');
+        return;
+    }
+
+    window.lpbGridBatchRow = $tr;
+    window.lpbGridBatchItem = code;
+
+    $('#newbatch')
+        .val('')
+        .prop('disabled', false)
+        .prop('readonly', false)
+        .attr('placeholder', 'Batch untuk ' + code);
+
+    var modal = bootstrap.Modal.getOrCreateInstance(modalElement);
+
+    /* tutup dropdown select2 yang mungkin masih terbuka di baris ini */
+    var $batchSel = $tr.find('.lpb-batch');
+
+    if ($batchSel.data('select2')) {
+        $batchSel.select2('close');
+    }
+
+    modal.show();
+
+    modalElement.addEventListener('shown.bs.modal', function () {
+        $('#newbatch').trigger('focus');
+    }, { once: true });
+}
+
+function lpbGridSaveNewBatch() {
+    var batch = $.trim(String($('#newbatch').val() || '')).toUpperCase();
+    var $tr = window.lpbGridBatchRow;
+    var code = $.trim(String(window.lpbGridBatchItem || lpbGridBatchItemCode($tr) || '')).toUpperCase();
+
+    if (batch === '') {
+        $('#newbatch').trigger('focus');
+        lpbGridAlert('Batch wajib diisi.');
+        return;
+    }
+
+    if (code === '') {
+        lpbGridAlert('Item barang belum dipilih.');
+        return;
+    }
+
+    /* Sudah ada pada pilihan baris ini -> langsung dipakai (tanpa insert) */
+    if ($tr && $tr.length && lpbGridHasOption($tr.find('.lpb-batch'), batch)) {
+        lpbGridHideNewBatchModal();
+        lpbGridApplyBatch($tr, batch);
+        return;
+    }
+
+    $.ajax({
+        url: HOST_URL + 'api/globalmodule/add_newbatch',
+        type: 'POST',
+        dataType: 'json',
+        data: {
+            idbarang: code,
+            batch: batch
+        },
+        success: function (res) {
+            if (!res || !res.status) {
+                lpbGridAlert((res && res.messages) ? res.messages : 'Gagal menyimpan Batch.');
+                return;
             }
-        }
-    }).then(function (res) {
-        if (!res.isConfirmed) {
-            return;
-        }
 
-        var batch = $.trim(String(res.value)).toUpperCase();
-        var $sel = $tr.find('.lpb-batch');
+            lpbGridHideNewBatchModal();
 
-        if (batch !== '' && $sel.length) {
-            if ($sel.find('option[value="' + batch + '"]').length === 0) {
-                $sel.append(new Option(batch, batch, true, true));
-            }
+            /* Baris masih ada -> langsung pakai batch baru.
+               Kalau baris sudah tidak ada, batch tetap tersimpan di master. */
+            lpbGridApplyBatch($tr, batch);
 
-            $sel.val(batch).trigger('change');
+            lpbGridToast('Batch ' + batch + ' tersimpan.');
+        },
+        error: function (xhr) {
+            console.error(xhr.responseText);
+            lpbGridAlert('Gagal menyimpan Batch.');
         }
     });
 }
+
+/* Dipanggil oleh tombol Process pada modal #modalNewSpec (v_add_lpb.php) */
+function save_new_spec() {
+    lpbGridSaveNewBatch();
+}
+
+/* Enter pada input batch = Process */
+$(document).off('keydown.lpbbatch').on('keydown.lpbbatch', '#newbatch', function (e) {
+    if (e.key === 'Enter' || e.keyCode === 13) {
+        e.preventDefault();
+        lpbGridSaveNewBatch();
+    }
+});
+
+
 
 function lpbGridSelect2SearchField($select) {
     var $search = $();
@@ -1204,6 +1496,9 @@ function lpbGridInitPpSelect($tr) {
             processResults: function (data, params) {
                 params.page = params.page || 1;
 
+                /* dropdown dirapatkan lagi setelah hasil tampil */
+                window.setTimeout(function () { lpbGridAlignDropdown($pp); }, 0);
+
                 var results = $.map(data.items || [], function (it) {
                     var docno = $.trim(String(it.docno || it.id || ''));
                     var ket = $.trim(String(it.keterangan || ''));
@@ -1258,6 +1553,8 @@ function lpbGridInitPpSelect($tr) {
         .on('select2:clear.vppgrid', function () {
             $tr.attr('data-docnopo', '');
         });
+
+    lpbGridBindDropdownAlign($pp);
 
     /* guard: parameter list_po wajib terisi kode cabang & supplier */
     $pp.off('select2:opening.vppguard').on('select2:opening.vppguard', function (e) {

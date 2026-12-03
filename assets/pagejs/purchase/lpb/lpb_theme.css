@@ -1468,7 +1468,10 @@
         min-width: 78px !important;
     }
 
-    .corp-form-container #lpbGrid .lpb-cell-input,
+    /* textarea (Keterangan PO / PP) dipisah: tinggi mengikuti isi (auto-grow),
+       lihat rule textarea.lpb-cell-input di bawah */
+    .corp-form-container #lpbGrid input.lpb-cell-input,
+    .corp-form-container #lpbGrid select.lpb-cell-input,
     .corp-form-container #lpbGrid .lpb-cell-select {
         width: 100% !important;
         height: 30px !important;
@@ -1483,6 +1486,30 @@
         border-radius: 4px !important;
         box-shadow: none !important;
         box-sizing: border-box !important;
+        transition: border-color .12s ease, box-shadow .12s ease;
+    }
+
+    /* textarea grid (Keterangan PO / PP): gaya sama seperti input grid,
+       tetapi tinggi otomatis mengikuti isi (auto-grow via JS) sehingga
+       seluruh keterangan dapat dibaca tanpa scroll di dalam kotak. */
+    .corp-form-container #lpbGrid textarea.lpb-cell-input {
+        width: 100% !important;
+        height: auto;
+        min-height: 64px;
+        max-height: none;
+        padding: 5px 7px !important;
+        font-size: 12.5px !important;
+        font-weight: 600 !important;
+        line-height: 1.35 !important;
+        color: var(--corp-text) !important;
+        background: #ffffff !important;
+        border: 1px solid #9fb3c8 !important;
+        border-radius: 4px !important;
+        box-shadow: none !important;
+        box-sizing: border-box !important;
+        white-space: pre-wrap;
+        overflow: hidden;
+        resize: vertical;
         transition: border-color .12s ease, box-shadow .12s ease;
     }
 
@@ -1547,11 +1574,18 @@
         background: #64748b;
     }
 
-    /* Select2 di dalam sel grid (pemilihan ID Barang) */
+    /* Select2 di dalam sel grid (pemilihan ID Barang / PO / Gudang / Batch)
+       min-width dibuat 0 agar lebar kolom murni dikendalikan oleh
+       min-width pada <th> (kolom Gudang bisa lebih ramping). */
     .corp-form-container #lpbGrid .lpb-cell .select2-container {
         width: 100% !important;
-        min-width: 190px;
+        min-width: 0;
         margin: 0 !important;
+    }
+
+    /* Kolom PO tetap butuh ruang lebih untuk nomor PO */
+    .corp-form-container #lpbGrid .lpb-cell-po .select2-container {
+        min-width: 170px;
     }
 
     .corp-form-container #lpbGrid .lpb-cell .select2-container .select2-selection--single {
@@ -1896,6 +1930,64 @@
 /* ==== LPB inline grid extras ==== */
 .lpb-batch-wrap{display:flex;align-items:center;gap:4px;}
 .lpb-batch-wrap .select2-container{flex:1 1 auto;min-width:0;}
-.lpb-btn-newbatch{padding:2px 6px;font-size:12px;line-height:1;border-radius:4px;border:1px solid #cbd5e1;background:#f8fafc;color:#0f172a;cursor:pointer;}
-.lpb-btn-newbatch:hover{background:#e2e8f0;}
-#lpbGrid td .lpb-cell-input[data-field="descriptionpo"],#lpbGrid td .lpb-cell-input[data-field="descriptionpp"]{min-height:38px;resize:vertical;}
+
+/* Tombol "+" (Batch Baru) di dalam sel Batch pada baris inline.
+   Aturan umum #lpbGrid .lpb-btn membuat tombol tanpa border dengan
+   teks putih, sehingga tombol ini nyaris tidak terlihat. Di sini
+   dibuat solid (warna primary) + border gelap agar jelas terlihat
+   sebagai tombol. */
+.corp-form-container #lpbGrid .lpb-btn.lpb-btn-newbatch{
+    flex:0 0 auto;
+    width:auto;
+    height:30px;
+    min-width:30px;
+    padding:0 9px;
+    font-size:13px;
+    line-height:1;
+    border:1px solid #102a45;
+    border-radius:4px;
+    background:var(--corp-primary);
+    color:#ffffff;
+    box-shadow:0 1px 2px rgba(15,23,42,.25);
+    cursor:pointer;
+}
+
+.corp-form-container #lpbGrid .lpb-btn.lpb-btn-newbatch:hover{
+    background:var(--corp-primary-hover);
+    border-color:#0b2038;
+    color:#ffffff;
+}
+/* Keterangan PO / PP & Nama Barang: seluruh teks ditampilkan (wrap ke bawah,
+   multi-baris) - tidak lagi dipotong ellipsis / dikunci satu baris. */
+.corp-form-container #lpbGrid tbody td.lpb-col-desc,
+.corp-form-container #lpbGrid tbody td.lpb-col-nama{
+    white-space:normal !important;
+    vertical-align:top !important;
+}
+
+.corp-form-container #lpbGrid tbody td.lpb-col-desc .lpb-readonly-text,
+.corp-form-container #lpbGrid tbody td.lpb-col-nama .lpb-readonly-text{
+    display:block;
+    max-width:none;
+    overflow:visible;
+    text-overflow:clip;
+    white-space:pre-wrap;
+    word-break:break-word;
+    line-height:1.35;
+}
+
+/* =========================================================
+   DROPDOWN SELECT2 GRID LPB
+   Dropdown ditempel ke .corp-form-container (lihat
+   lpbGridAlignDropdown di lpb_add_grid.js) sehingga tetap
+   berada tepat di bawah kolomnya walau #lpbGrid di-scroll.
+   Batch: lebar minimum supaya nama batch panjang terbaca.
+   ========================================================= */
+.corp-form-container .lpb-grid-dropdown .select2-search--dropdown {
+    padding: 4px 6px;
+}
+
+.corp-form-container .lpb-grid-dropdown-wide .select2-dropdown {
+    min-width: 260px;
+}
+

@@ -2081,15 +2081,15 @@
                                         <tr>
                                             <th style="width:34px;"><input type="checkbox" id="checkAll"></th>
                                             <th class="lpb-sortable" data-key="docnopo" style="min-width:180px;">PO</th>
-                                            <th class="lpb-sortable" data-key="idbarang" style="min-width:190px;">ID Barang</th>
-                                            <th class="lpb-sortable" data-key="nmbarang" style="min-width:200px;">Nama Barang</th>
+                                            <th class="lpb-sortable" data-key="idbarang" style="min-width:80px;">ID Barang</th>
+                                            <th class="lpb-sortable" data-key="nmbarang" style="min-width:380px;">Nama Barang</th>
                                             <th class="lpb-sortable" data-key="capexno" style="min-width:130px;">No. Capex</th>
-                                            <th class="lpb-sortable" data-key="idgudang" style="min-width:120px;">Gudang</th>
-                                            <th class="lpb-sortable" data-key="batch" style="min-width:120px;">Batch</th>
+                                            <th class="lpb-sortable" data-key="idgudang" style="min-width:100px;">Gudang</th>
+                                            <th class="lpb-sortable" data-key="batch" style="min-width:150px;">Batch</th>
                                             <th class="lpb-sortable text-center" data-key="unit" style="min-width:80px;">Satuan</th>
                                             <th class="lpb-sortable text-end" data-key="qty" style="min-width:100px;">Qty</th>
-                                            <th class="lpb-sortable" data-key="descriptionpo" style="min-width:170px;">Keterangan PO</th>
-                                            <th class="lpb-sortable" data-key="descriptionpp" style="min-width:170px;">Keterangan PP</th>
+                                            <th class="lpb-sortable" data-key="descriptionpo" style="min-width:300px;">Keterangan PO</th>
+                                            <th class="lpb-sortable" data-key="descriptionpp" style="min-width:300px;">Keterangan PP</th>
                                             <th style="width:90px;">Aksi</th>
                                         </tr>
                                         </thead>

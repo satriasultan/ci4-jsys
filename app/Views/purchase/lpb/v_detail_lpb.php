@@ -1,5 +1,10 @@
 <link rel="stylesheet" href="<?= base_url('assets/css/corp-form.css') ?>" />
-<link rel="stylesheet" href="<?= base_url('assets/pagejs/purchase/lpb/lpb_theme.css') ?>">
+<?php
+    /* cache-buster : agar perubahan theme grid langsung terpakai (hindari CSS lama dari cache) */
+    $lpb_theme_path = ROOTPATH . 'assets/pagejs/purchase/lpb/lpb_theme.css';
+    $lpb_theme_ver  = is_file($lpb_theme_path) ? filemtime($lpb_theme_path) : date('Ymd');
+?>
+<link rel="stylesheet" href="<?= base_url('assets/pagejs/purchase/lpb/lpb_theme.css') ?>?v=<?= $lpb_theme_ver ?>">
 <style>
     
     .section-block {
@@ -553,11 +558,11 @@
                                     <thead>
                                     <tr>
                                         <th class="lpb-sortable" data-key="docnopo" style="min-width:180px;">PO</th>
-                                        <th class="lpb-sortable" data-key="idbarang" style="min-width:190px;">ID Barang</th>
-                                        <th class="lpb-sortable" data-key="nmbarang" style="min-width:200px;">Nama Barang</th>
+                                        <th class="lpb-sortable" data-key="idbarang" style="min-width:80px;">ID Barang</th>
+                                        <th class="lpb-sortable" data-key="nmbarang" style="min-width:380px;">Nama Barang</th>
                                         <th class="lpb-sortable" data-key="capexno" style="min-width:130px;">No. Capex</th>
-                                        <th class="lpb-sortable" data-key="idgudang" style="min-width:120px;">Gudang</th>
-                                        <th class="lpb-sortable" data-key="batch" style="min-width:120px;">Batch</th>
+                                        <th class="lpb-sortable" data-key="idgudang" style="min-width:100px;">Gudang</th>
+                                        <th class="lpb-sortable" data-key="batch" style="min-width:150px;">Batch</th>
                                         <th class="lpb-sortable text-center" data-key="etd" style="min-width:100px;">ETD</th>
                                         <th class="lpb-sortable" data-key="etdnotes" style="min-width:140px;">ETD Notes</th>
                                         <th class="lpb-sortable text-center" data-key="unit" style="min-width:80px;">Satuan</th>
@@ -565,8 +570,8 @@
                                         <th class="lpb-sortable text-end" data-key="harga" style="min-width:120px;">Harga</th>
                                         <th class="lpb-sortable text-end" data-key="nilai" style="min-width:120px;">Nilai</th>
                                         <th class="lpb-sortable text-end" data-key="nilaikonversi" style="min-width:130px;">Nilai (IDR)</th>
-                                        <th class="lpb-sortable" data-key="descriptionpo" style="min-width:170px;">Keterangan PO</th>
-                                        <th class="lpb-sortable" data-key="descriptionpp" style="min-width:170px;">Keterangan PP</th>
+                                        <th class="lpb-sortable" data-key="descriptionpo" style="min-width:300px;">Keterangan PO</th>
+                                        <th class="lpb-sortable" data-key="descriptionpp" style="min-width:300px;">Keterangan PP</th>
                                         <th style="min-width:110px;">Status</th>
                                     </tr>
                                     </thead>
