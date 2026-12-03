@@ -43,7 +43,7 @@
                     </div>
                 </div>
             </div><!-- /.card-header -->
-			<div class="card-body table-responsive m-t-40" style='overflow-x:scroll;' cellspacing="0" width="100%">
+			<div class="card-body table-responsive" style='overflow-x:scroll;' cellspacing="0" width="100%">
 				<table id="tableppTrx" class="table table-bordered table-striped" >
 					<thead class="text-center">
 						<tr>

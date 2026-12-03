@@ -1236,6 +1236,16 @@ $data[] = $row;
     {
         $nama  = trim($this->session->get('nama'));
         $docno = strtoupper($this->request->getPost('docno'));
+
+        // Bila prefix/infix/suffix dikirim lengkap, docno dibangun dari situ
+        // agar perubahan prefix tidak tertimpa nilai #docno lama di browser.
+        $pfxPrefix = strtoupper(trim((string) $this->request->getPost('prefix')));
+        $pfxInfix  = trim((string) $this->request->getPost('infix'));
+        $pfxSuffix = trim((string) $this->request->getPost('suffix'));
+
+        if ($pfxPrefix !== '' && $pfxInfix !== '' && $pfxSuffix !== '') {
+            $docno = $pfxPrefix . '/' . $pfxInfix . '/' . $pfxSuffix;
+        }
         $idurut = $this->request->getPost('idurut');
 
         if (!$docno) {

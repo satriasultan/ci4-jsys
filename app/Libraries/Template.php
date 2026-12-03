@@ -14,6 +14,8 @@ namespace App\Libraries;
 use App\Models\Web\M_Auth;
 use App\Models\Web\M_Menuprg;
 use App\Models\Web\MWeb;
+use App\Models\Master\M_Role;
+use App\Models\Purchase\M_Purchase;
 
 #[\AllowDynamicProperties]
 class Template
@@ -54,6 +56,7 @@ class Template
             $headerdata['userInfo'] = $model_auth->getUser(" and username='$username'")->getRowArray();
 
 
+            $headerdata['notifApproval'] = $this->_approvalNotif($roleid);
             $tmp['_content']=view($template,$data);
             $tmp['_sidebar']= view('template/mt_sidebar',$menudata);
             $tmp['_header']= view('template/mt_header',$headerdata);
@@ -69,4 +72,75 @@ class Template
 
 
     }
+
+    /**
+     * Data notifikasi approval (lonceng navbar).
+     * Hasil di-cache 60 detik agar tidak membebani server.
+     */
+    private function _approvalNotif($roleid)
+    {
+        $role = strtoupper(trim((string) $roleid));
+
+        if ($role === '') {
+            return null;
+        }
+
+        $cacheKey = 'notif_approval_' . md5($role);
+        $cached   = cache($cacheKey);
+
+        if (is_array($cached)) {
+            return $cached;
+        }
+
+        $roleModel     = new M_Role();
+        $purchaseModel = new M_Purchase();
+        $groups        = array();
+
+        foreach (array('I.P.A.1' => 'PP', 'I.P.A.3' => 'PO') as $kodemenu => $type) {
+            $akses = $roleModel->detail_user_akses($role, $kodemenu)->getRowArray();
+
+            if (! isset($akses['a_approve1']) || trim((string) $akses['a_approve1']) !== 't') {
+                continue;
+            }
+
+            if ($type === 'PP') {
+                $notif = $purchaseModel->get_pp_apprv_notif(5);
+                $url   = base_url('purchase/trans/pp') . '?tab=pending';
+            } else {
+                $notif = $purchaseModel->get_po_apprv_notif(5);
+                $url   = base_url('purchase/trans/po') . '?tab=pending';
+            }
+
+            $count = (int) ($notif['count'] ?? 0);
+
+            if ($count <= 0) {
+                continue;
+            }
+
+            $groups[] = array(
+                'type'  => $type,
+                'label' => $type,
+                'count' => $count,
+                'items' => $notif['items'] ?? array(),
+                'url'   => $url,
+            );
+        }
+
+        if (empty($groups)) {
+            return null;
+        }
+
+        $total = 0;
+
+        foreach ($groups as $group) {
+            $total += (int) $group['count'];
+        }
+
+        $result = array('count' => $total, 'groups' => $groups);
+
+        cache()->save($cacheKey, $result, 60);
+
+        return $result;
+    }
+
 }

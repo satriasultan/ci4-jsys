@@ -3967,7 +3967,7 @@ class Arap extends BaseController
         }
 
         // Mengikuti mekanisme getNextSuffixPO.
-        $prefixPadded = str_pad($prefix, 3, ' ');
+        $prefixPadded = trim($prefix);
         $like = $prefixPadded . '/' . $infix . '/' . $kodeSuffix;
 
         $row = $this->db

@@ -1,10 +1,10 @@
 {
-  "ReportGuid": "a9e9446acd6b6d6ab959f103d1d9e4fe",
+  "ReportGuid": "e84c48dc4a8dcd9a8ffcc6e5e311b77c",
   "ReportName": "Report",
   "ReportAlias": "Report",
   "ReportFile": "report_lpb.mrt",
   "ReportCreated": "/Date(1731911425000+0700)/",
-  "ReportChanged": "/Date(1796205125000+0700)/",
+  "ReportChanged": "/Date(1796293042000+0700)/",
   "EngineVersion": "EngineV2",
   "CalculationMode": "Interpretation",
   "ReportUnit": "Centimeters",
@@ -1748,7 +1748,7 @@
                 "Ident": "StiInteraction"
               },
               "Text": {
-                "Value": "{Trim(detail.nmbarang)} - {detail.descriptionpo}"
+                "Value": "{Trim(detail.nmbarang)} {Trim(detail.batch)} - {detail.descriptionpo}"
               },
               "Font": "Arial Narrow;9;;",
               "Border": ";;;;;;;solid:0,0,0",

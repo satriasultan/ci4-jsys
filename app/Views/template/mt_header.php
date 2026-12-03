@@ -1,6 +1,7 @@
 <?php
 use App\Libraries\Fiky_encryption;
 $this->session = \Config\Services::session();
+$notifApproval = $notifApproval ?? null;
 ?>
 
 <style>
@@ -170,6 +171,59 @@ $this->session = \Config\Services::session();
     .branch-info::placeholder {
         color: #ffffff;
     }
+    /* Notifikasi approval (lonceng navbar) */
+    .notif-approval-toggle{position:relative;padding-right:20px;}
+    .notif-approval-badge{position:absolute;top:2px;right:2px;font-size:9px;line-height:1;padding:2px 5px;border-radius:10px;}
+    .notif-approval-menu{min-width:320px;max-width:92vw;max-height:340px;overflow-y:auto;}
+    .notif-approval-menu .dropdown-item{white-space:normal;}
+    /* ===== Approval: checkbox & tombol approve terpilih ===== */
+    #tableppapprvTrx .row-approve,
+    #tablepoapprvTrx .row-approve,
+    #check-all-pp,
+    #check-all-po{
+        width:20px;height:20px;cursor:pointer;accent-color:#198754;vertical-align:middle;
+    }
+    #btn-approve-selected-pp,
+    #btn-approve-selected-po{
+        background:linear-gradient(135deg,#28a745,#0f9d58);
+        border:0;border-radius:10px;font-weight:600;letter-spacing:.2px;
+        padding:7px 16px;color:#fff;box-shadow:0 6px 14px rgba(25,135,84,.28);
+        transition:transform .12s ease,box-shadow .12s ease,filter .12s ease;
+    }
+    #btn-approve-selected-pp:not(:disabled):hover,
+    #btn-approve-selected-po:not(:disabled):hover{
+        transform:translateY(-1px);box-shadow:0 8px 18px rgba(25,135,84,.35);filter:brightness(1.03);
+    }
+    #btn-approve-selected-pp:disabled,
+    #btn-approve-selected-po:disabled{
+        background:#cbd5e1;box-shadow:none;opacity:.8;
+    }
+    #count-selected-pp,
+    #count-selected-po{
+        display:inline-block;min-width:18px;padding:0 5px;margin-left:4px;
+        border-radius:8px;background:rgba(255,255,255,.28);font-weight:700;
+    }
+    /* Tombol detail (ikon mata) di daftar approval PP/PO */
+    .btn-detail-eye{
+        display:inline-flex;align-items:center;justify-content:center;
+        width:32px;height:32px;border-radius:9px;
+        background:linear-gradient(135deg,#1e88e5,#1565c0);
+        color:#fff;font-size:14px;text-decoration:none;
+        box-shadow:0 4px 10px rgba(21,101,192,.25);
+        transition:transform .12s ease,box-shadow .12s ease,filter .12s ease;
+    }
+    .btn-detail-eye:hover{
+        transform:translateY(-1px);box-shadow:0 7px 14px rgba(21,101,192,.32);
+        filter:brightness(1.05);color:#fff;
+    }
+    #tableppapprvTrx thead th:nth-child(3),
+    #tablepoapprvTrx thead th:nth-child(3){
+        width:64px;min-width:64px;max-width:64px;
+    }
+    #tableppapprvTrx tbody td:nth-child(3),
+    #tablepoapprvTrx tbody td:nth-child(3){
+        padding:4px 6px;text-align:center;
+    }
 </style>
 
 
@@ -320,6 +374,31 @@ $this->session = \Config\Services::session();
                     </div>
                 </li>
                 <!-- ============================================================== -->
+
+                <!-- ============================================================== -->
+                <!-- NOTIFIKASI APPROVAL PP / PO -->
+                <!-- ============================================================== -->
+                <?php if (! empty($notifApproval['count'])): ?>
+                <li class='nav-item dropdown'>
+                    <a class='nav-link dropdown-toggle waves-effect waves-dark notif-approval-toggle' href='#' id='notif-approval-toggle' data-bs-toggle='dropdown' aria-expanded='false' aria-label='Notifikasi approval' title='Anda memiliki <?= (int) $notifApproval['count'] ?> outstanding approval'>
+                        <i class='fa fa-bell'></i>
+                        <span class='notif-approval-badge badge bg-danger'><?= (int) $notifApproval['count'] ?></span>
+                    </a>
+                    <div class='dropdown-menu dropdown-menu-end animated flipInY notif-approval-menu' aria-labelledby='notif-approval-toggle'>
+                        <?php foreach ($notifApproval['groups'] as $grp): ?>
+                            <h6 class='dropdown-header'>Outstanding Approval <?= esc($grp['label']) ?></h6>
+                            <?php foreach ($grp['items'] as $it): ?>
+                                <a class='dropdown-item' href='<?= esc($grp['url']) ?>'>
+                                    <div><strong>Anda memiliki outstanding approval <?= esc($grp['label']) ?> No. <?= esc($it['docno']) ?></strong></div>
+                                    <small class='text-muted'><?= esc($it['status']) ?><?php $tgl = ''; if ($it['docdate'] !== '') { $ts = strtotime($it['docdate']); if ($ts) { $tgl = ' - ' . date('d/m/Y', $ts); } } echo esc($tgl); ?></small>
+                                </a>
+                            <?php endforeach; ?>
+                            <a class='dropdown-item text-center' href='<?= esc($grp['url']) ?>'>Lihat semua <?= esc($grp['label']) ?> (<?= (int) $grp['count'] ?>)</a>
+                            <div class='dropdown-divider'></div>
+                        <?php endforeach; ?>
+                    </div>
+                </li>
+                <?php endif; ?>
                 <!-- Comment -->
 
                 <li class="nav-item dropdown u-pro">

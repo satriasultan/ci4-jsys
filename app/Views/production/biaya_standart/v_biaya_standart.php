@@ -211,7 +211,6 @@
                         <th>Doc Date</th>
                         <th>Active Date</th>
 
-                        <th>Doc Ref</th>
 
                         <th>Description</th>
 

@@ -812,3 +812,22 @@ $(document).ready(function () {
 
     $("#loadMe").modal("hide");
 });
+
+/* ===== Sinkronisasi docno transfer lokasi (prefix/infix/suffix) ===== */
+function stlSyncDocno() {
+    var p = $.trim($('#prefix').val() || '').toUpperCase();
+    var i = $.trim($('#infix').val() || '');
+    var s = $.trim($('#suffix').val() || '');
+    if (p !== '' && i !== '' && s !== '') {
+        $('#docno').val(p + '/' + i + '/' + s);
+    }
+}
+
+$(document).on('change blur', '#prefix', function () {
+    if (typeof loadNextSuffixST === 'function') { loadNextSuffixST(); }
+    stlSyncDocno();
+});
+
+$(document).on('change', '#infix, #suffix', function () {
+    stlSyncDocno();
+});

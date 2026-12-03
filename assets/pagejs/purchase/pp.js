@@ -149,7 +149,7 @@ function tablePPApprvTrx(){
             //Set column definition initialisation properties.
             "columnDefs": [
                 {
-                    "targets": [ -1 ], //last column
+                    "targets": [ 0, -1 ], //last column
                     "orderable": false, //set not orderable
                 },
             ],
@@ -1491,7 +1491,7 @@ function savePPDetail() {
         formData.append('keterangan', $('#keterangan').val());
 
         // docno gabungan (lebih aman pakai hidden header)
-        let formattedPrefix = $('#prefix').val().trim().padEnd(3, ' ');
+        let formattedPrefix = $('#prefix').val().trim();
         formData.set('docno', formattedPrefix + '/' + $('#infix').val() + '/' + $('#suffix').val());
         // convert qty ke numeric DB
         formData.set('qty', convertToDbNumber(qty));
@@ -1683,7 +1683,7 @@ $('#cabang').on('change', function () {
                     }
 
                     $('#docno').val(
-                        prefix + '/' + res.infix + '/' + currentKodeSuffix + '0001'
+                        prefix.trim() + '/' + res.infix + '/' + currentKodeSuffix + '0001'
                     );
                 }
             });
@@ -1729,7 +1729,7 @@ function loadNextSuffixPP() {
                 .trigger('change');
 
             $('#docno').val(
-                prefix + '/' + infix + '/' + res.suffix
+                prefix.trim() + '/' + infix + '/' + res.suffix
             );
             setupEstpakai(prefix);
         }
@@ -2967,4 +2967,53 @@ $(document).ready(function() {
 
 
 
+});
+
+// ===== BULK APPROVE PP (daftar PP belum approve) =====
+var PP_SEL = '#tableppapprvTrx .row-approve';
+function ppApprvSelected() {
+    var d = { docnos: [], statuses: [] };
+    jQuery(PP_SEL + ':checked').each(function () {
+        d.docnos.push(jQuery(this).val());
+        d.statuses.push(jQuery(this).data('status') || 'F');
+    });
+    return d;
+}
+function ppApprvCounter() {
+    var n = jQuery(PP_SEL + ':checked').length;
+    jQuery('#count-selected-pp').text(n);
+    jQuery('#btn-approve-selected-pp').prop('disabled', n === 0);
+}
+jQuery(document).on('change', PP_SEL, function () { ppApprvCounter(); });
+jQuery(document).on('change', '#check-all-pp', function () { jQuery(PP_SEL).prop('checked', jQuery(this).prop('checked')); ppApprvCounter(); });
+jQuery(document).on('draw.dt', function (e, s) { if (s && s.nTable && s.nTable.id === 'tableppapprvTrx') { jQuery('#check-all-pp').prop('checked', false); ppApprvCounter(); } });
+jQuery(document).on('click', '#btn-approve-selected-pp', function () {
+    if (typeof guardPeriodeTutup === 'function' && !guardPeriodeTutup()) return;
+    var p = ppApprvSelected(); if (!p.docnos.length) return;
+    var t = 'Approve ' + p.docnos.length + ' dokumen PP?';
+    Swal.fire({ title: t, text: 'Status dokumen terpilih akan diubah menjadi APPROVED', icon: 'question', showCancelButton: true, confirmButtonText: 'Ya, approve', cancelButtonText: 'Batal' }).then(function (r) {
+        if (!r.isConfirmed) return;
+        var btn = jQuery('#btn-approve-selected-pp'); btn.prop('disabled', true);
+        jQuery.ajax({ url: HOST_URL + '/purchase/trans/approveMultiPP', type: 'POST', data: { docnos: p.docnos, statuses: p.statuses }, dataType: 'json',
+            success: function (res) { btn.prop('disabled', false);
+                if (!res || !res.success) { Swal.fire('Gagal', (res && res.message) ? res.message : 'Terjadi kesalahan', 'error'); ppApprvCounter(); return; }
+                var lines = [res.count_approved + ' dokumen berhasil di-approve.'];
+                res.failed.forEach(function (f) { lines.push('GAGAL: ' + f.message); });
+                Swal.fire({ icon: res.count_failed === 0 ? 'success' : 'warning', title: res.count_failed === 0 ? 'Berhasil' : 'Sebagian berhasil', text: lines.join(' ; ') })
+                    .then(function () { reload_tablePPTrx(); reload_tablePPApprvTrx(); jQuery('#check-all-pp').prop('checked', false); ppApprvCounter(); });
+            },
+            error: function () { btn.prop('disabled', false); ppApprvCounter(); Swal.fire('Error', 'Tidak dapat terhubung ke server', 'error'); }
+        });
+    });
+});
+
+// buka tab Belum Approve bila URL memakai ?tab=pending
+jQuery(function () {
+    try {
+        var p = new URLSearchParams(window.location.search).get('tab');
+        if (p === 'pending') {
+            var el = document.getElementById('pending-tab');
+            if (el) { el.click(); }
+        }
+    } catch (e) { }
 });

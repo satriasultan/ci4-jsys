@@ -169,21 +169,23 @@ function ppGridAlert(message) {
 }
 
 function ppGridDocno() {
-    var docno = $.trim($('#docno').val() || '');
-
-    if (docno !== '') {
-        return docno;
-    }
-
     var prefix = $.trim($('#prefix').val() || '').toUpperCase();
     var infix = $.trim($('#infix').val() || '');
     var suffix = $.trim($('#suffix').val() || '').toUpperCase();
 
-    if (prefix === '' || infix === '' || suffix === '') {
-        return '';
+    if (prefix !== '' && infix !== '' && suffix !== '') {
+        return prefix + '/' + infix + '/' + suffix;
     }
 
-    return prefix.padEnd(3, ' ') + '/' + infix + '/' + suffix;
+    var docno = $.trim($('#docno').val() || '');
+
+    if (docno !== '' && docno.indexOf('/') > 0) {
+        var parts = docno.split('/');
+        parts[0] = parts[0].trim();
+        return parts.join('/');
+    }
+
+    return docno;
 }
 
 function ppGridDropdownParent() {

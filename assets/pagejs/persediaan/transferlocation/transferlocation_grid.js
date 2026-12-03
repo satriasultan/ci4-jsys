@@ -133,14 +133,17 @@ function tlGridClearInvalid($el) {
 
 /* Nomor dokumen dari prefix / infix / suffix */
 function tlGridDocno() {
-    var docno = $.trim($('#docno').val() || '');
+    var prefix = $.trim($('#prefix').val() || '').toUpperCase();
+    var infix  = $.trim($('#infix').val() || '');
+    var suffix = $.trim($('#suffix').val() || '');
 
-    if (docno !== '') { return docno; }
+    if (prefix !== '' && infix !== '' && suffix !== '') {
+        return prefix + '/' + infix + '/' + suffix;
+    }
 
-    return $.trim($('#prefix').val() || '') + '/' +
-           $.trim($('#infix').val() || '') + '/' +
-           $.trim($('#suffix').val() || '');
+    return $.trim($('#docno').val() || '');
 }
+
 
 /* ------------------------------------------------------------------ */
 /* VALIDASI HEADER (sama dengan validasi tombol + versi modal lama)   */
@@ -1152,6 +1155,9 @@ function tlGridSave(openNext) {
     formData.append('docref', $('#docref').val() || '');
     formData.append('keterangan', $('#keterangan').val() || '');
     formData.append('docno', tlGridDocno());
+    formData.append('prefix', ($('#prefix').val() || '').toString());
+    formData.append('infix', ($('#infix').val() || '').toString());
+    formData.append('suffix', ($('#suffix').val() || '').toString());
 
     tlGridState.saving = true;
 

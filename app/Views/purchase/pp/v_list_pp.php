@@ -79,7 +79,7 @@
                     <div class="tab-pane fade show active" id="pp-content" role="tabpanel">
                         <div class="row">
                             <div class="col-md-12">
-                                <div class="body table-responsive m-t-40" style='overflow-x:scroll;' cellspacing="0" width="100%">
+                                <div class="body table-responsive" style='overflow-x:scroll;' cellspacing="0" width="100%">
                                     <table id="tableppTrx" class="table table-bordered table-striped" >
                                         <thead class="text-center">
                                             <tr>
@@ -104,12 +104,20 @@
                         </div>
                     </div>
                     <div class="tab-pane fade" id="pending-content" role="tabpanel">
-                        <div class="row">
+                                                <div class='d-flex justify-content-end mb-2'>
+                            <?php if (isset($dtl_akses['a_approve1']) && trim($dtl_akses['a_approve1']) === 't'): ?>
+                            <button type='button' id='btn-approve-selected-pp' class='btn btn-success' disabled>
+                                <i class='fa fa-check-circle'></i> Approve Terpilih <span id='count-selected-pp'>0</span>
+                            </button>
+                            <?php endif; ?>
+                        </div>
+<div class="row">
                             <div class="col-md-12">
-                                <div class="body table-responsive m-t-40" style='overflow-x:scroll;' cellspacing="0" width="100%">
+                                <div class="body table-responsive" style='overflow-x:scroll;' cellspacing="0" width="100%">
                                     <table id="tableppapprvTrx" class="table table-bordered table-striped" >
                                         <thead class="text-center">
                                             <tr>
+                                                <th style='min-width:20px; text-align:center; vertical-align:middle;'><input type='checkbox' id='check-all-pp'></th>
                                                 <th style="min-width:10px; text-align:center; vertical-align:middle;">No.</th>
                                                 <th style="min-width:10px; text-align:center; vertical-align:middle;">Action</th>
                                                 <th style="min-width:100px; text-align:center; vertical-align:middle;">No. Doc</th>

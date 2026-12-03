@@ -487,8 +487,25 @@ class Purchase extends BaseController
                 $dropdownMenu = '';
             }
 
+            $chkCell = '<div class=text-center><input type=checkbox disabled></div>';
+            if ($canApprove && trim($status) === 'FINAL USER') {
+                $chkCell = '<div class=text-center><input type=checkbox class=row-approve value=' . trim($docno) . ' data-status=' . trim($lm->status) . '></div>';
+            }
+
+            $eyeCell = '';
+            if ($canView) {
+                $dq      = chr(34);
+                $eyeHref = base_url('purchase/trans/detailPP') . '/?id=' . $docnoHex . '&docno=' . $docnoHex;
+                $eyeCell = '<div class=' . $dq . 'text-center' . $dq . '>'
+                    . '<a class=' . $dq . 'btn-detail-eye' . $dq
+                    . ' href=' . $dq . $eyeHref . $dq
+                    . ' title=' . $dq . 'Detail' . $dq . '>'
+                    . '<i class=' . $dq . 'fa fa-eye' . $dq . '></i></a></div>';
+            }
+
+            $row[] = $chkCell;
             $row[] = $no;
-            $row[] = $dropdownMenu;
+            $row[] = $eyeCell;
 
             $row[] = $lm->docno;
             $row[] = date(
@@ -569,6 +586,23 @@ class Purchase extends BaseController
                 ->where('docno', $docno)
                 ->get()
                 ->getRowArray();
+
+            // Jaga-jaga bila M_Purchase yang ter-deploy masih versi lama:
+            // jangan sampai approval gagal 500 hanya karena method tidak ada.
+            if (! method_exists($this->m_purchase, 'dept_pembuat_pp')
+                || ! method_exists($this->m_purchase, 'dept_approver_pp')) {
+                log_message(
+                    'critical',
+                    'UPDATE STATUS PP: M_Purchase versi lama (dept_pembuat_pp/dept_approver_pp tidak tersedia). '
+                    . 'Sinkronkan app/Models/Purchase/M_Purchase.php dengan versi terbaru.'
+                );
+
+                return $this->response->setJSON([
+                    'success' => false,
+                    'message' => 'Aplikasi belum sinkron dengan versi terbaru (model approval PP lama). Hubungi admin.'
+                ]);
+            }
+
             $deptPemohon  = $this->m_purchase->dept_pembuat_pp($ppRow['inputby'] ?? '');
             $deptApprover = $this->m_purchase->dept_approver_pp($roleApprover);
 
@@ -613,6 +647,145 @@ class Purchase extends BaseController
         } else {
             return $this->response->setJSON(['success' => false, 'message' => 'Gagal update status']);
         }
+    }
+
+    /**
+     * Approve banyak PP sekaligus (bulk) dari daftar PP Belum Approve.
+     * Optimistic lock: hanya dokumen yang statusnya MASIH sama dengan yang
+     * dilihat approver yang di-update. Bila kalah cepat dengan user lain,
+     * dokumen tsb dilaporkan gagal beserta siapa yang sudah memproses.
+     */
+    public function approveMultiPP()
+    {
+        $docnos   = $this->request->getPost('docnos');
+        $statuses = $this->request->getPost('statuses');
+
+        if (! is_array($docnos) || empty($docnos)) {
+            return $this->response->setJSON(['success' => false, 'message' => 'Tidak ada dokumen yang dipilih']);
+        }
+
+        $role = trim((string) $this->session->get('roleid'));
+        $nama = trim((string) $this->session->get('nama'));
+
+        $akses = $this->m_role->detail_user_akses($role, 'I.P.A.1')->getRowArray();
+        if (! isset($akses['a_approve1']) || trim($akses['a_approve1']) !== 't') {
+            return $this->response->setJSON(['success' => false, 'message' => 'Anda tidak berhak melakukan approval PP.']);
+        }
+
+        $modelOk      = method_exists($this->m_purchase, 'dept_pembuat_pp') && method_exists($this->m_purchase, 'dept_approver_pp');
+        $deptApprover = $modelOk ? $this->m_purchase->dept_approver_pp($role) : null;
+
+        $db       = \Config\Database::connect();
+        $approved = array();
+        $failed   = array();
+
+        foreach ($docnos as $i => $docnoRaw) {
+            $docno = trim((string) $docnoRaw);
+            if ($docno === '') {
+                continue;
+            }
+
+            $expect = isset($statuses[$i]) ? trim((string) $statuses[$i]) : 'F';
+            if ($expect === '') {
+                $expect = 'F';
+            }
+
+            $row = $db->table('sc_trx.pp')->select('docno, status, inputby')->where('docno', $docno)->get()->getRowArray();
+
+            if (! $row) {
+                $failed[] = array('docno' => $docno, 'message' => 'Dokumen PP ' . $docno . ' tidak ditemukan.');
+                continue;
+            }
+
+            if ($modelOk) {
+                $deptPemohon = $this->m_purchase->dept_pembuat_pp($row['inputby'] ?? '' );
+                if ($deptApprover === null || $deptPemohon === null || $deptApprover !== $deptPemohon) {
+                    $failed[] = array('docno' => $docno, 'message' => 'PP ' . $docno . ' bukan milik departemen Anda.');
+                    continue;
+                }
+            }
+
+            $db->transBegin();
+
+            $db->table('sc_trx.pp')
+               ->where('docno', $docno)
+               ->where('status', $expect)
+               ->update(array('status' => 'A', 'updateby' => $nama, 'updatedate' => date('Y-m-d H:i:s')));
+
+            if ($db->affectedRows() === 0) {
+                $db->transRollback();
+                $failed[] = array('docno' => $docno, 'message' => $this->approvalRaceMessage('sc_trx.pp', 'I.P.A.1', 'PP', $docno));
+                continue;
+            }
+
+            $this->m_global->insertlogtrans($docno, 'A', 'I.P', 'I.P.A.1');
+            $db->transCommit();
+            $approved[] = $docno;
+        }
+
+        return $this->response->setJSON(array(
+            'success'        => true,
+            'approved'       => $approved,
+            'failed'         => $failed,
+            'count_approved' => count($approved),
+            'count_failed'   => count($failed),
+        ));
+    }
+
+    /**
+     * Susun pesan bila dokumen sudah diproses user lain (kalah cepat).
+     */
+    private function approvalRaceMessage($table, $jenistrx, $label, $docno)
+    {
+        $db  = \Config\Database::connect();
+        $row = $db->table($table)->select('status, updateby, updatedate')->where('docno', $docno)->get()->getRowArray();
+
+        if (! $row) {
+            return $label . ' ' . $docno . ' sudah tidak ada di database.';
+        }
+
+        $status = trim((string) ($row['status'] ?? '' ));
+        $who    = trim((string) ($row['updateby'] ?? '' ));
+        $when   = trim((string) ($row['updatedate'] ?? '' ));
+
+        $uraian = $status;
+        $trx    = $db->table('sc_mst.trxtype')->select('uraian')->where('kdtrx', $status)->where('jenistrx', $jenistrx)->get()->getRowArray();
+        if ($trx && trim((string) $trx['uraian']) !== '') {
+            $uraian = trim((string) $trx['uraian']);
+        }
+
+        $namaUser = '';
+        if ($who !== '') {
+            $u = $db->table('sc_mst.user')
+                    ->select('nik, username, nmlengkap, nickname')
+                    ->groupStart()->where('nik', $who)->orWhere('username', $who)->groupEnd()
+                    ->get()->getRowArray();
+            if ($u) {
+                $namaUser = trim((string) ($u['nickname'] ?? '' ));
+                if ($namaUser === '') {
+                    $namaUser = trim((string) ($u['nmlengkap'] ?? '' ));
+                }
+                if ($namaUser === '') {
+                    $namaUser = trim((string) ($u['username'] ?? '' ));
+                }
+            }
+            if ($namaUser === '') {
+                $namaUser = $who;
+            }
+        }
+
+        $msg = $label . ' ' . $docno . ' sudah diproses';
+        if (strtoupper($uraian) === 'APPROVED') {
+            $msg = $label . ' ' . $docno . ' sudah di-approve';
+        }
+        if ($namaUser !== '') {
+            $msg .= ' oleh ' . $namaUser;
+        }
+        if ($when !== '') {
+            $msg .= ' pada ' . date('d/m/Y H:i', strtotime($when));
+        }
+
+        return $msg . ' (status sekarang: ' . $uraian . ').';
     }
 
     function clearEntryPP()
@@ -797,7 +970,7 @@ class Purchase extends BaseController
         $infix       = trim($this->request->getGet('infix'));
         $kodeSuffix  = trim($this->request->getGet('kode_suffix'));
 
-        $prefix = str_pad(trim($prefix), 3, ' ');
+        $prefix = trim($prefix);
 
         $like = $prefix . '/' . $infix . '/' . $kodeSuffix;
 
@@ -823,11 +996,20 @@ class Purchase extends BaseController
         ]);
     }
 
+    /**
+     * Normalisasi docno: uppercase + trim (prefix boleh 1-3 karakter).
+     * Contoh: ' jm/2612/PA0001 ' menjadi 'JM/2612/PA0001'
+     */
+    private function normalizeDocno($docno)
+    {
+        return strtoupper(trim((string) $docno));
+    }
+
     public function initPPHeader()
     {
         $nama = trim($this->session->get('nama'));
 
-        $docno      = strtoupper($this->request->getPost('docno'));
+        $docno      = $this->normalizeDocno($this->request->getPost('docno'));
         $docdate    = $this->request->getPost('docdate');
         $cabang     = $this->request->getPost('cabang');
         $pemohon    = strtoupper($this->request->getPost('pemohon'));
@@ -905,7 +1087,7 @@ class Purchase extends BaseController
             ]);
         }
 
-        $docno = strtoupper($this->request->getPost('docno'));
+        $docno = $this->normalizeDocno($this->request->getPost('docno'));
         $idurut = $this->request->getPost('idurut'); // 🔹 untuk update
 
         /* String To Time */
@@ -2431,7 +2613,7 @@ class Purchase extends BaseController
         $infix       = trim($this->request->getGet('infix'));
         $kodeSuffix  = trim($this->request->getGet('kode_suffix'));
 
-        $prefix = str_pad(trim($prefix), 3, ' ');
+        $prefix = trim($prefix);
 
         $like = $prefix . '/' . $infix . '/' . $kodeSuffix;
 
@@ -2461,7 +2643,7 @@ class Purchase extends BaseController
     {
         $nama = trim($this->session->get('nama'));
 
-        $docno      = strtoupper($this->request->getPost('docno'));
+        $docno      = $this->normalizeDocno($this->request->getPost('docno'));
         $docdate    = $this->request->getPost('docdate');
         $cabang     = $this->request->getPost('cabang');
         $pemohon    = strtoupper($this->request->getPost('pemohon'));
@@ -2510,7 +2692,7 @@ class Purchase extends BaseController
     public function saveVoidPPDetail()
     {
         $nama   = trim($this->session->get('nama'));
-        $docno  = strtoupper(trim($this->request->getPost('docno')));
+        $docno  = $this->normalizeDocno($this->request->getPost('docno'));
         $docnopp = strtoupper(trim($this->request->getPost('docnopp')));
         $idurut = $this->request->getPost('idurut'); // Untuk mode edit
 
@@ -3587,7 +3769,7 @@ class Purchase extends BaseController
 
     public function list_po_apprv()
     {
-        $list = $this->m_purchase->get_t_front_po_apprv_view();
+        $list = $this->m_purchase->get_t_front_po_apprv_view(true);
 
         $data = array();
 
@@ -3837,9 +4019,25 @@ class Purchase extends BaseController
             // =================================================
             // COLUMN
             // =================================================
-            $row[] = $no;
+            $chkCell = '<div class=text-center><input type=checkbox disabled></div>';
+            if ($canApprove && trim($status) === 'FINAL USER') {
+                $chkCell = '<div class=text-center><input type=checkbox class=row-approve value=' . trim($docno) . ' data-status=' . trim($lm->status) . '></div>';
+            }
 
-            $row[] = $dropdownMenu;
+            $eyeCell = '';
+            if ($canView) {
+                $dq      = chr(34);
+                $eyeHref = base_url('purchase/trans/detailPO') . '/?id=' . $docnoHex . '&docno=' . $docnoHex;
+                $eyeCell = '<div class=' . $dq . 'text-center' . $dq . '>'
+                    . '<a class=' . $dq . 'btn-detail-eye' . $dq
+                    . ' href=' . $dq . $eyeHref . $dq
+                    . ' title=' . $dq . 'Detail' . $dq . '>'
+                    . '<i class=' . $dq . 'fa fa-eye' . $dq . '></i></a></div>';
+            }
+
+            $row[] = $chkCell;
+            $row[] = $no;
+            $row[] = $eyeCell;
 
             $row[] = $lm->docno;
 
@@ -3974,11 +4172,11 @@ class Purchase extends BaseController
 
             "recordsTotal" =>
                 $this->m_purchase
-                    ->t_front_po_apprv_view_count_all(),
+                    ->count_pending_po_apprv(),
 
             "recordsFiltered" =>
                 $this->m_purchase
-                    ->t_front_po_apprv_view_count_filtered(),
+                    ->count_pending_po_apprv(),
 
             "data" =>
                 $data,
@@ -4235,7 +4433,7 @@ class Purchase extends BaseController
         $infix       = trim($this->request->getGet('infix'));
         $kodeSuffix  = trim($this->request->getGet('kode_suffix'));
 
-        $prefix = str_pad(trim($prefix), 3, ' ');
+        $prefix = trim($prefix);
 
         $like = $prefix . '/' . $infix . '/' . $kodeSuffix;
 
@@ -4265,7 +4463,7 @@ class Purchase extends BaseController
     {
         $nama = trim($this->session->get('nama'));
 
-        $docno      = strtoupper($this->request->getPost('docno'));
+        $docno      = $this->normalizeDocno($this->request->getPost('docno'));
         $docdate    = $this->request->getPost('docdate');
         $cabang     = $this->request->getPost('cabang');
         $pemohon    = strtoupper($this->request->getPost('pemohon'));
@@ -4314,7 +4512,7 @@ class Purchase extends BaseController
     public function savePODetail()
     {
         $nama            = trim($this->session->get('nama'));
-        $docno           = strtoupper(trim($this->request->getPost('docno')));
+        $docno           = $this->normalizeDocno($this->request->getPost('docno'));
         $docnopp         = strtoupper(trim($this->request->getPost('docnopp')));
         $idurut          = $this->request->getPost('idurut');
         $multidisc       = $this->request->getPost('multidisc');
@@ -4882,6 +5080,77 @@ class Purchase extends BaseController
         ]);
     }
 
+
+    /**
+     * Approve banyak PO sekaligus (bulk) dari daftar PO Belum Approve.
+     * Optimistic lock: hanya PO yang statusnya masih sama dengan yang dilihat
+     * approver yang di-update; bila kalah cepat, dilaporkan siapa pemrosesnya.
+     */
+    public function approveMultiPO()
+    {
+        $docnos   = $this->request->getPost('docnos');
+        $statuses = $this->request->getPost('statuses');
+
+        if (! is_array($docnos) || empty($docnos)) {
+            return $this->response->setJSON(['success' => false, 'message' => 'Tidak ada dokumen yang dipilih']);
+        }
+
+        $role = trim((string) $this->session->get('roleid'));
+        $nama = trim((string) $this->session->get('nama'));
+
+        $akses = $this->m_role->detail_user_akses($role, 'I.P.A.3')->getRowArray();
+        if (! isset($akses['a_approve1']) || trim($akses['a_approve1']) !== 't') {
+            return $this->response->setJSON(['success' => false, 'message' => 'Anda tidak berhak melakukan approval PO.']);
+        }
+
+        $db       = \Config\Database::connect();
+        $approved = array();
+        $failed   = array();
+
+        foreach ($docnos as $i => $docnoRaw) {
+            $docno = trim((string) $docnoRaw);
+            if ($docno === '') {
+                continue;
+            }
+
+            $expect = isset($statuses[$i]) ? trim((string) $statuses[$i]) : 'F';
+            if ($expect === '') {
+                $expect = 'F';
+            }
+
+            $row = $db->table('sc_trx.po')->select('docno, status')->where('docno', $docno)->get()->getRowArray();
+
+            if (! $row) {
+                $failed[] = array('docno' => $docno, 'message' => 'Dokumen PO ' . $docno . ' tidak ditemukan.');
+                continue;
+            }
+
+            $db->transBegin();
+
+            $db->table('sc_trx.po')
+               ->where('docno', $docno)
+               ->where('status', $expect)
+               ->update(array('status' => 'A', 'updateby' => $nama, 'updatedate' => date('Y-m-d H:i:s')));
+
+            if ($db->affectedRows() === 0) {
+                $db->transRollback();
+                $failed[] = array('docno' => $docno, 'message' => $this->approvalRaceMessage('sc_trx.po', 'I.P.A.3', 'PO', $docno));
+                continue;
+            }
+
+            $this->m_global->insertlogtrans($docno, 'A', 'I.P', 'I.P.A.3');
+            $db->transCommit();
+            $approved[] = $docno;
+        }
+
+        return $this->response->setJSON(array(
+            'success'        => true,
+            'approved'       => $approved,
+            'failed'         => $failed,
+            'count_approved' => count($approved),
+            'count_failed'   => count($failed),
+        ));
+    }
 
     public function updateStatusPO()
     {
@@ -7062,7 +7331,7 @@ class Purchase extends BaseController
         $infix       = trim($this->request->getGet('infix'));
         $kodeSuffix  = trim($this->request->getGet('kode_suffix'));
 
-        $prefix = str_pad(trim($prefix), 3, ' ');
+        $prefix = trim($prefix);
 
         $like = $prefix . '/' . $infix . '/' . $kodeSuffix;
 
@@ -7092,7 +7361,7 @@ class Purchase extends BaseController
     {
         $nama = trim($this->session->get('nama'));
 
-        $docno      = strtoupper($this->request->getPost('docno'));
+        $docno      = $this->normalizeDocno($this->request->getPost('docno'));
         $docdate    = $this->request->getPost('docdate');
         $cabang     = $this->request->getPost('cabang');
         $pemohon    = strtoupper($this->request->getPost('pemohon'));
@@ -7141,7 +7410,7 @@ class Purchase extends BaseController
     public function saveVoidPODetail()
     {
         $nama   = trim($this->session->get('nama'));
-        $docno  = strtoupper(trim($this->request->getPost('docno')));
+        $docno  = $this->normalizeDocno($this->request->getPost('docno'));
         $docnopo = strtoupper(trim($this->request->getPost('docnopo')));
         $idurut = $this->request->getPost('idurut'); // HAPUS strtoupper, biarkan apa adanya
 
@@ -8610,7 +8879,7 @@ class Purchase extends BaseController
         $infix       = trim($this->request->getGet('infix'));
         $kodeSuffix  = trim($this->request->getGet('kode_suffix'));
 
-        $prefix = str_pad(trim($prefix), 3, ' ');
+        $prefix = trim($prefix);
 
         $like = $prefix . '/' . $infix . '/' . $kodeSuffix;
 
@@ -8640,7 +8909,7 @@ class Purchase extends BaseController
     {
         $nama = trim($this->session->get('nama'));
 
-        $docno      = strtoupper($this->request->getPost('docno'));
+        $docno      = $this->normalizeDocno($this->request->getPost('docno'));
         $docdate    = $this->request->getPost('docdate');
         $cabang     = $this->request->getPost('cabang');
         $pemohon    = strtoupper($this->request->getPost('pemohon'));
@@ -8689,7 +8958,7 @@ class Purchase extends BaseController
     public function saveUMBDetail()
     {
         $nama   = trim($this->session->get('nama'));
-        $docno  = strtoupper(trim($this->request->getPost('docno')));
+        $docno  = $this->normalizeDocno($this->request->getPost('docno'));
         $docnopo = strtoupper(trim($this->request->getPost('docnopo')));
         $idurut = $this->request->getPost('idurut'); // HAPUS strtoupper, biarkan apa adanya
 
@@ -9499,7 +9768,7 @@ class Purchase extends BaseController
 
         /* ====== BARIS DETAIL (sc_trx.lpb_dtl) ====== */
         // kolom idurut_view berasal dari patch DB (lpb_patch01_numeric4.sql)
-        $orderDetail = $this->m_purchase->has_column('sc_trx.lpb_dtl', 'idurut_view')
+        $orderDetail = $this->hasColumn('sc_trx.lpb_dtl', 'idurut_view')
             ? 'COALESCE(idurut_view, idurut), idurut'
             : 'idurut';
 
@@ -10119,7 +10388,7 @@ class Purchase extends BaseController
         $infix       = trim($this->request->getGet('infix'));
         $kodeSuffix  = trim($this->request->getGet('kode_suffix'));
 
-        $prefix = str_pad(trim($prefix), 3, ' ');
+        $prefix = trim($prefix);
 
         $like = $prefix . '/' . $infix . '/' . $kodeSuffix;
 
@@ -10149,7 +10418,7 @@ class Purchase extends BaseController
     {
         $nama = trim($this->session->get('nama'));
 
-        $docno      = strtoupper($this->request->getPost('docno'));
+        $docno      = $this->normalizeDocno($this->request->getPost('docno'));
         $docdate    = $this->request->getPost('docdate');
         $cabang     = $this->request->getPost('cabang');
         $pemohon    = strtoupper($this->request->getPost('pemohon'));
@@ -10196,7 +10465,7 @@ class Purchase extends BaseController
     public function saveLPBDetail()
     {
         $nama    = trim($this->session->get('nama'));
-        $docno   = strtoupper(trim($this->request->getPost('docno') ?? ''));
+        $docno   = $this->normalizeDocno($this->request->getPost('docno') ?? '');
         $docnopo = strtoupper(trim($this->request->getPost('docnopo') ?? ''));
         $idurut  = $this->request->getPost('idurut');
 
@@ -10612,7 +10881,7 @@ class Purchase extends BaseController
 
             // urutan manual (idurut_view) awal untuk baris yang ditarik dari PO
             // (kolom idurut_view hanya dipakai kalau sudah dipasang patch DB)
-            $hasViewOrder = $this->m_purchase->has_column('sc_tmp.lpb_dtl', 'idurut_view');
+            $hasViewOrder = $this->hasColumn('sc_tmp.lpb_dtl', 'idurut_view');
             $maxViewRow = $db->query(
                 "SELECT COALESCE(MAX(" . ($hasViewOrder ? 'COALESCE(idurut_view, idurut)' : 'idurut') . "), 0) AS max_view
                    FROM sc_tmp.lpb_dtl
@@ -11280,7 +11549,7 @@ class Purchase extends BaseController
         }
 
         // fitur urutan butuh kolom idurut_view (patch lpb_patch01_numeric4.sql)
-        if (! $this->m_purchase->has_column('sc_tmp.lpb_dtl', 'idurut_view')) {
+        if (! $this->hasColumn('sc_tmp.lpb_dtl', 'idurut_view')) {
             return $this->response->setJSON([
                 'status'  => false,
                 'message' => 'Fitur ubah urutan belum aktif: kolom idurut_view belum ada di database'
@@ -12579,7 +12848,7 @@ class Purchase extends BaseController
         $infix       = trim($this->request->getGet('infix'));
         $kodeSuffix  = trim($this->request->getGet('kode_suffix'));
 
-        $prefix = str_pad(trim($prefix), 3, ' ');
+        $prefix = trim($prefix);
 
         $like = $prefix . '/' . $infix . '/' . $kodeSuffix;
 
@@ -12609,7 +12878,7 @@ class Purchase extends BaseController
     {
         $nama = trim($this->session->get('nama'));
 
-        $docno      = strtoupper($this->request->getPost('docno'));
+        $docno      = $this->normalizeDocno($this->request->getPost('docno'));
         $docdate    = $this->request->getPost('docdate');
         $cabang     = $this->request->getPost('cabang');
         $pemohon    = strtoupper($this->request->getPost('pemohon'));
@@ -12658,7 +12927,7 @@ class Purchase extends BaseController
     public function saveReturBeliDetail()
     {
         $nama   = trim($this->session->get('nama'));
-        $docno  = strtoupper(trim($this->request->getPost('docno')));
+        $docno  = $this->normalizeDocno($this->request->getPost('docno'));
         $docnolpb = strtoupper(trim($this->request->getPost('docnolpb')));
         $idurut = $this->request->getPost('idurut'); // HAPUS strtoupper, biarkan apa adanya
 
@@ -14227,5 +14496,47 @@ class Purchase extends BaseController
 
         return false;
     }
+
+    /**
+     * Cek keberadaan kolom pada tabel PostgreSQL (read-only).
+     *
+     * Dipakai untuk kolom opsional hasil patch DB (mis. lpb_dtl.idurut_view).
+     * Tetap aman walau versi M_Purchase yang ter-deploy belum punya has_column(),
+     * sehingga request tidak gagal dengan error
+     * "You must set the database table to be used with your query."
+     */
+    private function hasColumn($schemaTable, $column)
+    {
+        $model = $this->m_purchase ?? null;
+
+        if (is_object($model) && method_exists($model, 'has_column')) {
+            try {
+                return (bool) $model->has_column($schemaTable, $column);
+            } catch (\Throwable $e) {
+                log_message('warning', 'CEK KOLOM (model) GAGAL: ' . $e->getMessage());
+            }
+        }
+
+        try {
+            [$schema, $tabel] = array_pad(explode('.', (string) $schemaTable, 2), 2, 'public');
+
+            $row = $this->db->query(
+                "select 1
+                   from information_schema.columns
+                  where table_schema = ?
+                    and table_name   = ?
+                    and column_name  = ?
+                  limit 1",
+                [$schema, $tabel, $column]
+            )->getRowArray();
+
+            return ! empty($row);
+        } catch (\Throwable $e) {
+            log_message('error', 'CEK KOLOM GAGAL: ' . $e->getMessage());
+
+            return false;
+        }
+    }
+
 
 }

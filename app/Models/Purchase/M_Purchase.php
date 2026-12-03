@@ -581,7 +581,7 @@ class M_Purchase extends Model
             return null;
         }
 
-        $base = preg_replace('/[UM]$/', '', $role);
+        $base = preg_replace('/[UMA]$/', '', $role);
         $map  = $this->_pp_apprv_role_dept_map();
 
         return isset($map[$base]) ? $map[$base] : null;
@@ -1642,13 +1642,16 @@ class M_Purchase extends Model
 
     var $t_front_po_apprv_view_column = array('docno','docdate','status_desc','kdsupplier','nmsplr','alamatsplr','nmkota','currcode','jthtempo','keterangan','nmbranch');
     var $t_front_po_apprv_view_order = array('inputdate' => 'desc'); // default order
-    private function _get_query_front_po_apprv()
+    private function _get_query_front_po_apprv($onlyFinal = false)
     {
         $this->session = \Config\Services::session();
         $loccode=trim($this->session->get('loccode'));
         $nama=trim($this->session->get('nama'));
 
         $builder = $this->db->table($this->t_front_po_apprv_view);
+        if ($onlyFinal) {
+            $builder->where('x.status_desc', 'FINAL USER');
+        }
         // $builder->join(
         //     "(SELECT DISTINCT ON (kdtrx) kdtrx, uraian 
         //     FROM sc_mst.trxtype 
@@ -1701,8 +1704,8 @@ class M_Purchase extends Model
     }
 
 
-    function get_t_front_po_apprv_view(){
-        $builder = $this->_get_query_front_po_apprv();
+    function get_t_front_po_apprv_view($onlyFinal = false){
+        $builder = $this->_get_query_front_po_apprv($onlyFinal);
         ////$this->_get_query_t_mstd_usage();
         if($_POST['length'] != -1)
             $builder->limit($_POST['length'],$_POST['start']);
@@ -3572,4 +3575,185 @@ class M_Purchase extends Model
             [trim((string) $nama)]
         )->getResultArray();
     }
+    // ==========================================================
+    // DAFTAR APPROVAL: VOID PO (I.P.A.4), LPB (I.P.A.6), RETUR BELI (I.P.A.3)
+    // Pola mengikuti t_front_po_apprv_view: dokumen yang status_desc = APPROVED
+    // tidak ditampilkan pada daftar approval.
+    // ==========================================================
+
+    private function _get_query_front_voidpo_apprv()
+    {
+        $builder = $this->_get_query_front_voidpo();
+        $builder->groupStart();
+        $builder->where('x.status_desc IS NULL', null, false);
+        $builder->orWhere('x.status_desc <>', 'APPROVED');
+        $builder->groupEnd();
+
+        return $builder;
+    }
+
+    function get_t_front_voidpo_apprv_view()
+    {
+        $builder = $this->_get_query_front_voidpo_apprv();
+        if ($_POST['length'] != -1)
+            $builder->limit($_POST['length'], $_POST['start']);
+        $query = $builder->get();
+        return $query->getResult();
+    }
+
+    function t_front_voidpo_apprv_view_count_filtered()
+    {
+        $builder = $this->_get_query_front_voidpo_apprv();
+        $query = $builder->get();
+        return $query->getNumRows();
+    }
+
+    public function t_front_voidpo_apprv_view_count_all()
+    {
+        $builder = $this->_get_query_front_voidpo_apprv();
+        return $builder->countAllResults();
+    }
+
+
+    private function _get_query_front_lpb_apprv()
+    {
+        $builder = $this->_get_query_front_lpb();
+        $builder->groupStart();
+        $builder->where('x.status_desc IS NULL', null, false);
+        $builder->orWhere('x.status_desc <>', 'APPROVED');
+        $builder->groupEnd();
+
+        return $builder;
+    }
+
+    function get_t_front_lpb_apprv_view()
+    {
+        $builder = $this->_get_query_front_lpb_apprv();
+        if ($_POST['length'] != -1)
+            $builder->limit($_POST['length'], $_POST['start']);
+        $query = $builder->get();
+        return $query->getResult();
+    }
+
+    function t_front_lpb_apprv_view_count_filtered()
+    {
+        $builder = $this->_get_query_front_lpb_apprv();
+        $query = $builder->get();
+        return $query->getNumRows();
+    }
+
+    public function t_front_lpb_apprv_view_count_all()
+    {
+        $builder = $this->_get_query_front_lpb_apprv();
+        return $builder->countAllResults();
+    }
+
+
+    private function _get_query_front_returbeli_apprv()
+    {
+        $builder = $this->_get_query_front_returbeli();
+        $builder->groupStart();
+        $builder->where('x.status_desc IS NULL', null, false);
+        $builder->orWhere('x.status_desc <>', 'APPROVED');
+        $builder->groupEnd();
+
+        return $builder;
+    }
+
+    function get_t_front_returbeli_apprv_view()
+    {
+        $builder = $this->_get_query_front_returbeli_apprv();
+        if ($_POST['length'] != -1)
+            $builder->limit($_POST['length'], $_POST['start']);
+        $query = $builder->get();
+        return $query->getResult();
+    }
+
+    function t_front_returbeli_apprv_view_count_filtered()
+    {
+        $builder = $this->_get_query_front_returbeli_apprv();
+        $query = $builder->get();
+        return $query->getNumRows();
+    }
+
+    public function t_front_returbeli_apprv_view_count_all()
+    {
+        $builder = $this->_get_query_front_returbeli_apprv();
+        return $builder->countAllResults();
+    }
+
+    // ==========================================================
+    // NOTIFIKASI NAVBAR: outstanding approval PP / PO
+    // Read-only, tanpa $_POST, dipakai header (lonceng notifikasi).
+    // ==========================================================
+
+    /**
+     * Ringkasan outstanding approval PP (menu I.P.A.1).
+     * Filter dept mengikuti _apply_pp_apprv_scope() (role yang login).
+     *
+     * @return array{count:int, items:array}
+     */
+    public function get_pp_apprv_notif($limit = 5)
+    {
+        $limit = (int) $limit;
+
+        $items   = array();
+        $builder = $this->db->table($this->t_front_pp_apprv_view);
+        $builder->select('x.docno, x.docdate, x.pemohon, x.status_desc');
+        $this->_apply_pp_apprv_scope($builder);
+        $builder->orderBy('x.inputdate', 'desc');
+
+        if ($limit > 0) {
+            $builder->limit($limit);
+        }
+
+        foreach ($builder->get()->getResult() as $row) {
+            $items[] = array(
+                'docno'   => trim((string) ($row->docno ?? '')),
+                'docdate' => trim((string) ($row->docdate ?? '')),
+                'pemohon' => trim((string) ($row->pemohon ?? '')),
+                'status'  => trim((string) ($row->status_desc ?? '')),
+            );
+        }
+
+        return array(
+            'count' => (int) $this->count_pending_pp_apprv(),
+            'items' => $items,
+        );
+    }
+
+    /**
+     * Ringkasan outstanding approval PO (menu I.P.A.3, status FINAL USER).
+     *
+     * @return array{count:int, items:array}
+     */
+    public function get_po_apprv_notif($limit = 5)
+    {
+        $limit = (int) $limit;
+
+        $items   = array();
+        $builder = $this->db->table($this->t_front_po_apprv_view);
+        $builder->select('x.docno, x.docdate, x.kdsupplier, x.nmsplr, x.status_desc');
+        $builder->where('x.status_desc', 'FINAL USER');
+        $builder->orderBy('x.inputdate', 'desc');
+
+        if ($limit > 0) {
+            $builder->limit($limit);
+        }
+
+        foreach ($builder->get()->getResult() as $row) {
+            $items[] = array(
+                'docno'   => trim((string) ($row->docno ?? '')),
+                'docdate' => trim((string) ($row->docdate ?? '')),
+                'pemohon' => trim((string) ($row->kdsupplier ?? '')),
+                'status'  => trim((string) ($row->status_desc ?? '')),
+            );
+        }
+
+        return array(
+            'count' => (int) $this->count_pending_po_apprv(),
+            'items' => $items,
+        );
+    }
+
 }

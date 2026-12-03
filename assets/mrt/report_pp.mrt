@@ -1,10 +1,10 @@
 {
-  "ReportGuid": "f9faa558836e2c3a620a6b11d45489fe",
+  "ReportGuid": "7b5bee23f13c71a96c397038a0d85099",
   "ReportName": "Report",
   "ReportAlias": "Report",
   "ReportFile": "report_pp.mrt",
   "ReportCreated": "/Date(1731911425000+0700)/",
-  "ReportChanged": "/Date(1796204837000+0700)/",
+  "ReportChanged": "/Date(1796307357000+0700)/",
   "EngineVersion": "EngineV2",
   "CalculationMode": "Interpretation",
   "ReportUnit": "Centimeters",
@@ -504,7 +504,7 @@
               "Ident": "StiText",
               "Name": "Text15",
               "Guid": "c06bbc1ea028a5a89808b9bce16d5bda",
-              "ClientRectangle": "5.2,0.2,10.4,0.4",
+              "ClientRectangle": "5.2,0.4,10.4,0.4",
               "Interaction": {
                 "Ident": "StiInteraction"
               },
@@ -577,7 +577,7 @@
               "Ident": "StiImage",
               "Name": "Image1",
               "Guid": "2ccb9491438e4cdab21312c5b3136f64",
-              "ClientRectangle": "0.2,0.2,1.2,0.8",
+              "ClientRectangle": "0.2,0.4,1.2,0.8",
               "Interaction": {
                 "Ident": "StiInteraction"
               },
@@ -691,7 +691,7 @@
               "Ident": "StiText",
               "Name": "Text1",
               "Guid": "0bbd96fc5332e9ae4cef927332776061",
-              "ClientRectangle": "8,0.6,1,0.4",
+              "ClientRectangle": "8,0.8,1,0.4",
               "Interaction": {
                 "Ident": "StiInteraction"
               },
@@ -715,7 +715,7 @@
               "Ident": "StiText",
               "Name": "Text2",
               "Guid": "ea60ffd261c046b30d10cb882f939dbd",
-              "ClientRectangle": "9,0.6,3.8,0.4",
+              "ClientRectangle": "9,0.8,3.8,0.4",
               "Interaction": {
                 "Ident": "StiInteraction"
               },
@@ -841,7 +841,7 @@
               "Ident": "StiText",
               "Name": "Text22",
               "Guid": "8feaaef0fdfa62977043b70de3a283a2",
-              "ClientRectangle": "8.6,1,3.6,0.4",
+              "ClientRectangle": "8.6,1.2,3.6,0.4",
               "Interaction": {
                 "Ident": "StiInteraction"
               },
@@ -866,7 +866,7 @@
               "Ident": "StiText",
               "Name": "Text23",
               "Guid": "929715fdfc579708bc500c1700837671",
-              "ClientRectangle": "9.2,1.4,1.2,0.4",
+              "ClientRectangle": "9.2,1.6,1.2,0.4",
               "Interaction": {
                 "Ident": "StiInteraction"
               },
@@ -891,7 +891,7 @@
               "Ident": "StiText",
               "Name": "Text24",
               "Guid": "562853b6390ff96a2e7f57bb9f98302a",
-              "ClientRectangle": "10.4,1.4,0.2,0.4",
+              "ClientRectangle": "10.4,1.6,0.2,0.4",
               "Interaction": {
                 "Ident": "StiInteraction"
               },
@@ -915,7 +915,7 @@
               "Ident": "StiText",
               "Name": "Text25",
               "Guid": "99aac65df9d9c4015ad449609bff92d3",
-              "ClientRectangle": "10.6,1.4,0.6,0.4",
+              "ClientRectangle": "10.6,1.6,0.6,0.4",
               "Interaction": {
                 "Ident": "StiInteraction"
               },
@@ -1014,7 +1014,7 @@
                 "Ident": "StiInteraction"
               },
               "Text": {
-                "Value": "{Trim(detail.nmbarang)} - {Trim(detail.batch)} - {Trim(detail.description)}"
+                "Value": "{Trim(detail.nmbarang)} {Trim(detail.batch)} - {Trim(detail.description)}"
               },
               "Font": "Arial Narrow;9;;",
               "Border": ";;;;;;;solid:0,0,0",

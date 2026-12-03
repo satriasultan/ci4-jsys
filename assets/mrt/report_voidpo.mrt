@@ -1,10 +1,10 @@
 {
-  "ReportGuid": "1a99885cb6fd81ea537a3b9d698257ca",
+  "ReportGuid": "6f522b9c5047a56759d765a30350a0b6",
   "ReportName": "Report",
   "ReportAlias": "Report",
   "ReportFile": "report_voidpo.mrt",
   "ReportCreated": "/Date(1731911425000+0700)/",
-  "ReportChanged": "/Date(1795672734000+0700)/",
+  "ReportChanged": "/Date(1796309244000+0700)/",
   "EngineVersion": "EngineV2",
   "CalculationMode": "Interpretation",
   "ReportUnit": "Centimeters",
@@ -536,7 +536,7 @@
               },
               "HorAlignment": "Right",
               "VertAlignment": "Center",
-              "Font": ";9;;",
+              "Font": "Arial Narrow;10;;",
               "Border": ";;;;;;;solid:0,0,0",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -564,7 +564,7 @@
                 "Value": "PT. JATIM TAMAN STEEL"
               },
               "VertAlignment": "Center",
-              "Font": ";16;Bold;",
+              "Font": "Arial Narrow;16;Bold;",
               "Border": ";;;;;;;solid:Black",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -589,7 +589,7 @@
               },
               "HorAlignment": "Center",
               "VertAlignment": "Center",
-              "Font": ";12;Bold, Underline;",
+              "Font": "Arial Narrow;12;Bold, Underline;",
               "Border": ";;;;;;;solid:Black",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -613,7 +613,7 @@
                 "Value": ":"
               },
               "HorAlignment": "Center",
-              "Font": ";9;;",
+              "Font": "Arial Narrow;10;;",
               "Border": ";;;;;;;solid:Black",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -637,7 +637,7 @@
                 "Value": "Tanggal"
               },
               "VertAlignment": "Center",
-              "Font": ";9;;",
+              "Font": "Arial Narrow;10;;",
               "Border": ";;;;;;;solid:Black",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -661,7 +661,7 @@
                 "Value": "PO#"
               },
               "VertAlignment": "Center",
-              "Font": ";9;;",
+              "Font": "Arial Narrow;9;;",
               "Border": "Top, Bottom;;;;;;;solid:0,0,0",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -685,7 +685,7 @@
                 "Value": "Item#"
               },
               "VertAlignment": "Center",
-              "Font": ";9;;",
+              "Font": "Arial Narrow;9;;",
               "Border": "Top, Bottom;;;;;;;solid:0,0,0",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -709,7 +709,7 @@
                 "Value": "Lokasi#"
               },
               "VertAlignment": "Center",
-              "Font": ";9;;",
+              "Font": "Arial Narrow;9;;",
               "Border": "Top, Bottom;;;;;;;solid:0,0,0",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -734,7 +734,7 @@
               },
               "HorAlignment": "Center",
               "VertAlignment": "Center",
-              "Font": ";9;;",
+              "Font": "Arial Narrow;9;;",
               "Border": "Top, Bottom;;;;;;;solid:0,0,0",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -758,7 +758,7 @@
                 "Value": "No. :"
               },
               "VertAlignment": "Center",
-              "Font": ";9;Bold;",
+              "Font": "Arial Narrow;10;Bold;",
               "Border": ";;;;;;;solid:Black",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -782,7 +782,7 @@
                 "Value": "{master.docno}"
               },
               "VertAlignment": "Center",
-              "Font": ";9;Bold;",
+              "Font": "Arial Narrow;10;Bold;",
               "Border": ";;;;;;;solid:Black",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -807,7 +807,7 @@
               },
               "HorAlignment": "Center",
               "VertAlignment": "Center",
-              "Font": ";9;;",
+              "Font": "Arial Narrow;9;;",
               "Border": "Top, Bottom;;;;;;;solid:0,0,0",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -831,7 +831,7 @@
                 "Value": "Keterangan#"
               },
               "VertAlignment": "Center",
-              "Font": ";9;;",
+              "Font": "Arial Narrow;9;;",
               "Border": "Top, Bottom;;;;;;;solid:0,0,0",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -855,7 +855,7 @@
                 "Value": "Supplier"
               },
               "VertAlignment": "Center",
-              "Font": ";9;;",
+              "Font": "Arial Narrow;10;;",
               "Border": ";;;;;;;solid:Black",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -879,7 +879,7 @@
                 "Value": "{master.nmsupplierdata}"
               },
               "VertAlignment": "Center",
-              "Font": ";9;;",
+              "Font": "Arial Narrow;10;;",
               "Border": ";;;;;;;solid:0,0,0",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -906,7 +906,7 @@
               "Text": {
                 "Value": "{master.alamatsupplier}"
               },
-              "Font": ";9;;",
+              "Font": "Arial Narrow;10;;",
               "Border": ";;;;;;;solid:0,0,0",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -934,7 +934,7 @@
                 "Value": "{master.kdsupplier}"
               },
               "VertAlignment": "Center",
-              "Font": ";9;;",
+              "Font": "Arial Narrow;10;;",
               "Border": ";;;;;;;solid:0,0,0",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -963,7 +963,7 @@
               },
               "HorAlignment": "Center",
               "VertAlignment": "Center",
-              "Font": ";9;;",
+              "Font": "Arial Narrow;9;;",
               "Border": "Top, Bottom;;;;;;;solid:0,0,0",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -988,7 +988,7 @@
               },
               "HorAlignment": "Center",
               "VertAlignment": "Center",
-              "Font": ";9;;",
+              "Font": "Arial Narrow;9;;",
               "Border": "Top, Bottom;;;;;;;solid:0,0,0",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -1042,7 +1042,7 @@
               "Text": {
                 "Value": "{detail.docnopo}"
               },
-              "Font": ";9;;",
+              "Font": "Arial Narrow;9;;",
               "Border": ";;;;;;;solid:0,0,0",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -1068,7 +1068,7 @@
               "Text": {
                 "Value": "{detail.idbarang}"
               },
-              "Font": ";9;;",
+              "Font": "Arial Narrow;9;;",
               "Border": ";;;;;;;solid:0,0,0",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -1094,7 +1094,7 @@
               "Text": {
                 "Value": "{detail.idgudang}"
               },
-              "Font": ";9;;",
+              "Font": "Arial Narrow;9;;",
               "Border": ";;;;;;;solid:0,0,0",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -1121,7 +1121,7 @@
                 "Value": "{detail.unit}"
               },
               "HorAlignment": "Center",
-              "Font": ";9;;",
+              "Font": "Arial Narrow;9;;",
               "Border": ";;;;;;;solid:0,0,0",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -1148,7 +1148,7 @@
                 "Value": "{detail.qty}"
               },
               "HorAlignment": "Right",
-              "Font": ";9;;",
+              "Font": "Arial Narrow;9;;",
               "Border": ";;;;;;;solid:0,0,0",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -1180,7 +1180,7 @@
               "Text": {
                 "Value": "{detail.descriptionpo}"
               },
-              "Font": ";9;;",
+              "Font": "Arial Narrow;9;;",
               "Border": ";;;;;;;solid:0,0,0",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -1207,7 +1207,7 @@
                 "Value": "{detail.harga}"
               },
               "HorAlignment": "Center",
-              "Font": ";9;;",
+              "Font": "Arial Narrow;9;;",
               "Border": ";;;;;;;solid:0,0,0",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -1239,7 +1239,7 @@
                 "Value": "{detail.nilai}"
               },
               "HorAlignment": "Center",
-              "Font": ";9;;",
+              "Font": "Arial Narrow;9;;",
               "Border": ";;;;;;;solid:0,0,0",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -1287,7 +1287,7 @@
               "Text": {
                 "Value": "{Today}"
               },
-              "Font": ";6;Italic;",
+              "Font": "Arial Narrow;7;Italic;",
               "Border": ";;;;;;;solid:0,0,0",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -1314,7 +1314,7 @@
               "Text": {
                 "Value": "oleh"
               },
-              "Font": ";6;Italic;",
+              "Font": "Arial Narrow;7;Italic;",
               "Border": ";;;;;;;solid:0,0,0",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -1337,7 +1337,7 @@
               "Text": {
                 "Value": "{master.namauser}"
               },
-              "Font": ";6;Italic;",
+              "Font": "Arial Narrow;7;Italic;",
               "Border": ";;;;;;;solid:0,0,0",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -1365,7 +1365,7 @@
                 "Value": "DPP:"
               },
               "HorAlignment": "Center",
-              "Font": ";9;;",
+              "Font": "Arial Narrow;10;;",
               "Border": ";;;;;;;solid:0,0,0",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -1388,7 +1388,7 @@
               "Text": {
                 "Value": "{Time}"
               },
-              "Font": ";6;Italic;",
+              "Font": "Arial Narrow;7;Italic;",
               "Border": ";;;;;;;solid:0,0,0",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -1416,7 +1416,7 @@
                 "Value": "Dicetak pada"
               },
               "HorAlignment": "Right",
-              "Font": ";6;Italic;",
+              "Font": "Arial Narrow;7;Italic;",
               "Border": ";;;;;;;solid:0,0,0",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -1440,7 +1440,7 @@
                 "Value": "PAJAK:"
               },
               "HorAlignment": "Center",
-              "Font": ";9;;",
+              "Font": "Arial Narrow;10;;",
               "Border": ";;;;;;;solid:0,0,0",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -1464,7 +1464,7 @@
                 "Value": "TOTAL:"
               },
               "HorAlignment": "Center",
-              "Font": ";9;;",
+              "Font": "Arial Narrow;10;;",
               "Border": ";;;;;;;solid:0,0,0",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -1488,7 +1488,7 @@
                 "Value": "{master.dpp}"
               },
               "HorAlignment": "Right",
-              "Font": ";9;;",
+              "Font": "Arial Narrow;10;;",
               "Border": ";;;;;;;solid:0,0,0",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -1517,7 +1517,7 @@
                 "Value": "{master.jumlahpajak}"
               },
               "HorAlignment": "Right",
-              "Font": ";9;;",
+              "Font": "Arial Narrow;10;;",
               "Border": ";;;;;;;solid:0,0,0",
               "Brush": "solid:",
               "TextBrush": "solid:Black",
@@ -1546,7 +1546,7 @@
                 "Value": "{master.total}"
               },
               "HorAlignment": "Right",
-              "Font": ";9;;",
+              "Font": "Arial Narrow;10;;",
               "Border": ";;;;;;;solid:0,0,0",
               "Brush": "solid:",
               "TextBrush": "solid:Black",

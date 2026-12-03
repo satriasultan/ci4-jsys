@@ -1,10 +1,10 @@
 {
-  "ReportGuid": "e2a05231327c9c0e4d3bf3f250c21ed4",
+  "ReportGuid": "5d9cfdcd97d5a5a0ebfb46ea2feed32a",
   "ReportName": "Report",
   "ReportAlias": "Report",
   "ReportFile": "report_po.mrt",
   "ReportCreated": "/Date(1731911425000+0700)/",
-  "ReportChanged": "/Date(1796201740000+0700)/",
+  "ReportChanged": "/Date(1796307268000+0700)/",
   "EngineVersion": "EngineV2",
   "CalculationMode": "Interpretation",
   "ReportUnit": "Centimeters",
@@ -689,7 +689,7 @@
               "Ident": "StiText",
               "Name": "Text14",
               "Guid": "97396d25a9a99ec85f2bb35e1c466ad9",
-              "ClientRectangle": "0.2,0.2,3.8,0.4",
+              "ClientRectangle": "0.2,0.2,4.4,0.4",
               "Interaction": {
                 "Ident": "StiInteraction"
               },
@@ -1507,7 +1507,7 @@
                 "Ident": "StiInteraction"
               },
               "Text": {
-                "Value": "{detail.descriptionpp}"
+                "Value": "{Trim(detail.batch)} {detail.descriptionpp}"
               },
               "Font": "Arial Narrow;9;;",
               "Border": ";;;;;;;solid:0,0,0",
@@ -1522,7 +1522,7 @@
                 "Top": 0,
                 "Bottom": 0
               },
-              "Type": "DataColumn"
+              "Type": "Expression"
             },
             "3": {
               "Ident": "StiText",

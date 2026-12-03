@@ -115,7 +115,7 @@ function tablePOApprvTrx(){
             //Set column definition initialisation properties.
             "columnDefs": [
                 {
-                    "targets": [ -1 ], //last column
+                    "targets": [ 0, -1 ], //last column
                     "orderable": false, //set not orderable
                 },
             ],
@@ -3715,4 +3715,52 @@ $(document).ready(function() {
     $("#loadMe").modal("hide");
 
 
+});
+// ===== BULK APPROVE PO (daftar PO belum approve) =====
+var PO_SEL = '#tablepoapprvTrx .row-approve';
+function poApprvSelected() {
+    var d = { docnos: [], statuses: [] };
+    jQuery(PO_SEL + ':checked').each(function () {
+        d.docnos.push(jQuery(this).val());
+        d.statuses.push(jQuery(this).data('status') || 'F');
+    });
+    return d;
+}
+function poApprvCounter() {
+    var n = jQuery(PO_SEL + ':checked').length;
+    jQuery('#count-selected-po').text(n);
+    jQuery('#btn-approve-selected-po').prop('disabled', n === 0);
+}
+jQuery(document).on('change', PO_SEL, function () { poApprvCounter(); });
+jQuery(document).on('change', '#check-all-po', function () { jQuery(PO_SEL).prop('checked', jQuery(this).prop('checked')); poApprvCounter(); });
+jQuery(document).on('draw.dt', function (e, s) { if (s && s.nTable && s.nTable.id === 'tablepoapprvTrx') { jQuery('#check-all-po').prop('checked', false); poApprvCounter(); } });
+jQuery(document).on('click', '#btn-approve-selected-po', function () {
+    if (typeof guardPeriodeTutup === 'function' && !guardPeriodeTutup()) return;
+    var p = poApprvSelected(); if (!p.docnos.length) return;
+    var t = 'Approve ' + p.docnos.length + ' dokumen PO?';
+    Swal.fire({ title: t, text: 'Status dokumen terpilih akan diubah menjadi APPROVED', icon: 'question', showCancelButton: true, confirmButtonText: 'Ya, approve', cancelButtonText: 'Batal' }).then(function (r) {
+        if (!r.isConfirmed) return;
+        var btn = jQuery('#btn-approve-selected-po'); btn.prop('disabled', true);
+        jQuery.ajax({ url: HOST_URL + '/purchase/trans/approveMultiPO', type: 'POST', data: { docnos: p.docnos, statuses: p.statuses }, dataType: 'json',
+            success: function (res) { btn.prop('disabled', false);
+                if (!res || !res.success) { Swal.fire('Gagal', (res && res.message) ? res.message : 'Terjadi kesalahan', 'error'); poApprvCounter(); return; }
+                var lines = [res.count_approved + ' dokumen berhasil di-approve.'];
+                res.failed.forEach(function (f) { lines.push('GAGAL: ' + f.message); });
+                Swal.fire({ icon: res.count_failed === 0 ? 'success' : 'warning', title: res.count_failed === 0 ? 'Berhasil' : 'Sebagian berhasil', text: lines.join(' ; ') })
+                    .then(function () { reload_tablePOTrx(); reload_tablePOApprvTrx(); jQuery('#check-all-po').prop('checked', false); poApprvCounter(); });
+            },
+            error: function () { btn.prop('disabled', false); poApprvCounter(); Swal.fire('Error', 'Tidak dapat terhubung ke server', 'error'); }
+        });
+    });
+});
+
+// buka tab Belum Approve bila URL memakai ?tab=pending
+jQuery(function () {
+    try {
+        var p = new URLSearchParams(window.location.search).get('tab');
+        if (p === 'pending') {
+            var el = document.getElementById('pending-tab');
+            if (el) { el.click(); }
+        }
+    } catch (e) { }
 });

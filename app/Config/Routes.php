@@ -570,6 +570,7 @@ $routes->group('/purchase/trans', ["namespace" => "App\Controllers\Purchase"], f
     $routes->add('pp', 'Purchase::pp');
     $routes->add('list_pp', 'Purchase::list_pp');
     $routes->add('list_pp_apprv', 'Purchase::list_pp_apprv');
+    $routes->post('approveMultiPP', 'Purchase::approveMultiPP');
 
     $routes->add('addPP', 'Purchase::addPP');
     $routes->add('detailPP', 'Purchase::detailPP');
@@ -638,6 +639,7 @@ $routes->group('/purchase/trans', ["namespace" => "App\Controllers\Purchase"], f
     $routes->add('po', 'Purchase::po');
     $routes->add('list_po', 'Purchase::list_po');
     $routes->add('list_po_apprv', 'Purchase::list_po_apprv');
+    $routes->post('approveMultiPO', 'Purchase::approveMultiPO');
     $routes->add('count_po_apprv', 'Purchase::count_po_apprv');
 
     $routes->add('addPO', 'Purchase::addPO');

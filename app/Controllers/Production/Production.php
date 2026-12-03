@@ -288,8 +288,6 @@ class Production extends BaseController
             $row[] = $lm->docdate1;
             $row[] = $lm->activedate1;
 
-            $row[] = $lm->docref;
-
             $row[] = $lm->description;
 
 
@@ -1691,8 +1689,6 @@ class Production extends BaseController
                 strtotime(trim($lm->docdate))
             );
             $row[] = $lm->activedate;
-
-            $row[] = $lm->docref;
 
             $row[] = $lm->description;
 

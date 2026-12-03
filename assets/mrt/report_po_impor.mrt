@@ -1,10 +1,10 @@
 {
-  "ReportGuid": "f3d54c5d8e8d5cac66baf945afa9b5ab",
+  "ReportGuid": "8c3367186955df720d2fefe306dbd12c",
   "ReportName": "Report",
   "ReportAlias": "Report",
   "ReportFile": "report_po_impor.mrt",
   "ReportCreated": "/Date(1731911425000+0700)/",
-  "ReportChanged": "/Date(1796201453000+0700)/",
+  "ReportChanged": "/Date(1796311358000+0700)/",
   "EngineVersion": "EngineV2",
   "CalculationMode": "Interpretation",
   "ReportUnit": "Centimeters",
@@ -1531,7 +1531,7 @@
                 "Ident": "StiInteraction"
               },
               "Text": {
-                "Value": "{detail.descriptionpp}"
+                "Value": "{Trim(detail.batch)} {detail.descriptionpp}"
               },
               "Font": "Arial Narrow;9;;",
               "Border": ";;;;;;;solid:0,0,0",
@@ -1546,7 +1546,7 @@
                 "Top": 0,
                 "Bottom": 0
               },
-              "Type": "DataColumn"
+              "Type": "Expression"
             },
             "3": {
               "Ident": "StiText",

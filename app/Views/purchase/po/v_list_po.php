@@ -108,12 +108,20 @@
                         </div>
                     </div>
                     <div class="tab-pane fade" id="pending-content" role="tabpanel">
-                        <div class="row">
+                                                <div class='d-flex justify-content-end mb-2'>
+                            <?php if (isset($dtl_akses['a_approve1']) && trim($dtl_akses['a_approve1']) === 't'): ?>
+                            <button type='button' id='btn-approve-selected-po' class='btn btn-success' disabled>
+                                <i class='fa fa-check-circle'></i> Approve Terpilih <span id='count-selected-po'>0</span>
+                            </button>
+                            <?php endif; ?>
+                        </div>
+<div class="row">
                             <div class="col-md-12">
                                 <div class="table-responsive"  style='overflow-x:auto;'>
                                     <table id="tablepoapprvTrx" class="table table-bordered table-striped"  style="width:100%;" cellspacing="0">
                                         <thead class="text-center">
                                             <tr>
+                                                <th style='min-width:20px; text-align:center; vertical-align:middle;'><input type='checkbox' id='check-all-po'></th>
                                                 <th style="min-width:10px; text-align:center; vertical-align:middle;">No.</th>
                                                 <th style="min-width:10px; text-align:center; vertical-align:middle;">Action</th>
                                                 <th style="min-width:100px; text-align:center; vertical-align:middle;">Docno</th>

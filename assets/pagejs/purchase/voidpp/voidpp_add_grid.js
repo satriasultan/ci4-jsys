@@ -130,7 +130,7 @@ function vppGridDocno() {
     /* Legacy saveVoidPPDetail menyusun docno dari prefix/infix/suffix
        (suffix bisa berubah setelah loadNextSuffixVoidPP). */
     if (prefix !== '' && infix !== '' && suffix !== '') {
-        return prefix.padEnd(3, ' ') + '/' + infix + '/' + suffix;
+        return prefix + '/' + infix + '/' + suffix;
     }
 
     return $.trim($('#docno').val() || '');

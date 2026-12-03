@@ -33,7 +33,7 @@ left outer join sc_mst.trxtype z on trim(coalesce(z.jenistrx,''))='I.R.A.1' and 
     var $mst_standart_cost_mst_view_column = array('docno','cabang','pemohon','docdate','activedate','docdate1','activedate1','description');
     var $mst_standart_cost_mst_view_order = array('docno' => 'desc'); // default order
     // index kolom grid (#tstandart_cost) => kolom database asli (urut pakai ISO, bukan dd-mm-yyyy)
-    var $mst_standart_cost_mst_view_sortable = array(2 => 'docno', 5 => 'docdate', 6 => 'activedate', 11 => 'inputdate', 13 => 'updatedate');
+    var $mst_standart_cost_mst_view_sortable = array(2 => 'docno', 5 => 'docdate', 6 => 'activedate', 10 => 'inputdate', 11 => 'updatedate');
     private function _get_mst_standart_cost_mst()
     {
         $this->session = \Config\Services::session();
@@ -342,12 +342,12 @@ left outer join sc_mst.trxtype z on trim(coalesce(z.jenistrx,''))='I.R.A.1' and 
 
     var $mst_biaya_standart_mst_view = "(select A.*,z.uraian as nmstatus,kdtrx,z.jenistrx from sc_mst.biaya_standart_mst a 
 left outer join sc_mst.trxtype z on trim(coalesce(z.jenistrx,''))='I.R.A.1' and trim(a.status)=trim(z.kdtrx)) as x";
-    var $mst_biaya_standart_mst_view_column = array('docno','cabang','pemohon','docdate','activedate','docref','description','inputby','inputdate','updatedate','nmstatus');
+    var $mst_biaya_standart_mst_view_column = array('docno','cabang','pemohon','docdate','activedate','description','inputby','inputdate','updatedate','nmstatus');
     // index kolom grid => kolom database asli (sorting yang benar)
     var $mst_biaya_standart_mst_view_sortable = array(
         2 => 'docno', 3 => 'cabang', 4 => 'pemohon', 5 => 'docdate',
-        6 => 'activedate', 7 => 'docref', 8 => 'description',
-        9 => 'inputby', 10 => 'inputdate', 11 => 'updatedate', 12 => 'nmstatus'
+        6 => 'activedate', 7 => 'description',
+        8 => 'inputby', 9 => 'inputdate', 10 => 'updatedate', 11 => 'nmstatus'
     );
     var $mst_biaya_standart_mst_view_order = array('docno' => 'desc'); // default order
     private function _get_mst_biaya_standart_mst()
