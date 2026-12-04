@@ -38,8 +38,31 @@
                             </a>
                         <?php endif; ?>
                             <!-- <a class="dropdown-item disabled" data-bs-toggle="modal" data-bs-target="#filter"  href="#"><i class="fa fa-filter"></i><?php echo '   Filter'; ?></a> -->
-                        <a class="dropdown-item" href="#"  onclick="reload_tablePOTrx()"><i class="fa fa-refresh"></i><?php echo '    Reload'; ?> </a>
+                        <a class="dropdown-item" href="#"  onclick="reload_tableLPBTrx()"><i class="fa fa-refresh"></i><?php echo '    Reload'; ?> </a>
                     </div>
+                </div>
+                <div class="float-right d-flex align-items-center" style="gap:8px;">
+                    <?php
+                        $scopeAll  = !empty($branchScope['all']);
+                        $scopeName = trim((string) ($branchScope['name'] ?? ''));
+                        $scopeId   = trim((string) ($branchScope['id'] ?? ''));
+                        $scopeText = $scopeName !== '' ? $scopeName : ($scopeId !== '' ? $scopeId : '-');
+                    ?>
+                    <?php if ($scopeAll): ?>
+                        <label class="mb-0" style="font-size:12px;font-weight:600;color:#374151;">Cabang</label>
+                        <select id="cabang_filter" class="form-control form-control-sm" style="min-width:230px;">
+                            <option value="">Semua Cabang</option>
+                            <?php foreach (($dtl_branch ?? []) as $br): ?>
+                                <option value="<?= esc(trim((string) ($br['id'] ?? ''))) ?>">
+                                    <?= esc(trim((string) ($br['nmbranch'] ?? ''))) ?>
+                                </option>
+                            <?php endforeach; ?>
+                        </select>
+                    <?php else: ?>
+                        <span class="badge bg-secondary" style="font-size:12px;padding:7px 12px;">
+                            <i class="fa fa-building"></i> Cabang : <?= esc($scopeText) ?>
+                        </span>
+                    <?php endif; ?>
                 </div>
             </div><!-- /.card-header -->
             <!-- <ul class="nav nav-tabs" id="poTab" role="tablist">
@@ -86,7 +109,7 @@
                                         <th style="min-width:400px; text-align:center; vertical-align:middle;">Keterangan</th>
                <!--                         <th style="min-width:400px; text-align:center; vertical-align:middle;">No. Faktur</th>
                                         <th style="min-width:400px; text-align:center; vertical-align:middle;">No. SJ</th>-->
-                                        <th style="min-width:150px; text-align:center; vertical-align:middle;">Cost Center</th>
+                                        <th style="min-width:150px; text-align:center; vertical-align:middle;">Cabang / Job</th>
                                         <th style="min-width:100px; text-align:center; vertical-align:middle;">Input By</th>
                                         <th style="min-width:100px; text-align:center; vertical-align:middle;">Input Date</th>
                                         <th style="min-width:100px; text-align:center; vertical-align:middle;">Update Date</th><th style="min-width:80px; text-align:center; vertical-align:middle;">Status</th>

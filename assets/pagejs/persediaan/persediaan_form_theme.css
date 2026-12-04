@@ -1566,6 +1566,11 @@
         white-space: nowrap;
     }
 
+    /* kolom konversi disembunyikan (nilai tetap dipakai untuk hitung qty base) */
+    .corp-form-container #tmp_transferlocationdtl .tl-col-conv {
+        display: none !important;
+    }
+
     /* input & select di dalam sel */
     .corp-form-container :is(#tmp_transferlocationdtl, #tmp_ajustmentdtl) tbody td .form-control,
     .corp-form-container :is(#tmp_transferlocationdtl, #tmp_ajustmentdtl) tbody td .form-select {

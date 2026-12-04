@@ -29,42 +29,42 @@
 <?php echo $message;?>
 <?php echo $showUnfinish; ?>
 <div class="row">
-	<div class="col-sm-12">
-		<div class="card">
+    <div class="col-sm-12">
+        <div class="card">
             <div class="card-header">
                 <div class="btn-group">
                     <button type="button" class="btn btn-primary btn-sm dropdown-toggle dropdown-icon" data-bs-toggle="dropdown"><?php echo 'Menu'; ?>
                     </button>
                     <div class="dropdown-menu">
                         <?php if (isset($dtl_akses['a_input']) && trim($dtl_akses['a_input']) === 't'): ?>
-                            <a class="dropdown-item" 
-                            href="<?= base_url('purchase/trans/addPO') ?>"
-                            onclick="return guardPeriodeTutup(event)">
-                                <i class="fa fa-plus"></i><?php echo '   Input'; ?> 
+                            <a class="dropdown-item"
+                               href="<?= base_url('purchase/trans/addPO') ?>"
+                               onclick="return guardPeriodeTutup(event)">
+                                <i class="fa fa-plus"></i><?php echo '   Input'; ?>
                             </a>
                         <?php endif; ?>
-                            <!-- <a class="dropdown-item disabled" data-bs-toggle="modal" data-bs-target="#filter"  href="#"><i class="fa fa-filter"></i><?php echo '   Filter'; ?></a> -->
+                        <!-- <a class="dropdown-item disabled" data-bs-toggle="modal" data-bs-target="#filter"  href="#"><i class="fa fa-filter"></i><?php echo '   Filter'; ?></a> -->
                         <a class="dropdown-item" href="#"  onclick="reload_tablePOTrx()"><i class="fa fa-refresh"></i><?php echo '    Reload'; ?> </a>
                     </div>
                 </div>
             </div><!-- /.card-header -->
             <ul class="nav nav-tabs" id="poTab" role="tablist">
                 <li class="nav-item" role="presentation">
-                    <button class="nav-link active" 
-                            id="po-tab" 
-                            data-bs-toggle="tab" 
-                            data-bs-target="#po-content" 
-                            type="button" 
+                    <button class="nav-link active"
+                            id="po-tab"
+                            data-bs-toggle="tab"
+                            data-bs-target="#po-content"
+                            type="button"
                             role="tab">
                         Purchasing Order
                     </button>
                 </li>
                 <li class="nav-item" role="presentation">
-                    <button class="nav-link" 
-                            id="pending-tab" 
-                            data-bs-toggle="tab" 
-                            data-bs-target="#pending-content" 
-                            type="button" 
+                    <button class="nav-link"
+                            id="pending-tab"
+                            data-bs-toggle="tab"
+                            data-bs-target="#pending-content"
+                            type="button"
                             role="tab">
                         Daftar PO Belum Approve
                         <span class="badge bg-danger ms-1" id="pending-count"><?= (int) ($pendingCount ?? 0) ?></span>
@@ -72,7 +72,7 @@
                 </li>
             </ul>
 
-			<div class="card-body">
+            <div class="card-body">
                 <div class="tab-content" id="poTabContent">
                     <div class="tab-pane fade show active" id="po-content" role="tabpanel">
                         <div class="row">
@@ -80,25 +80,25 @@
                                 <div class="table-responsive"  style='overflow-x:auto;'>
                                     <table id="tablepoTrx" class="table table-bordered table-striped"  style="width:100%;" cellspacing="0">
                                         <thead class="text-center">
-                                            <tr>
-                                                <th style="min-width:10px; text-align:center; vertical-align:middle;">No.</th>
-                                                <th style="min-width:10px; text-align:center; vertical-align:middle;">Action</th>
-                                                <th style="min-width:100px; text-align:center; vertical-align:middle;">Docno</th>
-                                                <th style="min-width:100px; text-align:center; vertical-align:middle;">Tanggal</th>
-                                                <th style="min-width:50px; text-align:center; vertical-align:middle;">Kode Supplier</th>
-                                                <th style="min-width:150px; text-align:center; vertical-align:middle;">Nama Supplier</th>
-                                                <th style="min-width:150px; text-align:center; vertical-align:middle;">Alamat Supplier</th>
-                                                <th style="min-width:100px; text-align:center; vertical-align:middle;">Kota Supplier</th>
-                                                <th style="min-width:100px; text-align:center; vertical-align:middle;">Currency</th>
-                                                <th style="min-width:100px; text-align:center; vertical-align:middle;">Tanggal Kirim</th>
-                                                <th style="min-width:100px; text-align:center; vertical-align:middle;">Tanggal Jatuh Tempo</th>
-                                                <th style="min-width:400px; text-align:center; vertical-align:middle;">Keterangan</th>
-                                                <th style="min-width:150px; text-align:center; vertical-align:middle;">Cost Center</th>
-                                                <th style="min-width:100px; text-align:center; vertical-align:middle;">Input By</th>
-                                        <th style="min-width:100px; text-align:center; vertical-align:middle;">Input Date</th>
-                                        <th style="min-width:100px; text-align:center; vertical-align:middle;">Update Date</th><th style="min-width:80px; text-align:center; vertical-align:middle;">Status</th>
-                                        
-                                            </tr>
+                                        <tr>
+                                            <th style="min-width:10px; text-align:center; vertical-align:middle;">No.</th>
+                                            <th style="min-width:10px; text-align:center; vertical-align:middle;">Action</th>
+                                            <th style="min-width:100px; text-align:center; vertical-align:middle;">Docno</th>
+                                            <th style="min-width:100px; text-align:center; vertical-align:middle;">Tanggal</th>
+                                            <th style="min-width:50px; text-align:center; vertical-align:middle;">Kode Supplier</th>
+                                            <th style="min-width:150px; text-align:center; vertical-align:middle;">Nama Supplier</th>
+                                            <th style="min-width:150px; text-align:center; vertical-align:middle;">Alamat Supplier</th>
+                                            <th style="min-width:100px; text-align:center; vertical-align:middle;">Kota Supplier</th>
+                                            <th style="min-width:100px; text-align:center; vertical-align:middle;">Currency</th>
+                                            <th style="min-width:100px; text-align:center; vertical-align:middle;">Tanggal Kirim</th>
+                                            <th style="min-width:100px; text-align:center; vertical-align:middle;">Tanggal Jatuh Tempo</th>
+                                            <th style="min-width:400px; text-align:center; vertical-align:middle;">Keterangan</th>
+                                            <th style="min-width:150px; text-align:center; vertical-align:middle;">Cost Center</th>
+                                            <th style="min-width:100px; text-align:center; vertical-align:middle;">Input By</th>
+                                            <th style="min-width:100px; text-align:center; vertical-align:middle;">Input Date</th>
+                                            <th style="min-width:100px; text-align:center; vertical-align:middle;">Update Date</th><th style="min-width:80px; text-align:center; vertical-align:middle;">Status</th>
+
+                                        </tr>
                                         </thead>
                                         <tbody>
                                         </tbody>
@@ -108,31 +108,31 @@
                         </div>
                     </div>
                     <div class="tab-pane fade" id="pending-content" role="tabpanel">
-                                                <div class='d-flex justify-content-end mb-2'>
+                        <div class='d-flex justify-content-end mb-2'>
                             <?php if (isset($dtl_akses['a_approve1']) && trim($dtl_akses['a_approve1']) === 't'): ?>
-                            <button type='button' id='btn-approve-selected-po' class='btn btn-success' disabled>
-                                <i class='fa fa-check-circle'></i> Approve Terpilih <span id='count-selected-po'>0</span>
-                            </button>
+                                <button type='button' id='btn-approve-selected-po' class='btn btn-success' disabled>
+                                    <i class='fa fa-check-circle'></i> Approve Terpilih <span id='count-selected-po'>0</span>
+                                </button>
                             <?php endif; ?>
                         </div>
-<div class="row">
+                        <div class="row">
                             <div class="col-md-12">
                                 <div class="table-responsive"  style='overflow-x:auto;'>
                                     <table id="tablepoapprvTrx" class="table table-bordered table-striped"  style="width:100%;" cellspacing="0">
                                         <thead class="text-center">
-                                            <tr>
-                                                <th style='min-width:20px; text-align:center; vertical-align:middle;'><input type='checkbox' id='check-all-po'></th>
-                                                <th style="min-width:10px; text-align:center; vertical-align:middle;">No.</th>
-                                                <th style="min-width:10px; text-align:center; vertical-align:middle;">Action</th>
-                                                <th style="min-width:100px; text-align:center; vertical-align:middle;">Docno</th>
-                                                <th style="min-width:100px; text-align:center; vertical-align:middle;">Tanggal</th>
-                                                <th style="min-width:100px; text-align:center; vertical-align:middle;">Tgl Jatuh Tempo</th>
-                                                <th style="min-width:100px; text-align:center; vertical-align:middle;">Tgl Pengiriman</th>
-                                                <th style="min-width:400px; text-align:center; vertical-align:middle;">Keterangan</th>
-                                                <th style="min-width:50px; text-align:center; vertical-align:middle;">Kode Supplier</th>
-                                                <th style="min-width:150px; text-align:center; vertical-align:middle;">Nama Supplier</th>
-                                                <th style="min-width:80px; text-align:center; vertical-align:middle;">Status</th>
-                                            </tr>
+                                        <tr>
+                                            <th style='min-width:20px; text-align:center; vertical-align:middle;'><input type='checkbox' id='check-all-po'></th>
+                                            <th style="min-width:10px; text-align:center; vertical-align:middle;">No.</th>
+                                            <th style="min-width:10px; text-align:center; vertical-align:middle;">Action</th>
+                                            <th style="min-width:100px; text-align:center; vertical-align:middle;">Docno</th>
+                                            <th style="min-width:100px; text-align:center; vertical-align:middle;">Tanggal</th>
+                                            <th style="min-width:100px; text-align:center; vertical-align:middle;">Tgl Jatuh Tempo</th>
+                                            <th style="min-width:100px; text-align:center; vertical-align:middle;">Tgl Pengiriman</th>
+                                            <th style="min-width:400px; text-align:center; vertical-align:middle;">Keterangan</th>
+                                            <th style="min-width:50px; text-align:center; vertical-align:middle;">Kode Supplier</th>
+                                            <th style="min-width:150px; text-align:center; vertical-align:middle;">Nama Supplier</th>
+                                            <th style="min-width:80px; text-align:center; vertical-align:middle;">Status</th>
+                                        </tr>
                                         </thead>
                                         <tbody>
                                         </tbody>
@@ -142,9 +142,9 @@
                         </div>
                     </div>
                 </div>
-			</div><!-- /.card-body -->
-		</div><!-- /.card -->
-	</div>
+            </div><!-- /.card-body -->
+        </div><!-- /.card -->
+    </div>
 </div>
 
 
@@ -200,9 +200,9 @@
 
 
 <?php
-    /* cache-buster mengikuti tanggal modifikasi file po.js */
-    $po_js_path = ROOTPATH . 'assets/pagejs/purchase/po.js';
-    $po_js_ver  = is_file($po_js_path) ? filemtime($po_js_path) : '20261111';
+/* cache-buster mengikuti tanggal modifikasi file po.js */
+$po_js_path = ROOTPATH . 'assets/pagejs/purchase/po.js';
+$po_js_ver  = is_file($po_js_path) ? filemtime($po_js_path) : '20261111';
 ?>
 <script type="application/javascript" src="<?= base_url('assets/pagejs/purchase/po.js') ?>?v=<?= $po_js_ver ?>"></script>
 <script type="text/javascript">

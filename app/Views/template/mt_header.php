@@ -286,74 +286,74 @@ $notifApproval = $notifApproval ?? null;
                 </li>
 
 
-<!--                <li class="nav-item dropdown ms-3">-->
-<!---->
-<!--                    <a class="nav-link dropdown-toggle text-white" data-bs-toggle="dropdown" href="#">-->
-<!--                        <i class="fa fa-th-large me-1"></i> Modules-->
-<!--                    </a>-->
-<!---->
-<!--                    <div class="dropdown-menu module-dropdown">-->
-<!---->
-<!--                        <div class="module-header">-->
-<!--                            <div>-->
-<!--                                <h5 class="mb-0"><i class="fa fa-th-large me-2"></i>ERP Applications</h5>-->
-<!--                                <small>Select your application</small>-->
-<!--                            </div>-->
-<!--                            <span class="module-version">J-SYS</span>-->
-<!--                        </div>-->
-<!---->
-<!--                        <div class="module-body">-->
-<!---->
-<!--                            <div class="row">-->
-<!---->
-<!--                                <div class="col-md-4 module-column">-->
-<!--                                    <div class="module-category">BUSINESS</div>-->
-<!---->
-<!--                                    <a href="--><?php //= base_url('accounting')?><!--" class="module-item"><div class="module-icon bg-accounting"><i class="fa fa-calculator"></i></div><div><div class="module-title">Accounting</div><div class="module-desc">Journal & Finance</div></div></a>-->
-<!---->
-<!--                                    <a href="--><?php //= base_url('purchasing')?><!--" class="module-item"><div class="module-icon bg-purchasing"><i class="fa fa-shopping-cart"></i></div><div><div class="module-title">Purchasing</div><div class="module-desc">Supplier & PO</div></div></a>-->
-<!---->
-<!--                                    <a href="--><?php //= base_url('sales')?><!--" class="module-item"><div class="module-icon bg-sales"><i class="fa fa-line-chart"></i></div><div><div class="module-title">Sales</div><div class="module-desc">Customer & Invoice</div></div></a>-->
-<!---->
-<!--                                    <a href="--><?php //= base_url('dashboard')?><!--" class="module-item"><div class="module-icon bg-accounting"><i class="fa fa-chart-pie"></i></div><div><div class="module-title">Dashboard BI</div><div class="module-desc">Executive Dashboard</div></div></a>-->
-<!---->
-<!--                                </div>-->
-<!---->
-<!--                                <div class="col-md-4 module-column">-->
-<!---->
-<!--                                    <div class="module-category">OPERATION</div>-->
-<!---->
-<!--                                    <a href="--><?php //= base_url('production')?><!--" class="module-item"><div class="module-icon bg-production"><i class="fa fa-industry"></i></div><div><div class="module-title">Production</div><div class="module-desc">Manufacturing</div></div></a>-->
-<!---->
-<!--                                    <a href="--><?php //= base_url('warehouse')?><!--" class="module-item"><div class="module-icon bg-warehouse"><i class="fa fa-cubes"></i></div><div><div class="module-title">Warehouse</div><div class="module-desc">Inventory</div></div></a>-->
-<!---->
-<!--                                    <a href="--><?php //= base_url('quality')?><!--" class="module-item"><div class="module-icon bg-production"><i class="fa fa-check-circle"></i></div><div><div class="module-title">Quality</div><div class="module-desc">Quality Control</div></div></a>-->
-<!---->
-<!--                                    <a href="--><?php //= base_url('maintenance')?><!--" class="module-item"><div class="module-icon bg-warehouse"><i class="fa fa-wrench"></i></div><div><div class="module-title">Maintenance</div><div class="module-desc">Machine</div></div></a>-->
-<!---->
-<!--                                </div>-->
-<!---->
-<!--                                <div class="col-md-4">-->
-<!---->
-<!--                                    <div class="module-category">CORPORATE</div>-->
-<!---->
-<!--                                    <a href="--><?php //= base_url('hris')?><!--" class="module-item"><div class="module-icon bg-hr"><i class="fa fa-users"></i></div><div><div class="module-title">HRIS</div><div class="module-desc">Employee</div></div></a>-->
-<!---->
-<!--                                    <a href="--><?php //= base_url('dcms')?><!--" class="module-item"><div class="module-icon bg-dcms"><i class="fa fa-folder-open"></i></div><div><div class="module-title">DCMS</div><div class="module-desc">Documents</div></div></a>-->
-<!---->
-<!--                                    <a href="--><?php //= base_url('approval')?><!--" class="module-item"><div class="module-icon bg-hr"><i class="fa fa-check-square"></i></div><div><div class="module-title">Approval</div><div class="module-desc">Workflow</div></div></a>-->
-<!---->
-<!--                                    <a href="--><?php //= base_url('administrator')?><!--" class="module-item"><div class="module-icon bg-admin"><i class="fa fa-cogs"></i></div><div><div class="module-title">Administrator</div><div class="module-desc">Security</div></div></a>-->
-<!---->
-<!--                                </div>-->
-<!---->
-<!--                            </div>-->
-<!---->
-<!--                        </div>-->
-<!---->
-<!--                    </div>-->
-<!---->
-<!--                </li>-->
+                <!--                <li class="nav-item dropdown ms-3">-->
+                <!---->
+                <!--                    <a class="nav-link dropdown-toggle text-white" data-bs-toggle="dropdown" href="#">-->
+                <!--                        <i class="fa fa-th-large me-1"></i> Modules-->
+                <!--                    </a>-->
+                <!---->
+                <!--                    <div class="dropdown-menu module-dropdown">-->
+                <!---->
+                <!--                        <div class="module-header">-->
+                <!--                            <div>-->
+                <!--                                <h5 class="mb-0"><i class="fa fa-th-large me-2"></i>ERP Applications</h5>-->
+                <!--                                <small>Select your application</small>-->
+                <!--                            </div>-->
+                <!--                            <span class="module-version">J-SYS</span>-->
+                <!--                        </div>-->
+                <!---->
+                <!--                        <div class="module-body">-->
+                <!---->
+                <!--                            <div class="row">-->
+                <!---->
+                <!--                                <div class="col-md-4 module-column">-->
+                <!--                                    <div class="module-category">BUSINESS</div>-->
+                <!---->
+                <!--                                    <a href="--><?php //= base_url('accounting')?><!--" class="module-item"><div class="module-icon bg-accounting"><i class="fa fa-calculator"></i></div><div><div class="module-title">Accounting</div><div class="module-desc">Journal & Finance</div></div></a>-->
+                <!---->
+                <!--                                    <a href="--><?php //= base_url('purchasing')?><!--" class="module-item"><div class="module-icon bg-purchasing"><i class="fa fa-shopping-cart"></i></div><div><div class="module-title">Purchasing</div><div class="module-desc">Supplier & PO</div></div></a>-->
+                <!---->
+                <!--                                    <a href="--><?php //= base_url('sales')?><!--" class="module-item"><div class="module-icon bg-sales"><i class="fa fa-line-chart"></i></div><div><div class="module-title">Sales</div><div class="module-desc">Customer & Invoice</div></div></a>-->
+                <!---->
+                <!--                                    <a href="--><?php //= base_url('dashboard')?><!--" class="module-item"><div class="module-icon bg-accounting"><i class="fa fa-chart-pie"></i></div><div><div class="module-title">Dashboard BI</div><div class="module-desc">Executive Dashboard</div></div></a>-->
+                <!---->
+                <!--                                </div>-->
+                <!---->
+                <!--                                <div class="col-md-4 module-column">-->
+                <!---->
+                <!--                                    <div class="module-category">OPERATION</div>-->
+                <!---->
+                <!--                                    <a href="--><?php //= base_url('production')?><!--" class="module-item"><div class="module-icon bg-production"><i class="fa fa-industry"></i></div><div><div class="module-title">Production</div><div class="module-desc">Manufacturing</div></div></a>-->
+                <!---->
+                <!--                                    <a href="--><?php //= base_url('warehouse')?><!--" class="module-item"><div class="module-icon bg-warehouse"><i class="fa fa-cubes"></i></div><div><div class="module-title">Warehouse</div><div class="module-desc">Inventory</div></div></a>-->
+                <!---->
+                <!--                                    <a href="--><?php //= base_url('quality')?><!--" class="module-item"><div class="module-icon bg-production"><i class="fa fa-check-circle"></i></div><div><div class="module-title">Quality</div><div class="module-desc">Quality Control</div></div></a>-->
+                <!---->
+                <!--                                    <a href="--><?php //= base_url('maintenance')?><!--" class="module-item"><div class="module-icon bg-warehouse"><i class="fa fa-wrench"></i></div><div><div class="module-title">Maintenance</div><div class="module-desc">Machine</div></div></a>-->
+                <!---->
+                <!--                                </div>-->
+                <!---->
+                <!--                                <div class="col-md-4">-->
+                <!---->
+                <!--                                    <div class="module-category">CORPORATE</div>-->
+                <!---->
+                <!--                                    <a href="--><?php //= base_url('hris')?><!--" class="module-item"><div class="module-icon bg-hr"><i class="fa fa-users"></i></div><div><div class="module-title">HRIS</div><div class="module-desc">Employee</div></div></a>-->
+                <!---->
+                <!--                                    <a href="--><?php //= base_url('dcms')?><!--" class="module-item"><div class="module-icon bg-dcms"><i class="fa fa-folder-open"></i></div><div><div class="module-title">DCMS</div><div class="module-desc">Documents</div></div></a>-->
+                <!---->
+                <!--                                    <a href="--><?php //= base_url('approval')?><!--" class="module-item"><div class="module-icon bg-hr"><i class="fa fa-check-square"></i></div><div><div class="module-title">Approval</div><div class="module-desc">Workflow</div></div></a>-->
+                <!---->
+                <!--                                    <a href="--><?php //= base_url('administrator')?><!--" class="module-item"><div class="module-icon bg-admin"><i class="fa fa-cogs"></i></div><div><div class="module-title">Administrator</div><div class="module-desc">Security</div></div></a>-->
+                <!---->
+                <!--                                </div>-->
+                <!---->
+                <!--                            </div>-->
+                <!---->
+                <!--                        </div>-->
+                <!---->
+                <!--                    </div>-->
+                <!---->
+                <!--                </li>-->
             </ul>
             <!-- ============================================================== -->
             <!-- User profile and search -->
@@ -379,25 +379,25 @@ $notifApproval = $notifApproval ?? null;
                 <!-- NOTIFIKASI APPROVAL PP / PO -->
                 <!-- ============================================================== -->
                 <?php if (! empty($notifApproval['count'])): ?>
-                <li class='nav-item dropdown'>
-                    <a class='nav-link dropdown-toggle waves-effect waves-dark notif-approval-toggle' href='#' id='notif-approval-toggle' data-bs-toggle='dropdown' aria-expanded='false' aria-label='Notifikasi approval' title='Anda memiliki <?= (int) $notifApproval['count'] ?> outstanding approval'>
-                        <i class='fa fa-bell'></i>
-                        <span class='notif-approval-badge badge bg-danger'><?= (int) $notifApproval['count'] ?></span>
-                    </a>
-                    <div class='dropdown-menu dropdown-menu-end animated flipInY notif-approval-menu' aria-labelledby='notif-approval-toggle'>
-                        <?php foreach ($notifApproval['groups'] as $grp): ?>
-                            <h6 class='dropdown-header'>Outstanding Approval <?= esc($grp['label']) ?></h6>
-                            <?php foreach ($grp['items'] as $it): ?>
-                                <a class='dropdown-item' href='<?= esc($grp['url']) ?>'>
-                                    <div><strong>Anda memiliki outstanding approval <?= esc($grp['label']) ?> No. <?= esc($it['docno']) ?></strong></div>
-                                    <small class='text-muted'><?= esc($it['status']) ?><?php $tgl = ''; if ($it['docdate'] !== '') { $ts = strtotime($it['docdate']); if ($ts) { $tgl = ' - ' . date('d/m/Y', $ts); } } echo esc($tgl); ?></small>
-                                </a>
+                    <li class='nav-item dropdown'>
+                        <a class='nav-link dropdown-toggle waves-effect waves-dark notif-approval-toggle' href='#' id='notif-approval-toggle' data-bs-toggle='dropdown' aria-expanded='false' aria-label='Notifikasi approval' title='Anda memiliki <?= (int) $notifApproval['count'] ?> outstanding approval'>
+                            <i class='fa fa-bell'></i>
+                            <span class='notif-approval-badge badge bg-danger'><?= (int) $notifApproval['count'] ?></span>
+                        </a>
+                        <div class='dropdown-menu dropdown-menu-end animated flipInY notif-approval-menu' aria-labelledby='notif-approval-toggle'>
+                            <?php foreach ($notifApproval['groups'] as $grp): ?>
+                                <h6 class='dropdown-header'>Outstanding Approval <?= esc($grp['label']) ?></h6>
+                                <?php foreach ($grp['items'] as $it): ?>
+                                    <a class='dropdown-item' href='<?= esc($grp['url']) ?>'>
+                                        <div><strong>Anda memiliki outstanding approval <?= esc($grp['label']) ?> No. <?= esc($it['docno']) ?></strong></div>
+                                        <small class='text-muted'><?= esc($it['status']) ?><?php $tgl = ''; if ($it['docdate'] !== '') { $ts = strtotime($it['docdate']); if ($ts) { $tgl = ' - ' . date('d/m/Y', $ts); } } echo esc($tgl); ?></small>
+                                    </a>
+                                <?php endforeach; ?>
+                                <a class='dropdown-item text-center' href='<?= esc($grp['url']) ?>'>Lihat semua <?= esc($grp['label']) ?> (<?= (int) $grp['count'] ?>)</a>
+                                <div class='dropdown-divider'></div>
                             <?php endforeach; ?>
-                            <a class='dropdown-item text-center' href='<?= esc($grp['url']) ?>'>Lihat semua <?= esc($grp['label']) ?> (<?= (int) $grp['count'] ?>)</a>
-                            <div class='dropdown-divider'></div>
-                        <?php endforeach; ?>
-                    </div>
-                </li>
+                        </div>
+                    </li>
                 <?php endif; ?>
                 <!-- Comment -->
 

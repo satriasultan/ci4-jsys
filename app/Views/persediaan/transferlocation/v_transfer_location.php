@@ -108,19 +108,20 @@
         color: #374151;
     }
 
-    /* Center kolom: No, Action, Document, Docdate, From-WH, To-WH, Status */
+    /* Center kolom: No, Action, Document, Docdate, Cabang, From-WH, To-WH, Input By */
     #tTrxTransferLocaton tbody td:nth-child(1),
     #tTrxTransferLocaton tbody td:nth-child(2),
     #tTrxTransferLocaton tbody td:nth-child(3),
     #tTrxTransferLocaton tbody td:nth-child(4),
     #tTrxTransferLocaton tbody td:nth-child(5),
     #tTrxTransferLocaton tbody td:nth-child(6),
-    #tTrxTransferLocaton tbody td:nth-child(8) {
+    #tTrxTransferLocaton tbody td:nth-child(7),
+    #tTrxTransferLocaton tbody td:nth-child(9) {
         text-align: center;
     }
 
     /* Description rata kiri + wrap */
-    #tTrxTransferLocaton tbody td:nth-child(7) {
+    #tTrxTransferLocaton tbody td:nth-child(8) {
         text-align: left;
         white-space: normal;
         min-width: 180px;
@@ -297,6 +298,29 @@
                         <a class="dropdown-item" href="#"  onclick="reload_tablePPTrx()"><i class="fa fa-refresh"></i><?php echo '    Reload'; ?> </a>
                     </div>
                 </div>
+                <div class="float-right d-flex align-items-center" style="gap:8px;">
+                    <?php
+                        $scopeAll  = !empty($branchScope['all']);
+                        $scopeName = trim((string) ($branchScope['name'] ?? ''));
+                        $scopeId   = trim((string) ($branchScope['id'] ?? ''));
+                        $scopeText = $scopeName !== '' ? $scopeName : ($scopeId !== '' ? $scopeId : '-');
+                    ?>
+                    <?php if ($scopeAll): ?>
+                        <label class="mb-0" style="font-size:12px;font-weight:600;color:#374151;">Cabang</label>
+                        <select id="cabang_filter" class="form-control form-control-sm" style="min-width:230px;">
+                            <option value="">Semua Cabang</option>
+                            <?php foreach (($dtl_branch ?? []) as $br): ?>
+                                <option value="<?= esc(trim((string) ($br['id'] ?? ''))) ?>">
+                                    <?= esc(trim((string) ($br['nmbranch'] ?? ''))) ?>
+                                </option>
+                            <?php endforeach; ?>
+                        </select>
+                    <?php else: ?>
+                        <span class="badge bg-secondary" style="font-size:12px;padding:7px 12px;">
+                            <i class="fa fa-building"></i> Cabang : <?= esc($scopeText) ?>
+                        </span>
+                    <?php endif; ?>
+                </div>
             </div><!-- /.card-header -->
             <div class="card-body table-responsive" style='overflow-x:auto;'>
                 <table id="tTrxTransferLocaton" class="table table-bordered table-striped" >
@@ -306,6 +330,7 @@
                         <th width="2%">Action</th>
                         <th>Document</th>
                         <th>Docdate</th>
+                        <th style="min-width:150px;">Cabang</th>
                         <th>From-WH</th>
                         <th>To-WH</th>
 

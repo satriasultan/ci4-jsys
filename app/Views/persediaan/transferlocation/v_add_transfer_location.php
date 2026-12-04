@@ -233,7 +233,7 @@
                                     <th class="tl-sortable" data-key="nmbarang" style="min-width:200px;">Nama Barang</th>
                                     <th class="tl-sortable" data-key="batch" style="min-width:150px;">Batch / Spec</th>
                                     <th class="tl-sortable" data-key="unit" style="min-width:95px;">Satuan</th>
-                                    <th class="tl-sortable text-end" data-key="conversion_factor" style="min-width:95px;">Konversi</th>
+                                    <?php /* Kolom Konversi disembunyikan (nilai tetap dipakai untuk hitung Qty Base) */ ?>
                                     <th class="tl-sortable text-end" data-key="qtystock" style="min-width:120px;">Qty Stock</th>
                                     <th class="tl-sortable text-end" data-key="qty" style="min-width:120px;">Qty Sent</th>
                                     <th class="tl-sortable" data-key="unit_default" style="min-width:110px;">Unit Default</th>

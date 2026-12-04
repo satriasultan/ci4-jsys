@@ -41,6 +41,7 @@ function tableLPBTrx(){
                     data.idbarang = $('#idbarang_filter').val();
                     data.namasupplier = $('#namasupplier').val();
                     data.status = $('#status_filter').val();
+                    data.cabang = $('#cabang_filter').val() || '';
                 },
                 "dataFilter": function(data) {
                     var json = jQuery.parseJSON(data);
@@ -67,6 +68,11 @@ function reload_tableLPBTrx()
     var table = $('#tablelpbTrx');
     table.DataTable().ajax.reload();
 }
+
+/* Filter cabang (hanya untuk user multi cabang) */
+$(document).on('change', '#cabang_filter', function () {
+    reload_tableLPBTrx();
+});
 
 $('#btn-filter-tx').click(function(){
     var table = $('#tablelpbTrx');

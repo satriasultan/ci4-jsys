@@ -42,6 +42,7 @@ function table_trx_pmk_brng_mst() {
                     data.idbarang = $('#idbarang_filter').val();
                     data.namasupplier = $('#namasupplier').val();
                     data.status = $('#status_filter').val();
+                    data.cabang = $('#cabang_filter').val() || '';
                 },
                 "dataFilter": function (data) {
                     var json = jQuery.parseJSON(data);
@@ -64,6 +65,13 @@ function reloadPmkBrg() {
     var table = $('#tPmkBrg');
     table.DataTable().ajax.reload();
 }
+
+/* Filter cabang (hanya untuk user multi cabang / PT JTS MFG) */
+$(document).on('change', '#cabang_filter', function () {
+    if ($.fn.DataTable && $.fn.DataTable.isDataTable('#tPmkBrg')) {
+        $('#tPmkBrg').DataTable().ajax.reload();
+    }
+});
 
 $('#btn-filter-tx').click(function () {
     var table = $('#tPmkBrg');

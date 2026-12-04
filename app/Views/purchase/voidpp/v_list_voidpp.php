@@ -24,48 +24,48 @@
 <?php echo $message;?>
 <?php echo $showUnfinish; ?>
 <div class="row">
-	<div class="col-sm-12">
-		<div class="card">
+    <div class="col-sm-12">
+        <div class="card">
             <div class="card-header">
                 <div class="btn-group">
                     <button type="button" class="btn btn-primary btn-sm dropdown-toggle dropdown-icon" data-bs-toggle="dropdown"><?php echo 'Menu'; ?>
                     </button>
                     <div class="dropdown-menu">
                         <?php if (isset($dtl_akses['a_input']) && trim($dtl_akses['a_input']) === 't'): ?>
-                            <a class="dropdown-item" 
-                            href="<?= base_url('purchase/trans/addVoidPP') ?>"
-                            onclick="return guardPeriodeTutup(event)">
-                                <i class="fa fa-plus"></i><?php echo '   Input'; ?> 
+                            <a class="dropdown-item"
+                               href="<?= base_url('purchase/trans/addVoidPP') ?>"
+                               onclick="return guardPeriodeTutup(event)">
+                                <i class="fa fa-plus"></i><?php echo '   Input'; ?>
                             </a>
                         <?php endif; ?>
-                            <!-- <a class="dropdown-item disabled" data-bs-toggle="modal" data-bs-target="#filter"  href="#"><i class="fa fa-filter"></i><?php echo '   Filter'; ?></a> -->
+                        <!-- <a class="dropdown-item disabled" data-bs-toggle="modal" data-bs-target="#filter"  href="#"><i class="fa fa-filter"></i><?php echo '   Filter'; ?></a> -->
                         <a class="dropdown-item" href="#"  onclick="reload_table_voidpp_dtl()"><i class="fa fa-refresh"></i><?php echo '    Reload'; ?> </a>
                     </div>
                 </div>
             </div><!-- /.card-header -->
-			<div class="card-body table-responsive" style='overflow-x:scroll;' cellspacing="0" width="100%">
-				<table id="tableppTrx" class="table table-bordered table-striped" >
-					<thead class="text-center">
-						<tr>
-							<th style="min-width:10px; text-align:center; vertical-align:middle;">No.</th>
-                            <th style="min-width:10px; text-align:center; vertical-align:middle;">Action</th>
-                            <th style="min-width:100px; text-align:center; vertical-align:middle;">Docno</th>
-                            <th style="min-width:100px; text-align:center; vertical-align:middle;">Tanggal</th>
-                            <th style="min-width:50px; text-align:center; vertical-align:middle;">Pemohon</th>
-                            <th style="min-width:400px; text-align:center; vertical-align:middle;">Remark</th>
-                            <th style="min-width:150px; text-align:center; vertical-align:middle;">Cost Center</th>
-                            <th style="min-width:100px; text-align:center; vertical-align:middle;">Input By</th>
-                                        <th style="min-width:100px; text-align:center; vertical-align:middle;">Input Date</th>
-                                        <th style="min-width:100px; text-align:center; vertical-align:middle;">Update Date</th><th style="min-width:80px; text-align:center; vertical-align:middle;">Status</th>
-                                        
-						</tr>
-					</thead>
-					<tbody>
-					</tbody>
-				</table>
-			</div><!-- /.card-body -->
-		</div><!-- /.card -->
-	</div>
+            <div class="card-body table-responsive" style='overflow-x:scroll;' cellspacing="0" width="100%">
+                <table id="tableppTrx" class="table table-bordered table-striped" >
+                    <thead class="text-center">
+                    <tr>
+                        <th style="min-width:10px; text-align:center; vertical-align:middle;">No.</th>
+                        <th style="min-width:10px; text-align:center; vertical-align:middle;">Action</th>
+                        <th style="min-width:100px; text-align:center; vertical-align:middle;">Docno</th>
+                        <th style="min-width:100px; text-align:center; vertical-align:middle;">Tanggal</th>
+                        <th style="min-width:50px; text-align:center; vertical-align:middle;">Pemohon</th>
+                        <th style="min-width:400px; text-align:center; vertical-align:middle;">Remark</th>
+                        <th style="min-width:150px; text-align:center; vertical-align:middle;">Cost Center</th>
+                        <th style="min-width:100px; text-align:center; vertical-align:middle;">Input By</th>
+                        <th style="min-width:100px; text-align:center; vertical-align:middle;">Input Date</th>
+                        <th style="min-width:100px; text-align:center; vertical-align:middle;">Update Date</th><th style="min-width:80px; text-align:center; vertical-align:middle;">Status</th>
+
+                    </tr>
+                    </thead>
+                    <tbody>
+                    </tbody>
+                </table>
+            </div><!-- /.card-body -->
+        </div><!-- /.card -->
+    </div>
 </div>
 
 

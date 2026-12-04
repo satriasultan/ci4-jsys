@@ -217,7 +217,7 @@ class M_Purchase extends Model
         return $query->getResult();
     }
 
-    
+
 
 
     function t_pp_dtl_view_count_filtered($docnoParam)
@@ -425,15 +425,15 @@ class M_Purchase extends Model
 
         $builder = $this->db->table($this->t_front_pp_view);
         // $builder->join(
-        //     "(SELECT DISTINCT ON (kdtrx) kdtrx, uraian 
-        //     FROM sc_mst.trxtype 
-        //     WHERE jenistrx = 'I.P.A.2' 
-        //     ORDER BY kdtrx, uraian DESC) AS trx", 
-        //     "COALESCE(x.status, '') = COALESCE(trx.kdtrx, '')", 
+        //     "(SELECT DISTINCT ON (kdtrx) kdtrx, uraian
+        //     FROM sc_mst.trxtype
+        //     WHERE jenistrx = 'I.P.A.2'
+        //     ORDER BY kdtrx, uraian DESC) AS trx",
+        //     "COALESCE(x.status, '') = COALESCE(trx.kdtrx, '')",
         //     "left"
         // );
         $builder->select("x.*");
-        
+
         $tglrange = $this->request->getPost('tglrange');
         if (!empty($tglrange)) {
             $dates = explode(' - ', $tglrange);
@@ -444,7 +444,7 @@ class M_Purchase extends Model
             }
         }
 
-        
+
         $status_filter = $this->request->getPost('status_filter');
         if (!empty($status_filter) && $status_filter !== 'ALL') {
             $builder->where('trim(x.status)', $status_filter);
@@ -528,7 +528,7 @@ class M_Purchase extends Model
 
 
 
-    
+
     /* UNTUK LIST DEPAN */
     // var $t_front_pp_apprv_view = "sc_trx.pp";
     var $t_front_pp_apprv_view = "(select a.*, 
@@ -640,11 +640,11 @@ class M_Purchase extends Model
 
         $builder = $this->db->table($this->t_front_pp_apprv_view);
         // $builder->join(
-        //     "(SELECT DISTINCT ON (kdtrx) kdtrx, uraian 
-        //     FROM sc_mst.trxtype 
-        //     WHERE jenistrx = 'I.P.A.2' 
-        //     ORDER BY kdtrx, uraian DESC) AS trx", 
-        //     "COALESCE(x.status, '') = COALESCE(trx.kdtrx, '')", 
+        //     "(SELECT DISTINCT ON (kdtrx) kdtrx, uraian
+        //     FROM sc_mst.trxtype
+        //     WHERE jenistrx = 'I.P.A.2'
+        //     ORDER BY kdtrx, uraian DESC) AS trx",
+        //     "COALESCE(x.status, '') = COALESCE(trx.kdtrx, '')",
         //     "left"
         // );
         $builder->select("x.*");
@@ -896,7 +896,7 @@ class M_Purchase extends Model
         return $query->getResult();
     }
 
-    
+
 
 
     function t_voidpp_dtl_view_count_filtered($docnoParam)
@@ -1062,11 +1062,11 @@ class M_Purchase extends Model
 
         $builder = $this->db->table($this->t_front_voidpp_view);
         // $builder->join(
-        //     "(SELECT DISTINCT ON (kdtrx) kdtrx, uraian 
-        //     FROM sc_mst.trxtype 
-        //     WHERE jenistrx = 'I.P.A.2' 
-        //     ORDER BY kdtrx, uraian DESC) AS trx", 
-        //     "COALESCE(x.status, '') = COALESCE(trx.kdtrx, '')", 
+        //     "(SELECT DISTINCT ON (kdtrx) kdtrx, uraian
+        //     FROM sc_mst.trxtype
+        //     WHERE jenistrx = 'I.P.A.2'
+        //     ORDER BY kdtrx, uraian DESC) AS trx",
+        //     "COALESCE(x.status, '') = COALESCE(trx.kdtrx, '')",
         //     "left"
         // );
         $builder->select("x.*");
@@ -1149,7 +1149,7 @@ class M_Purchase extends Model
 
     // ================================== PO ====================================
 
-    
+
 
     /* UNTUK LIST DEPAN WO*/
     /* TRX WO*/
@@ -1295,7 +1295,7 @@ class M_Purchase extends Model
         return $query->getResult();
     }
 
-    
+
 
 
     function t_po_dtl_view_count_filtered($docnoParam)
@@ -1529,11 +1529,11 @@ class M_Purchase extends Model
 
         $builder = $this->db->table($this->t_front_po_view);
         // $builder->join(
-        //     "(SELECT DISTINCT ON (kdtrx) kdtrx, uraian 
-        //     FROM sc_mst.trxtype 
-        //     WHERE jenistrx = 'I.P.A.2' 
-        //     ORDER BY kdtrx, uraian DESC) AS trx", 
-        //     "COALESCE(x.status, '') = COALESCE(trx.kdtrx, '')", 
+        //     "(SELECT DISTINCT ON (kdtrx) kdtrx, uraian
+        //     FROM sc_mst.trxtype
+        //     WHERE jenistrx = 'I.P.A.2'
+        //     ORDER BY kdtrx, uraian DESC) AS trx",
+        //     "COALESCE(x.status, '') = COALESCE(trx.kdtrx, '')",
         //     "left"
         // );
         $builder->select("x.*");
@@ -1614,7 +1614,7 @@ class M_Purchase extends Model
 
 
 
-    
+
 
     /* UNTUK LIST DEPAN */
     // var $t_front_po_apprv_view = "sc_trx.po";
@@ -1653,11 +1653,11 @@ class M_Purchase extends Model
             $builder->where('x.status_desc', 'FINAL USER');
         }
         // $builder->join(
-        //     "(SELECT DISTINCT ON (kdtrx) kdtrx, uraian 
-        //     FROM sc_mst.trxtype 
-        //     WHERE jenistrx = 'I.P.A.2' 
-        //     ORDER BY kdtrx, uraian DESC) AS trx", 
-        //     "COALESCE(x.status, '') = COALESCE(trx.kdtrx, '')", 
+        //     "(SELECT DISTINCT ON (kdtrx) kdtrx, uraian
+        //     FROM sc_mst.trxtype
+        //     WHERE jenistrx = 'I.P.A.2'
+        //     ORDER BY kdtrx, uraian DESC) AS trx",
+        //     "COALESCE(x.status, '') = COALESCE(trx.kdtrx, '')",
         //     "left"
         // );
         $builder->select("x.*");
@@ -1749,11 +1749,11 @@ class M_Purchase extends Model
 
 
 
-    
+
 
     // ================================== VOID PO ====================================
 
-    
+
 
     /* UNTUK LIST DEPAN WO*/
     /* TRX WO*/
@@ -1899,7 +1899,7 @@ class M_Purchase extends Model
         return $query->getResult();
     }
 
-    
+
 
 
     function t_voidpo_dtl_view_count_filtered($docnoParam)
@@ -2075,11 +2075,11 @@ class M_Purchase extends Model
 
         $builder = $this->db->table($this->t_front_voidpo_view);
         // $builder->join(
-        //     "(SELECT DISTINCT ON (kdtrx) kdtrx, uraian 
-        //     FROM sc_mst.trxtype 
-        //     WHERE jenistrx = 'I.P.A.2' 
-        //     ORDER BY kdtrx, uraian DESC) AS trx", 
-        //     "COALESCE(x.status, '') = COALESCE(trx.kdtrx, '')", 
+        //     "(SELECT DISTINCT ON (kdtrx) kdtrx, uraian
+        //     FROM sc_mst.trxtype
+        //     WHERE jenistrx = 'I.P.A.2'
+        //     ORDER BY kdtrx, uraian DESC) AS trx",
+        //     "COALESCE(x.status, '') = COALESCE(trx.kdtrx, '')",
         //     "left"
         // );
         $builder->select("x.*");
@@ -2159,7 +2159,7 @@ class M_Purchase extends Model
 
     // ===================================  UANG MUKA PEMBELIAN ========================================
 
-    
+
     /* UNTUK LIST DEPAN WO*/
     /* TRX WO*/
     var $t_umb_view = "sc_trx.umb";
@@ -2304,7 +2304,7 @@ class M_Purchase extends Model
         return $query->getResult();
     }
 
-    
+
 
 
     function t_umb_dtl_view_count_filtered($docnoParam)
@@ -2460,11 +2460,11 @@ class M_Purchase extends Model
 
         $builder = $this->db->table($this->t_front_umb_view);
         // $builder->join(
-        //     "(SELECT DISTINCT ON (kdtrx) kdtrx, uraian 
-        //     FROM sc_mst.trxtype 
-        //     WHERE jenistrx = 'I.P.A.2' 
-        //     ORDER BY kdtrx, uraian DESC) AS trx", 
-        //     "COALESCE(x.status, '') = COALESCE(trx.kdtrx, '')", 
+        //     "(SELECT DISTINCT ON (kdtrx) kdtrx, uraian
+        //     FROM sc_mst.trxtype
+        //     WHERE jenistrx = 'I.P.A.2'
+        //     ORDER BY kdtrx, uraian DESC) AS trx",
+        //     "COALESCE(x.status, '') = COALESCE(trx.kdtrx, '')",
         //     "left"
         // );
         $builder->select("x.*");
@@ -2695,7 +2695,7 @@ class M_Purchase extends Model
         return $query->getResult();
     }
 
-    
+
 
 
     function t_lpb_dtl_view_count_filtered($docnoParam)
@@ -2929,11 +2929,11 @@ class M_Purchase extends Model
 
         $builder = $this->db->table($this->t_front_lpb_view);
         // $builder->join(
-        //     "(SELECT DISTINCT ON (kdtrx) kdtrx, uraian 
-        //     FROM sc_mst.trxtype 
-        //     WHERE jenistrx = 'I.P.A.2' 
-        //     ORDER BY kdtrx, uraian DESC) AS trx", 
-        //     "COALESCE(x.status, '') = COALESCE(trx.kdtrx, '')", 
+        //     "(SELECT DISTINCT ON (kdtrx) kdtrx, uraian
+        //     FROM sc_mst.trxtype
+        //     WHERE jenistrx = 'I.P.A.2'
+        //     ORDER BY kdtrx, uraian DESC) AS trx",
+        //     "COALESCE(x.status, '') = COALESCE(trx.kdtrx, '')",
         //     "left"
         // );
         $builder->select("x.*");
@@ -3013,7 +3013,7 @@ class M_Purchase extends Model
 
 
 
-    
+
     //  ============================================== RETUR BELI ====================================================
 
 
@@ -3161,7 +3161,7 @@ class M_Purchase extends Model
         return $query->getResult();
     }
 
-    
+
 
 
     function t_returbeli_dtl_view_count_filtered($docnoParam)
@@ -3317,11 +3317,11 @@ class M_Purchase extends Model
 
         $builder = $this->db->table($this->t_front_returbeli_view);
         // $builder->join(
-        //     "(SELECT DISTINCT ON (kdtrx) kdtrx, uraian 
-        //     FROM sc_mst.trxtype 
-        //     WHERE jenistrx = 'I.P.A.2' 
-        //     ORDER BY kdtrx, uraian DESC) AS trx", 
-        //     "COALESCE(x.status, '') = COALESCE(trx.kdtrx, '')", 
+        //     "(SELECT DISTINCT ON (kdtrx) kdtrx, uraian
+        //     FROM sc_mst.trxtype
+        //     WHERE jenistrx = 'I.P.A.2'
+        //     ORDER BY kdtrx, uraian DESC) AS trx",
+        //     "COALESCE(x.status, '') = COALESCE(trx.kdtrx, '')",
         //     "left"
         // );
         $builder->select("x.*");

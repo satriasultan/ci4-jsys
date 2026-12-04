@@ -40,6 +40,7 @@ function tableTrxTransfersLocation() {
                     data.idbarang = $('#idbarang_filter').val();
                     data.namasupplier = $('#namasupplier').val();
                     data.status = $('#status_filter').val();
+                    data.cabang = $('#cabang_filter').val() || '';
                 },
                 "dataFilter": function (data) {
                     var json = jQuery.parseJSON(data);
@@ -57,6 +58,12 @@ function tableTrxTransfersLocation() {
     };
     return initTable();
 }
+
+/* Filter cabang (hanya untuk user multi cabang) */
+$(document).on('change', '#cabang_filter', function () {
+    var table = $('#tTrxTransferLocaton');
+    table.DataTable().ajax.reload();
+});
 
 function reload_tablePPTrx() {
     var table = $('#tTrxTransferLocaton');
@@ -811,23 +818,23 @@ $(document).ready(function () {
     }
 
     $("#loadMe").modal("hide");
-});
 
-/* ===== Sinkronisasi docno transfer lokasi (prefix/infix/suffix) ===== */
-function stlSyncDocno() {
-    var p = $.trim($('#prefix').val() || '').toUpperCase();
-    var i = $.trim($('#infix').val() || '');
-    var s = $.trim($('#suffix').val() || '');
-    if (p !== '' && i !== '' && s !== '') {
-        $('#docno').val(p + '/' + i + '/' + s);
+    /* ===== Sinkronisasi docno transfer lokasi (prefix/infix/suffix) ===== */
+    function stlSyncDocno() {
+        var p = $.trim($('#prefix').val() || '').toUpperCase();
+        var i = $.trim($('#infix').val() || '');
+        var s = $.trim($('#suffix').val() || '');
+        if (p !== '' && i !== '' && s !== '') {
+            $('#docno').val(p + '/' + i + '/' + s);
+        }
     }
-}
 
-$(document).on('change blur', '#prefix', function () {
-    if (typeof loadNextSuffixST === 'function') { loadNextSuffixST(); }
-    stlSyncDocno();
-});
+    $(document).on('change blur', '#prefix', function () {
+        if (typeof loadNextSuffixST === 'function') { loadNextSuffixST(); }
+        stlSyncDocno();
+    });
 
-$(document).on('change', '#infix, #suffix', function () {
-    stlSyncDocno();
+    $(document).on('change', '#infix, #suffix', function () {
+        stlSyncDocno();
+    });
 });
