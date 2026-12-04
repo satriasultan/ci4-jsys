@@ -4,10 +4,12 @@ namespace App\Controllers\Tools;
 
 use App\Controllers\BaseController;
 use App\Models\Tools\M_StockUpload;
+use PhpOffice\PhpSpreadsheet\Cell\Coordinate;
 use PhpOffice\PhpSpreadsheet\IOFactory;
 use PhpOffice\PhpSpreadsheet\Shared\Date;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\Style\Fill;
+use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
 use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
 
 class StockUpload extends BaseController
@@ -25,6 +27,13 @@ class StockUpload extends BaseController
 
     /** Nilai bawaan kolom tanggal saldo bila sel tanggal dikosongkan. */
     private const TANGGAL_DEFAULT = '2026-10-31';
+
+    /**
+     * NIK yang dipakai saat memanggil sc_im.fn_posting_stock_persediaan_opening(nik).
+     * Permintaan pengguna: posting saldo awal selalu memakai NIK 'USER' sehingga
+     * sc_trx.stkblc.picby / created_by / createdby konsisten, bukan nama login.
+     */
+    private const NIK_IMPORT = 'USER';
 
     /**
      * Header template saldo awal persediaan (kolom A..N).
@@ -104,6 +113,9 @@ class StockUpload extends BaseController
 
     /** @var M_StockUpload|null */
     private $m_stockupload;
+
+    /** @var bool|null hasil cek sekali pakai: apakah staging menerima qty_saldo = 0 */
+    private $stateQtyZeroAllowed;
 
     public function uploadstock()
     {
@@ -188,25 +200,38 @@ class StockUpload extends BaseController
             return redirect()->to(base_url($this->pageUri()));
         }
 
-        $nama = trim((string) $this->session->get('nama'));
-
+        // Posting memakai NIK tetap 'USER' (bukan nama login), lihat NIK_IMPORT.
         // Posting menyentuh ribuan baris sc_trx.stkblc beserta trigger avgcost,
         // jadi butuh waktu jauh lebih lama daripada batas default php.ini.
         set_time_limit(1200);
 
         try {
-            $result = $this->model()->exe_posting_stock_opening($nama);
+            $result = $this->model()->exe_posting_stock_opening(self::NIK_IMPORT);
+
+            // Baris qty_saldo = 0 tidak bisa masuk sc_trx.stkblc
+            // (chk_stkblc_qty_direction), jadi ditandai POSTED di sini agar
+            // tidak terus muncul sebagai "masih VALID (belum terposting)".
+            $markedZero = $this->model()->mark_zero_qty_posted(self::NIK_IMPORT);
+
+            $pendingRest = max((int) $result['pending'] - $markedZero, 0);
 
             $this->setFlash('success',
-                'Prosedur <b>sc_im.fn_posting_stock_persediaan_opening()</b> selesai dalam <b>'
+                'Prosedur <b>sc_im.fn_posting_stock_persediaan_opening(\'' . self::NIK_IMPORT . '\')</b> '
+                . 'selesai dalam <b>'
                 . $result['elapsed_ms'] . ' ms</b>. '
                 . 'Baris VALID: <b>' . $result['calon'] . '</b>, diposting ke <code>sc_trx.stkblc</code>: <b>'
                 . $result['inserted'] . '</b>, dilewati: <b>' . $result['skipped'] . '</b>. '
-                . 'Total baris berstatus POSTED: <b>' . $result['posted'] . '</b>, '
-                . 'masih VALID (belum terposting): <b>' . $result['pending'] . '</b>.');
+                . 'Total baris berstatus POSTED: <b>' . ($result['posted'] + $markedZero) . '</b>, '
+                . 'masih VALID (belum terposting): <b>' . $pendingRest . '</b>.'
+                . ($markedZero > 0
+                    ? ' Sebanyak <b>' . $markedZero . '</b> baris ber-<code>qty_saldo = 0</code> ditandai '
+                        . '<b>POSTED</b> tanpa baris <code>sc_trx.stkblc</code> karena tidak ada mutasi stok '
+                        . '(<code>chk_stkblc_qty_direction</code> mewajibkan <code>qty_in</code>/'
+                        . '<code>qty_out</code> &gt; 0).'
+                    : ''));
         } catch (\Throwable $e) {
             $this->setFlash('danger',
-                'Eksekusi <b>sc_im.fn_posting_stock_persediaan_opening()</b> gagal: <b>'
+                'Eksekusi <b>sc_im.fn_posting_stock_persediaan_opening(\'' . self::NIK_IMPORT . '\')</b> gagal: <b>'
                 . esc($this->cleanDbMessage($e->getMessage())) . '</b>');
         }
 
@@ -242,6 +267,40 @@ class StockUpload extends BaseController
     }
 
     /**
+     * Apakah baris qty_saldo = 0 boleh disimpan ke staging?
+     *
+     * Tabel sc_im.stock_persediaan_opening memiliki constraint
+     * ck_stock_persediaan_opening_qty_nonzero (qty_saldo <> 0). Selama constraint
+     * tersebut masih ada, qty 0 tidak mungkin di-insert (seluruh statement gagal),
+     * sehingga baris qty 0 harus dilaporkan sebagai ditolak. Bila constraint sudah
+     * dihapus, qty 0 ikut disimpan sebagai saldo.
+     *
+     * Pengecekan hanya membaca katalog pg_constraint (tidak mengubah struktur DB)
+     * dan di-cache selama satu request.
+     */
+    private function qtyZeroAllowed(): bool
+    {
+        if ($this->stateQtyZeroAllowed === null) {
+            try {
+                $result = $this->db->query(
+                    "select 1 from pg_constraint
+                      where conrelid = to_regclass('sc_im.stock_persediaan_opening')
+                        and conname  = 'ck_stock_persediaan_opening_qty_nonzero'
+                      limit 1"
+                );
+
+                // Query gagal / tabel belum ada: anggap constraint masih aktif supaya
+                // upload tidak berakhir dengan error constraint.
+                $this->stateQtyZeroAllowed = $result !== false && $result->getRow() === null;
+            } catch (\Throwable $e) {
+                $this->stateQtyZeroAllowed = false;
+            }
+        }
+
+        return $this->stateQtyZeroAllowed;
+    }
+
+    /**
      * Data standar header halaman (breadcrumb, versi menu, hak akses).
      */
     private function pageData(string $kodemenu, string $versirelease, string $title): array
@@ -270,8 +329,10 @@ class StockUpload extends BaseController
     private function handleUpload(): void
     {
         // File saldo awal bisa berisi ribuan baris: longgarkan batas waktu & memori.
+        // Catatan: proses baca TIDAK menghitung ulang formula (lihat readSpreadsheet()),
+        // jadi 1 GB hanya sebagai cadangan untuk file yang lebih besar.
         @set_time_limit(300);
-        @ini_set('memory_limit', '512M');
+        @ini_set('memory_limit', '1024M');
 
         $file = $this->request->getFile('import');
         if ($file === null || ! $file->isValid()) {
@@ -309,7 +370,7 @@ class StockUpload extends BaseController
         $fullPath = rtrim($dir, '/\\') . DIRECTORY_SEPARATOR . $safeName;
 
         try {
-            [$sheetName, $rows] = $this->readSpreadsheet($fullPath, self::STOCK_SHEET);
+            [$sheetName, $rows, $unresolvedCells] = $this->readSpreadsheet($fullPath, self::STOCK_SHEET);
         } catch (\Throwable $e) {
             $this->setFlash('danger', 'File tidak dapat dibaca: ' . esc($e->getMessage()));
 
@@ -338,11 +399,17 @@ class StockUpload extends BaseController
         $merged       = 0;
         $invalid      = 0;
         $rekonsiliasi = 0;
+        $qtyZero      = 0;
+        $cleared      = null;
         $errors       = [];
         $duplicateNotes = [];
         $seenKeys     = [];
         $mergedKeys   = [];
         $records      = [];
+
+        // Baris qty_saldo = 0 hanya bisa disimpan bila constraint
+        // ck_stock_persediaan_opening_qty_nonzero sudah tidak aktif.
+        $qtyZeroAllowed = $this->qtyZeroAllowed();
 
         $this->db->transBegin();
 
@@ -433,9 +500,15 @@ class StockUpload extends BaseController
                     $values[$column] = $number;
                 }
 
-                // ck_stock_persediaan_opening_qty_nonzero: qty_saldo tidak boleh 0.
+                // qty_saldo = 0 tetap disimpan sebagai saldo, kecuali constraint
+                // ck_stock_persediaan_opening_qty_nonzero (qty_saldo <> 0) masih aktif.
                 if (($values['qty_saldo'] ?? '') !== '' && (float) $values['qty_saldo'] === 0.0) {
-                    $rowErrors[] = 'kolom qty_saldo tidak boleh 0';
+                    $qtyZero++;
+
+                    if (! $qtyZeroAllowed) {
+                        $rowErrors[] = 'qty_saldo = 0 belum dapat disimpan: constraint '
+                            . 'ck_stock_persediaan_opening_qty_nonzero (qty_saldo <> 0) masih aktif';
+                    }
                 }
 
                 if (($values['tanggal_saldo'] ?? null) === null || $values['tanggal_saldo'] === '') {
@@ -481,16 +554,18 @@ class StockUpload extends BaseController
                 $records[$key] = $record;
             }
 
-            // Rapikan hasil penggabungan: harga rata-rata dihitung ulang dan baris yang
-            // qty-nya menjadi 0 tidak boleh disimpan (ck_stock_persediaan_opening_qty_nonzero).
+            // Rapikan hasil penggabungan: harga rata-rata dihitung ulang. Baris yang
+            // qty-nya menjadi 0 hanya dilewati bila constraint
+            // ck_stock_persediaan_opening_qty_nonzero masih aktif.
             foreach ($records as $key => $record) {
-                if ((float) $record['qty_saldo'] === 0.0) {
+                if ((float) $record['qty_saldo'] === 0.0 && ! $qtyZeroAllowed) {
                     $invalid++;
                     unset($records[$key]);
 
                     if (count($errors) < self::MAX_ERROR_DETAIL) {
                         $errors[] = 'Baris ' . ($seenKeys[$key] ?? '-')
-                            . ': qty_saldo menjadi 0 setelah penggabungan - dilewati.';
+                            . ': qty_saldo menjadi 0 setelah penggabungan - dilewati '
+                            . '(constraint ck_stock_persediaan_opening_qty_nonzero masih aktif).';
                     }
 
                     continue;
@@ -500,6 +575,14 @@ class StockUpload extends BaseController
                     $record['harga_rata_rata'] = $this->divideDecimal($record['nilai_saldo'], $record['qty_saldo']);
                     $records[$key]             = $record;
                 }
+            }
+
+            // Isi tabel staging lama dihapus lebih dulu (permintaan pengguna:
+            // upload baru menggantikan seluruh isi sc_im.stock_persediaan_opening).
+            // Dijalankan di dalam transaksi: bila insert gagal, DELETE ikut di-rollback
+            // sehingga data lama tidak hilang tanpa pengganti.
+            if ($records !== []) {
+                $cleared = $this->clearStagingOpening();
             }
 
             // Simpan per potongan agar satu statement tidak terlalu besar.
@@ -535,6 +618,37 @@ class StockUpload extends BaseController
             $lines[] = 'Tidak ada baris data yang dibaca. Pastikan baris header berada di baris 1 dan data dimulai baris 2.';
         }
 
+        if ($cleared !== null) {
+            $lines[] = 'Isi lama <code>sc_im.stock_persediaan_opening</code> dihapus lebih dulu '
+                . '(<code>delete from sc_im.stock_persediaan_opening</code>): <b>'
+                . number_format($cleared, 0, ',', '.') . '</b> baris.';
+        } else {
+            $lines[] = 'Isi lama <code>sc_im.stock_persediaan_opening</code> <b>tidak</b> dihapus '
+                . 'karena tidak ada baris yang siap disimpan.';
+        }
+
+        if ($qtyZero > 0) {
+            $lines[] = $qtyZeroAllowed
+                ? '<b>Catatan:</b> ' . $qtyZero . ' baris dengan <code>qty_saldo = 0</code> ikut disimpan '
+                    . '(qty &amp; nilai sesuai file). Baris qty 0 tidak dibuatkan baris '
+                    . '<code>sc_trx.stkblc</code> karena constraint <code>chk_stkblc_qty_direction</code> '
+                    . 'mewajibkan <code>qty_in</code>/<code>qty_out</code> &gt; 0; setelah '
+                    . '<b>Validasi Staging</b> lalu <b>Import ke Transaksi</b>, baris tersebut otomatis '
+                    . 'ditandai <b>POSTED</b> dengan catatan <i>qty_saldo 0 - tidak ada mutasi</i>.'
+                : '<b>Catatan:</b> ' . $qtyZero . ' baris dengan <code>qty_saldo = 0</code> belum dapat disimpan '
+                    . 'karena constraint <code>ck_stock_persediaan_opening_qty_nonzero</code> '
+                    . '(<code>qty_saldo &lt;&gt; 0</code>) masih aktif pada '
+                    . '<code>sc_im.stock_persediaan_opening</code>. Jalankan sekali '
+                    . '<code>sql/fix_stock_persediaan_opening_qty_zero.sql</code> (menghapus constraint + '
+                    . 'menyesuaikan fungsi validasi/posting), lalu upload ulang file agar baris qty 0 ikut masuk.';
+        }
+
+        if ($unresolvedCells > 0) {
+            $lines[] = '<b>Catatan:</b> ' . $unresolvedCells . ' sel formula belum menyimpan nilai hasil hitung. '
+                . 'Buka file di Excel, tekan <b>F9</b> (Calculate Now) lalu simpan ulang, '
+                . 'dan upload kembali bila masih ada kolom yang kosong.';
+        }
+
         if ($duplicateNotes !== []) {
             $lines[] = '<b>Detail baris duplikat:</b>';
             foreach ($duplicateNotes as $note) {
@@ -555,10 +669,24 @@ class StockUpload extends BaseController
     /**
      * Baca satu sheet (default: sheet pertama) sebagai array baris x kolom (nilai apa adanya).
      *
-     * @return array{0: string, 1: array} [nama sheet, baris]
+     * Formula TIDAK dihitung ulang: nilai hasil formula yang sudah tersimpan di file
+     * (cache Excel) dipakai apa adanya. File .xlsx dibaca dari XML workbook
+     * (readXlsxCachedRows()), file .xls memakai PhpSpreadsheet + applyCachedFormulaValues().
+     *
+     * @return array{0: string, 1: array, 2: int} [nama sheet, baris, jumlah sel formula tanpa nilai cache]
      */
     private function readSpreadsheet(string $filePath, ?string $preferredSheet = null): array
     {
+        // File .xlsx dibaca langsung dari XML workbook (lihat readXlsxCachedRows()):
+        // nilai sel diambil apa adanya sehingga teks seperti "01.01" tidak berubah
+        // menjadi 1.01, dan nilai formula memakai cache Excel tanpa menjalankan
+        // Calculation Engine.
+        $xlsx = $this->readXlsxCachedRows($filePath, $preferredSheet);
+
+        if ($xlsx !== null) {
+            return $xlsx;
+        }
+
         $reader = IOFactory::createReaderForFile($filePath);
         $reader->setReadDataOnly(true);
 
@@ -584,12 +712,318 @@ class StockUpload extends BaseController
             $sheetName = $worksheet->getTitle();
         }
 
-        $rows = $worksheet->toArray(null, true, false, false);
+        // $calculateFormulas = false -> Calculation Engine PhpSpreadsheet TIDAK dijalankan.
+        // Template saldo awal memakai formula antar-sheet (mis. _xlfn.XLOOKUP ke sheet
+        // 'mutasi stock') untuk ribuan baris. Menghitung ulang formula tersebut membuat
+        // proses berjalan sangat lama dan memicu fatal error
+        // "Allowed memory size ... exhausted" di Calculation.php.
+        // Nilai hasil formula sudah tersimpan di file Excel, jadi dipakai lewat
+        // applyCachedFormulaValues() di bawah.
+        $rows       = $worksheet->toArray(null, false, false, false);
+        $unresolved = $this->applyCachedFormulaValues($worksheet, $rows);
 
         $spreadsheet->disconnectWorksheets();
         unset($spreadsheet, $reader);
 
-        return [$sheetName, $rows];
+        return [$sheetName, $rows, $unresolved];
+    }
+
+    /**
+     * Ganti teks formula ("=...") hasil toArray() dengan nilai cache yang tersimpan di file.
+     *
+     * Dipakai pada jalur PhpSpreadsheet (file .xls); file .xlsx dibaca langsung dari
+     * XML workbook sehingga teks sel tidak dikonversi menjadi angka.
+     *
+     * toArray(..., $calculateFormulas = false) mengembalikan teks formula apa adanya,
+     * sedangkan yang dibutuhkan adalah nilai hasil formula. Nilai tersebut tersimpan
+     * pada file Excel dan dapat dibaca lewat Cell::getOldCalculatedValue() tanpa
+     * menjalankan Calculation Engine.
+     *
+     * @param array $rows baris hasil toArray(null, false, false, false) - diubah di tempat
+     *
+     * @return int jumlah sel formula yang tidak memiliki nilai cache
+     */
+    private function applyCachedFormulaValues(Worksheet $worksheet, array &$rows): int
+    {
+        $unresolved = 0;
+
+        foreach ($rows as $rowIndex => $row) {
+            if (! is_array($row)) {
+                continue;
+            }
+
+            foreach ($row as $columnIndex => $value) {
+                // Hanya sel formula: teks yang diawali tanda "=".
+                if (! is_string($value) || $value === '' || $value[0] !== '=') {
+                    continue;
+                }
+
+                $coordinate = Coordinate::stringFromColumnIndex((int) $columnIndex + 1) . ($rowIndex + 1);
+                $cached     = $worksheet->getCell($coordinate)->getOldCalculatedValue();
+
+                if ($cached === null) {
+                    // File belum pernah menghitung formula (mis. dibuat aplikasi lain):
+                    // sel dianggap kosong agar tidak tersimpan sebagai teks formula.
+                    $unresolved++;
+                    $rows[$rowIndex][$columnIndex] = '';
+
+                    continue;
+                }
+
+                $rows[$rowIndex][$columnIndex] = $cached;
+            }
+        }
+
+        return $unresolved;
+    }
+
+    /**
+     * Baca satu sheet file .xlsx langsung dari XML workbook.
+     *
+     * Kelebihan dibanding PhpSpreadsheet pada template saldo awal:
+     *   1. Nilai sel dikembalikan apa adanya (teks tidak dikonversi menjadi angka,
+     *      mis. idbranch "01.01" tetap "01.01").
+     *   2. Formula memakai nilai cache Excel, Calculation Engine tidak dijalankan
+     *      (template memakai _xlfn.XLOOKUP antar-sheet untuk ribuan baris).
+     *   3. Hanya sheet yang diminta yang di-parse sehingga hemat waktu & memori.
+     *
+     * @return array{0: string, 1: array, 2: int}|null null bila file bukan .xlsx / tidak terbaca
+     */
+    private function readXlsxCachedRows(string $filePath, ?string $preferredSheet): ?array
+    {
+        if (! class_exists(\ZipArchive::class) || ! is_file($filePath)) {
+            return null;
+        }
+
+        $zip = new \ZipArchive();
+
+        if ($zip->open($filePath) !== true) {
+            return null;
+        }
+
+        try {
+            $workbookXml = $zip->getFromName('xl/workbook.xml');
+            $relsXml     = $zip->getFromName('xl/_rels/workbook.xml.rels');
+
+            if ($workbookXml === false || $relsXml === false) {
+                return null;
+            }
+
+            $targets = $this->xlsxSheetTargets($workbookXml, $relsXml);
+
+            if ($targets === []) {
+                return null;
+            }
+
+            // Sheet yang diminta dipakai bila ada; jika tidak, sheet pertama.
+            $sheetName = ($preferredSheet !== null && isset($targets[$preferredSheet]))
+                ? $preferredSheet
+                : (string) array_key_first($targets);
+
+            $sheetXml = $zip->getFromName($targets[$sheetName]);
+
+            if ($sheetXml === false) {
+                return null;
+            }
+
+            $shared = $this->xlsxSharedStrings($zip->getFromName('xl/sharedStrings.xml'));
+
+            [$rows, $unresolved] = $this->xlsxRows($sheetXml, $shared);
+
+            return [$sheetName, $rows, $unresolved];
+        } finally {
+            $zip->close();
+        }
+    }
+
+    /**
+     * Peta nama sheet => path XML di dalam arsip xlsx.
+     *
+     * @return array<string, string>
+     */
+    private function xlsxSheetTargets(string $workbookXml, string $relsXml): array
+    {
+        $sheetNames  = [];
+        $relationship = [];
+
+        if (preg_match_all('/<sheet\b[^>]*>/i', $workbookXml, $matches)) {
+            foreach ($matches[0] as $tag) {
+                if (preg_match('/\bname="([^"]+)"/i', $tag, $name)
+                    && preg_match('/\br:id="([^"]+)"/i', $tag, $rid)) {
+                    $sheetNames[$rid[1]] = html_entity_decode($name[1], ENT_QUOTES | ENT_XML1, 'UTF-8');
+                }
+            }
+        }
+
+        if (preg_match_all('/<Relationship\b[^>]*>/i', $relsXml, $matches)) {
+            foreach ($matches[0] as $tag) {
+                if (preg_match('/\bId="([^"]+)"/i', $tag, $id)
+                    && preg_match('/\bTarget="([^"]+)"/i', $tag, $target)) {
+                    $path = str_replace('\\', '/', html_entity_decode($target[1], ENT_QUOTES | ENT_XML1, 'UTF-8'));
+                    $path = ltrim($path, '/');
+
+                    // Target umumnya relatif terhadap folder xl/ (mis. "worksheets/sheet1.xml").
+                    if (strpos($path, 'xl/') !== 0) {
+                        $path = 'xl/' . $path;
+                    }
+
+                    $relationship[$id[1]] = $path;
+                }
+            }
+        }
+
+        $targets = [];
+
+        foreach ($sheetNames as $rid => $name) {
+            if (isset($relationship[$rid])) {
+                $targets[$name] = $relationship[$rid];
+            }
+        }
+
+        return $targets;
+    }
+
+    /**
+     * Daftar shared string (xl/sharedStrings.xml) sebagai array teks.
+     *
+     * @return array<int, string>
+     */
+    private function xlsxSharedStrings($xml): array
+    {
+        if (! is_string($xml) || trim($xml) === '') {
+            return [];
+        }
+
+        $previous = libxml_use_internal_errors(true);
+        $sst      = simplexml_load_string($xml);
+        libxml_use_internal_errors($previous);
+
+        if ($sst === false) {
+            return [];
+        }
+
+        $strings = [];
+
+        foreach ($sst->si as $si) {
+            $text = '';
+
+            // <si><t>teks</t></si> atau <si><r><t>teks</t></r>...</si> (rich text).
+            if (isset($si->t)) {
+                $text = (string) $si->t;
+            }
+
+            foreach ($si->r as $run) {
+                $text .= (string) $run->t;
+            }
+
+            $strings[] = $text;
+        }
+
+        return $strings;
+    }
+
+    /**
+     * Ubah XML satu worksheet menjadi baris x kolom (indeks 0 = kolom A).
+     *
+     * @param array<int, string> $shared shared string workbook
+     *
+     * @return array{0: array, 1: int} [baris, jumlah sel formula tanpa nilai cache]
+     */
+    private function xlsxRows(string $sheetXml, array $shared): array
+    {
+        $rows       = [];
+        $unresolved = 0;
+        $lastRow    = 0;
+
+        if (! preg_match_all('/<row\b[^>]*\br="(\d+)"[^>]*>(.*?)<\/row>/s', $sheetXml, $rowMatches, PREG_SET_ORDER)) {
+            return [[], 0];
+        }
+
+        foreach ($rowMatches as $rowMatch) {
+            $rowNumber = (int) $rowMatch[1];
+            $row       = [];
+            $lastRow   = max($lastRow, $rowNumber);
+
+            if (preg_match_all('/<c\b([^>]*?)(?:\/>|>(.*?)<\/c>)/s', $rowMatch[2], $cellMatches, PREG_SET_ORDER)) {
+                foreach ($cellMatches as $cellMatch) {
+                    $attributes = $cellMatch[1];
+                    $inner      = $cellMatch[2] ?? '';
+
+                    if (! preg_match('/\br="([A-Z]+)\d+"/', $attributes, $coordinate)) {
+                        continue;
+                    }
+
+                    $column  = Coordinate::columnIndexFromString($coordinate[1]) - 1;
+                    $type    = preg_match('/\bt="([^"]+)"/', $attributes, $typeMatch) ? $typeMatch[1] : '';
+                    $formula = strpos($inner, '<f') !== false;
+
+                    // <v/> berarti hasil formula sudah dihitung Excel dan nilainya kosong.
+                    if (preg_match('/<v[^>]*\/>/', $inner)) {
+                        $value = '';
+                    } else {
+                        $value = preg_match('/<v[^>]*>(.*?)<\/v>/s', $inner, $valueMatch) ? $valueMatch[1] : null;
+                    }
+
+                    if ($value === null && $type === 'inlineStr') {
+                        $value = preg_match('/<t[^>]*>(.*?)<\/t>/s', $inner, $inlineMatch) ? $inlineMatch[1] : null;
+                    }
+
+                    if ($value === null) {
+                        if ($formula) {
+                            // Formula tanpa nilai cache: file belum pernah dihitung Excel.
+                            $unresolved++;
+                        }
+
+                        $row[$column] = null;
+
+                        continue;
+                    }
+
+                    $row[$column] = match ($type) {
+                        's'                => $shared[(int) $value] ?? '',
+                        'str', 'inlineStr' => html_entity_decode($value, ENT_QUOTES | ENT_XML1, 'UTF-8'),
+                        'b'                => $value === '1' ? 1 : 0,
+                        'e'                => '',
+                        default            => $this->xlsxNumber($value),
+                    };
+                }
+            }
+
+            $rows[$rowNumber - 1] = $row;
+        }
+
+        // Hasil dibaca berurutan 1..N; baris kosong diisi array kosong agar
+        // nomor baris pada pesan error tetap sesuai dengan Excel.
+        $dense = [];
+
+        for ($index = 0; $index < $lastRow; $index++) {
+            $dense[] = $rows[$index] ?? [];
+        }
+
+        return [$dense, $unresolved];
+    }
+
+    /**
+     * Nilai sel angka xlsx: bilangan bulat => int, pecahan => float.
+     *
+     * Penanda tipe ini penting agar normalizeNumber() tidak menafsirkan titik
+     * desimal sebagai pemisah ribuan (mis. 1.001 harus tetap 1.001).
+     *
+     * @return int|float|string
+     */
+    private function xlsxNumber(string $value)
+    {
+        $value = trim($value);
+
+        if ($value === '' || ! is_numeric($value)) {
+            return $value;
+        }
+
+        if (preg_match('/^-?\d+$/', $value) && abs((float) $value) < PHP_INT_MAX) {
+            return (int) $value;
+        }
+
+        return (float) $value;
     }
 
     /**
@@ -705,6 +1139,30 @@ class StockUpload extends BaseController
         $result = $this->model()->ins_stock_persediaan_opening_batch($records);
 
         return [(int) ($result['inserted'] ?? 0), (int) ($result['skipped'] ?? 0)];
+    }
+
+    /**
+     * Kosongkan tabel staging saldo awal sebelum baris hasil upload disimpan.
+     *
+     * Dipanggil di dalam transaksi handleUpload(): bila insert setelahnya gagal,
+     * penghapusan ini ikut dibatalkan sehingga isi tabel lama tidak hilang.
+     *
+     * @return int jumlah baris lama yang dihapus
+     */
+    private function clearStagingOpening(): int
+    {
+        $query = $this->db->query('delete from sc_im.stock_persediaan_opening');
+
+        if ($query === false) {
+            $error   = $this->db->error();
+            $message = trim((string) ($error['message'] ?? ''));
+
+            throw new \RuntimeException($message !== ''
+                ? $message
+                : 'Isi lama sc_im.stock_persediaan_opening gagal dihapus.');
+        }
+
+        return (int) $this->db->affectedRows();
     }
 
     private function normalizeHeader($value): string

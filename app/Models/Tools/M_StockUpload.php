@@ -157,7 +157,28 @@ class M_StockUpload extends Model
         $this->db->transBegin();
 
         try {
-            $row = $this->query_row('select * from sc_im.fn_validasi_stock_persediaan_opening()');
+            $this->query_row('select * from sc_im.fn_validasi_stock_persediaan_opening()');
+
+            if ($this->db->transStatus() === false) {
+                throw new \RuntimeException('Validasi dibatalkan (rollback) oleh database.');
+            }
+
+            // Ringkasan diambil dari tabel staging, bukan dari nilai balik fungsi:
+            // versi fungsi yang terpasang bisa mengembalikan INTEGER (jumlah VALID)
+            // maupun TABLE (r_total, r_valid, ...). Tanpa ini layar validasi
+            // menampilkan 0 untuk semua angka.
+            $summary = $this->query_row(
+                "select count(*)                                                      as total,
+                        count(*) filter (where upper(btrim(status_validasi)) = 'VALID')  as valid,
+                        count(*) filter (where upper(btrim(status_validasi)) = 'DRAFT')  as draft,
+                        count(*) filter (where upper(btrim(status_validasi)) = 'POSTED') as posted,
+                        count(*) filter (where validasi_catatan is not null)             as bermasalah,
+                        coalesce(sum(qty_saldo), 0)                                      as qty,
+                        coalesce(sum(nilai_saldo), 0)                                    as nilai,
+                        count(distinct btrim(kode_gudang))                               as gudang,
+                        count(distinct btrim(kode_barang))                               as barang
+                   from sc_im.stock_persediaan_opening"
+            );
 
             if ($this->db->transStatus() === false) {
                 throw new \RuntimeException('Validasi dibatalkan (rollback) oleh database.');
@@ -171,15 +192,15 @@ class M_StockUpload extends Model
         }
 
         return [
-            'total'      => (int) ($row['r_total'] ?? 0),
-            'valid'      => (int) ($row['r_valid'] ?? 0),
-            'draft'      => (int) ($row['r_draft'] ?? 0),
-            'posted'     => (int) ($row['r_posted'] ?? 0),
-            'bermasalah' => (int) ($row['r_bermasalah'] ?? 0),
-            'qty'        => (float) ($row['r_qty'] ?? 0),
-            'nilai'      => (float) ($row['r_nilai'] ?? 0),
-            'gudang'     => (int) ($row['r_gudang'] ?? 0),
-            'barang'     => (int) ($row['r_barang'] ?? 0),
+            'total'      => (int) ($summary['total'] ?? 0),
+            'valid'      => (int) ($summary['valid'] ?? 0),
+            'draft'      => (int) ($summary['draft'] ?? 0),
+            'posted'     => (int) ($summary['posted'] ?? 0),
+            'bermasalah' => (int) ($summary['bermasalah'] ?? 0),
+            'qty'        => (float) ($summary['qty'] ?? 0),
+            'nilai'      => (float) ($summary['nilai'] ?? 0),
+            'gudang'     => (int) ($summary['gudang'] ?? 0),
+            'barang'     => (int) ($summary['barang'] ?? 0),
             'elapsed_ms' => (int) round((microtime(true) - $started) * 1000),
         ];
     }
@@ -224,6 +245,52 @@ class M_StockUpload extends Model
             'pending'    => (int) ($row['r_pending'] ?? 0),
             'elapsed_ms' => (int) round((microtime(true) - $started) * 1000),
         ];
+    }
+
+    /**
+     * Tandai baris staging ber-qty 0 yang masih VALID sebagai POSTED.
+     *
+     * Baris qty_saldo = 0 tidak bisa dibuatkan baris sc_trx.stkblc karena
+     * chk_stkblc_qty_direction mewajibkan (type_in_out = 'IN' AND qty_in > 0)
+     * atau (type_in_out = 'OUT' AND qty_out > 0). Tanpa penandaan ini baris
+     * tersebut terus muncul sebagai "masih VALID (belum terposting)".
+     *
+     * @return int jumlah baris yang ditandai
+     */
+    public function mark_zero_qty_posted(string $username = 'SYSTEM'): int
+    {
+        $username = substr($username === '' ? 'SYSTEM' : $username, 0, 50);
+
+        $this->db->transStrict(false);
+        $this->db->transBegin();
+
+        try {
+            $sql = "update sc_im.stock_persediaan_opening
+                       set status_validasi  = 'POSTED',
+                           validasi_catatan = concat_ws('; ', validasi_catatan,
+                                                        'qty_saldo 0 - tidak ada mutasi, tanpa baris sc_trx.stkblc'),
+                           updatedate       = current_timestamp,
+                           updateby         = ?
+                     where upper(btrim(status_validasi)) = 'VALID'
+                       and coalesce(qty_saldo, 0) = 0";
+
+            if ($this->db->query($sql, [$username]) === false) {
+                throw new \RuntimeException($this->db_error_message());
+            }
+
+            if ($this->db->transStatus() === false) {
+                throw new \RuntimeException('Penandaan baris qty 0 dibatalkan (rollback) oleh database.');
+            }
+
+            $affected = (int) $this->db->affectedRows();
+            $this->db->transCommit();
+
+            return $affected;
+        } catch (\Throwable $e) {
+            $this->db->transRollback();
+
+            throw $e;
+        }
     }
 
     /**

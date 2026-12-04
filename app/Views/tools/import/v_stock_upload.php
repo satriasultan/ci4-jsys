@@ -42,7 +42,9 @@ $sync  = $sync_summary ?? [];
                         <p class="help-block mb-0">
                             File <b>Template_Import_Stock_Persediaan.xlsx</b>: hanya sheet
                             <code><?= esc($sheet_name ?? 'template_stock_persediaan') ?></code> yang diproses,
-                            baris 1 = header, data mulai baris 2. Maksimal 10 MB.
+                            baris 1 = header, data mulai baris 2. Maksimal 10 MB.<br>
+                            <b>Perhatian:</b> setiap upload menghapus lebih dulu seluruh isi tabel staging
+                            (<code>delete from sc_im.stock_persediaan_opening</code>) sebelum baris file disimpan.
                         </p>
                     </div>
                     <div class="form-check">
@@ -80,6 +82,13 @@ $sync  = $sync_summary ?? [];
                     harga_rata_rata, keterangan, status_validasi</code>) bersifat opsional.<br>
                     Baris dengan status mengandung <code>JANGAN IMPORT</code> dilewati; baris dengan kunci saldo
                     sama (tanggal, cabang, gudang, barang, satuan, batch) otomatis digabung qty &amp; nilainya.<br>
+                    Baris dengan <code>qty_saldo = 0</code> ikut disimpan sebagai saldo (barang tanpa stok
+                    awal). Baris qty 0 tidak dibuatkan baris <code>sc_trx.stkblc</code> karena
+                    <code>chk_stkblc_qty_direction</code> mewajibkan <code>qty_in</code>/<code>qty_out</code>
+                    &gt; 0, tetapi tetap divalidasi dan ditandai <b>POSTED</b> dengan catatan
+                    <i>qty_saldo 0 - tidak ada mutasi</i>. Bila constraint
+                    <code>ck_stock_persediaan_opening_qty_nonzero</code> masih aktif (baris qty 0 dilaporkan
+                    ditolak), jalankan sekali <code>sql/fix_stock_persediaan_opening_qty_zero.sql</code>.<br>
                     Kolom status, kode unik, inputby dan inputdate diisi otomatis oleh sistem.
                 </p>
             </div>
@@ -139,6 +148,10 @@ $sync  = $sync_summary ?? [];
                     <code>sc_trx.stkblc</code> dengan dokumen <code>SA</code> (Saldo Awal), history
                     <b>SALDO AWAL</b> dan <code>ctype = SLD</code>. Baris yang sudah terposting dilewati
                     sehingga aman dijalankan berulang; setelah sukses statusnya berubah menjadi <b>POSTED</b>.
+                    Fungsi dipanggil dengan NIK <b>USER</b>
+                    (<code>SELECT * FROM sc_im.fn_posting_stock_persediaan_opening('USER');</code>)
+                    sehingga kolom <code>picby</code>/<code>created_by</code>/<code>createdby</code> pada
+                    <code>sc_trx.stkblc</code> berisi <b>USER</b>.
                 </p>
                 <p class="text-muted small mb-2">
                     <code>qty_sld</code> dan kartu stok <code>sc_mst.stkgdw</code> dihitung otomatis oleh
