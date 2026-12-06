@@ -108,7 +108,7 @@
 <div class="row">
     <div class="col-sm-12">
         <div class="card">
-            <div class="card-header">
+            <div class="card-header pp-card-header">
                 <div class="btn-group">
                     <button type="button" class="btn btn-primary btn-sm dropdown-toggle dropdown-icon" data-bs-toggle="dropdown"><?php echo 'Menu'; ?>
                     </button>
