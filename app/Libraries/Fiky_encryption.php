@@ -259,19 +259,21 @@ class Fiky_encryption
 
         if ($p1=='datatable_language') {
             return "
-                        \"lengthMenu\": \"". 'Show _MENU_ data per page' ." \",
-                        \"zeroRecords\": \"". 'Ooooops Sory Data Not Available' ." \",
-                        \"info\": \"". 'Showing page _PAGE_ from _PAGES_ ' ." \",
-                        \"infoEmpty\": \"". 'Ooooops Sory Data Empty '." \",
-                        \"infoFiltered\": \"". 'Ooooops Sory Data Empty ' ." \",
-                        \"loadingRecords\": \"". 'Processing load data... ' ." \",
-                        \"processing\":     \"". 'Processing... ' ." \",
-                        \"search\": \"". 'SEARCH ' ." \",
+                        \"lengthMenu\": \"". 'Tampilkan _MENU_ data per halaman' ." \",
+                        \"zeroRecords\": \"". 'Tidak ada data yang cocok dengan pencarian' ." \",
+                        \"emptyTable\": \"". 'Belum ada data untuk ditampilkan' ." \",
+                        \"info\": \"". 'Menampilkan _START_ sampai _END_ dari _TOTAL_ data' ." \",
+                        \"infoEmpty\": \"". 'Tidak ada data untuk ditampilkan' ." \",
+                        \"infoFiltered\": \"". ' (disaring dari _MAX_ total data)' ." \",
+                        \"loadingRecords\": \"". 'Memuat data...' ." \",
+                        \"processing\":     \"". 'Sedang memproses...' ." \",
+                        \"search\": \"". 'Cari:' ." \",
+                        \"searchPlaceholder\": \"". 'Ketik kata kunci...' ." \",
                         \"paginate\": {
-                                        \"first\":      \"". 'First' ." \",
-                                        \"last\":       \"". 'Last' ." \",
-                                        \"next\":       \"". 'Next' ." \",
-                                        \"previous\":   \"". 'Previous' ." \",
+                                        \"first\":      \"". 'Awal' ." \",
+                                        \"last\":       \"". 'Akhir' ." \",
+                                        \"next\":       \"". 'Berikutnya' ." \",
+                                        \"previous\":   \"". 'Sebelumnya' ." \",
                                     },
                     ";
         } else {

@@ -2123,7 +2123,11 @@ function getCheckedDetailIdsWip() {
 document.addEventListener('keydown', function(e) {
 
 // CTRL + Q
-    if (e.ctrlKey && e.key.toLowerCase() === 'q') {
+    /* Saat grid inline aktif (bom_grid.js), shortcut Ctrl+Q/E/D ditangani di sana
+       dan mengikuti tab yang sedang dibuka (Material / Cost / WIP). */
+    if (document.getElementById('bomMatGridBody')) { return; }
+
+    if (e.ctrlKey && String(e.key || '').toLowerCase() === 'q') {
 
         e.preventDefault();
 

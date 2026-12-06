@@ -2,6 +2,83 @@
     .badge-cetak{
         background-color: #b73fff;
     }
+
+    /* Layout header: menu kiri, tombol manual kanan */
+    .card-header.pp-card-header{
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+    }
+    /* Netralkan clearfix ::after bawaan AdminLTE agar tidak jadi flex item ketiga
+       (penyebab tombol terdorong ke tengah) */
+    .card-header.pp-card-header::before,
+    .card-header.pp-card-header::after{
+        content: none;
+        display: none;
+    }
+    .card-header.pp-card-header .pp-manual-wrap{
+        margin-left: auto;
+        display: flex;
+        align-items: center;
+    }
+
+    /* Tombol User Manual (fresh look) */
+    .btn-user-manual{
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        padding: 10px 20px 10px 20px;
+        border: 0;
+        border-radius: 999px;
+        font-size: 14.5px;
+        font-weight: 600;
+        line-height: 1.5;
+        letter-spacing: .2px;
+        color: #ffffff;
+        background-image: linear-gradient(120deg, #4f46e5 0%, #7c3aed 45%, #db2777 100%);
+        background-size: 190% 190%;
+        background-position: 0% 50%;
+        box-shadow: 0 4px 12px rgba(99, 102, 241, .35);
+        text-decoration: none;
+        transition: background-position .45s ease, box-shadow .25s ease, transform .2s ease;
+    }
+    .btn-user-manual:hover,
+    .btn-user-manual:focus{
+        color: #ffffff;
+        background-position: 100% 50%;
+        box-shadow: 0 6px 18px rgba(124, 58, 237, .45);
+        transform: translateY(-1px);
+        text-decoration: none;
+    }
+    .btn-user-manual:active{
+        transform: translateY(0);
+        box-shadow: 0 3px 8px rgba(99, 102, 241, .35);
+    }
+    .btn-user-manual .manual-icon{
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 24px;
+        height: 24px;
+        border-radius: 50%;
+        background: rgba(255, 255, 255, .25);
+        font-size: 12px;
+        box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .18);
+    }
+    .btn-user-manual .manual-tag{
+        padding: 1px 7px;
+        border-radius: 999px;
+        background: rgba(255, 255, 255, .25);
+        font-size: 9px;
+        font-weight: 700;
+        letter-spacing: .6px;
+        text-transform: uppercase;
+    }
+    @media (max-width: 575.98px){
+        .btn-user-manual .manual-tag{ display: none; }
+    }
 </style>
 <div class="content-header">
     <div class="container-fluid">
@@ -31,7 +108,7 @@
 <div class="row">
 	<div class="col-sm-12">
 		<div class="card">
-            <div class="card-header">
+            <div class="card-header pp-card-header">
                 <div class="btn-group">
                     <button type="button" class="btn btn-primary btn-sm dropdown-toggle dropdown-icon" data-bs-toggle="dropdown"><?php echo 'Menu'; ?>
                     </button>
@@ -46,6 +123,17 @@
                             <a class="dropdown-item" data-bs-toggle="modal" data-bs-target="#filter"  href="#"><i class="fa fa-filter"></i><?php echo '   Filter'; ?></a>
                         <a class="dropdown-item" href="#"  onclick="reload_tablePPTrx()"><i class="fa fa-refresh"></i><?php echo '    Reload'; ?> </a>
                     </div>
+                </div>
+                <div class="pp-manual-wrap">
+                    <a href="<?= base_url('assets/attachment/User_Manual_Permintan_Pembelian.pdf') ?>"
+                       class="btn-user-manual"
+                       target="_blank"
+                       rel="noopener noreferrer"
+                       title="Buka User Manual Permintaan Pembelian (PDF)">
+                        <span class="manual-icon"><i class="fa fa-book"></i></span>
+                        <span>User Manual</span>
+                        <span class="manual-tag">PDF</span>
+                    </a>
                 </div>
             </div><!-- /.card-header -->
             <ul class="nav nav-tabs" id="ppTab" role="tablist">

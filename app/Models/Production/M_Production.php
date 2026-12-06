@@ -24,6 +24,41 @@ class M_Production extends Model
         $builder->orderBy("trim(docno)", $dir, false);
     }
 
+    /**
+     * Order docno per KODE prefix (grup kode), lalu nomor urut terkecil.
+     * Dipakai list BOM karena prefix-nya campur (ADM, BM2..BM4, BOM):
+     * ADM/2611/PA0001 -> ADM/2611/PT0002 -> BM2/... -> BM3/... -> BOM/2610/...
+     * (helper _order_natural_docno mengurutkan angka pada prefix lebih dulu
+     *  sehingga grup ADM & BOM menjadi tercampur).
+     */
+    private function _order_docno_group_prefix($builder, $dir = 'asc')
+    {
+        $dir = strtolower((string) $dir) === 'desc' ? 'desc' : 'asc';
+
+        /* 1. kode prefix tanpa angka (uppercase) -> grup kode */
+        $builder->orderBy(
+            "upper(regexp_replace(trim(split_part(trim(docno), '/', 1)), '[0-9]+', '', 'g'))",
+            $dir,
+            false
+        );
+
+        /* 2. angka pada prefix (WO, WO2, WO3, ...) */
+        $builder->orderBy(
+            "COALESCE(NULLIF(substring(trim(split_part(trim(docno), '/', 1)) from '[0-9]+'), '')::int, 0)",
+            $dir,
+            false
+        );
+
+        /* 3. periode (YYMM) */
+        $builder->orderBy("trim(split_part(trim(docno), '/', 2))", $dir, false);
+
+        /* 4. kode cabang + nomor urut */
+        $builder->orderBy("trim(split_part(trim(docno), '/', 3))", $dir, false);
+
+        /* 5. docno penuh sebagai penentu akhir */
+        $builder->orderBy("trim(docno)", $dir, false);
+    }
+
     //STANDART COST
 
 
@@ -31,7 +66,7 @@ class M_Production extends Model
     var $mst_standart_cost_mst_view = "(select A.*,to_char(a.docdate,'dd-mm-yyyy') as docdate1,to_char(a.activedate,'dd-mm-yyyy') as activedate1,to_char(a.inputdate,'dd-mm-yyyy') as inputdate1,to_char(a.updatedate,'dd-mm-yyyy') as updatedate1,z.uraian as nmstatus,kdtrx,z.jenistrx from sc_mst.standart_cost_mst a 
 left outer join sc_mst.trxtype z on trim(coalesce(z.jenistrx,''))='I.R.A.1' and trim(a.status)=trim(z.kdtrx)) as x";
     var $mst_standart_cost_mst_view_column = array('docno','cabang','pemohon','docdate','activedate','docdate1','activedate1','description');
-    var $mst_standart_cost_mst_view_order = array('docno' => 'desc'); // default order
+    var $mst_standart_cost_mst_view_order = array('docno' => 'asc'); // default order
     // index kolom grid (#tstandart_cost) => kolom database asli (urut pakai ISO, bukan dd-mm-yyyy)
     var $mst_standart_cost_mst_view_sortable = array(2 => 'docno', 5 => 'docdate', 6 => 'activedate', 10 => 'inputdate', 11 => 'updatedate');
     private function _get_mst_standart_cost_mst()
@@ -349,7 +384,7 @@ left outer join sc_mst.trxtype z on trim(coalesce(z.jenistrx,''))='I.R.A.1' and 
         6 => 'activedate', 7 => 'description',
         8 => 'inputby', 9 => 'inputdate', 10 => 'updatedate', 11 => 'nmstatus'
     );
-    var $mst_biaya_standart_mst_view_order = array('docno' => 'desc'); // default order
+    var $mst_biaya_standart_mst_view_order = array('docno' => 'asc'); // default order
     private function _get_mst_biaya_standart_mst()
     {
         $this->session = \Config\Services::session();
@@ -687,12 +722,12 @@ left outer join sc_mst.trxtype z on trim(coalesce(z.jenistrx,''))='I.R.A.1' and 
             $__dir = $_POST['order']['0']['dir'] ?? 'asc';
 
             if ($__col === 2) {
-                $this->_order_natural_docno($builder, $__dir);
+                $this->_order_docno_group_prefix($builder, $__dir);
             } elseif (isset($this->trx_bom_mst_view_sortable[$__col])) {
                 $builder->orderBy($this->trx_bom_mst_view_sortable[$__col], $__dir);
             }
         } else {
-            $this->_order_natural_docno($builder, 'asc');
+            $this->_order_docno_group_prefix($builder, 'asc');
         }
 
         return $builder;

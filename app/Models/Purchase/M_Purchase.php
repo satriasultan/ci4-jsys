@@ -415,7 +415,7 @@ class M_Purchase extends Model
     left outer join sc_mst.trxtype z on a.status=z.kdtrx and z.jenistrx='I.P.A.1'
     ) as x";
     var $t_front_pp_view_column = array('docno','docdate','pemohon','keterangan','nmbranch','status_desc');
-    var $t_front_pp_view_order = array('inputdate' => 'desc'); // default order
+    var $t_front_pp_view_order = array('docno' => 'asc'); // default order
     private function _get_query_front_pp()
     {
         $this->session = \Config\Services::session();
@@ -539,7 +539,7 @@ class M_Purchase extends Model
     left outer join sc_mst.trxtype z on a.status=z.kdtrx and z.jenistrx='I.P.A.1'
     where z.uraian != 'APPROVED' and z.uraian != 'DITARIK PO' and z.uraian != 'CETAK/PRINT' and z.uraian != 'VOID PP' and z.uraian != 'CANCELED') as x";
     var $t_front_pp_apprv_view_column = array('docno','docdate','pemohon','keterangan','nmbranch','status_desc');
-    var $t_front_pp_apprv_view_order = array('inputdate' => 'desc'); // default order
+    var $t_front_pp_apprv_view_order = array('docno' => 'asc'); // default order
 
 
     /** Peta base kode role baru -> kddept (role UMUM/MANAGER). */
@@ -1053,7 +1053,7 @@ class M_Purchase extends Model
     left outer join sc_mst.branchjob b on a.cabang=b.idbranch
     left outer join sc_mst.trxtype z on a.status=z.kdtrx and z.jenistrx='I.P.A.2') as x";
     var $t_front_voidpp_view_column = array('docno','docdate','pemohon','keterangan','nmbranch','status_desc');
-    var $t_front_voidpp_view_order = array('inputdate' => 'desc'); // default order
+    var $t_front_voidpp_view_order = array('docno' => 'asc'); // default order
     private function _get_query_front_voidpp()
     {
         $this->session = \Config\Services::session();
@@ -1520,7 +1520,7 @@ class M_Purchase extends Model
     left outer join sc_mst.kotakab d on c.idkota=d.kodekotakab
     left outer join sc_mst.trxtype z on a.status=z.kdtrx and z.jenistrx='I.P.A.3') as x";
     var $t_front_po_view_column = array('docno','docdate','status_desc','kdsupplier','nmsplr','alamatsplr','nmkota','currcode','jthtempo','keterangan','nmbranch');
-    var $t_front_po_view_order = array('inputdate' => 'desc'); // default order
+    var $t_front_po_view_order = array('docno' => 'asc'); // default order
     private function _get_query_front_po()
     {
         $this->session = \Config\Services::session();
@@ -1641,7 +1641,7 @@ class M_Purchase extends Model
     ) as x";
 
     var $t_front_po_apprv_view_column = array('docno','docdate','status_desc','kdsupplier','nmsplr','alamatsplr','nmkota','currcode','jthtempo','keterangan','nmbranch');
-    var $t_front_po_apprv_view_order = array('inputdate' => 'desc'); // default order
+    var $t_front_po_apprv_view_order = array('docno' => 'asc'); // default order
     private function _get_query_front_po_apprv($onlyFinal = false)
     {
         $this->session = \Config\Services::session();
@@ -2066,7 +2066,7 @@ class M_Purchase extends Model
     left outer join sc_mst.kotakab d on c.idkota=d.kodekotakab
     left outer join sc_mst.trxtype z on a.status=z.kdtrx and z.jenistrx='I.P.A.3') as x";
     var $t_front_voidpo_view_column = array('docno','docdate','status_desc','kdsupplier','nmsplr','alamatsplr','nmkota','currcode','jthtempo','keterangan','nmbranch');
-    var $t_front_voidpo_view_order = array('inputdate' => 'desc'); // default order
+    var $t_front_voidpo_view_order = array('docno' => 'asc'); // default order
     private function _get_query_front_voidpo()
     {
         $this->session = \Config\Services::session();
@@ -2451,7 +2451,7 @@ class M_Purchase extends Model
     left outer join sc_mst.kotakab d on c.idkota=d.kodekotakab
     left outer join sc_mst.trxtype z on a.status=z.kdtrx and z.jenistrx='I.P.A.3') as x";
     var $t_front_umb_view_column = array('docno','docdate','status_desc','kdsupplier','nmsplr','alamatsplr','nmkota','currcode','jthtempo','keterangan','nmbranch');
-    var $t_front_umb_view_order = array('inputdate' => 'desc'); // default order
+    var $t_front_umb_view_order = array('docno' => 'asc'); // default order
     private function _get_query_front_umb()
     {
         $this->session = \Config\Services::session();
@@ -2920,7 +2920,7 @@ class M_Purchase extends Model
     left outer join sc_mst.kotakab d on c.idkota=d.kodekotakab
     left outer join sc_mst.trxtype z on a.status=z.kdtrx and z.jenistrx='I.P.A.3') as x";
     var $t_front_lpb_view_column = array('docno','docdate','status_desc','kdsupplier','nmsplr','alamatsplr','nmkota','currcode','jthtempo','keterangan','nmbranch');
-    var $t_front_lpb_view_order = array('inputdate' => 'desc'); // default order
+    var $t_front_lpb_view_order = array('docno' => 'asc'); // default order
     private function _get_query_front_lpb()
     {
         $this->session = \Config\Services::session();
@@ -3308,7 +3308,7 @@ class M_Purchase extends Model
     left outer join sc_mst.kotakab d on c.idkota=d.kodekotakab
     left outer join sc_mst.trxtype z on a.status=z.kdtrx and z.jenistrx='I.P.A.3') as x";
     var $t_front_returbeli_view_column = array('docno','docdate','status_desc','kdsupplier','nmsplr','alamatsplr','nmkota','currcode','jthtempo','keterangan','nmbranch');
-    var $t_front_returbeli_view_order = array('inputdate' => 'desc'); // default order
+    var $t_front_returbeli_view_order = array('docno' => 'asc'); // default order
     private function _get_query_front_returbeli()
     {
         $this->session = \Config\Services::session();

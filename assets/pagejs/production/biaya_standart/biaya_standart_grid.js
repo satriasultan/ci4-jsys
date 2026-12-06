@@ -47,6 +47,43 @@ function bstGridDec(value, dec) {
     });
 }
 
+/* Format tampilan angka untuk input ber-class .jaccseparator.
+   Dipakai saat mengisi nilai secara programatik, karena .val() tidak memicu
+   event 'input' sehingga separator ribuan tidak terbentuk.
+   Hasil sama dengan output jaccseparator: ribuan "," desimal "." apa adanya.
+   CATATAN: fungsi ini hanya untuk tampilan — nilai yang dikirim ke server
+   tetap diolah lewat bstGridNum() yang membuang pemisah ribuan. */
+function bstGridFmt(value) {
+    if (value === null || value === undefined) { return ''; }
+
+    var s = String(value).replace(/,/g, '').trim();
+
+    if (s === '') { return ''; }
+
+    /* notasi eksponen (mis. 1e-7) → ubah ke bentuk desimal biasa */
+    if (/[eE]/.test(s)) {
+        var n = Number(s);
+
+        if (!isFinite(n)) { return ''; }
+
+        s = n.toLocaleString('en-US', { useGrouping: false, maximumFractionDigits: 20 });
+    }
+
+    var neg = (s.charAt(0) === '-');
+
+    s = s.replace(/-/g, '');
+
+    var parts   = s.split('.');
+    var intPart = (parts.shift() || '').replace(/[^0-9]/g, '');
+    var decPart = parts.join('').replace(/[^0-9]/g, '');
+
+    if (intPart === '' && decPart === '') { return ''; }
+
+    intPart = intPart.replace(/^0+(?=\d)/, '').replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+
+    return (neg ? '-' : '') + (intPart === '' ? '0' : intPart) + (decPart !== '' ? '.' + decPart : '');
+}
+
 function bstGridToast(message, icon) {
     if (typeof Swal === 'undefined') {
         alert(message);
@@ -410,19 +447,19 @@ function bstGridEditorRow(data) {
     /* 5. Actual Cost */
     $tr.append($('<td></td>').append(
         $('<input type="text" class="form-control text-end jaccseparator std-actualcost" readonly tabindex="-1">')
-            .val(data.actualcost != null ? convertToDbNumber(data.actualcost) : '')
+            .val(bstGridFmt(data.actualcost))
     ));
 
     /* 6. Last Std Cost */
     $tr.append($('<td></td>').append(
         $('<input type="text" class="form-control text-end jaccseparator std-lastcost" readonly tabindex="-1">')
-            .val(data.lastcost != null ? convertToDbNumber(data.lastcost) : '')
+            .val(bstGridFmt(data.lastcost))
     ));
 
     /* 7. New Std Cost (editable) */
     $tr.append($('<td></td>').append(
         $('<input type="text" class="form-control text-end jaccseparator std-newcost">')
-            .val(data.newcost != null ? convertToDbNumber(data.newcost) : '')
+            .val(bstGridFmt(data.newcost))
     ));
 
     /* 8. Keterangan */
@@ -505,14 +542,14 @@ function bstGridInitItemSelect($tr) {
 
         $tr.find('.std-nmbarang').val((it.nmbarang || '').trim());
         $tr.find('.std-unit').val((it.unit || '').trim());
-        $tr.find('.std-actualcost').val(it.actualcost != null ? convertToDbNumber(it.actualcost) : '');
+        $tr.find('.std-actualcost').val(bstGridFmt(it.actualcost));
 
         /* Last Std Cost: prioritas newcost -> lastcost -> actualcost (sama seperti modal) */
         var lastRef = [it.newcost, it.lastcost, it.actualcost]
             .map(function (v) { var n = parseFloat(v); return isFinite(n) ? n : 0; })
             .find(function (n) { return n !== 0; });
 
-        $tr.find('.std-lastcost').val(convertToDbNumber(lastRef != null ? lastRef : 0));
+        $tr.find('.std-lastcost').val(bstGridFmt(lastRef != null ? lastRef : 0));
 
         /* lanjut ke New Std Cost */
         $tr.find('.std-newcost').focus().select();

@@ -314,7 +314,7 @@ class M_Persediaan extends Model
     var $t_trx_transfer_spk_mst_view = "(select A.*,z.uraian as nmstatus,kdtrx,z.jenistrx,z.uraian as nmstatus from sc_trx.transfer_spk_mst a 
 left outer join sc_mst.trxtype z on trim(coalesce(z.jenistrx,''))='I.Q.A.1' and trim(a.status)=trim(z.kdtrx)) as x";
     var $t_trx_transfer_spk_mst_view_column = array('docno','idlocation_from','idlocation_to');
-    var $t_trx_transfer_spk_mst_view_order = array('inputdate' => 'desc'); // default order
+    var $t_trx_transfer_spk_mst_view_order = array('docno' => 'asc'); // default order
     private function _get_t_trx_transfer_spk()
     {
         $this->session = \Config\Services::session();
@@ -762,7 +762,7 @@ left outer join sc_mst.trxtype z on trim(coalesce(z.jenistrx,''))='I.Q.A.1' and 
     var $trx_transfer_location_mst_view = "(select A.*,z.uraian as nmstatus,kdtrx,z.jenistrx,z.uraian as nmstatus from sc_trx.transfer_location_mst a 
 left outer join sc_mst.trxtype z on trim(coalesce(z.jenistrx,''))='I.Q.A.1' and trim(a.status)=trim(z.kdtrx)) as x";
     var $trx_transfer_location_mst_view_column = array('docno','idlocation_from','idlocation_to');
-    var $trx_transfer_location_mst_view_order = array('inputdate' => 'desc'); // default order
+    var $trx_transfer_location_mst_view_order = array('docno' => 'asc'); // default order
     private function _get_trx_transfer_location_mst()
     {
         $this->session = \Config\Services::session();
@@ -1060,7 +1060,7 @@ left outer join sc_mst.trxtype z on trim(coalesce(z.jenistrx,''))='I.Q.A.1' and 
     var $trx_ajustment_stock_mst_view = "(select A.*,z.uraian as nmstatus,kdtrx,z.jenistrx,z.uraian as nmstatus from sc_trx.ajustment_stock_mst a 
 left outer join sc_mst.trxtype z on trim(coalesce(z.jenistrx,''))='I.Q.A.3' and trim(a.status)=trim(z.kdtrx)) as x";
     var $trx_ajustment_stock_mst_view_column = array('docno','idlocation_from','idlocation_to');
-    var $trx_ajustment_stock_mst_view_order = array('inputdate' => 'desc'); // default order
+    var $trx_ajustment_stock_mst_view_order = array('docno' => 'asc'); // default order
     private function _get_trx_ajustment_stock_mst()
     {
         $this->session = \Config\Services::session();
@@ -1269,7 +1269,7 @@ left outer join sc_mst.trxtype z on trim(coalesce(z.jenistrx,''))='I.Q.A.1' and 
 left outer join sc_mst.branchjob b on trim(b.idbranch)=trim(a.cabang)
 left outer join sc_mst.costcenter c on trim(c.idcostcenter)=trim(a.idcostcenter)) as x";
     var $trx_pnm_brng_mst_view_column = array('docno','docdate','cabang','idcostcenter','docref','total','nmstatus','nmbranch','nmcostcenter');
-    var $trx_pnm_brng_mst_view_order = array('inputdate' => 'desc'); // default order
+    var $trx_pnm_brng_mst_view_order = array('docno' => 'asc'); // default order
     private function _get_trx_pnm_brng_mst()
     {
         $this->session = \Config\Services::session();
@@ -1611,7 +1611,7 @@ left outer join sc_mst.costcenter c on trim(c.idcostcenter)=trim(a.idcostcenter)
  left outer join sc_mst.branchjob b on trim(b.idbranch)=trim(a.cabang)
  left outer join sc_mst.costcenter c on trim(c.idcostcenter)=trim(a.idcostcenter)) as x";
     var $trx_pmk_brng_mst_view_column = array('docno','docdate','cabang','idcostcenter','docref','total','nmstatus','nmbranch','nmcostcenter');
-    var $trx_pmk_brng_mst_view_order = array('inputdate' => 'desc'); // default order
+    var $trx_pmk_brng_mst_view_order = array('docno' => 'asc'); // default order
     private function _get_trx_pmk_brng_mst()
     {
         $this->session = \Config\Services::session();

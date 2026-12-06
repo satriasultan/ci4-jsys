@@ -268,6 +268,7 @@
         padding: 0;
         background: #ffffff;
         border-radius: 0 0 8px 8px;
+        margin-top:10px;
     }
 
     .detail-tab-body .table-responsive {
@@ -1803,6 +1804,188 @@
     }
 </style>
 
+<style id="bom-grid-std-parity">
+    /* =========================================================================
+       GRID DETAIL BOM — DISELARASKAN DENGAN HALAMAN STANDART COST
+       (frame scroll, toolbar search, header tabel, tombol aksi, footer total)
+       ========================================================================= */
+
+    /* header tab (nav-tabs) tetap block agar garis tab selebar card */
+    .corp-form-container .card-header.p-0 {
+        display: block;
+    }
+
+    /* frame scroll: sama dengan .std-detail-scroll */
+    .corp-form-container .bom-detail-scroll {
+        max-height: 560px;
+        max-height: min(620px, 68vh);
+        overflow: auto;
+        border: 1px solid var(--corp-primary, #1e3a5f);
+        border-radius: 6px;
+        background: #ffffff;
+        box-shadow: inset 0 1px 2px rgba(0, 0, 0, .06);
+    }
+
+    /* header tabel: sama dengan #tmp_stdcost thead th */
+    .corp-form-container :is(#tmp_bommaterialdtl, #tmp_bomcostdtl, #tmp_bomwipdtl) thead th {
+        position: sticky !important;
+        top: 0 !important;
+        z-index: 3 !important;
+        padding: 9px 9px !important;
+        font-size: 12px !important;
+        font-weight: 700 !important;
+        line-height: 1.25 !important;
+        letter-spacing: .3px;
+        text-transform: uppercase;
+        white-space: nowrap !important;
+        vertical-align: middle !important;
+        color: #ffffff !important;
+        background: #1e3a5f !important;
+        border: 1px solid #1e3a5f !important;
+        border-bottom: 2px solid #102a45 !important;
+    }
+
+    /* footer total nilai material / cost / wip (tidak ada di standart cost,
+       dibuat sewarna header agar tetap kontras) */
+    .corp-form-container :is(#tmp_bommaterialdtl, #tmp_bomcostdtl, #tmp_bomwipdtl) tfoot th,
+    .corp-form-container :is(#tmp_bommaterialdtl, #tmp_bomcostdtl, #tmp_bomwipdtl) tfoot td {
+        position: sticky !important;
+        bottom: 0 !important;
+        z-index: 2 !important;
+        padding: 9px 9px !important;
+        font-size: 12.5px !important;
+        font-weight: 700 !important;
+        line-height: 1.25 !important;
+        letter-spacing: .3px;
+        color: #ffffff !important;
+        background: #68778b !important;
+        border: 1px solid #68778b !important;
+        border-top: 2px solid #68778b !important;
+        white-space: nowrap;
+        vertical-align: middle !important;
+    }
+
+    .corp-form-container :is(#tmp_bommaterialdtl, #tmp_bomcostdtl, #tmp_bomwipdtl) tfoot th[colspan] {
+        text-align: right !important;
+        text-transform: uppercase;
+    }
+
+    .corp-form-container :is(#tmp_bommaterialdtl, #tmp_bomcostdtl, #tmp_bomwipdtl) tfoot th#ttlmaterial,
+    .corp-form-container :is(#tmp_bommaterialdtl, #tmp_bomcostdtl, #tmp_bomwipdtl) tfoot th#ttlcost,
+    .corp-form-container :is(#tmp_bommaterialdtl, #tmp_bomcostdtl, #tmp_bomwipdtl) tfoot th#ttlwip {
+        font-size: 13.5px !important;
+        text-align: right !important;
+        font-variant-numeric: tabular-nums;
+    }
+
+    /* toolbar search: sama dengan .std-grid-toolbar */
+    .corp-form-container .bom-grid-toolbar {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        margin-bottom: 8px;
+    }
+
+    .corp-form-container .bom-grid-toolbar label {
+        font-size: 13px;
+        font-weight: 600;
+        color: #475569;
+        margin: 0 8px 0 0;
+        white-space: nowrap;
+    }
+
+    /* input search memakai ukuran form-control korporat (sama standart cost) */
+    .corp-form-container .bom-grid-toolbar input.form-control {
+        width: 240px !important;
+        height: auto !important;
+        min-height: 36px !important;
+        padding: 8px 12px !important;
+        font-size: 13px !important;
+        font-weight: 500 !important;
+        line-height: 1.4 !important;
+        color: var(--corp-text, #1a202c) !important;
+        background: #ffffff !important;
+        border: 1px solid var(--corp-border, #cbd5e1) !important;
+        border-radius: 4px !important;
+        box-shadow: none !important;
+    }
+
+    .corp-form-container .bom-grid-toolbar input.form-control:focus {
+        border-color: var(--corp-primary, #1e3a5f) !important;
+        box-shadow: 0 0 0 3px rgba(30, 58, 95, .12) !important;
+        outline: none;
+    }
+
+    /* chip "x dari y baris dipilih" — ukuran sama dengan .std-selected-info */
+    .corp-form-container .bom-selected-info {
+        padding: 4px 10px;
+        font-size: 11.5px;
+        font-weight: 600;
+        letter-spacing: .2px;
+        border-radius: 20px;
+        white-space: nowrap;
+    }
+
+    /* tombol aksi header tab: setara .btn-success / .btn-danger .btn-lg .action-btn */
+    .corp-form-container .detail-tab-header .btn-action {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: auto;
+        min-width: 38px;
+        min-height: 32px;
+        height: auto;
+        padding: 8px 12px;
+        font-size: 13px;
+        line-height: 1;
+        border: 1px solid transparent;
+        border-radius: 4px;
+        box-shadow: none;
+    }
+
+    .corp-form-container .detail-tab-header .btn-action.btn-add {
+        background-color: var(--corp-success, #16a34a);
+        border-color: var(--corp-success, #16a34a);
+        color: #ffffff;
+    }
+
+    .corp-form-container .detail-tab-header .btn-action.btn-add:hover {
+        background-color: #15803d;
+        border-color: #15803d;
+        color: #ffffff;
+        transform: translateY(-1px);
+        box-shadow: 0 2px 6px rgba(22, 163, 74, .25);
+    }
+
+    .corp-form-container .detail-tab-header .btn-action.btn-delete {
+        background-color: var(--corp-danger, #dc2626);
+        border-color: var(--corp-danger, #dc2626);
+        color: #ffffff;
+    }
+
+    .corp-form-container .detail-tab-header .btn-action.btn-delete:hover {
+        background-color: #b91c1c;
+        border-color: #b91c1c;
+        color: #ffffff;
+        transform: translateY(-1px);
+        box-shadow: 0 2px 6px rgba(220, 38, 38, .25);
+    }
+
+    /* baris tercentang: sama dengan .std-row-checked */
+    .corp-form-container :is(#tmp_bommaterialdtl, #tmp_bomcostdtl, #tmp_bomwipdtl) tbody tr.bom-row-checked td {
+        background: #d6e8fb !important;
+        color: #000000 !important;
+    }
+
+    .corp-form-container :is(#tmp_bommaterialdtl, #tmp_bomcostdtl, #tmp_bomwipdtl) tbody tr.bom-row-checked:hover td {
+        background: #c6def8 !important;
+    }
+
+    .corp-form-container :is(#tmp_bommaterialdtl, #tmp_bomcostdtl, #tmp_bomwipdtl) tbody tr.bom-row-checked td:first-child {
+        box-shadow: inset 3px 0 0 0 var(--corp-primary, #1e3a5f);
+    }
+</style>
+
             <div class="corp-form-container">
 <div class="card card-primary">
                 <div class="card-header">
@@ -1911,6 +2094,8 @@
             </div>
 
             </div><!-- /.corp-form-container -->
+
+            <div class="corp-form-container"><!-- tema korporat untuk grid detail (material / cost / wip) -->
 <div class="card mt-3 card-primary">
                 <!-- ============================================================
                     NAVIGATION TAB
@@ -1997,17 +2182,18 @@
 
                                 <!-- BODY -->
                                 <div class="detail-tab-body">
-                                    <div class="table-responsive">
 
-                                        <div class="bom-grid-toolbar">
-                                            <label class="mr-2 mb-0">Search:</label>
-                                            <input type="text"
-                                                   id="bomMatGridSearch"
-                                                   class="form-control form-control-sm"
-                                                   style="width:240px;"
-                                                   placeholder="Cari ID / Nama / Keterangan..."
-                                                   autocomplete="off">
-                                        </div>
+                                    <div class="bom-grid-toolbar">
+                                        <label class="mr-2 mb-0">Search:</label>
+                                        <input type="text"
+                                               id="bomMatGridSearch"
+                                               class="form-control form-control-sm"
+                                               style="width:240px;"
+                                               placeholder="Cari ID / Nama / Keterangan..."
+                                               autocomplete="off">
+                                    </div>
+
+                                    <div class="bom-detail-scroll">
 
                                         <table id="tmp_bommaterialdtl"
                                             class="table table-bordered table-striped bom-grid-table">
@@ -2088,17 +2274,18 @@
 
                                 <!-- BODY -->
                                 <div class="detail-tab-body">
-                                    <div class="table-responsive">
 
-                                        <div class="bom-grid-toolbar">
-                                            <label class="mr-2 mb-0">Search:</label>
-                                            <input type="text"
-                                                   id="bomCostGridSearch"
-                                                   class="form-control form-control-sm"
-                                                   style="width:240px;"
-                                                   placeholder="Cari ID / Nama / Keterangan..."
-                                                   autocomplete="off">
-                                        </div>
+                                    <div class="bom-grid-toolbar">
+                                        <label class="mr-2 mb-0">Search:</label>
+                                        <input type="text"
+                                               id="bomCostGridSearch"
+                                               class="form-control form-control-sm"
+                                               style="width:240px;"
+                                               placeholder="Cari ID / Nama / Keterangan..."
+                                               autocomplete="off">
+                                    </div>
+
+                                    <div class="bom-detail-scroll">
 
                                         <table id="tmp_bomcostdtl"
                                             class="table table-bordered table-striped bom-grid-table">
@@ -2179,17 +2366,18 @@
 
                                 <!-- BODY -->
                                 <div class="detail-tab-body">
-                                    <div class="table-responsive">
 
-                                        <div class="bom-grid-toolbar">
-                                            <label class="mr-2 mb-0">Search:</label>
-                                            <input type="text"
-                                                   id="bomWipGridSearch"
-                                                   class="form-control form-control-sm"
-                                                   style="width:240px;"
-                                                   placeholder="Cari ID / Nama / Keterangan..."
-                                                   autocomplete="off">
-                                        </div>
+                                    <div class="bom-grid-toolbar">
+                                        <label class="mr-2 mb-0">Search:</label>
+                                        <input type="text"
+                                               id="bomWipGridSearch"
+                                               class="form-control form-control-sm"
+                                               style="width:240px;"
+                                               placeholder="Cari ID / Nama / Keterangan..."
+                                               autocomplete="off">
+                                    </div>
+
+                                    <div class="bom-detail-scroll">
 
                                         <table id="tmp_bomwipdtl"
                                             class="table table-bordered table-striped bom-grid-table">
@@ -2267,6 +2455,7 @@
                 </div>
 
             </div>
+            </div><!-- /.corp-form-container (grid detail) -->
         </div>
     </form>
         <!-- /.card -->
@@ -2662,8 +2851,8 @@
 
 
 
-<script type="application/javascript" src="<?= base_url('assets/pagejs/production/bom/bom.js') ?>"></script>
-<script type="application/javascript" src="<?= base_url('assets/pagejs/production/bom/bom_grid.js') ?>"></script>
+<script type="application/javascript" src="<?= base_url('assets/pagejs/production/bom/bom.js') ?>?v=20261204"></script>
+<script type="application/javascript" src="<?= base_url('assets/pagejs/production/bom/bom_grid.js') ?>?v=20261204"></script>
 <script type="text/javascript">
     /* ==========================================================
      * AUTOFILL INPUT AWAL CABANG / JOB (SESSION USER LOGIN)

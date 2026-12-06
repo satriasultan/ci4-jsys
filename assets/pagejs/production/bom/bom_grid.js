@@ -23,6 +23,7 @@ var bomGridTabs = {
         chip: '#bomMatSelectedInfo',
         del: '#bomMatDeleteSelected',
         checkAll: '#checkAll',
+        totalRow: '#bomMatTotalRow',
         cls: 'bom-mat',
         grp: '',
         minLen: 0,
@@ -47,6 +48,7 @@ var bomGridTabs = {
         chip: '#bomCostSelectedInfo',
         del: '#bomCostDeleteSelected',
         checkAll: '#checkAllCost',
+        totalRow: '#bomCostTotalRow',
         cls: 'bom-cost',
         grp: 'JSA',
         minLen: 0,
@@ -71,6 +73,7 @@ var bomGridTabs = {
         chip: '#bomWipSelectedInfo',
         del: '#bomWipDeleteSelected',
         checkAll: '#checkAllWip',
+        totalRow: '#bomWipTotalRow',
         cls: 'bom-wip',
         grp: 'WIP',
         minLen: 2,
@@ -107,6 +110,23 @@ function bomGridExists(def) {
 
 function bomGridEditor(def) {
     return bomGridBody(def).find('tr.bom-row-draft, tr.bom-row-editing').first();
+}
+
+/* true bila fokus sedang berada di field teks (shortcut non-Ctrl diabaikan) */
+function bomGridIsTyping(el) {
+    if (!el) { return false; }
+
+    var tag = String(el.tagName || '').toLowerCase();
+
+    if (el.isContentEditable || tag === 'textarea' || tag === 'select') { return true; }
+
+    if (tag === 'input') {
+        var type = String(el.type || 'text').toLowerCase();
+
+        return ['checkbox', 'radio', 'button', 'submit', 'reset', 'file', 'image'].indexOf(type) === -1;
+    }
+
+    return false;
 }
 
 /* ------------------------------------------------------------------ */
@@ -675,14 +695,21 @@ function bomGridClearInvalid($el) {
 }
 
 function bomGridUpdateSelectedInfo(def) {
-    var $info = $(def.chip);
-
-    if (!$info.length) { return; }
-
     var total   = bomGridBody(def).find('tr.bom-row-saved').length;
     var checked = bomGridBody(def).find('.row-check:checked').length;
 
-    $info.text(checked + ' dari ' + total + ' baris dipilih');
+    var $info = $(def.chip);
+
+    if ($info.length) {
+        $info.text(checked + ' dari ' + total + ' baris dipilih');
+    }
+
+    /* counter "Total: N baris" di toolbar grid (gaya add PO) */
+    var $totalRow = $(def.totalRow || '');
+
+    if ($totalRow.length) {
+        $totalRow.text(total);
+    }
 }
 
 /* ------------------------------------------------------------------ */
@@ -985,6 +1012,39 @@ function bomGridActiveDef() {
 $(function () {
     var selBody = bomGridTables();
 
+    /* ------------------------------------------------------------------
+     * Bersihkan binding check-all legacy (bom.js) supaya tidak dobel dan
+     * check-all bekerja pada tabel yang benar (bom.js hanya bind Material
+     * & memakai class .row-check-cost/.row-check-wip yang tidak dipakai grid)
+     * ------------------------------------------------------------------ */
+    $('#tmp_bommaterialdtl thead, #tmp_bomcostdtl thead, #tmp_bomwipdtl thead').off('change');
+    $('#checkAll, #checkAllCost, #checkAllWip').off('change');
+    $(document)
+        .off('change', '.row-check')
+        .off('change', '.row-check-cost')
+        .off('change', '.row-check-wip');
+
+    /* check-all per tab (mencentang semua baris tabel tab tersebut) */
+    $(document)
+        .off('change.bomgridcheckall')
+        .on('change.bomgridcheckall', '#checkAll, #checkAllCost, #checkAllWip', function () {
+            var id      = this.id;
+            var checked = !!this.checked;
+            var def     = null;
+
+            $.each(bomGridTabs, function (k, d) {
+                if (d.checkAll === '#' + id) { def = d; return false; }
+            });
+
+            if (!def) { return; }
+
+            bomGridBody(def).find('.row-check').each(function () {
+                $(this).prop('checked', checked).closest('tr').toggleClass('bom-row-checked', checked);
+            });
+
+            bomGridUpdateSelectedInfo(def);
+        });
+
     /* pencarian live */
     $(document)
         .off('input.bomgridsearch')
@@ -1051,12 +1111,17 @@ $(function () {
             $cb.prop('checked', !$cb.prop('checked')).trigger('change');
         });
 
-    /* chip info pilihan */
+    /* chip info pilihan + highlight baris tercentang */
     $(document)
         .off('change.bomgridcheck')
         .on('change.bomgridcheck', bomGridSel('.row-check'), function () {
             var def = bomGridDefOf($(this));
-            if (def) { bomGridUpdateSelectedInfo(def); }
+
+            if (!def) { return; }
+
+            $(this).closest('tr').toggleClass('bom-row-checked', !!this.checked);
+
+            bomGridUpdateSelectedInfo(def);
         });
 
     /* tombol aksi per baris */
@@ -1180,20 +1245,44 @@ $(function () {
         bomGridCancel(def.key);
     }, true);
 
-    /* shortcut tambahan: Alt+N pada tab aktif */
+    /* shortcut pada tab aktif:
+       Ctrl+Q tambah baris · Ctrl+E edit baris terpilih · Ctrl+D hapus terpilih · Alt+N tambah baris */
     $(document)
         .off('keydown.bomgridshortcut')
         .on('keydown.bomgridshortcut', function (e) {
-            if (typeof isTypingTarget === 'function' && isTypingTarget(e.target)) { return; }
+            var key = String(e.key || '').toLowerCase();
 
-            if (!e.altKey || String(e.key || '').toLowerCase() !== 'n') { return; }
+            /* kombinasi Ctrl diproses lebih dulu (tetap jalan walau kursor di dalam input) */
+            if (e.ctrlKey && !e.altKey && !e.metaKey) {
+                if (key !== 'q' && key !== 'e' && key !== 'd') { return; }
 
-            var def = bomGridActiveDef();
+                e.preventDefault();
 
-            if (!def) { return; }
+                var activeTab = bomGridActiveDef();
+
+                if (!activeTab || !bomGridExists(activeTab)) { return; }
+
+                if (key === 'q') {
+                    bomGridNewDraft(activeTab.key);
+                } else if (key === 'e') {
+                    bomGridEditSelected(activeTab.key);
+                } else {
+                    bomGridDeleteSelected(activeTab.key);
+                }
+
+                return;
+            }
+
+            if (!e.altKey || key !== 'n') { return; }
+
+            if (bomGridIsTyping(e.target)) { return; }
+
+            var altTab = bomGridActiveDef();
+
+            if (!altTab) { return; }
 
             e.preventDefault();
-            bomGridNewDraft(def.key);
+            bomGridNewDraft(altTab.key);
         });
 
     /* Tab dari field terakhir header (#keterangan) → langsung buka baris baru tab aktif */
@@ -1211,6 +1300,34 @@ $(function () {
             e.preventDefault();
             bomGridNewDraft(def.key);
         });
+
+    /* ------------------------------------------------------------------
+     * Pindah tab → baris input (draft) / edit yang masih aktif dibatalkan
+     * otomatis (setara tekan Esc), termasuk menutup dropdown select2.
+     * Bootstrap 5 memakai native CustomEvent "hide.bs.tab" pada elemen tab,
+     * jadi listener dipasang native (binding jQuery tidak terpicu).
+     * ------------------------------------------------------------------ */
+    document.addEventListener('hide.bs.tab', function (ev) {
+        var tab = ev.target;
+
+        if (!tab || typeof tab.closest !== 'function' || !tab.closest('#detailBarangTab')) { return; }
+
+        var cancelled = false;
+
+        $.each(bomGridTabs, function (k, d) {
+            var $editor = bomGridEditor(d);
+
+            if (!$editor.length) { return; }
+
+            bomGridCloseSelect2($editor.find('.bom-item'));
+            bomGridCancel(d.key);
+            cancelled = true;
+        });
+
+        if (cancelled) {
+            bomGridToast('Baris input dibatalkan karena pindah tab', 'info');
+        }
+    }, true);
 
     /* muat data 3 tab */
     $.each(bomGridTabs, function (k, d) {

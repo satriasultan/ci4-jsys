@@ -3731,9 +3731,27 @@ function poApprvCounter() {
     jQuery('#count-selected-po').text(n);
     jQuery('#btn-approve-selected-po').prop('disabled', n === 0);
 }
-jQuery(document).on('change', PO_SEL, function () { poApprvCounter(); });
-jQuery(document).on('change', '#check-all-po', function () { jQuery(PO_SEL).prop('checked', jQuery(this).prop('checked')); poApprvCounter(); });
-jQuery(document).on('draw.dt', function (e, s) { if (s && s.nTable && s.nTable.id === 'tablepoapprvTrx') { jQuery('#check-all-po').prop('checked', false); poApprvCounter(); } });
+jQuery(document).on('change', PO_SEL, function () { poApprvCounter(); poApprvSyncHeader(); });
+jQuery(document).on('change', '#check-all-po', function () {
+    jQuery(PO_SEL).prop('checked', jQuery(this).prop('checked'));
+    poApprvCounter();
+    poApprvSyncHeader();
+});
+jQuery(document).on('draw.dt', function (e, s) { if (s && s.nTable && s.nTable.id === 'tablepoapprvTrx') { jQuery('#check-all-po').prop('checked', false).prop('indeterminate', false); poApprvCounter(); } });
+
+/* Sinkronkan checkbox header dengan keadaan baris:
+   semua baris tercentang -> header tercentang
+   sebagian tercentang     -> header tidak tercentang (tampil dash/indeterminate)
+   tidak ada yang tercentang -> header kosong */
+function poApprvSyncHeader() {
+    var $rows   = jQuery(PO_SEL);
+    var total   = $rows.length;
+    var checked = $rows.filter(':checked').length;
+
+    jQuery('#check-all-po')
+        .prop('checked', total > 0 && checked === total)
+        .prop('indeterminate', checked > 0 && checked < total);
+}
 jQuery(document).on('click', '#btn-approve-selected-po', function () {
     if (typeof guardPeriodeTutup === 'function' && !guardPeriodeTutup()) return;
     var p = poApprvSelected(); if (!p.docnos.length) return;
