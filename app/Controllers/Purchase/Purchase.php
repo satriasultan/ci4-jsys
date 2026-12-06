@@ -708,9 +708,9 @@ class Purchase extends BaseController
             $db->transBegin();
 
             $db->table('sc_trx.pp')
-               ->where('docno', $docno)
-               ->where('status', $expect)
-               ->update(array('status' => 'A', 'updateby' => $nama, 'updatedate' => date('Y-m-d H:i:s')));
+                ->where('docno', $docno)
+                ->where('status', $expect)
+                ->update(array('status' => 'A', 'updateby' => $nama, 'updatedate' => date('Y-m-d H:i:s')));
 
             if ($db->affectedRows() === 0) {
                 $db->transRollback();
@@ -757,9 +757,9 @@ class Purchase extends BaseController
         $namaUser = '';
         if ($who !== '') {
             $u = $db->table('sc_mst.user')
-                    ->select('nik, username, nmlengkap, nickname')
-                    ->groupStart()->where('nik', $who)->orWhere('username', $who)->groupEnd()
-                    ->get()->getRowArray();
+                ->select('nik, username, nmlengkap, nickname')
+                ->groupStart()->where('nik', $who)->orWhere('username', $who)->groupEnd()
+                ->get()->getRowArray();
             if ($u) {
                 $namaUser = trim((string) ($u['nickname'] ?? '' ));
                 if ($namaUser === '') {
@@ -4620,26 +4620,26 @@ class Purchase extends BaseController
             $polokal = in_array($polokal, ['LOKAL', 'IMPORT'], true) ? $polokal : null;
 
             if ($builderHeader->insert([
-                'docno'          => $docno,
-                'cabang'         => $this->request->getPost('cabang'),
-                'docdate'        => date('Y-m-d', strtotime(trim($this->request->getPost('docdate')))),
-                'senddate'       => date('Y-m-d', strtotime(trim($this->request->getPost('senddate')))),
-                'jthtempo'       => $this->request->getPost('jthtempo'),
-                'isinclusive'    => $isinclusive,
-                'kdsupplier'     => strtoupper($this->request->getPost('kdsupplier')),
-                'nmsupplier'     => strtoupper($this->request->getPost('nmsupplier')),
-                'alamatsupplier' => strtoupper($this->request->getPost('alamatsupplier')),
-                'alamatkirim'    => strtoupper($this->request->getPost('alamatkirim')),
-                'idtax'          => strtoupper($this->request->getPost('idtax')),
-                'currcode'       => strtoupper($this->request->getPost('currcode')),
-                'kurs'           => strtoupper($this->request->getPost('kurs')),
-                'keterangan'     => strtoupper($this->request->getPost('keterangan')),
-                'paymenttype'    => $paymenttype,
-                'polokal'        => $polokal,
-                'status'         => 'E',
-                'inputby'        => $nama,
-                'inputdate'      => date('Y-m-d H:i:s')
-            ]) === false) {
+                    'docno'          => $docno,
+                    'cabang'         => $this->request->getPost('cabang'),
+                    'docdate'        => date('Y-m-d', strtotime(trim($this->request->getPost('docdate')))),
+                    'senddate'       => date('Y-m-d', strtotime(trim($this->request->getPost('senddate')))),
+                    'jthtempo'       => $this->request->getPost('jthtempo'),
+                    'isinclusive'    => $isinclusive,
+                    'kdsupplier'     => strtoupper($this->request->getPost('kdsupplier')),
+                    'nmsupplier'     => strtoupper($this->request->getPost('nmsupplier')),
+                    'alamatsupplier' => strtoupper($this->request->getPost('alamatsupplier')),
+                    'alamatkirim'    => strtoupper($this->request->getPost('alamatkirim')),
+                    'idtax'          => strtoupper($this->request->getPost('idtax')),
+                    'currcode'       => strtoupper($this->request->getPost('currcode')),
+                    'kurs'           => strtoupper($this->request->getPost('kurs')),
+                    'keterangan'     => strtoupper($this->request->getPost('keterangan')),
+                    'paymenttype'    => $paymenttype,
+                    'polokal'        => $polokal,
+                    'status'         => 'E',
+                    'inputby'        => $nama,
+                    'inputdate'      => date('Y-m-d H:i:s')
+                ]) === false) {
                 log_message('error', '[savePODetail] HEADER INSERT FAILED: ' . json_encode($db->error()));
                 $db->transRollback();
 
@@ -5128,9 +5128,9 @@ class Purchase extends BaseController
             $db->transBegin();
 
             $db->table('sc_trx.po')
-               ->where('docno', $docno)
-               ->where('status', $expect)
-               ->update(array('status' => 'A', 'updateby' => $nama, 'updatedate' => date('Y-m-d H:i:s')));
+                ->where('docno', $docno)
+                ->where('status', $expect)
+                ->update(array('status' => 'A', 'updateby' => $nama, 'updatedate' => date('Y-m-d H:i:s')));
 
             if ($db->affectedRows() === 0) {
                 $db->transRollback();

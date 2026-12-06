@@ -155,6 +155,9 @@ app/*
 !app/Views/
 !app/Views/**
 
+!app/Traits/
+!app/Traits/**
+
 # Penting: unignore folder Libraries DULU agar Git mau menelusurinya
 !app/Libraries/
 

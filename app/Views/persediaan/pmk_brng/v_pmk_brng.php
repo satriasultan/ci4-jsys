@@ -303,6 +303,29 @@
                         <a class="dropdown-item" href="#"  onclick="reloadPmkBrg()"><i class="fa fa-refresh"></i><?php echo '    Reload'; ?> </a>
                     </div>
                 </div>
+                <div class="float-right d-flex align-items-center" style="gap:8px;">
+                    <?php
+                        $scopeAll  = !empty($branchScope['all']);
+                        $scopeName = trim((string) ($branchScope['name'] ?? ''));
+                        $scopeId   = trim((string) ($branchScope['id'] ?? ''));
+                        $scopeText = $scopeName !== '' ? $scopeName : ($scopeId !== '' ? $scopeId : '-');
+                    ?>
+                    <?php if ($scopeAll): ?>
+                        <label class="mb-0" style="font-size:12px;font-weight:600;color:#374151;">Cabang</label>
+                        <select id="cabang_filter" class="form-control form-control-sm" style="min-width:230px;">
+                            <option value="">Semua Cabang</option>
+                            <?php foreach (($dtl_branch ?? []) as $br): ?>
+                                <option value="<?= esc(trim((string) ($br['id'] ?? ''))) ?>">
+                                    <?= esc(trim((string) ($br['nmbranch'] ?? ''))) ?>
+                                </option>
+                            <?php endforeach; ?>
+                        </select>
+                    <?php else: ?>
+                        <span class="badge bg-secondary" style="font-size:12px;padding:7px 12px;">
+                            <i class="fa fa-building"></i> Cabang : <?= esc($scopeText) ?>
+                        </span>
+                    <?php endif; ?>
+                </div>
             </div><!-- /.card-header -->
             <div class="card-body table-responsive" style='overflow-x:scroll;'>
                 <table id="tPmkBrg" class="table table-bordered table-striped" style="width:100%;" cellspacing="0">
@@ -446,11 +469,15 @@
 
 <?php
 /* cache-busting JS khusus halaman list PMK */
+$pmkMainJsRel = 'assets/pagejs/persediaan/pmk_brng/pmk_brng.js';
+$pmkMainJsAbs = (defined('FCPATH') ? FCPATH : '') . $pmkMainJsRel;
+$pmkMainJsVer = is_file($pmkMainJsAbs) ? filemtime($pmkMainJsAbs) : date('YmdHis');
+
 $pmkListJsRel = 'assets/pagejs/persediaan/pmk_brng/pmk_brng_list.js';
 $pmkListJsAbs = (defined('FCPATH') ? FCPATH : '') . $pmkListJsRel;
 $pmkListJsVer = is_file($pmkListJsAbs) ? filemtime($pmkListJsAbs) : date('YmdHis');
 ?>
-<script type="application/javascript" src="<?= base_url('assets/pagejs/persediaan/pmk_brng/pmk_brng.js') ?>"></script>
+<script type="application/javascript" src="<?= base_url($pmkMainJsRel) ?>?v=<?= $pmkMainJsVer ?>"></script>
 <script type="application/javascript" src="<?= base_url($pmkListJsRel) ?>?v=<?= $pmkListJsVer ?>"></script>
 <script type="text/javascript">
     $(function() {

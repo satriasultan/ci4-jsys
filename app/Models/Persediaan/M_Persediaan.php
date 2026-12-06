@@ -2,10 +2,16 @@
 /* persediaan\m_persediaan.php */
 namespace App\Models\Persediaan;
 
+use App\Traits\BranchScopeTrait;
 use CodeIgniter\Model;
+
+// guard: pastikan trait scope cabang selalu ter-load (hindari "Trait not found")
+require_once APPPATH . 'Traits/BranchScopeTrait.php';
 
 class M_Persediaan extends Model
 {
+    use BranchScopeTrait;
+
     //PP
 
     /* UNTUK LIST DEPAN WO*/
@@ -759,10 +765,27 @@ left outer join sc_mst.trxtype z on trim(coalesce(z.jenistrx,''))='I.Q.A.1' and 
         $builder = $this->_get_query_trx_transfer_location_dtl($docno);
         return (int) $builder->countAllResults();
     }
-    var $trx_transfer_location_mst_view = "(select A.*,z.uraian as nmstatus,kdtrx,z.jenistrx,z.uraian as nmstatus from sc_trx.transfer_location_mst a 
-left outer join sc_mst.trxtype z on trim(coalesce(z.jenistrx,''))='I.Q.A.1' and trim(a.status)=trim(z.kdtrx)) as x";
+    var $trx_transfer_location_mst_view = "(select A.*,z.uraian as nmstatus,kdtrx,z.jenistrx,z.uraian as nmstatus,
+        b.nmbranch from sc_trx.transfer_location_mst a 
+        left outer join sc_mst.trxtype z on trim(coalesce(z.jenistrx,''))='I.Q.A.1' and trim(a.status)=trim(z.kdtrx)
+        left outer join sc_mst.branchjob b on trim(coalesce(a.cabang,''))=trim(coalesce(b.idbranch,''))) as x";
     var $trx_transfer_location_mst_view_column = array('docno','idlocation_from','idlocation_to');
-    var $trx_transfer_location_mst_view_order = array('docno' => 'asc'); // default order
+    // Mapping ORDER BY berdasarkan index kolom datatable (0 = No., 1 = Action, dst.)
+    var $trx_transfer_location_mst_view_order_column = array(
+        0  => 'docno',
+        1  => 'docno',
+        2  => 'docno',
+        3  => 'docdate',
+        4  => 'cabang',
+        5  => 'idlocation_from',
+        6  => 'idlocation_to',
+        7  => 'description',
+        8  => 'inputby',
+        9  => 'inputdate',
+        10 => 'updatedate',
+        11 => 'status',
+    );
+    var $trx_transfer_location_mst_view_order = array('inputdate' => 'desc'); // default order
     private function _get_trx_transfer_location_mst()
     {
         $this->session = \Config\Services::session();
@@ -771,6 +794,19 @@ left outer join sc_mst.trxtype z on trim(coalesce(z.jenistrx,''))='I.Q.A.1' and 
 
         $builder = $this->db->table($this->trx_transfer_location_mst_view);
 
+        // ===== SCOPE CABANG (SESSION) =====
+        // User PT JATIM TAMAN STEEL / cabang 01 => semua cabang,
+        // user cabang lain => hanya cabangnya sendiri.
+        $scopeCabang = $this->branchScopeFilterId();
+
+        if ($scopeCabang !== '') {
+            $builder->where("trim(coalesce(x.cabang, '')) = " . $this->db->escape($scopeCabang));
+        } else {
+            $cabangFilter = trim((string) ($_POST['cabang'] ?? ''));
+            if ($cabangFilter !== '') {
+                $builder->where("trim(coalesce(x.cabang, '')) = " . $this->db->escape($cabangFilter));
+            }
+        }
 
         $i = 0;
 
@@ -798,8 +834,12 @@ left outer join sc_mst.trxtype z on trim(coalesce(z.jenistrx,''))='I.Q.A.1' and 
 
         if(isset($_POST['order'])) // here order processing
         {
-            if ($_POST['order']['0']['column']!= 0){ //diset klo post column 0
-                $builder->orderBy($this->trx_transfer_location_mst_view_column[$_POST['order']['0']['column']-1], $_POST['order']['0']['dir']);
+            $orderColumn = (int) ($_POST['order']['0']['column'] ?? -1);
+            if (isset($this->trx_transfer_location_mst_view_order_column[$orderColumn])) {
+                $builder->orderBy(
+                    $this->trx_transfer_location_mst_view_order_column[$orderColumn],
+                    strtolower((string) ($_POST['order']['0']['dir'] ?? 'asc')) === 'desc' ? 'desc' : 'asc'
+                );
             }
         }
         else if(isset($this->trx_transfer_location_mst_view_order))
@@ -1620,6 +1660,19 @@ left outer join sc_mst.costcenter c on trim(c.idcostcenter)=trim(a.idcostcenter)
 
         $builder = $this->db->table($this->trx_pmk_brng_mst_view);
 
+        // ===== SCOPE CABANG (SESSION) =====
+        // User PT JATIM TAMAN STEEL / cabang 01 => semua cabang,
+        // user cabang lain => hanya cabangnya sendiri.
+        $scopeCabang = $this->branchScopeFilterId();
+
+        if ($scopeCabang !== '') {
+            $builder->where("trim(coalesce(x.cabang, '')) = " . $this->db->escape($scopeCabang));
+        } else {
+            $cabangFilter = trim((string) ($_POST['cabang'] ?? ''));
+            if ($cabangFilter !== '') {
+                $builder->where("trim(coalesce(x.cabang, '')) = " . $this->db->escape($cabangFilter));
+            }
+        }
 
         $i = 0;
         $searchValue = isset($_POST['search']['value']) ? (string) $_POST['search']['value'] : '';

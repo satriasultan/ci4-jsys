@@ -5,9 +5,14 @@ Controller Persediaan.js */
 namespace App\Controllers\Persediaan;
 
 use App\Controllers\BaseController;
+use App\Traits\BranchScopeTrait;
+
+// guard: pastikan trait scope cabang selalu ter-load (hindari "Trait not found")
+require_once APPPATH . 'Traits/BranchScopeTrait.php';
 
 class Persediaan extends BaseController
 {
+    use BranchScopeTrait;
 
     public function perintah_transfer()
     {
@@ -994,6 +999,13 @@ $data[] = $row;
         $kmenu = 'I.Q.A.2';
         $role = trim($this->session->get('roleid'));
         $data['dtl_akses'] = $this->m_role->detail_user_akses($role, $kmenu)->getRowArray();
+
+        /* ===== SCOPE CABANG (SESSION) ===== */
+        $data['branchScope'] = $this->branchScopeInfo();
+        $data['dtl_branch']  = $this->branchScopeIsAll()
+            ? $this->m_global->q_branchjob('')->getResultArray()
+            : [];
+
         //auto insert unit
         $pterror = " and userid='$nama'";
         $this->m_trxerror->q_deltrxerror($pterror);
@@ -1121,6 +1133,11 @@ $data[] = $row;
                 'd-m-Y',
                 strtotime(trim($lm->docdate))
             );
+
+            // CABANG (mengikuti scope session)
+            $kdCabang = trim((string) ($lm->cabang ?? ''));
+            $nmCabang = trim((string) ($lm->nmbranch ?? ''));
+            $row[] = $nmCabang !== '' ? $nmCabang : $kdCabang;
             $row[] = $lm->idlocation_from;
             $row[] = $lm->idlocation_to;
 //            $row[] = $lm->idlocation_transit;
@@ -3759,6 +3776,13 @@ $data[] = $row;
         $kmenu = 'I.Q.A.5';
         $role = trim($this->session->get('roleid'));
         $data['dtl_akses'] = $this->m_role->detail_user_akses($role, $kmenu)->getRowArray();
+
+        /* ===== SCOPE CABANG (SESSION) ===== */
+        $data['branchScope'] = $this->branchScopeInfo();
+        $data['dtl_branch']  = $this->branchScopeIsAll()
+            ? $this->m_global->q_branchjob('')->getResultArray()
+            : [];
+
         //auto insert unit
         $pterror = " and userid='$nama'";
         $this->m_trxerror->q_deltrxerror($pterror);

@@ -106,21 +106,21 @@
 <?php echo $message;?>
 <?php echo $showUnfinish; ?>
 <div class="row">
-	<div class="col-sm-12">
-		<div class="card">
-            <div class="card-header pp-card-header">
+    <div class="col-sm-12">
+        <div class="card">
+            <div class="card-header">
                 <div class="btn-group">
                     <button type="button" class="btn btn-primary btn-sm dropdown-toggle dropdown-icon" data-bs-toggle="dropdown"><?php echo 'Menu'; ?>
                     </button>
                     <div class="dropdown-menu">
                         <?php if (isset($dtl_akses['a_input']) && trim($dtl_akses['a_input']) === 't'): ?>
-                            <a class="dropdown-item" 
-                            href="<?= base_url('purchase/trans/addPP') ?>"
-                            onclick="return guardPeriodeTutup(event)">
+                            <a class="dropdown-item"
+                               href="<?= base_url('purchase/trans/addPP') ?>"
+                               onclick="return guardPeriodeTutup(event)">
                                 <i class="fa fa-plus"></i> Input
                             </a>
                         <?php endif; ?>
-                            <a class="dropdown-item" data-bs-toggle="modal" data-bs-target="#filter"  href="#"><i class="fa fa-filter"></i><?php echo '   Filter'; ?></a>
+                        <a class="dropdown-item" data-bs-toggle="modal" data-bs-target="#filter"  href="#"><i class="fa fa-filter"></i><?php echo '   Filter'; ?></a>
                         <a class="dropdown-item" href="#"  onclick="reload_tablePPTrx()"><i class="fa fa-refresh"></i><?php echo '    Reload'; ?> </a>
                     </div>
                 </div>
@@ -138,21 +138,21 @@
             </div><!-- /.card-header -->
             <ul class="nav nav-tabs" id="ppTab" role="tablist">
                 <li class="nav-item" role="presentation">
-                    <button class="nav-link active" 
-                            id="pp-tab" 
-                            data-bs-toggle="tab" 
-                            data-bs-target="#pp-content" 
-                            type="button" 
+                    <button class="nav-link active"
+                            id="pp-tab"
+                            data-bs-toggle="tab"
+                            data-bs-target="#pp-content"
+                            type="button"
                             role="tab">
                         Permintaan Pembelian
                     </button>
                 </li>
                 <li class="nav-item" role="presentation">
-                    <button class="nav-link" 
-                            id="pending-tab" 
-                            data-bs-toggle="tab" 
-                            data-bs-target="#pending-content" 
-                            type="button" 
+                    <button class="nav-link"
+                            id="pending-tab"
+                            data-bs-toggle="tab"
+                            data-bs-target="#pending-content"
+                            type="button"
                             role="tab">
                         Daftar PP Belum Approve
                         <?php $pendingCountInit = (int) ($pendingCount ?? 0); ?>
@@ -162,7 +162,7 @@
                     </button>
                 </li>
             </ul>
-			<div class="card-body">
+            <div class="card-body">
                 <div class="tab-content" id="ppTabContent">
                     <div class="tab-pane fade show active" id="pp-content" role="tabpanel">
                         <div class="row">
@@ -170,19 +170,19 @@
                                 <div class="body table-responsive" style='overflow-x:scroll;' cellspacing="0" width="100%">
                                     <table id="tableppTrx" class="table table-bordered table-striped" >
                                         <thead class="text-center">
-                                            <tr>
-                                                <th style="min-width:10px; text-align:center; vertical-align:middle;">No.</th>
-                                                <th style="min-width:10px; text-align:center; vertical-align:middle;">Action</th>
-                                                <th style="min-width:100px; text-align:center; vertical-align:middle;">No. Doc</th>
-                                                <th style="min-width:100px; text-align:center; vertical-align:middle;">Tanggal</th>
-                                                <th style="min-width:50px; text-align:center; vertical-align:middle;">Pemohon</th>
-                                                <th style="min-width:400px; text-align:center; vertical-align:middle;">Remark</th>
-                                                <th style="min-width:150px; text-align:center; vertical-align:middle;">Cabang/Job</th>
-                                                <th style="min-width:100px; text-align:center; vertical-align:middle;">Input By</th>
-                                        <th style="min-width:100px; text-align:center; vertical-align:middle;">Input Date</th>
-                                        <th style="min-width:100px; text-align:center; vertical-align:middle;">Update Date</th><th style="min-width:80px; text-align:center; vertical-align:middle;">Status</th>
-                                        
-                                            </tr>
+                                        <tr>
+                                            <th style="min-width:10px; text-align:center; vertical-align:middle;">No.</th>
+                                            <th style="min-width:10px; text-align:center; vertical-align:middle;">Action</th>
+                                            <th style="min-width:100px; text-align:center; vertical-align:middle;">No. Doc</th>
+                                            <th style="min-width:100px; text-align:center; vertical-align:middle;">Tanggal</th>
+                                            <th style="min-width:50px; text-align:center; vertical-align:middle;">Pemohon</th>
+                                            <th style="min-width:400px; text-align:center; vertical-align:middle;">Remark</th>
+                                            <th style="min-width:150px; text-align:center; vertical-align:middle;">Cabang/Job</th>
+                                            <th style="min-width:100px; text-align:center; vertical-align:middle;">Input By</th>
+                                            <th style="min-width:100px; text-align:center; vertical-align:middle;">Input Date</th>
+                                            <th style="min-width:100px; text-align:center; vertical-align:middle;">Update Date</th><th style="min-width:80px; text-align:center; vertical-align:middle;">Status</th>
+
+                                        </tr>
                                         </thead>
                                         <tbody>
                                         </tbody>
@@ -192,29 +192,29 @@
                         </div>
                     </div>
                     <div class="tab-pane fade" id="pending-content" role="tabpanel">
-                                                <div class='d-flex justify-content-end mb-2'>
+                        <div class='d-flex justify-content-end mb-2'>
                             <?php if (isset($dtl_akses['a_approve1']) && trim($dtl_akses['a_approve1']) === 't'): ?>
-                            <button type='button' id='btn-approve-selected-pp' class='btn btn-success' disabled>
-                                <i class='fa fa-check-circle'></i> Approve Terpilih <span id='count-selected-pp'>0</span>
-                            </button>
+                                <button type='button' id='btn-approve-selected-pp' class='btn btn-success' disabled>
+                                    <i class='fa fa-check-circle'></i> Approve Terpilih <span id='count-selected-pp'>0</span>
+                                </button>
                             <?php endif; ?>
                         </div>
-<div class="row">
+                        <div class="row">
                             <div class="col-md-12">
                                 <div class="body table-responsive" style='overflow-x:scroll;' cellspacing="0" width="100%">
                                     <table id="tableppapprvTrx" class="table table-bordered table-striped" >
                                         <thead class="text-center">
-                                            <tr>
-                                                <th style='min-width:20px; text-align:center; vertical-align:middle;'><input type='checkbox' id='check-all-pp'></th>
-                                                <th style="min-width:10px; text-align:center; vertical-align:middle;">No.</th>
-                                                <th style="min-width:10px; text-align:center; vertical-align:middle;">Action</th>
-                                                <th style="min-width:100px; text-align:center; vertical-align:middle;">No. Doc</th>
-                                                <th style="min-width:100px; text-align:center; vertical-align:middle;">Tanggal</th>
-                                                <th style="min-width:50px; text-align:center; vertical-align:middle;">Pemohon</th>
-                                                <th style="min-width:400px; text-align:center; vertical-align:middle;">Remark</th>
-                                                <th style="min-width:150px; text-align:center; vertical-align:middle;">Cost Center</th>
-                                                <th style="min-width:80px; text-align:center; vertical-align:middle;">Status</th>
-                                            </tr>
+                                        <tr>
+                                            <th style='min-width:20px; text-align:center; vertical-align:middle;'><input type='checkbox' id='check-all-pp'></th>
+                                            <th style="min-width:10px; text-align:center; vertical-align:middle;">No.</th>
+                                            <th style="min-width:10px; text-align:center; vertical-align:middle;">Action</th>
+                                            <th style="min-width:100px; text-align:center; vertical-align:middle;">No. Doc</th>
+                                            <th style="min-width:100px; text-align:center; vertical-align:middle;">Tanggal</th>
+                                            <th style="min-width:50px; text-align:center; vertical-align:middle;">Pemohon</th>
+                                            <th style="min-width:400px; text-align:center; vertical-align:middle;">Remark</th>
+                                            <th style="min-width:150px; text-align:center; vertical-align:middle;">Cost Center</th>
+                                            <th style="min-width:80px; text-align:center; vertical-align:middle;">Status</th>
+                                        </tr>
                                         </thead>
                                         <tbody>
                                         </tbody>
@@ -224,9 +224,9 @@
                         </div>
                     </div>
                 </div>
-			</div><!-- /.card-body -->
-		</div><!-- /.card -->
-	</div>
+            </div><!-- /.card-body -->
+        </div><!-- /.card -->
+    </div>
 </div>
 
 

@@ -49,7 +49,7 @@ function tlGridNum(value) {
 }
 
 function tlGridDec(value, dec) {
-    dec = (dec == null) ? 4 : dec;
+    dec = (dec == null) ? 2 : dec;
 
     return tlGridNum(value).toLocaleString('en-US', {
         minimumFractionDigits: dec,
@@ -61,10 +61,10 @@ function tlGridDec(value, dec) {
 function tlGridSetNum($el, value) {
     if (!$el || !$el.length) { return; }
 
-    $el.val(tlGridNum(value));
+    $el.val(tlGridDec(value, 2));
 
     if (typeof jaccseparator === 'function') {
-        try { jaccseparator($el[0], { maxDecimals: 4 }); return; } catch (e) { /* abaikan */ }
+        try { jaccseparator($el[0], { maxDecimals: 2 }); return; } catch (e) { /* abaikan */ }
     }
 
     if (typeof _jtsseparator === 'function') {
@@ -76,7 +76,7 @@ function tlGridFormatInput(el) {
     if (!el) { return; }
 
     if (typeof jaccseparator === 'function') {
-        try { jaccseparator(el, { maxDecimals: 4 }); return; } catch (e) { /* abaikan */ }
+        try { jaccseparator(el, { maxDecimals: 2 }); return; } catch (e) { /* abaikan */ }
     }
 
     if (typeof _jtsseparator === 'function') {
@@ -282,7 +282,7 @@ function tlGridEmptyState() {
 
     tlGridBody().append(
         '<tr class="tl-empty-row">' +
-        '  <td colspan="12" tabindex="0">' + pesan + '</td>' +
+        '  <td colspan="11" tabindex="0">' + pesan + '</td>' +
         '</tr>'
     );
 }
@@ -329,11 +329,11 @@ function tlGridSavedRow(row) {
         '  <td title="' + tlGridEsc(nmb) + '"><span class="tl-readonly-text">' + tlGridEsc(nmb) + '</span></td>' +
         '  <td title="' + tlGridEsc(batch) + '"><span class="tl-readonly-text">' + tlGridEsc(batch) + '</span></td>' +
         '  <td class="text-center">' + tlGridEsc(row.unit) + '</td>' +
-        '  <td class="text-end"><span class="tl-readonly-number">' + tlGridDec(row.conversion_factor, 4) + '</span></td>' +
-        '  <td class="text-end"><span class="tl-readonly-number">' + tlGridDec(row.qtystock, 4) + '</span></td>' +
-        '  <td class="text-end"><span class="tl-readonly-number">' + tlGridDec(row.qty, 4) + '</span></td>' +
+        '  <td class="tl-col-conv" style="display:none;"><span class="tl-readonly-number">' + tlGridDec(row.conversion_factor, 2) + '</span></td>' +
+        '  <td class="text-end"><span class="tl-readonly-number">' + tlGridDec(row.qtystock, 2) + '</span></td>' +
+        '  <td class="text-end"><span class="tl-readonly-number">' + tlGridDec(row.qty, 2) + '</span></td>' +
         '  <td class="text-center">' + tlGridEsc(row.unit_default || row.unit) + '</td>' +
-        '  <td class="text-end"><span class="tl-readonly-number">' + tlGridDec(row.qty_base, 4) + '</span></td>' +
+        '  <td class="text-end"><span class="tl-readonly-number">' + tlGridDec(row.qty_base, 2) + '</span></td>' +
         '  <td title="' + tlGridEsc(desc) + '"><span class="tl-readonly-text">' + tlGridEsc(desc) + '</span></td>' +
         '  <td class="tl-col-aksi">' +
         '      <button type="button" class="tl-btn tl-btn-edit" data-act="edit" title="Edit baris">' +
@@ -382,19 +382,19 @@ function tlGridEditorRow(data) {
     /* 5. Satuan (select2) */
     $tr.append($('<td class="tl-cell"></td>').append('<select class="form-select tl-unit"></select>'));
 
-    /* 6. Konversi (readonly) */
-    $tr.append($('<td></td>').append(
-        $('<input type="text" class="form-control text-end tl-conv" readonly tabindex="-1">').val(tlGridDec(conv, 4))
+    /* 6. Konversi (readonly, kolom disembunyikan — nilai tetap dipakai hitung qty base) */
+    $tr.append($('<td class="tl-col-conv" style="display:none;"></td>').append(
+        $('<input type="text" class="form-control text-end tl-conv" readonly tabindex="-1">').val(tlGridDec(conv, 2))
     ));
 
     /* 7. Qty Stock (readonly) */
     $tr.append($('<td></td>').append(
-        $('<input type="text" class="form-control text-end tl-stock" readonly tabindex="-1">').val(tlGridDec(data.qtystock, 4))
+        $('<input type="text" class="form-control text-end tl-stock" readonly tabindex="-1">').val(tlGridDec(data.qtystock, 2))
     ));
 
     /* 8. Qty Sent (editable) */
     $tr.append($('<td></td>').append(
-        $('<input type="text" class="form-control text-end jaccseparator tl-qty" autocomplete="off" placeholder="0">')
+        $('<input type="text" class="form-control text-end jaccseparator tl-qty" autocomplete="off" placeholder="0.00">')
     ));
 
     /* 9. Unit Default (readonly) */
@@ -404,7 +404,7 @@ function tlGridEditorRow(data) {
 
     /* 10. Qty Base (readonly) */
     $tr.append($('<td></td>').append(
-        $('<input type="text" class="form-control text-end tl-qtybase" readonly tabindex="-1">').val(tlGridDec(data.qty_base, 4))
+        $('<input type="text" class="form-control text-end tl-qtybase" readonly tabindex="-1">').val(tlGridDec(data.qty_base, 2))
     ));
 
     /* 11. Keterangan */
@@ -810,7 +810,7 @@ function tlGridApplyBatchStock($tr) {
     }
 
     $tr.attr('data-stock', stock);
-    $tr.find('.tl-stock').val(tlGridDec(stock, 4));
+    $tr.find('.tl-stock').val(tlGridDec(stock, 2));
 
     tlGridRecalcRow($tr, true);
 }
@@ -912,7 +912,7 @@ function tlGridApplyUnit($tr, unitData) {
     var conv = parseFloat(unitData.conv_value || 1) || 1;
     var unitDefault = unitData.unit_default || unitData.idunit || '';
 
-    $tr.find('.tl-conv').val(tlGridDec(Math.round(conv), 4));
+    $tr.find('.tl-conv').val(tlGridDec(Math.round(conv), 2));
     $tr.find('.tl-unit-default').val(unitDefault);
 
     tlGridRecalcRow($tr, true);
@@ -928,12 +928,12 @@ function tlGridRecalcRow($tr, autofill) {
     var $qty = $tr.find('.tl-qty');
 
     if (autofill === true && $tr.attr('data-keep-qty') !== '1') {
-        var qtyDefault = (stock > 0) ? (Math.round((stock / conv) * 10000) / 10000) : 0;
+        var qtyDefault = (stock > 0) ? (Math.round((stock / conv) * 100) / 100) : 0;
         tlGridSetNum($qty, qtyDefault);
     }
 
     var qty = tlGridNum($qty.val());
-    var base = Math.round(qty * conv * 10000) / 10000;
+    var base = Math.round(qty * conv * 100) / 100;
 
     tlGridSetNum($tr.find('.tl-qtybase'), base);
 }
@@ -984,6 +984,14 @@ function tlGridBindEditor($tr) {
     /* Qty berubah → hitung qty base */
     $tr.on('input.tlgrid', 'input.tl-qty', function () {
         tlGridFormatInput(this);
+        tlGridRecalcRow($tr);
+    });
+
+    /* Qty kehilangan fokus → tampilkan 2 digit desimal (mis. 5 → 5.00) */
+    $tr.on('blur.tlgrid', 'input.tl-qty', function () {
+        if ($.trim(this.value) === '') { return; }
+
+        tlGridSetNum($(this), tlGridNum(this.value));
         tlGridRecalcRow($tr);
     });
 
@@ -1106,7 +1114,7 @@ function tlGridSave(openNext) {
 
     var conv = tlGridNum($tr.find('.tl-conv').val()) || 1;
     var stock = tlGridNum($tr.attr('data-stock'));
-    var qtyBase = qty * conv;
+    var qtyBase = Math.round(qty * conv * 100) / 100;
 
     if (stock <= 0) {
         tlGridToast('Stok tidak tersedia untuk barang / batch ini.', 'warning');
@@ -1115,9 +1123,9 @@ function tlGridSave(openNext) {
     }
 
     if (qtyBase > stock) {
-        tlGridMarkInvalid($qty, 'Qty melebihi stok tersedia (' + tlGridDec(stock, 4) + ')');
-        tlGridToast('Qty melebihi stok tersedia. Qty base = ' + tlGridDec(qtyBase, 4) +
-            ', stok = ' + tlGridDec(stock, 4), 'warning');
+        tlGridMarkInvalid($qty, 'Qty melebihi stok tersedia (' + tlGridDec(stock, 2) + ')');
+        tlGridToast('Qty melebihi stok tersedia. Qty base = ' + tlGridDec(qtyBase, 2) +
+            ', stok = ' + tlGridDec(stock, 2), 'warning');
         $qty.focus().select();
         return;
     }
@@ -1158,6 +1166,7 @@ function tlGridSave(openNext) {
     formData.append('prefix', ($('#prefix').val() || '').toString());
     formData.append('infix', ($('#infix').val() || '').toString());
     formData.append('suffix', ($('#suffix').val() || '').toString());
+
 
     tlGridState.saving = true;
 
