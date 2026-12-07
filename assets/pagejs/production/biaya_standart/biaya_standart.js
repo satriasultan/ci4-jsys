@@ -1,617 +1,831 @@
-/*
- * Created by PhpStorm.
- *  * User: FIKY-PC
- *  * Date: 12/2/20, 2:32 PM
- *  * Last Modified: 12/2/20, 2:32 PM.
- *  Developed By: Fiky Ashariza Powered By PhpStorm
- *  Copyright© 2020 .All rights reserved.
- *
- */
-
-
-var save_method; //for save method string
-var table;
-var initTable;
-let skipRoleChange = false;
-let isLoadingUpdate = false;
-//"use strict";
-
-/* VIUW UTAMA*/
-function table_mst_biaya_standart() {
-    // var lg = languageDatatable;
-    var initTable = function () {
-        var table = $('#tbiaya_standart');
-        table.DataTable({
-            "processing": true, //Feature control the processing indicator.
-            "serverSide": true, //Feature control DataTables' server-side processing mode.
-            "order": [], //Initial no order.
-            "language": languageDatatable(),
-            "paging": true,
-            "lengthChange": false,
-            "searching": true,
-            "ordering": true,
-            "info": true,
-            "autoWidth": false,
-            "responsive": false,
-            "bFilter": true,
-            "lengthMenu": [
-                [10, 25, 50, -1],
-                ['10 rows', '25 rows', '50 rows', 'Show all']
-            ],
-            "dom": 'Bfrtip',
-            "buttons": [
-                'pageLength', 'excel'
-            ],
-            "ajax": {
-                "url": HOST_URL + 'production/trans/list_biaya_standart_mst',
-                "type": "POST",
-                "data": function (data) {
-                    data.tglrange = $('#tglrange').val();
-                    data.idbarang = $('#idbarang_filter').val();
-                    data.namasupplier = $('#namasupplier').val();
-                    data.status = $('#status_filter').val(); //A,P,S,ALL
-                },
-                "dataFilter": function (data) {
-                    var json = jQuery.parseJSON(data);
-                    json.draw = json.dataTables.draw;
-                    json.recordsTotal = json.dataTables.recordsTotal;
-                    json.recordsFiltered = json.dataTables.recordsFiltered;
-                    json.data = json.dataTables.data;
-                    return JSON.stringify(json); // return JSON string
-                }
-            },
-
-            //Set column definition initialisation properties.
-            "columnDefs": [
-                {
-                    "targets": [9, 10, 11], // Input By / Input Date / Update Date
-                    "orderable": false,
-                },
-                {
-                    "targets": [-1], //last column
-                    "orderable": false, //set not orderable
-                },
-            ],
-
-        });
-
-    };
-
-
-    return initTable();
-}
-
-function reload_biaya_standart() {
-    var table = $('#tbiaya_standart');
-    table.DataTable().ajax.reload(); //reload datatable ajax
-    //console.log('HALO HALO BANDUNG');
-}
-
-$('#btn-filter-tx').click(function () { //button filter event click
-    var table = $('#tbiaya_standart');
-    table.DataTable().ajax.reload(); //reload datatable ajax
-    $('#filter').modal('hide');
-});
-$('#btn-reset-tx').click(function () { //button reset event click
-    $('#form-filter')[0].reset();
-    var table = $('#tbiaya_standart');
-    table.DataTable().ajax.reload(); //reload datatable ajax
-    $('#filter').modal('hide');
-});
-
-/*-------- PENTING DI SETIAP MENU ---------*/
-
-
-let currentKodeSuffix = '';
-
-function generateDocNumber(prefix, infix, suffix) {
-    if (!prefix || !infix || !suffix) return;
-    $('#docno').val(prefix + '/' + infix + '/' + suffix);
-}
-
-$('#cabang').on('change', function () {
-
-    if (skipRoleChange) return;
-
-    let idbranch = $(this).val();
-
-    if (!idbranch) return;
-
-    $.ajax({
-        url: HOST_URL + '/production/trans/getBranchInfo_biaya_standart',
-        method: 'GET',
-        data: {idbranch: idbranch},
-        dataType: 'json',
-        success: function (res) {
-
-            if (!res.success) {
-                Swal.fire('Error', res.message, 'warning');
-                return;
-            }
-
-            currentKodeSuffix = res.kode_suffix;
-            $('#infix').val(res.infix);          // YYMM
-            var prefix = res.prefix;
-            $('#prefix').val(prefix);
-            loadNextSuffixBS()
-
-            var infix = (res.infix || '').toString();
-            if (infix.length === 4) {
-                $('#docdate').prop('disabled', false);
-                var yy = infix.substring(0, 2);
-                var mm = infix.substring(2, 4);
-                var year = 2000 + parseInt(yy, 10);
-                var month = parseInt(mm, 10) - 1;
-
-                // Default: logindate dari server, fallback ke hari ini
-                var logindate = res.logindate ? moment(res.logindate, 'DD-MM-YYYY') : moment();
-
-                var startDate = moment([year, month, 1]);
-                var endDate = moment(startDate).endOf('month');
-
-                // Kalau logindate di luar range, pakai startDate
-                var selectedDate = logindate.isBetween(startDate, endDate, 'day', '[]')
-                    ? logindate
-                    : startDate;
-
-                var $el = $('#docdate');
-                var drp = $el.data('daterangepicker');
-
-                if (drp) {
-                    drp.minDate = startDate;
-                    drp.maxDate = endDate;
-                    drp.setStartDate(selectedDate);
-                    drp.setEndDate(selectedDate);
-                } else {
-                    $el.daterangepicker({
-                        autoUpdateInput: false,
-                        singleDatePicker: true,
-                        showDropdowns: true,
-                        startDate: selectedDate,
-                        minDate: startDate,
-                        maxDate: endDate,
-                        locale: { format: 'DD-MM-YYYY' },
-                        cancelLabel: 'Clear'
-                    });
-                    $el.on('apply.daterangepicker', function (ev, picker) {
-                        $(this).val(picker.startDate.format('DD-MM-YYYY'));
-                        $(this).trigger('change');
-                    });
-                    $el.on('cancel.daterangepicker', function (ev, picker) {
-                        $(this).val('');
-                        $(this).trigger('change');
-                    });
-                }
-
-                $el.val(selectedDate.format('DD-MM-YYYY'));
-
-                // Active Date: default sama dengan docdate (tanggal hari ini),
-                // tetap bisa diubah user dan tidak terikat perubahan docdate.
-                $('#activedate').val(selectedDate.format('DD-MM-YYYY'));
-            }
-
-            $('#docno').val(
-                prefix + '/' + res.infix + '/' + currentKodeSuffix + '0001'
-            );
-
-        }
-    });
-
-});
-
-
-function loadNextSuffixBS() {
-
-    let prefix = $.trim($('#prefix').val()).toUpperCase();
-    let infix = $.trim($('#infix').val());
-
-    if (!prefix || !infix || !currentKodeSuffix) return;
-
-    $.ajax({
-        url: HOST_URL + '/production/trans/getNextSuffix_biaya_standart_mst',
-        method: 'GET',
-        data: {
-            prefix: prefix,
-            infix: infix,
-            kode_suffix: currentKodeSuffix
-        },
-        dataType: 'json',
-        success: function (res) {
-
-            if (!res.success) {
-                Swal.fire('Error', res.message, 'warning');
-                return;
-            }
-
-
-            let suffix = $.trim(
-                res.suffix || ''
-            );
-
-            $('#suffix')
-                .val(suffix)
-                .trigger('change');
-
-            $('#docno').val(
-                prefix + '/' + infix + '/' + res.suffix
-            );
-
-        }
-    });
-
+/* =========================================================================
+ * BIAYA STANDART — GRID DETAIL INLINE (gaya pmk_brng)
+ * - Tanpa modal: input detail dilakukan langsung di baris grid.
+ * - Tab / Enter pindah kolom; Enter di kolom terakhir = simpan + baris baru.
+ * - Esc atau tombol X = batalkan baris.
+ * - Aksi per baris: Simpan/Batal (baris editor) atau Edit/Hapus (baris tersimpan).
+ * Endpoint (tidak berubah): save_biaya_standart_mst, get_biaya_standart_dtl,
+ * delete_biaya_standart_dtl + endpoint grid baru list_biaya_standart_dtl_grid.
+ * ========================================================================= */
+var bstGridState = {
+    rows: [],
+    mode: 'add',
+    draft: null,
+    saving: false,
+    search: '',
+    sort: { key: null, dir: 'asc' }
 };
 
+function bstGridTable()  { return $('#tmp_stdcost'); }
+function bstGridBody()   { return $('#bstGridBody'); }
+function bstGridExists() { return bstGridBody().length > 0; }
+function bstGridEditor() { return bstGridBody().find('tr.std-row-draft'); }
 
-$('#prefix').on('blur', function () {
-    loadNextSuffixBS();
-});
-
-
-var defaultInitialBranch = '';
-$("#cabang").select2({
-    placeholder: "Type/ Choose your Branch",
-    allowClear: true,
-    width: '100%',
-    //minimumInputLength: 2, // only start searching when the user has input 3 or more characters
-    maximumSelectionLength: 1,
-    multiple: false,
-    ajax: {
-        url: HOST_URL + 'api/globalmodule/list_branchjob',
-        type: 'POST',
-        dataType: 'json',
-        delay: 250,
-        data: function (params) {
-            return {
-                _search_: params.term, // search term
-                _page_: params.page,
-                _draw_: true,
-                _start_: 1,
-                _perpage_: 2,
-                _paramglobal_: defaultInitialBranch,
-                _parameterx_: defaultInitialBranch,
-                term: params.term,
-            };
-        },
-        processResults: function (data, params) {
-            var searchTerm = $("#cabang").data("select2").$dropdown.find("input").val();
-            if (data.items.length === 1 && data.items[0].text === searchTerm) {
-                var option = new Option(data.items[0].nmbranch, data.items[0].idbranch, true, true);
-                $('#cabang').append(option).trigger('change').select2("close");
-                // manually trigger the `select2:select` event
-                $('#cabang').trigger({
-                    type: 'select2:select',
-                    params: {
-                        data: data
-                    }
-                });
-            }
-            params.page = params.page || 1;
-            return {
-                results: data.items,
-                pagination: {
-                    more: (params.page * 30) < data.total_count
-                }
-            };
-        },
-
-        cache: false
-    },
-    escapeMarkup: function (markup) {
-        return markup;
-    }, // let our custom formatter work
-    // minimumInputLength: 1,
-    templateResult: formatBranch, // omitted for brevity, see the source of this page
-    templateSelection: formatBranchSelection // omitted for brevity, see the source of this page
-}).on("change", function () {
-    console.log('Selecting =>' + $(this).val());
-    //var table = $('#tsearchitem');
-    //table.DataTable().ajax.reload(); //reload datatable ajax
-    ///table.append().search( $(this).val() ).draw();
-    //$('#filter').modal('hide');
-});
-
-/* Format Group */
-function formatBranch(repo) {
-    if (repo.loading) return repo.text;
-    var markup = "<div class='select2-result-repository__description'>" + repo.idbranch + "   <i class='fa fa-circle-o'></i>   " + repo.nmbranch + "</div>";
-    return markup;
+function bstGridEsc(text) {
+    return $('<div>').text(text == null ? '' : String(text)).html();
 }
 
-function formatBranchSelection(repo) {
-    return repo.nmbranch || repo.text;
+function bstGridNum(value) {
+    var n = parseFloat(String(value == null ? '' : value).replace(/,/g, ''));
+    return isFinite(n) ? n : 0;
 }
 
-/*-------- PENTING DI SETIAP MENU ---------*/
+/* Fallback aman: beberapa halaman menyediakan helper global convertToDbNumber.
+   Bila tidak tersedia, sediakan versi lokal agar grid tetap berjalan. */
+if (typeof window.convertToDbNumber !== 'function') {
+    window.convertToDbNumber = function (value) {
+        var n = bstGridNum(value);
+        return isFinite(n) ? String(n) : '';
+    };
+}
 
-function documentReadable() {
+function bstGridDec(value, dec) {
+    dec = (dec == null) ? 4 : dec;
+    return bstGridNum(value).toLocaleString('en-US', {
+        minimumFractionDigits: dec,
+        maximumFractionDigits: dec
+    });
+}
 
-    //showLoader();
+/* Format tampilan angka untuk input ber-class .jaccseparator.
+   Dipakai saat mengisi nilai secara programatik, karena .val() tidak memicu
+   event 'input' sehingga separator ribuan tidak terbentuk.
+   Hasil sama dengan output jaccseparator: ribuan "," desimal "." apa adanya.
+   CATATAN: fungsi ini hanya untuk tampilan — nilai yang dikirim ke server
+   tetap diolah lewat bstGridNum() yang membuang pemisah ribuan. */
+function bstGridFmt(value) {
+    if (value === null || value === undefined) { return ''; }
 
-    var docno = $('[name="docno"]').val();
+    var s = String(value).replace(/,/g, '').trim();
 
-    $.getJSON(HOST_URL + 'production/trans/showing_tmp_biaya_standart_mst', {docno: docno})
-        .done(function (response) {
+    if (s === '') { return ''; }
 
-            if (!response.dataTables || !response.dataTables.items.length) {
-                hideLoader();
-                console.log("Data kosong");
-                return;
+    /* notasi eksponen (mis. 1e-7) → ubah ke bentuk desimal biasa */
+    if (/[eE]/.test(s)) {
+        var n = Number(s);
+
+        if (!isFinite(n)) { return ''; }
+
+        s = n.toLocaleString('en-US', { useGrouping: false, maximumFractionDigits: 20 });
+    }
+
+    var neg = (s.charAt(0) === '-');
+
+    s = s.replace(/-/g, '');
+
+    var parts   = s.split('.');
+    var intPart = (parts.shift() || '').replace(/[^0-9]/g, '');
+    var decPart = parts.join('').replace(/[^0-9]/g, '');
+
+    if (intPart === '' && decPart === '') { return ''; }
+
+    intPart = intPart.replace(/^0+(?=\d)/, '').replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+
+    return (neg ? '-' : '') + (intPart === '' ? '0' : intPart) + (decPart !== '' ? '.' + decPart : '');
+}
+
+function bstGridToast(message, icon) {
+    if (typeof Swal === 'undefined') {
+        alert(message);
+        return;
+    }
+
+    Swal.fire({
+        icon: icon || 'info',
+        title: (icon === 'success') ? 'Berhasil' : (icon === 'error' ? 'Gagal' : 'Informasi'),
+        text: message,
+        timer: (icon === 'success') ? 1200 : undefined,
+        showConfirmButton: (icon !== 'success')
+    });
+}
+
+/* Tandai field wajib yang belum terisi (pengganti popup Swal):
+   border merah + tooltip native, otomatis hilang saat field diisi. */
+function bstGridMarkInvalid($el, message) {
+    if (!$el || !$el.length) { return; }
+
+    $el.addClass('std-invalid').attr('title', message);
+
+    if ($el.hasClass('select2-hidden-accessible')) {
+        $el.next('.select2-container')
+            .find('.select2-selection--single')
+            .addClass('std-invalid')
+            .attr('title', message);
+    }
+
+    if (!$el.data('stdInvalidBound')) {
+        $el.data('stdInvalidBound', true);
+
+        $el.on('input.stdinvalid change.stdinvalid select2:select.stdinvalid select2:clear.stdinvalid', function () {
+            bstGridClearInvalid($el);
+        });
+    }
+}
+
+function bstGridClearInvalid($el) {
+    if (!$el || !$el.length) { return; }
+
+    $el.removeClass('std-invalid').removeAttr('title');
+
+    $el.next('.select2-container')
+        .find('.select2-selection--single')
+        .removeClass('std-invalid')
+        .removeAttr('title');
+}
+
+/* ------------------------------------------------------------------ */
+/* RENDER                                                             */
+/* ------------------------------------------------------------------ */
+function bstGridVisibleRows() {
+    var rows = (bstGridState.rows || []).slice();
+    var term = $.trim(String(bstGridState.search || '')).toLowerCase();
+
+    if (term !== '') {
+        rows = $.grep(rows, function (r) {
+            var hay = [r.idbarang, r.nmbarang, r.unit, r.description].join(' ').toLowerCase();
+            return hay.indexOf(term) !== -1;
+        });
+    }
+
+    var key = bstGridState.sort.key;
+
+    if (key) {
+        var dir = (bstGridState.sort.dir === 'desc') ? -1 : 1;
+
+        rows.sort(function (a, b) {
+            if (key === 'actualcost' || key === 'lastcost' || key === 'newcost') {
+                return (bstGridNum(a[key]) - bstGridNum(b[key])) * dir;
             }
 
-            const item = response.dataTables.items[0];
+            var av = $.trim(String(a[key] == null ? '' : a[key])).toUpperCase();
+            var bv = $.trim(String(b[key] == null ? '' : b[key])).toUpperCase();
 
-            // ===============================
-            // SET BASIC FIELD (langsung saja)
-            // ===============================
-            $('[name="docno"]').val(item.docno).prop('readonly', true);
+            if (av === bv) { return 0; }
 
-            let prefixParts = item.docno.trim().split('/');
-            $('[name="prefix"]').val(prefixParts[0]).prop('readonly', true);
-            $('[name="infix"]').val(prefixParts[1]).prop('readonly', true);
-            $('[name="suffix"]').val(prefixParts[2]).prop('readonly', true);
-            loadNextSuffixBS()
+            return (av < bv ? -1 : 1) * dir;
+        });
+    }
 
-            var docDate = moment(item.docdate);
-            var actDate = item.activedate ? moment(item.activedate) : moment(item.docdate);
+    return rows;
+}
 
-            $('[name="docdate"]')
-                .val(docDate.format('DD-MM-YYYY'))
-                .prop('disabled', true);
-            $('[name="activedate"]')
-                .val(actDate.isValid() ? actDate.format('DD-MM-YYYY') : '')
-                .prop('disabled', true);
+function bstGridUpdateSortIndicator() {
+    bstGridTable().find('thead th.std-sortable').each(function () {
+        var $th = $(this);
 
+        $th.removeClass('std-sort-asc std-sort-desc');
 
-            $('[name="docref"]').val(item.docref).prop('disabled', false);
-            $('[name="keterangan"]').val(item.description);
+        if ($th.data('key') === bstGridState.sort.key) {
+            $th.addClass(bstGridState.sort.dir === 'asc' ? 'std-sort-asc' : 'std-sort-desc');
+        }
+    });
+}
 
-            skipRoleChange = true;
+function bstGridUpdateSelectedInfo() {
+    var total = bstGridBody().find('tr.std-row-saved').length;
+    var checked = bstGridBody().find('tr.std-row-saved .row-check:checked').length;
 
-            // ===============================
-            // LOAD SEMUA MASTER DATA PARALEL
-            // ===============================
+    $('#bstSelectedInfo').text(checked + ' dari ' + total + ' baris dipilih');
+}
 
+function bstGridEmptyState() {
+    bstGridBody().find('tr.std-empty-row').remove();
 
-            const branch1 = $.getJSON(
-                HOST_URL + 'api/globalmodule/list_branchjob',
-                { var: item.cabang }
-            );
+    if (bstGridEditor().length > 0) {
+        return;
+    }
 
-            branch1.done(function (res) {
+    if (bstGridBody().find('tr').length > 0) {
+        return;
+    }
 
-                if (res.items && res.items.length > 0) {
+    var adaData = (bstGridState.rows || []).length > 0;
 
-                    let data = res.items[0];
+    var pesan = adaData
+        ? '<i class="fa fa-search"></i> Tidak ada data yang cocok dengan pencarian "' +
+        bstGridEsc($.trim(bstGridState.search || '')) + '".'
+        : '<i class="fa fa-inbox"></i> Belum ada data detail. ' +
+        'Klik tombol <b>+</b> (atau tekan <b>Enter</b> / <b>Ctrl+Q</b>) untuk menambah barang.';
 
-                    // set option ke select2
+    bstGridBody().append(
+        '<tr class="std-empty-row">' +
+        '  <td colspan="9" tabindex="0">' + pesan + '</td>' +
+        '</tr>'
+    );
+}
 
-                    let el = $('[name="cabang"]');
+function bstGridRender() {
+    var $body = bstGridBody();
 
-// set value
-                    let option = new Option(data.nmbranch, data.idbranch, true, true);
-                    el.empty().append(option).trigger('change');
+    if (!$body.length) { return; }
 
-// 1. cegah dropdown kebuka
-                    el.on('select2:opening select2:unselecting select2:clearing', function (e) {
-                        e.preventDefault();
-                    });
+    /* Baris editor dipindahkan sementara agar tidak ikut terhapus saat re-render
+       (instance select2 di dalamnya tetap hidup). */
+    var $editor = bstGridEditor().first().detach();
 
-// 2. disable tombol clear (kalau ada)
-                    el.data('select2').$container.find('.select2-selection__clear').remove();
+    $body.empty();
 
-// 3. matikan interaksi UI (super lock)
-                    el.next('.select2-container').css({
-                        'pointer-events': 'none',
-                        'background': '#e9ecef'
-                    });
+    $.each(bstGridVisibleRows(), function (i, row) {
+        $body.append(bstGridSavedRow(row));
+    });
 
-                }
+    if ($editor && $editor.length) {
+        $body.prepend($editor);
+    }
 
-            }).always(function () {
-                hideLoader();
-            });
-        })
-        .fail(function () {
-            console.log("Failed To Loading Data");
-            hideLoader();
-        })
-        .always(function () {
-            hideLoader();
+    bstGridUpdateSortIndicator();
+    bstGridEmptyState();
+    bstGridUpdateSelectedInfo();
+    bstGridTable().toggleClass('std-editing', bstGridEditor().length > 0);
+}
+
+function bstGridSavedRow(row) {
+    var id    = bstGridEsc(row.uniqueid || '');
+    var desc  = $.trim(row.description || '');
+    var nmb   = $.trim(row.nmbarang || '');
+
+    return '' +
+        '<tr class="std-row-saved" data-uniqueid="' + id + '" data-idurut="' + bstGridEsc(row.idurut || '') + '">' +
+        '  <td class="std-col-no"><input type="checkbox" class="row-check" value="' + id + '" title="Pilih baris (hapus massal: Ctrl+D)"></td>' +
+        '  <td title="' + bstGridEsc(row.idbarang) + '">' + bstGridEsc(row.idbarang) + '</td>' +
+        '  <td title="' + bstGridEsc(nmb) + '"><span class="std-readonly-text">' + bstGridEsc(nmb) + '</span></td>' +
+        '  <td class="text-center">' + bstGridEsc(row.unit) + '</td>' +
+        '  <td class="text-end"><span class="std-readonly-number">' + bstGridDec(row.actualcost, 4) + '</span></td>' +
+        '  <td class="text-end"><span class="std-readonly-number">' + bstGridDec(row.lastcost, 4) + '</span></td>' +
+        '  <td class="text-end"><span class="std-readonly-number">' + bstGridDec(row.newcost, 4) + '</span></td>' +
+        '  <td title="' + bstGridEsc(desc) + '"><span class="std-readonly-text">' + bstGridEsc(desc) + '</span></td>' +
+        '  <td class="std-col-aksi">' +
+        '      <button type="button" class="std-btn std-btn-edit" data-act="edit" title="Edit baris">' +
+        '          <i class="fa fa-pencil"></i></button>' +
+        '  </td>' +
+        '</tr>';
+}
+
+/* (versi lama bstGridRender dihapus: duplikat yang menimpa versi filter+sort) */
+
+/* ------------------------------------------------------------------ */
+/* LOAD                                                               */
+/* ------------------------------------------------------------------ */
+function bstGridLoadRows(focusDraft) {
+    $.ajax({
+        url: HOST_URL + 'production/trans/list_biaya_standart_dtl_grid',
+        type: 'GET',
+        dataType: 'json'
+    }).done(function (res) {
+        bstGridState.rows = (res && res.items) ? res.items : [];
+        bstGridRender();
+
+        if (focusDraft === true) {
+            bstGridNewDraft();
+        }
+    }).fail(function () {
+        bstGridToast('Gagal memuat data detail', 'error');
+    });
+}
+
+function bstGridReload() {
+    bstGridLoadRows(false);
+}
+
+/* ------------------------------------------------------------------ */
+/* BARIS EDITOR                                                       */
+/* ------------------------------------------------------------------ */
+function bstGridNewDraft() {
+    if (!bstGridExists()) { return; }
+
+    if (bstGridEditor().length > 0) {
+        bstGridFocusEditor();
+        return;
+    }
+
+    bstGridState.mode = 'add';
+    bstGridState.draft = null;
+
+    bstGridRemoveEditor();
+    bstGridBody().find('tr.std-empty-row').remove();
+    bstGridBody().append(bstGridEditorRow({}));
+    bstGridBindEditor(bstGridEditor());
+    bstGridTable().addClass('std-editing');
+    bstGridFocusEditor();
+}
+
+function bstGridEditRow(uniqueid) {
+    if (!uniqueid) { return; }
+
+    /* cari data dari state (tanpa AJAX lookup), persis pola pmk_brng */
+    var row = null;
+
+    $.each(bstGridState.rows || [], function (i, r) {
+        if (String(r.uniqueid) === String(uniqueid)) {
+            row = r;
+            return false;
+        }
+    });
+
+    if (!row) { return; }
+
+    /* bila ada baris draft baru yang sedang berisi → konfirmasi dulu */
+    var $draft = bstGridBody().find('tr.std-row-draft[data-mode="new"]').first();
+
+    if ($draft.length && bstGridDraftHasData($draft)) {
+        Swal.fire({
+            icon: 'question',
+            title: 'Baris Baru Belum Disimpan',
+            text: 'Isi baris baru yang sedang diketik akan dibuang. Lanjutkan edit baris tersimpan?',
+            showCancelButton: true,
+            confirmButtonText: 'Ya, Lanjutkan',
+            cancelButtonText: 'Batal'
+        }).then(function (res) {
+            if (res.isConfirmed) {
+                bstGridEditRowNow(row);
+            }
         });
 
-    hideLoader();
-}
-
-
-$('#btnAddDetail').on('click', function (e) {
-    btnInputDetail();
-});
-function btnInputDetail() {
-
-    // Grid inline aktif (gaya pmk_brng) → buka baris editor, bukan modal
-    if (typeof bstGridExists === 'function' && bstGridExists()) {
-        bstGridNewDraft();
         return;
     }
 
-    console.log("INI KENAPA DI SISI");
-
-    // reset flag update agar handler select2:select kembali aktif saat input baru
-    isLoadingUpdate = false;
-
-    // reset form
-    $('#formStandartCostDtl')[0].reset();
-
-    // readonly
-    $('[name="actualcost"]').prop("readonly", true);
-    $('[name="lastcost"]').prop("readonly", true);
-
-    // reset select2
-    $('#idbarang').val(null).trigger('change');
-
-    // reset idurut
-    $('#idurut').val('');
-
-    // title modal
-    $('#modalDtlStandartCostTitle').text('Tambah Item Detail');
-
-    /*    // destroy jika sudah pernah init
-        if ($('#idbarang').hasClass("select2-hidden-accessible")) {
-            $('#idbarang').select2('destroy');
-        }*/
-
-
-
-    // show modal
-    $('#modalDtlStandartCost').modal('show');
+    bstGridEditRowNow(row);
 }
 
-var defaultInitialGroupBrng = 'JSA';
-$("#idbarang").select2({
-    placeholder: "Choose Your Item List",
-    allowClear: true,
-    width: '100%',
-    dropdownParent: $('#modalDtlStandartCost .modal-body'),
-    ajax: {
-        url: HOST_URL + 'api/globalmodule/list_item_std_cost',
-        type: 'POST',
-        dataType: 'json',
-        delay: 250,
-        data: function (params) {
-            return {
-                _search_: params.term, // search term
-                _page_: params.page,
-                _draw_: true,
-                _start_: 1,
-                _perpage_: 2,
-                _paramglobal_: defaultInitialGroupBrng,
-                _parameterx_: defaultInitialGroupBrng,
-                loccode: $('[name="idlocation_dtl"]').val(),
-                term: params.term,
-            };
+function bstGridDraftHasData($tr) {
+    var idbarang = ($tr.find('select.std-item').val() || '').toString().trim();
+    var newcost = ($tr.find('.std-newcost').val() || '').toString().trim();
+    var desc = ($tr.find('.std-description').val() || '').toString().trim();
+
+    return (idbarang !== '' || newcost !== '' || desc !== '');
+}
+
+function bstGridEditRowNow(row) {
+    /* bila baris lain sedang diedit → pulihkan dulu supaya tidak ada baris yang hilang */
+    if (bstGridState.mode === 'edit' && bstGridEditor().length) {
+        bstGridRemoveEditor();
+        bstGridRender();
+    }
+
+    bstGridRemoveEditor();
+    bstGridBody().find('tr.std-empty-row').remove();
+
+    var id = String(row.uniqueid);
+    var $target = bstGridBody().find('tr.std-row-saved[data-uniqueid="' + id + '"]');
+
+    bstGridState.mode = 'edit';
+    bstGridState.draft = {
+        idurut: row.idurut,
+        uniqueid: row.uniqueid,
+        idbarang: row.idbarang,
+        nmbarang: row.nmbarang,
+        unit: row.unit,
+        actualcost: row.actualcost,
+        lastcost: row.lastcost,
+        newcost: row.newcost,
+        description: row.description
+    };
+
+    var $editor = bstGridEditorRow(bstGridState.draft)
+        .addClass('std-row-editing')
+        .attr('data-mode', 'edit');
+
+    if ($target.length) {
+        $target.replaceWith($editor);
+    } else {
+        bstGridBody().append($editor);
+    }
+
+    bstGridBindEditor($editor);
+    bstGridTable().addClass('std-editing');
+    bstGridFocusEditor();
+}
+
+function bstGridRemoveEditor() {
+    var $tr = bstGridEditor();
+
+    if ($tr.length) {
+        $tr.find('select').each(function () {
+            if ($(this).hasClass('select2-hidden-accessible')) {
+                $(this).select2('destroy');
+            }
+        });
+        $tr.remove();
+    }
+
+    bstGridTable().removeClass('std-editing');
+
+    bstGridState.mode = 'add';
+    bstGridState.draft = null;
+}
+
+function bstGridEditorRow(data) {
+    data = data || {};
+
+    var isEdit = $.trim(String(data.uniqueid || '')) !== '' || $.trim(String(data.idurut || '')) !== '';
+
+    var $tr = $('<tr class="std-row-draft"></tr>')
+        .attr('data-idurut', data.idurut || '')
+        .attr('data-uniqueid', data.uniqueid || '')
+        .attr('data-mode', isEdit ? 'edit' : 'new');
+
+    /* 1. kolom no */
+    $tr.append(
+        $('<td class="std-col-no"></td>').html(isEdit
+            ? '<i class="fa fa-pencil-square-o" style="color:#d97706"></i>'
+            : '<i class="fa fa-plus-circle" style="color:#16a34a"></i>')
+    );
+
+    /* 2. ID Barang (select2) */
+    $tr.append($('<td class="std-cell"></td>').append('<select class="form-select std-item"></select>'));
+
+    /* 3. Nama Barang */
+    $tr.append($('<td></td>').append(
+        $('<input type="text" class="form-control std-nmbarang" readonly tabindex="-1">').val(data.nmbarang || '')
+    ));
+
+    /* 4. Satuan */
+    $tr.append($('<td></td>').append(
+        $('<input type="text" class="form-control std-unit" readonly tabindex="-1">').val(data.unit || '')
+    ));
+
+    /* 5. Actual Cost */
+    $tr.append($('<td></td>').append(
+        $('<input type="text" class="form-control text-end jaccseparator std-actualcost" readonly tabindex="-1">')
+            .val(bstGridFmt(data.actualcost))
+    ));
+
+    /* 6. Last Std Cost */
+    $tr.append($('<td></td>').append(
+        $('<input type="text" class="form-control text-end jaccseparator std-lastcost" readonly tabindex="-1">')
+            .val(bstGridFmt(data.lastcost))
+    ));
+
+    /* 7. New Std Cost (editable) */
+    $tr.append($('<td></td>').append(
+        $('<input type="text" class="form-control text-end jaccseparator std-newcost">')
+            .val(bstGridFmt(data.newcost))
+    ));
+
+    /* 8. Keterangan */
+    $tr.append($('<td></td>').append(
+        $('<input type="text" class="form-control std-description" style="text-transform:uppercase">')
+            .val(data.description || '')
+    ));
+
+    /* 9. Aksi */
+    $tr.append(
+        $('<td class="std-col-aksi"></td>').html(
+            '<button type="button" class="std-btn std-btn-save" data-act="save" title="Simpan (Enter)"><i class="fa fa-save"></i></button>' +
+            '<button type="button" class="std-btn std-btn-cancel" data-act="cancel" title="Batal (Esc)"><i class="fa fa-times"></i></button>'
+        )
+    );
+
+    return $tr;
+}
+
+
+/* ------------------------------------------------------------------ */
+/* SELECT2 ITEM + AUTO-FILL                                           */
+/* ------------------------------------------------------------------ */
+function bstGridInitItemSelect($tr) {
+    var $item = $tr.find('select.std-item');
+
+    if (!$item.length) { return; }
+
+    $item.select2({
+        placeholder: "Ketik minimal 2 huruf untuk mencari barang...",
+        allowClear: true,
+        width: '100%',
+        minimumInputLength: 2,
+        dropdownParent: $(document.body),
+        ajax: {
+            url: HOST_URL + 'api/globalmodule/list_item_std_cost',
+            type: 'POST',
+            dataType: 'json',
+            delay: 250,
+            data: function (params) {
+                return {
+                    _search_: params.term,
+                    _page_: params.page,
+                    _draw_: true,
+                    _start_: 1,
+                    _perpage_: 20,
+                    _paramglobal_: defaultInitialGroupBrng,
+                    _parameterx_: defaultInitialGroupBrng,
+                    loccode: $('[name="idlocation_dtl"]').val(),
+                    term: params.term
+                };
+            },
+            processResults: function (data, params) {
+                params.page = params.page || 1;
+                return {
+                    results: data.items,
+                    pagination: {
+                        more: (params.page * 30) < data.total_count
+                    }
+                };
+            },
+            cache: false
         },
-        processResults: function (data, params) {
-            // var searchTerm = $("#idbarang").data("select2").$dropdown.find("input").val();
-            // if (data.items.length === 1 && data.items[0].text === searchTerm) {
-            //     var option = new Option(data.items[0].nmbarang, data.items[0].idbarang, true, true);
-            //     $('#idbarang').append(option).trigger('change').select2("close");
-            //     // manually trigger the `select2:select` event
-            //     $('#idbarang').trigger({
-            //         type: 'select2:select',
-            //         params: {
-            //             data: data
-            //         }
-            //     });
-            // }
-            params.page = params.page || 1;
-            return {
-                results: data.items,
-                pagination: {
-                    more: (params.page * 30) < data.total_count
-                }
-            };
-        },
+        escapeMarkup: function (markup) { return markup; },
+        templateResult: (typeof formatItem === 'function') ? formatItem : undefined,
+        templateSelection: (typeof formatItemSelection === 'function') ? formatItemSelection : undefined
+    });
 
-        cache: false
-    },
-    escapeMarkup: function (markup) {
-        return markup;
-    }, // let our custom formatter work
-    // minimumInputLength: 1,
-    templateResult: formatItem, // omitted for brevity, see the source of this page
-    templateSelection: formatItemSelection // omitted for brevity, see the source of this page
-}).on("select2:select", function (e) {
+    /* prefill saat mode edit */
+    var d = bstGridState.draft || {};
 
-    var data = e.params.data;
+    if ($.trim(String(d.idbarang || '')) !== '') {
+        var opt = new Option(d.nmbarang || d.idbarang, d.idbarang, true, true);
+        $item.append(opt).trigger('change.select2');
+    }
 
-    // Saat membuka modal update, jangan timpa actualcost/lastcost yang sudah
-    // terisi dari data tersimpan (item master `list_item` tidak membawa field ini).
-    if (isLoadingUpdate) {
+    /* auto-fill: logika identik dengan modal */
+    $item.on('select2:select', function (e) {
+        var it = e.params.data || {};
+
+        $tr.find('.std-nmbarang').val((it.nmbarang || '').trim());
+        $tr.find('.std-unit').val((it.unit || '').trim());
+        $tr.find('.std-actualcost').val(bstGridFmt(it.actualcost));
+
+        /* Last Std Cost: prioritas newcost -> lastcost -> actualcost (sama seperti modal) */
+        var lastRef = [it.newcost, it.lastcost, it.actualcost]
+            .map(function (v) { var n = parseFloat(v); return isFinite(n) ? n : 0; })
+            .find(function (n) { return n !== 0; });
+
+        $tr.find('.std-lastcost').val(bstGridFmt(lastRef != null ? lastRef : 0));
+
+        /* lanjut ke New Std Cost */
+        $tr.find('.std-newcost').focus().select();
+    });
+
+    $item.on('select2:clear', function () {
+        $tr.find('.std-nmbarang').val('');
+        $tr.find('.std-unit').val('');
+        $tr.find('.std-actualcost').val('');
+        $tr.find('.std-lastcost').val('');
+    });
+}
+
+
+/* ------------------------------------------------------------------ */
+/* NAVIGASI KEYBOARD (Tab / Enter / Esc)                              */
+/* ------------------------------------------------------------------ */
+function bstGridFields($tr) {
+    /* Hanya field yang bisa diisi; kolom readonly di-skip (sama seperti pmk_brng) */
+    return $tr.find('select.std-item, input.std-newcost, input.std-description');
+}
+
+function bstGridFocusEditor() {
+    var $tr = bstGridEditor();
+
+    if (!$tr.length) { return; }
+
+    var $item = $tr.find('select.std-item');
+
+    if ($item.length) {
+        bstGridOpenSelect2($item);
+    }
+}
+
+/* ------------------------------------------------------------------ */
+/* SELECT2: fokus otomatis ke kotak pencarian (pola pmk_brng)          */
+/* ------------------------------------------------------------------ */
+function bstGridSearchField($select) {
+    var $search = $();
+    var inst = $select.data('select2');
+
+    if (inst && inst.$dropdown) {
+        $search = inst.$dropdown.find('.select2-search__field');
+    }
+
+    if (!$search.length) {
+        $search = $('.select2-container--open .select2-search__field').last();
+    }
+
+    return $search;
+}
+
+/* Fokuskan search field milik dropdown select2 yang sedang terbuka (khusus grid) */
+function bstGridFocusOpenSearch() {
+    var $open = $('#tmp_stdcost .select2-container--open');
+
+    if (!$open.length) {
+        return false;
+    }
+
+    var $select = $open.first().prev('select.select2-hidden-accessible');
+    var $search = $select.length ? bstGridSearchField($select) : $();
+
+    if (!$search.length) {
+        $search = $('.select2-container--open .select2-search__field').last();
+    }
+
+    if ($search.length) {
+        try {
+            $search.trigger('focus');
+        } catch (e) {
+            /* abaikan */
+        }
+
+        if (document.activeElement !== $search[0] && typeof $search[0].focus === 'function') {
+            try {
+                $search[0].focus();
+            } catch (e2) {
+                /* abaikan */
+            }
+        }
+    }
+
+    return $search.length > 0;
+}
+
+/* Buka dropdown select2 grid lalu langsung fokus ke kotak pencarian */
+function bstGridOpenSelect2($select) {
+    if (!$select || !$select.length) {
         return;
     }
 
-    $('[name="nmbarang"]').val(data.nmbarang.trim()).prop("readonly", true);
-    $('[name="unit"]').val(data.unit.trim()).prop("readonly", true);
+    if (!$.contains(document, $select[0])) {
+        return;
+    }
 
-    // Actual Cost = harga aktual saat ini
-    $('[name="actualcost"]').val(data.actualcost).prop("readonly", true);
+    if (!$select.hasClass('select2-hidden-accessible')) {
+        return;
+    }
 
-    // Last Std Cost = harga terakhir (history).
-    // Prioritas: newcost (standard cost final sebelumnya) -> lastcost -> actualcost
-    let lastCostRef = [data.newcost, data.lastcost, data.actualcost]
-        .map(function (v) { var n = parseFloat(v); return isFinite(n) ? n : 0; })
-        .find(function (n) { return n !== 0; });
+    var inst = $select.data('select2');
 
-    $('[name="lastcost"]').val(lastCostRef != null ? lastCostRef : 0).prop("readonly", true);
+    if (!(inst && typeof inst.isOpen === 'function' && inst.isOpen())) {
+        $select.select2('open');
+    }
 
-});
+    bstGridFocusOpenSearch();
+    window.setTimeout(bstGridFocusOpenSearch, 0);
+    window.setTimeout(bstGridFocusOpenSearch, 80);
+}
 
-function setJtsValue(selector, value) {
-    $(selector).val(value);
-    (typeof jaccseparator === "function" ? jaccseparator : _jtsseparator)($(selector)[0]);
+function bstGridBindEditor($tr) {
+    if (!$tr || !$tr.length) { return; }
+
+    bstGridInitItemSelect($tr);
+
+    $tr.off('.stdgrid');
+
+    /* select2 auto-open saat sel mendapat fokus (perilaku pmk_brng) */
+    $tr.on('focusin.stdgrid', '.select2-selection', function () {
+        var $sel = $(this).closest('td').find('select.std-item');
+
+        if ($sel.length) {
+            var api = $sel.data('select2');
+
+            if (api && !api.isOpen()) {
+                $sel.select2('open');
+            }
+        }
+    });
+
+    /* Tab/Enter pindah kolom; Tab/Enter di kolom terakhir = simpan + baris baru */
+    $tr.on('keydown.stdgrid', 'input, select', function (e) {
+        var isLastField = $(this).is(bstGridFields($tr).last());
+
+        if (e.key === 'Enter') {
+            e.preventDefault();
+
+            if (isLastField) {
+                bstGridLastField();
+            } else {
+                bstGridMoveNext($(this));
+            }
+
+            return;
+        }
+
+        /* TAB di kolom terakhir (Keterangan) → simpan baris + buka baris baru */
+        if (e.key === 'Tab' && !e.shiftKey && isLastField) {
+            e.preventDefault();
+            bstGridLastField();
+            return;
+        }
+
+        /* ESC ditangani global (document keydown capture) agar juga berfungsi
+           saat fokus masih di dalam baris draft/edit — lihat bstGridBindGlobalEsc(). */
+    });
+
+    /* tombol aksi di dalam baris editor */
+    $tr.on('click.stdgrid', '.std-btn', function () {
+        var act = $(this).data('act');
+
+        if (act === 'save') {
+            bstGridSave();
+        } else if (act === 'cancel') {
+            bstGridCancel();
+        }
+    });
+}
+
+/* Tab/Enter di kolom terakhir: simpan lalu buka baris baru.
+   Bila baris masih kosong → fokus ke kolom pertama tanpa error
+   (persis perilaku pmkAddLastField() di modul pmk_brng). */
+function bstGridLastField() {
+    var $tr = bstGridEditor();
+
+    if (!$tr.length) { return; }
+
+    var idbarang = ($tr.find('select.std-item').val() || '').toString().trim();
+    var newcost = ($tr.find('.std-newcost').val() || '').toString().trim();
+    var desc = ($tr.find('.std-description').val() || '').toString().trim();
+
+    if (idbarang === '' && newcost === '' && desc === '') {
+        bstGridFocusEditor();
+        return;
+    }
+
+    bstGridSave(true);
+}
+
+function bstGridMoveNext($el) {
+    var $tr = $el.closest('tr');
+    var $fields = bstGridFields($tr);
+    var idx = $fields.index($el);
+
+    if (idx >= 0 && idx < $fields.length - 1) {
+        var $next = $fields.eq(idx + 1);
+
+        if ($next.hasClass('select2-hidden-accessible')) {
+            bstGridOpenSelect2($next);
+        } else {
+            $next.focus().select();
+        }
+
+        return;
+    }
+
+    /* kolom terakhir → simpan lalu baris baru */
+    bstGridSave(true);
+}
+
+function bstGridCancel() {
+    bstGridRemoveEditor();
+    // re-render: pulihkan baris tersimpan (untuk mode edit) & kembalikan empty state
+    bstGridRender();
 }
 
 
-$(document).on('input', '.jaccseparator', function () {
-    (typeof jaccseparator === "function" ? jaccseparator : _jtsseparator)(this);
-});
+/* ------------------------------------------------------------------ */
+/* SIMPAN BARIS                                                       */
+/* ------------------------------------------------------------------ */
+function bstGridSave(openNext) {
+    var $tr = bstGridEditor();
 
+    if (!$tr.length) { return; }
+    if (bstGridState.saving) { return; }
 
-function formatItem(repo) {
-    if (repo.loading) return repo.text;
-    var markup = "<div class='select2-result-repository__description'>" + repo.idbarang + "   <i class='fa fa-circle-o'></i>   " + repo.nmbarang + "</div>";
-    return markup;
-}
+    var $item = $tr.find('select.std-item');
+    var idbarang = ($item.val() || '').toString().trim();
 
-function formatItemSelection(repo) {
-    return repo.nmbarang || repo.text;
-}
+    if (idbarang === '') {
+        bstGridMarkInvalid($item, 'ID Barang wajib dipilih');
+        bstGridOpenSelect2($item);
+        return;
+    }
 
+    var $newcost = $tr.find('.std-newcost');
+    var newcostRaw = $newcost.val();
 
+    if ($.trim(String(newcostRaw || '')) === '') {
+        bstGridMarkInvalid($newcost, 'New Std Cost wajib diisi');
+        $newcost.focus().select();
+        return;
+    }
 
-function save_biaya_standart() {
+    var activedate = $.trim($('#activedate').val() || '');
 
+    if (activedate === '') {
+        bstGridToast('Activate Date tidak boleh kosong!', 'warning');
+        $('#activedate').focus();
+        return;
+    }
 
-    // ===============================
-    // Ambil dan validasi qty
-    // ===============================
-    let activedate = $('#activedate').val();
-    let qtyactualcost = $('#actualcost').val();
-    let qtylastcost = $('#lastcost').val();
-    let qtynewcost = $('#newcost').val();
-    let uniqueid = $('#uniqueid').val();
+    var formData = new FormData();
 
+    /* DETAIL — nama field identik dengan modal */
+    formData.append('idurut', ($tr.attr('data-idurut') || '').toString());
+    formData.append('uniqueid', ($tr.attr('data-uniqueid') || '').toString());
+    formData.append('idbarang', idbarang);
+    formData.append('nmbarang', ($tr.find('.std-nmbarang').val() || '').toString());
+    formData.append('unit', ($tr.find('.std-unit').val() || '').toString());
+    formData.append('description_detail', ($tr.find('.std-description').val() || '').toUpperCase());
+    formData.append('actualcost', bstGridNum($tr.find('.std-actualcost').val()));
+    formData.append('lastcost', bstGridNum($tr.find('.std-lastcost').val()));
+    formData.append('newcost', bstGridNum(newcostRaw));
 
+    /* HEADER — hanya field yang benar-benar ada di halaman ini.
+       (biaya_standart tidak punya docref/idcostcenter/idlocation/description) */
+    $.each(['docref', 'cabang', 'pemohon', 'docno', 'docdate', 'activedate',
+        'penyesuaian_a', 'penyesuaian_b', 'dari_bagian',
+        'idcostcenter', 'idlocation', 'keterangan', 'description'], function (i, name) {
+        if ($('#' + name).length) {
+            formData.append(name, $('#' + name).val());
+        }
+    });
 
-    let actualCost = parseFloat(convertToDbNumber(qtyactualcost)) || 0;
-    let lastCost = parseFloat(convertToDbNumber(qtylastcost)) || 0;
-    let newCOst = parseFloat(convertToDbNumber(qtynewcost)) || 0;
-
-
-
-    // ===============================
-    // Siapkan FormData
-    // ===============================
-
-    let formData = new FormData(document.getElementById('formStandartCostDtl'));
-
-
-
-    formData.append('docref', $('#docref').val());
-    formData.append('cabang', $('#cabang').val());
-    formData.append('pemohon', $('#pemohon').val());
-    formData.append('docno', $('#docno').val());
-    formData.append('docdate', $('#docdate').val());
-    formData.append('activedate', $('#activedate').val());
-    formData.append('penyesuaian_a', $('#penyesuaian_a').val());
-    formData.append('penyesuaian_b', $('#penyesuaian_b').val());
-    formData.append('idcostcenter', $('#idcostcenter').val());
-    formData.append('keterangan', $('#keterangan').val());
-
-    formData.append('idlocation', $('#idlocation').val());
-    formData.append('description', $('#description').val());
-
-    // Gabungkan docno
     formData.set(
         'docno',
         $('#prefix').val() + '/' +
@@ -619,30 +833,10 @@ function save_biaya_standart() {
         $('#suffix').val()
     );
 
-    // Set numeric value yang sudah divalidasi
-    formData.set('actualcost', actualCost);
-    formData.set('lastcost', lastCost);
-    formData.set('newcost', newCOst);
-    formData.set('uniqueid', uniqueid);
+    bstGridState.saving = true;
 
-    // jaring aman: bila Active Date masih kosong, pakai docdate
-    if ((!activedate || activedate.trim() === '') && ($('#docdate').val() || '').trim() !== '') {
-        activedate = ($('#docdate').val() || '').trim();
-        $('#activedate').val(activedate);
-    }
-
-    if (!activedate || activedate.trim() === '') {
-        Swal.fire({
-            icon: 'warning',
-            title: 'Validasi',
-            text: 'Activate Date tidak boleh kosong!'
-        });
-        $('#activedate').focus();
-        return;
-    }
-    // ===============================
-    // AJAX SAVE
-    // ===============================
+    var $btn = $tr.find('[data-act="save"]');
+    $btn.prop('disabled', true);
 
     $.ajax({
         url: HOST_URL + 'production/trans/save_biaya_standart_mst',
@@ -653,576 +847,270 @@ function save_biaya_standart() {
         contentType: false,
 
         success: function (res) {
-
             if (res.success) {
-
-                Swal.fire({
-                    icon: 'success',
-                    title: 'Berhasil',
-                    text: res.message || 'Data Saved Success fully',
-                    timer: 800,
-                    showConfirmButton: false
-                });
+                // tanpa popup sukses (percepatan input administrasi)
 
                 if (res.reload === true) {
                     window.location.reload();
                     return;
                 }
 
-                $('#modalDtlStandartCost').modal('hide');
-                reload_biaya_standart_dtl();
-                $('#formStandartCostDtl')[0].reset();
-
+                bstGridRemoveEditor();
+                bstGridLoadRows(openNext === true);
             } else {
-
-                Swal.fire({
-                    icon: 'warning',
-                    title: 'Gagal',
-                    text: res.message || 'Gagal menyimpan data'
-                });
+                bstGridToast(res.message || 'Gagal menyimpan data', 'warning');
             }
         },
 
-        error: function (xhr) {
-            console.error(xhr.responseText);
+        error: function () {
+            bstGridToast('Terjadi kesalahan server', 'error');
+        },
 
-            Swal.fire({
-                icon: 'error',
-                title: 'Server Error',
-                text: 'Terjadi kesalahan server'
-            });
+        complete: function () {
+            bstGridState.saving = false;
+            $btn.prop('disabled', false);
         }
     });
-
-
 }
 
 
-function btnDeleteDetail(){
-    // Grid inline aktif → hapus massal dari baris grid
-    if (typeof bstGridExists === 'function' && bstGridExists()) {
-        bstGridDeleteSelected();
-        return;
-    }
+/* ------------------------------------------------------------------ */
+/* HAPUS & EDIT                                                       */
+/* ------------------------------------------------------------------ */
+function bstGridCheckedIds() {
+    var ids = [];
 
-    const ids = getCheckedDetailIds();
+    bstGridBody().find('.row-check:checked').each(function () {
+        ids.push($(this).val());
+    });
 
-    if(ids.length === 0){
-        Swal.fire({
-            icon: 'warning',
-            title: 'Peringatan',
-            text: 'Pilih data yang akan dihapus'
-        });
-        return;
-    }
+    return ids;
+}
+
+function bstGridDelete(ids) {
+    if (!ids || ids.length === 0) { return; }
+
+    var teks = (ids.length > 1)
+        ? 'Yakin hapus ' + ids.length + ' data terpilih?'
+        : 'Yakin hapus data ini?';
 
     Swal.fire({
         title: 'Konfirmasi',
-        text: 'Yakin hapus ' + ids.length + ' data terpilih?',
+        text: teks,
         icon: 'question',
         showCancelButton: true,
         confirmButtonText: 'Ya, Hapus',
         cancelButtonText: 'Batal',
         reverseButtons: true
-    }).then((result) => {
-
-        if(!result.isConfirmed) return;
+    }).then(function (result) {
+        if (!result.isConfirmed) { return; }
 
         $.ajax({
             url: HOST_URL + 'production/trans/delete_biaya_standart_dtl',
             type: 'POST',
             data: { ids: ids },
-            dataType: 'json',
-            success: function(res){
-                if(res.status){
-                    //
-                    // Swal.fire({
-                    //     icon: 'success',
-                    //     title: 'Berhasil',
-                    //     text: 'Data berhasil dihapus',
-                    //     timer: 1500,
-                    //     showConfirmButton: false
-                    // });
-
-
-                    $('#tmp_stdcost').DataTable().ajax.reload(null,false);
-                    documentReadable()
-                    // kalau detail kosong → reload halaman
-                    if(res.sisa_detail === 0){
-                        window.location.reload();
-                    }
-
-                }else{
-                    Swal.fire({
-                        icon: 'error',
-                        title: 'Gagal',
-                        text: res.message || 'Gagal hapus data'
-                    });
-                }
+            dataType: 'json'
+        }).done(function (res) {
+            if (res && res.status) {
+                // tanpa popup sukses (percepatan input administrasi)
+                bstGridRemoveEditor();
+                $('#checkAll').prop('checked', false);
+                bstGridLoadRows(false);
+            } else {
+                bstGridToast((res && res.message) || 'Gagal hapus data', 'error');
             }
+        }).fail(function () {
+            bstGridToast('Gagal hapus data', 'error');
         });
-
     });
 }
 
-
-/* TABLE PP DETAIL */
-function tabletmpStandartCost() {
-    // Grid inline aktif (gaya pmk_brng) → DataTables tidak diinisialisasi
-    if (typeof bstGridExists === 'function' && bstGridExists()) {
-        return;
-    }
-
-    /* Tabel PP Detail */
-    var initTable = function () {
-        var table = $('#tmp_stdcost');
-        table.DataTable({
-            "processing": true, //Feature control the processing indicator.
-            "serverSide": true, //Feature control DataTables' server-side processing mode.
-            "language": languageDatatable(),
-            "paging": false,
-            "lengthChange": true,
-            "searching": true,
-            "ordering": true,
-            "info": true,
-            "autoWidth": false,
-            "responsive": false,
-            "bFilter": true,
-            "iDisplayLength": -1,
-            "ajax": {
-                "url": HOST_URL + 'production/trans/list_tmp_biaya_standart_dtl',
-                "type": "POST",
-                "data": function (data) {
-                    //data.searchfilter = $('#searchitem').val()+'';
-                    //data.idbarang = $('#idbarang').val()+'';
-                    //data.idposition = $('#idposition').val()+'';
-                },
-                "dataFilter": function (data) {
-                    var json = jQuery.parseJSON(data);
-                    json.draw = json.dataTables.draw;
-                    json.recordsTotal = json.dataTables.recordsTotal;
-                    json.recordsFiltered = json.dataTables.recordsFiltered;
-                    json.data = json.dataTables.data;
-                    return JSON.stringify(json); // return JSON string
-                }
-            },
-            //Set column definition initialisation properties.
-            "columnDefs": [
-                {
-                    "targets": 0,
-                    "orderable": false,
-                    "searchable": false,
-                    "className": "text-center",
-                    "render": function (data, type, row) {
-                        // row[1] = kolom ID (ID Tax)
-                        return '<input type="checkbox" class="row-check" value="' + row[0] + '">';
-                    }
-                },
-                {
-                    "targets": [-1],
-                    "orderable": false
-                }
-            ],
-            // Di dalam konfigurasi DataTable Anda:
-            "drawCallback": function(settings) {
-                // Panggil fungsi manual tadi
-                // updateGrandTotal();
-            }
-        });
-
-        $('#tmp_stdcost tbody').on('click', 'tr', function(e) {
-            // Cegah jika yang diklik adalah checkbox itu sendiri (untuk menghindari double trigger)
-            if ($(e.target).is('input[type="checkbox"]')) {
-                return;
-            }
-
-            // Cari checkbox di dalam baris ini
-            var checkbox = $(this).find('input[type="checkbox"].row-check');
-
-            // Toggle status checkbox
-            checkbox.prop('checked', !checkbox.prop('checked'));
-
-            // Trigger event change jika diperlukan
-            checkbox.trigger('change');
-        });
-    }
-
-    return initTable();
-
+function bstGridDeleteRow(uniqueid) {
+    if (!uniqueid) { return; }
+    bstGridDelete([uniqueid]);
 }
 
+function bstGridDeleteSelected() {
+    var ids = bstGridCheckedIds();
 
-function reload_biaya_standart_dtl() {
-    // Grid inline aktif → reload dari endpoint grid (JSON)
-    if (typeof bstGridExists === 'function' && bstGridExists()) {
-        bstGridReload();
+    if (ids.length === 0) {
+        bstGridToast('Pilih data yang akan dihapus', 'warning');
         return;
     }
 
-    var table = $('#tmp_stdcost');
-    table.DataTable().ajax.reload(); //reload datatable ajax
+    bstGridDelete(ids);
 }
 
+function bstGridEditSelected() {
+    var ids = bstGridCheckedIds();
 
-// CHECK ALL
-$('#tmp_stdcost thead').on('change', '#checkAll', function () {
-    const checked = this.checked;
-
-    $('#tmp_stdcost tbody .row-check').prop('checked', checked);
-});
-
-// JIKA SALAH SATU ROW UNCHECK → CHECKALL MATI
-$('#tmp_stdcost tbody').on('change', '.row-check', function () {
-    const total = $('#tmp_stdcost tbody .row-check').length;
-    const checked = $('#tmp_stdcost tbody .row-check:checked').length;
-
-    $('#checkAll').prop('checked', total === checked);
-});
-
-$('#tmp_stdcost').on('draw.dt', function () {
-    $('#checkAll').prop('checked', false);
-});
-
-
-
-
-function updateStandartCost() {
-    // Grid inline aktif → muat baris terpilih ke editor grid
-    if (typeof bstGridExists === 'function' && bstGridExists()) {
-        bstGridEditSelected();
-        return;
-    }
-
-    isLoadingUpdate = true;
-    const ids = getCheckedDetailIds();
-
-    if (!ids || ids.length === 0) {
-        Swal.fire({
-            icon: 'warning',
-            title: 'Peringatan',
-            text: 'Pilih satu data yang akan diupdate'
-        });
+    if (ids.length === 0) {
+        bstGridToast('Pilih satu data yang akan diupdate', 'warning');
         return;
     }
 
     if (ids.length > 1) {
-        Swal.fire({
-            icon: 'warning',
-            title: 'Peringatan',
-            text: 'Update hanya boleh satu data'
+        bstGridToast('Update hanya boleh satu data', 'warning');
+        return;
+    }
+
+    bstGridEditRow(ids[0]);
+}
+
+/* ------------------------------------------------------------------ */
+/* INIT                                                               */
+/* ------------------------------------------------------------------ */
+$(function () {
+    if (!bstGridExists()) { return; }
+
+    /* aksi per baris + empty state */
+    bstGridBody()
+        .off('.stdgrid')
+        .on('click.stdgrid', 'button[data-act="edit"]', function () {
+            bstGridEditRow($(this).closest('tr').attr('data-uniqueid'));
+        })
+        .on('click.stdgrid', 'button[data-act="delete"]', function () {
+            bstGridDeleteRow($(this).closest('tr').attr('data-uniqueid'));
+        })
+        .on('click.stdgrid', 'tr.std-empty-row', function () {
+            bstGridNewDraft();
+        })
+        .on('keydown.stdgrid', 'tr.std-empty-row', function (e) {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                bstGridNewDraft();
+            }
+        })
+        .on('change.stdgrid', '.row-check', function () {
+            var total = bstGridBody().find('.row-check').length;
+            var checked = bstGridBody().find('.row-check:checked').length;
+
+            $(this).closest('tr').toggleClass('std-row-checked', this.checked);
+            $('#checkAll').prop('checked', total > 0 && total === checked);
+            bstGridUpdateSelectedInfo();
         });
-        return;
-    }
 
-    $.ajax({
-        url: HOST_URL + 'production/trans/get_biaya_standart_dtl',
-        type: 'GET',
-        data: { id: ids[0] },
-        dataType: 'json',
-        success: function (json) {
+    /* select all */
+    $(document).off('change.stdgridall').on('change.stdgridall', '#checkAll', function () {
+        var on = this.checked;
 
-            $('[name="idlocation_dtl"]').empty().trigger('change');
-            $('#idbarang').empty().trigger('change');
-            $('#batch').empty().trigger('change');
-
-            if (!json.dataTables.status) return;
-
-            let data = json.dataTables.items[0];
-
-            /*
-            =========================
-            TRIM DATA (CHAR FIX)
-            =========================
-            */
-
-            data.idbarang   = (data.idbarang || '').trim();
-            data.idlocation = (data.idlocation || '').trim();
-            data.batch      = (data.batch || '').trim();
-            data.dk         = (data.dk || '').trim();
-            data.docno      = (data.docno || '').trim();
-            data.nmbarang   = (data.nmbarang || '').trim();
-            data.unit       = (data.unit || '').trim();
-            data.actualcost       = (data.actualcost || '').trim();
-            data.lastcost       = (data.lastcost || '').trim();
-            data.newcost       = (data.newcost || '').trim();
-
-            /*
-            =========================
-            SET FORM
-            =========================
-            */
-
-            $('#idurut').val(data.idurut);
-            $('#uniqueid').val(data.uniqueid);
-            $('#description_detail').val(data.description);
-            $('#docno').val(data.docno);
-            $('#dk').val(data.dk).trigger('change');
-
-
-            $('#nmbarang').val(data.nmbarang);
-            $('#unit').val(data.unit);
-// Contoh implementasi saat data diterima dari AJAX
-
-            // $('#qty').val(data.qty);
-            // $('#val').val(data.val);
-            // $('#valsum').val(data.valsum);
-
-            // Mengisi field secara otomatis dengan separator dari separator
-            setJtsValue('#actualcost', data.actualcost);
-            setJtsValue('#lastcost', data.lastcost);
-            setJtsValue('#newcost', data.newcost);
-
-
-//             $('#qty').val(_jtsseparator(data.qty));
-//             $('#val').val(_jtsseparator(data.val));
-//             $('#valsum').val(_jtsseparator(data.valsum));
-            $('#currency').val(data.currency);
-
-            /*
-            =========================
-            RESET SELECT2
-            =========================
-            */
-
-
-            /*
-            =========================
-            1. LOAD LOCATION
-            =========================
-            */
-
-            $.ajax({
-                type: 'GET',
-                url: HOST_URL + 'api/globalmodule/list_mlocation',
-                data: { var: data.idlocation },
-                dataType: 'json'
-            }).then(function (resLocation) {
-
-                if (!resLocation.items || resLocation.items.length === 0) return;
-
-                let loc = resLocation.items[0];
-
-                loc.idlocation = (loc.idlocation || '').trim();
-
-                let optionLoc = new Option(loc.nmlocation, loc.idlocation, true, true);
-
-                $('[name="idlocation_dtl"]')
-                    .append(optionLoc)
-                    .trigger('change');
-
-                /*
-                =========================
-                2. LOAD ITEM
-                =========================
-                */
-
-                return $.ajax({
-                    type: 'POST',
-                    url: HOST_URL + 'api/globalmodule/list_item',
-                    data: {
-                        var: data.idbarang,
-                        //loccode: loc.idlocation
-                    },
-                    dataType: 'json'
-                });
-
-            }).then(function (resItem) {
-
-                if (!resItem || !resItem.items || resItem.items.length === 0) return;
-
-                let item = resItem.items[0];
-
-                item.idbarang = (item.idbarang || '').trim();
-
-                let optionItem = new Option(item.nmbarang, item.idbarang, true, true);
-
-                $('#idbarang')
-                    .append(optionItem)
-                    .trigger('change');
-
-                /*
-                =========================
-                3. LOAD BATCH
-                =========================
-                */
-
-                // 🔥 VALIDASI AWAL (INI KUNCI)
-                let batchParam = (data.batch || '').trim();
-
-                if (!batchParam) {
-                    // batch kosong → stop di sini, tidak lanjut ke AJAX batch
-                    $('#batch').val(null);
-                    return;
-                }
-
-                return $.ajax({
-                    type: 'POST',
-                    url: HOST_URL + 'api/globalmodule/list_batch_item',
-                    data: {
-                        _parameterx_: data.idbarang,
-                        _var_: batchParam,
-                        loccode: $('[name="idlocation_dtl"]').val()
-                    },
-                    dataType: 'json'
-                });
-
-            }).then(function (resBatch) {
-
-                let $batch = $('#batch');
-                $batch.empty();
-
-                if (!resBatch || !resBatch.items || resBatch.items.length === 0) {
-                    $batch.val(null);
-                    return;
-                }
-
-                let batch = resBatch.items[0];
-                let batchVal = (batch.batch || '').trim();
-
-                // 🔥 double safety (opsional tapi bagus)
-                if (!batchVal) {
-                    $batch.val(null);
-                    return;
-                }
-
-                let optionBatch = new Option(batchVal, batchVal, true, true);
-
-                $batch.append(optionBatch);
-                $batch.val(batchVal).trigger('change');
-
-            });
-
-            /*
-            =========================
-            SHOW MODAL
-            =========================
-            */
-            isLoadingUpdate = false;
-            $('#modalDtlStandartCostTitle').text('Update Detail');
-            $('#modalDtlStandartCost').modal('show');
-
-
-
-        }
+        bstGridBody().find('.row-check').prop('checked', on);
+        bstGridBody().find('tr.std-row-saved').toggleClass('std-row-checked', on);
+        bstGridUpdateSelectedInfo();
     });
 
-}
-
-
-$('#checkAllDetail').on('change', function () {
-    $('.row-check').prop('checked', this.checked);
-});
-
-// auto uncheck checkAll jika salah satu dilepas
-$(document).on('change', '.row-check', function () {
-    if (!this.checked) {
-        $('#checkAllDetail').prop('checked', false);
-    }
-});
-
-
-function getCheckedDetailIds() {
-    let ids = [];
-    $('.row-check:checked').each(function () {
-        ids.push($(this).val());
-    });
-    return ids;
-}
-
-
-let activeDetailRowIndex = -1;
-
-function detailRows() {
-    return $('#tmp_stdcost tbody tr');
-}
-
-function highlightDetailRow(index) {
-    const rows = detailRows();
-    rows.removeClass('row-active');
-    if (index >= 0 && index < rows.length) {
-        const row = rows.eq(index);
-        row.addClass('row-active');
-        row[0].scrollIntoView({ block: 'nearest' });
-    }
-}
-
-function isTypingTarget(el) {
-    if (!el) return false;
-    const tag = (el.tagName || '').toUpperCase();
-    return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable;
-}
-
-document.addEventListener('keydown', function (e) {
-    if (!document.getElementById('btnAddDetail')) {
-        return;
-    }
-
-    const key = e.key.toLowerCase();
-
-    // CTRL + Q : Insert (tombol + hijau)
-    if (e.ctrlKey && key === 'q') {
-        e.preventDefault();
-        document.getElementById('btnAddDetail').click();
-        return;
-    }
-
-    // CTRL + E : Edit/Update (icon kuning)
-    if (e.ctrlKey && key === 'e') {
-        e.preventDefault();
-        updateStandartCost();
-        return;
-    }
-
-    // CTRL + D : Delete (icon merah)
-    if (e.ctrlKey && key === 'd') {
-        e.preventDefault();
-        btnDeleteDetail();
-        return;
-    }
-
-    // Navigasi & centang baris hanya aktif saat fokus TIDAK berada di field formulir.
-    if (isTypingTarget(document.activeElement)) {
-        return;
-    }
-
-    // Panah Bawah / Atas : pindah sorotan baris
-    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-        const rows = detailRows();
-        if (rows.length === 0) return;
-
-        if (activeDetailRowIndex < 0) {
-            activeDetailRowIndex = (e.key === 'ArrowDown') ? 0 : rows.length - 1;
-        } else if (e.key === 'ArrowDown') {
-            activeDetailRowIndex = Math.min(activeDetailRowIndex + 1, rows.length - 1);
-        } else {
-            activeDetailRowIndex = Math.max(activeDetailRowIndex - 1, 0);
-        }
-
-        e.preventDefault();
-        highlightDetailRow(activeDetailRowIndex);
-        return;
-    }
-
-    // Spasi : toggle centang pada baris yang sedang disorot
-    if (e.code === 'Space' && activeDetailRowIndex >= 0) {
-        const cb = detailRows().eq(activeDetailRowIndex).find('input.row-check');
-        if (cb.length) {
+    /* shortcut tambahan: Alt+N (sama seperti pmk_brng) */
+    $(document).off('keydown.stdgridnew').on('keydown.stdgridnew', function (e) {
+        if (e.altKey && (e.key === 'n' || e.key === 'N')) {
             e.preventDefault();
-            cb.prop('checked', !cb.prop('checked')).trigger('change');
+            bstGridNewDraft();
         }
-        return;
-    }
+    });
+
+    /* Setiap dropdown select2 grid dibuka (klik / Tab / programatik)
+       → fokus otomatis ke kotak pencarian agar user bisa langsung mengetik. */
+    $(document).off('select2:open.stdgrid').on('select2:open.stdgrid', function () {
+        bstGridFocusOpenSearch();
+        window.setTimeout(bstGridFocusOpenSearch, 0);
+        window.setTimeout(bstGridFocusOpenSearch, 80);
+    });
+
+    /* Tab di kotak pencarian select2 grid → tutup dropdown & lanjut kolom berikutnya */
+    $(document).off('keydown.stdgridsearch').on('keydown.stdgridsearch', '.select2-search__field', function (e) {
+        if (e.key !== 'Tab' || e.shiftKey) {
+            return;
+        }
+
+        var $open = $('#tmp_stdcost .select2-container--open');
+
+        if (!$open.length) {
+            return;
+        }
+
+        e.preventDefault();
+
+        var $select = $open.first().prev('select.select2-hidden-accessible');
+
+        try {
+            $select.select2('close');
+        } catch (err) {
+            /* abaikan */
+        }
+
+        if ($select.length) {
+            bstGridMoveNext($select);
+        }
+    });
+
+    /* Search detail (pengganti kotak search DataTables) */
+    $('#bstGridSearch')
+        .off('input.stdgridsearch')
+        .on('input.stdgridsearch', function () {
+            bstGridState.search = $(this).val();
+            bstGridRender();
+        });
+
+    /* Klik header kolom = sort asc/desc (pengganti ordering DataTables) */
+    bstGridTable()
+        .find('thead th.std-sortable')
+        .off('click.stdgridsort')
+        .on('click.stdgridsort', function () {
+            var key = $(this).data('key');
+
+            if (!key) { return; }
+
+            if (bstGridState.sort.key === key) {
+                bstGridState.sort.dir = (bstGridState.sort.dir === 'asc') ? 'desc' : 'asc';
+            } else {
+                bstGridState.sort.key = key;
+                bstGridState.sort.dir = 'asc';
+            }
+
+            bstGridRender();
+        });
+
+    /* Klik di kolom mana saja pada baris tersimpan → centang (behaviour lama) */
+    bstGridBody().on('click.stdgrid', 'tr.std-row-saved', function (e) {
+        if ($(e.target).closest('input, button, a, label, select').length) {
+            return;
+        }
+
+        var $chk = $(this).find('.row-check');
+
+        if ($chk.length) {
+            $chk.prop('checked', !$chk.prop('checked')).trigger('change');
+        }
+    });
+
+    /* ESC global (capture): batalkan baris draft/edit bila fokus masih di dalam baris.
+       Bila fokus di dropdown Select2 (di luar baris), biarkan Select2 menutup dropdown. */
+    document.addEventListener('keydown', function (ev) {
+        if (ev.key !== 'Escape' && ev.keyCode !== 27) {
+            return;
+        }
+
+        var active = document.activeElement;
+
+        if (!active || typeof active.closest !== 'function') {
+            return;
+        }
+
+        var $row = $(active).closest('tr.std-row-draft');
+
+        if (!$row.length || !document.body.contains($row[0])) {
+            return;
+        }
+
+        ev.preventDefault();
+        bstGridCancel();
+    }, true);
+
+    /* Tombol Hapus di toolbar (hapus massal baris yang dicentang) */
+    $(document).off('click.stdgriddelete').on('click.stdgriddelete', '#bstDeleteSelected', function (e) {
+        e.preventDefault();
+        bstGridDeleteSelected();
+    });
+
+    bstGridLoadRows(false);
 });
 
-$('#tmp_stdcost').on('draw.dt', function () {
-    activeDetailRowIndex = -1;
-    $('#tmp_stdcost tbody tr').removeClass('row-active');
-});
-
-$(document).ready(function () {
-
-    table_mst_biaya_standart();
-    documentReadable();
-    tabletmpStandartCost();
-
-});

@@ -44,7 +44,31 @@
     $viewPrefix = trim($docParts[0] ?? '');
     $viewInfix  = trim($docParts[1] ?? '');
     $viewSuffix = trim($docParts[2] ?? '');
+
+    /* ====== STATUS & PERIODE TUTUP (sc_trx.closeperiod) : HAPUS DILARANG ====== */
+    $vStatus  = trim((string) ($trxDtl['status'] ?? ''));
+    $vLocked  = !empty($isTransLocked);
+    $vClosing = trim((string) ($closingLabel ?? ''));
+    $vLockMsg = $vClosing !== ''
+        ? 'Transaksi Transfer Antar Lokasi ini tidak dapat dihapus, karena periode ' . $vClosing . ' sudah ditutup.'
+        : 'Transaksi Transfer Antar Lokasi ini tidak dapat dihapus, karena periodenya sudah ditutup.';
+
+    $vCanDelete  = ($vStatus === 'F' && !$vLocked);
+    $vHapusTitle = $vLocked
+        ? $vLockMsg
+        : ($vStatus === 'F'
+            ? 'Hapus transaksi beserta seluruh detailnya'
+            : 'Hapus hanya tersedia untuk transaksi berstatus FINAL (F)');
     ?>
+
+    <?php if ($vLocked): ?>
+        <div class="alert alert-warning" role="alert">
+            <i class="fa fa-lock"></i>
+            <b> Periode sudah ditutup<?= $vClosing !== '' ? ' (' . esc($vClosing) . ')' : '' ?>.</b>
+            Transaksi Transfer Antar Lokasi ini bersifat <b>read only</b> &mdash;
+            <b>Hapus Transaksi</b> tidak diperbolehkan.
+        </div>
+    <?php endif; ?>
 
     <div class="row">
         <form action="#" method="post" id="formTransferLocationView">
@@ -184,6 +208,21 @@
                             <i class="fa fa-arrow-left"></i>
                             Back
                         </a>
+                        <button type="button"
+                                id="btnHapusTrxTransferLocation"
+                                class="btn btn-danger float-left ml-2"
+                                data-docno="<?= esc($viewDocno) ?>"
+                                data-status="<?= esc($vStatus) ?>"
+                                data-locked="<?= $vLocked ? 1 : 0 ?>"
+                                <?= $vCanDelete ? '' : 'disabled' ?>
+                                title="<?= esc($vHapusTitle) ?>">
+                            <i class="fa fa-trash"></i> Hapus Transaksi
+                        </button>
+                        <?php if ($vLocked): ?>
+                            <span class="badge badge-warning ml-2 align-self-center p-2">
+                                <i class="fa fa-lock"></i> Periode tutup &mdash; tidak dapat dihapus
+                            </span>
+                        <?php endif; ?>
                     </div>
                 </div>
             </div>
@@ -193,5 +232,113 @@
 </div><!-- /.corp-form-container -->
 
 <script type="application/javascript" src="<?= base_url('assets/pagejs/persediaan/transferlocation/transferlocation_detail_grid.js') ?>"></script>
+
+<script type="text/javascript">
+/* ============================================================
+   HAPUS TRANSAKSI TRANSFER ANTAR LOKASI
+   Header : sc_trx.transfer_location_mst
+   Detail : sc_trx.transfer_location_dtl
+   Stok & jurnal dibalik otomatis oleh trigger PostgreSQL
+   (sc_trx.tr_transfer_location_dtl_to_transaction -> sc_trx.transaction_dt).
+   ============================================================ */
+$(function () {
+
+    $('#btnHapusTrxTransferLocation').on('click', function () {
+
+        let btn    = $(this);
+        let docno  = $.trim(String(btn.data('docno') || $('#docno').val() || ''));
+        let status = $.trim(String(btn.data('status') || ''));
+
+        /* GUARD PERIODE TUTUP : hapus tidak diperbolehkan
+           (flag data-locked dikirim dari server / sc_trx.closeperiod) */
+        if (String(btn.data('locked')) === '1') {
+            Swal.fire({
+                icon: 'error',
+                title: 'PERIODE TUTUP',
+                text: <?= json_encode($vLockMsg) ?>,
+                confirmButtonText: 'Mengerti',
+                confirmButtonColor: '#d33'
+            });
+            return;
+        }
+
+        if (docno === '') {
+            Swal.fire({
+                icon: 'warning',
+                title: 'Dokumen belum dipilih',
+                text: 'Silahkan buka transaksi Transfer Antar Lokasi terlebih dahulu'
+            });
+            return;
+        }
+
+        if (status !== 'F') {
+            Swal.fire({
+                icon: 'info',
+                title: 'Tidak dapat dihapus',
+                text: 'Hanya transaksi berstatus FINAL (F) yang dapat dihapus.'
+            });
+            return;
+        }
+
+        Swal.fire({
+            icon: 'warning',
+            title: 'Hapus transaksi?',
+            html: 'Transaksi <b>' + docno + '</b> beserta seluruh detailnya akan dihapus.<br>' +
+                  'Stok dan jurnal yang sudah ter-posting akan dibalik otomatis.',
+            showCancelButton: true,
+            confirmButtonText: 'Ya, Hapus',
+            cancelButtonText: 'Batal',
+            confirmButtonColor: '#dc3545',
+            reverseButtons: true,
+            focusCancel: true
+        }).then(function (result) {
+
+            if (!result.isConfirmed) {
+                return;
+            }
+
+            btn.prop('disabled', true);
+
+            $.ajax({
+                url: '<?= base_url('persediaan/trans/delete_trx_transfer_location') ?>',
+                type: 'POST',
+                dataType: 'json',
+                data: { docno: docno },
+                success: function (res) {
+
+                    if (res && (res.status === true || res.success === true)) {
+                        Swal.fire({
+                            icon: 'success',
+                            title: 'Berhasil',
+                            text: res.messages || 'Transaksi berhasil dihapus.',
+                            allowOutsideClick: false
+                        }).then(function () {
+                            window.location.href = '<?= base_url('persediaan/trans/transfer_lokasi') ?>';
+                        });
+                        return;
+                    }
+
+                    btn.prop('disabled', false);
+
+                    Swal.fire({
+                        icon: 'error',
+                        title: 'Gagal',
+                        text: (res && res.messages) ? res.messages : 'Transaksi gagal dihapus.'
+                    });
+                },
+                error: function (xhr) {
+                    btn.prop('disabled', false);
+                    Swal.fire({
+                        icon: 'error',
+                        title: 'Gagal',
+                        text: 'Respon server tidak valid (' + xhr.status + ').'
+                    });
+                }
+            });
+        });
+    });
+
+});
+</script>
 
 

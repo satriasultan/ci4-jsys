@@ -778,3 +778,22 @@ COMMIT;
 
 
 
+
+
+
+
+
+
+
+/* ## PATCH REOPENING STOCK ## */
+select * from sc_trx.transaction_dt
+
+select distinct ref_doctype from sc_trx.transaction_hd;
+select distinct ref_doctype from sc_trx.transaction_dt;
+
+
+select * from sc_trx.stkblc where hist!='SALDO AWAL';
+select * from sc_trx.stkblc_avgcost;
+
+--DELETE PERSEDIAAN DATA
+--delete from sc_trx.stkblc where hist='SALDO AWAL';

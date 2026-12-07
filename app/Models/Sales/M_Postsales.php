@@ -708,7 +708,7 @@ class M_Postsales extends Model
     );
 
     var $t_front_salesorder_balance_view_colmap = [
-        null, null, 'docno', 'docdate', 'nmcustomer', 'idbarang', 'nmbarang',
+        null, null, 'docno', 'pocust', 'docdate', 'nmcustomer', 'idbarang', 'nmbarang',
         'grade', 'sizes', 'unit', 'qty', 'd1_qty', 'd2_qty', 'd3_qty', 'd4_qty',
         'd5_qty', 'total_delivery', 'balance_order', 'dtl_status'
     ];
@@ -744,30 +744,21 @@ class M_Postsales extends Model
         $builder = $this->db->table($this->t_front_salesorder_balance_view);
         $builder->select('x.*');
 
-        /* Filter kolom (No. SO / Customer / Barang) */
-        $filters = [
-            'f_docno'    => 'docno',
-            'f_customer' => 'nmcustomer',
-            'f_barang'   => 'nmbarang',
-        ];
-
-        foreach ($filters as $postKey => $column) {
-            $value = strtoupper(trim((string) $this->request->getPost($postKey)));
-
-            if ($value === '') {
-                continue;
-            }
-
-            $builder->like("upper(coalesce(x.{$column}, ''))", $value, 'both', false);
-        }
-
-        /* Filter status detail: OUT = outstanding, C = sudah justifikasi, ALL = semua */
+        /* Filter status justifikasi tolerance:
+           OUT = outstanding (belum dijustifikasi), C = sudah dijustifikasi,
+           ALL = semua status.
+           Baris dianggap sudah dijustifikasi bila status detail 'C' atau ada
+           catatan '[TOLERANCE ...]' pada description (opsi "Tetap Aktif /
+           catat justifikasi saja" tidak mengubah status detail). */
         $statusDtl = strtoupper(trim((string) $this->request->getPost('f_status_dtl')));
 
+        $justified = "(coalesce(trim(x.dtl_status), '') = 'C'"
+            . " or upper(coalesce(x.description, '')) like '%[TOLERANCE %')";
+
         if ($statusDtl === 'C') {
-            $builder->where("coalesce(trim(x.dtl_status), '') = 'C'", null, false);
+            $builder->where($justified, null, false);
         } else if ($statusDtl !== 'ALL') {
-            $builder->where("coalesce(trim(x.dtl_status), '') <> 'C'", null, false);
+            $builder->where('not ' . $justified, null, false);
         }
 
         /* Pencarian global DataTables */
@@ -1206,6 +1197,32 @@ class M_Postsales extends Model
     public function q_deliveryorder_dtl($param)
     {
         return $this->db->query("select * from sc_trx.deliveryorder_dtl where docno is not null $param order by idurut desc");
+    }
+
+    /* Popup informasi Delivery Order (halaman Balance Order):
+       header dari sc_trx.deliveryorder + uraian status, detail dari sc_trx.deliveryorder_dtl */
+    public function q_deliveryorder_balance_info($docno)
+    {
+        $docno = trim((string) $docno);
+
+        if ($docno === '') {
+            return null;
+        }
+
+        $header = $this->db->query(
+            "select * from " . $this->t_front_deliveryorder_view
+            . " where trim(docno) = " . $this->db->escape($docno)
+        )->getRowArray();
+
+        if (empty($header)) {
+            return null;
+        }
+
+        $detail = $this->db->query(
+            "select * from sc_trx.deliveryorder_dtl where trim(docno) = " . $this->db->escape($docno) . " order by idurut asc"
+        )->getResultArray();
+
+        return array('header' => $header, 'detail' => $detail);
     }
 
 

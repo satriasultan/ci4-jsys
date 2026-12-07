@@ -203,9 +203,9 @@ function stdGridEmptyState() {
 
     var pesan = adaData
         ? '<i class="fa fa-search"></i> Tidak ada data yang cocok dengan pencarian "' +
-          stdGridEsc($.trim(stdGridState.search || '')) + '".'
+        stdGridEsc($.trim(stdGridState.search || '')) + '".'
         : '<i class="fa fa-inbox"></i> Belum ada data detail. ' +
-          'Klik tombol <b>+</b> (atau tekan <b>Enter</b> / <b>Ctrl+Q</b>) untuk menambah barang.';
+        'Klik tombol <b>+</b> (atau tekan <b>Enter</b> / <b>Ctrl+Q</b>) untuk menambah barang.';
 
     stdGridBody().append(
         '<tr class="std-empty-row">' +

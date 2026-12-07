@@ -336,9 +336,9 @@ function pmkAddSavedRow(row) {
         booked = 0;
     }
 
-    var stokTitle = 'Stok fisik gudang: ' + pmkAddDec(stokFisik, 4)
-        + ' | Draft: ' + pmkAddDec(booked, 4)
-        + ' | Maks baris ini: ' + pmkAddDec(stokMax, 4);
+    var stokTitle = 'Stok fisik gudang: ' + pmkAddDec(stokFisik, 2)
+        + ' | Draft: ' + pmkAddDec(booked, 2)
+        + ' | Maks baris ini: ' + pmkAddDec(stokMax, 2);
 
     return ''
         + '<tr class="pmk-row-saved" data-idurut="' + idurut + '"'
@@ -362,12 +362,12 @@ function pmkAddSavedRow(row) {
         + '      <span class="pmk-readonly-text">' + pmkAddEsc(row.nmbarang) + '</span></td>'
         + '  <td>' + pmkAddEsc(row.batch) + '</td>'
         + '  <td class="text-center">' + pmkAddEsc(row.unit) + '</td>'
-        + '  <td class="text-end"><span class="pmk-readonly-number">' + pmkAddDec(row.qty, 4) + '</span></td>'
+        + '  <td class="text-end"><span class="pmk-readonly-number">' + pmkAddDec(row.qty, 2) + '</span></td>'
         + '  <td class="text-end"><span class="pmk-readonly-number">' + pmkAddDec(row.val, 4) + '</span></td>'
-        + '  <td class="text-end"><span class="pmk-readonly-number">' + pmkAddDec(row.valsum, 4) + '</span></td>'
+        + '  <td class="text-end"><span class="pmk-readonly-number">' + pmkAddDec(row.valsum, 2) + '</span></td>'
         + '  <td class="text-end" title="' + pmkAddEsc(stokTitle) + '">'
         + '      <span class="pmk-readonly-number pmk-stock-text">'
-        +      pmkAddDec(stokTampil, 4) + '</span></td>'
+        +      pmkAddDec(stokTampil, 2) + '</span></td>'
         + '  <td title="' + pmkAddEsc(desc) + '">'
         + '      <span class="pmk-readonly-text">' + pmkAddEsc(desc) + '</span></td>'
         + '  <td class="pmk-col-aksi">'
@@ -433,8 +433,8 @@ function pmkAddEditorRow(data) {
 
     /* 7. qty */
     $tr.append($('<td class="pmk-cell"></td>').append(
-        $('<input type="text" class="pmk-cell-input text-end pmk-num pmk-input" data-field="qty" data-dec="4" placeholder="0.00">')
-            .val(data.qty !== undefined && data.qty !== null ? pmkAddDec(data.qty, 4) : '')
+        $('<input type="text" class="pmk-cell-input text-end pmk-num pmk-input" data-field="qty" data-dec="2" placeholder="0.00">')
+            .val(data.qty !== undefined && data.qty !== null ? pmkAddDec(data.qty, 2) : '')
     ));
 
     /* 8. harga (auto-fill dari average cost, readonly) */
@@ -446,13 +446,13 @@ function pmkAddEditorRow(data) {
     /* 9. nilai = qty x harga (readonly) */
     $tr.append($('<td class="pmk-cell"></td>').append(
         $('<input type="text" class="pmk-cell-input text-end" data-field="valsum" readonly tabindex="-1" placeholder="0.00">')
-            .val(data.valsum !== undefined && data.valsum !== null ? pmkAddDec(data.valsum, 4) : '')
+            .val(data.valsum !== undefined && data.valsum !== null ? pmkAddDec(data.valsum, 2) : '')
     ));
 
     /* 10. stok tersedia (readonly, info sisa stok gudang terpilih) */
     $tr.append($('<td class="pmk-cell"></td>').append(
         $('<input type="text" class="pmk-cell-input text-end" data-field="stok" readonly tabindex="-1" placeholder="0.00">')
-            .val(data.stok !== undefined && data.stok !== null ? pmkAddDec(data.stok, 4) : '')
+            .val(data.stok !== undefined && data.stok !== null ? pmkAddDec(data.stok, 2) : '')
     ));
 
     /* 11. keterangan */
@@ -1069,20 +1069,20 @@ function pmkAddApplyStock($tr, fisik, booked) {
     $tr.attr('data-stok', tampil);
     $tr.attr('data-stok-max', maks);
 
-    var title = 'Stok fisik gudang: ' + pmkAddDec(fisik, 4)
-        + ' | Draft: ' + pmkAddDec(booked, 4)
-        + ' | Maks baris ini: ' + pmkAddDec(maks, 4);
+    var title = 'Stok fisik gudang: ' + pmkAddDec(fisik, 2)
+        + ' | Draft: ' + pmkAddDec(booked, 2)
+        + ' | Maks baris ini: ' + pmkAddDec(maks, 2);
 
     var $inp = $tr.find('[data-field="stok"]');
 
     if ($inp.length) {
-        $inp.val(pmkAddDec(tampil, 4)).attr('title', title);
+        $inp.val(pmkAddDec(tampil, 2)).attr('title', title);
     }
 
     var $span = $tr.find('.pmk-stock-text');
 
     if ($span.length) {
-        $span.text(pmkAddDec(tampil, 4));
+        $span.text(pmkAddDec(tampil, 2));
         $span.closest('td').attr('title', title);
     }
 
@@ -1182,7 +1182,8 @@ function pmkAddSyncStock() {
             data: {
                 idlocation: group.idlocation,
                 idbarang: group.idbarang,
-                batch: group.batch
+                batch: group.batch,
+                docno: pmkAddDocno()
             },
             success: function (res) {
                 /* abaikan respons bila sudah ada sinkronisasi lebih baru */
@@ -1254,7 +1255,8 @@ function pmkAddLoadStock($tr, callback, preservePrice) {
             idlocation: idlocation,
             idbarang: idbarang,
             batch: batch,
-            idurut: $.trim($tr.attr('data-idurut') || '')
+            idurut: $.trim($tr.attr('data-idurut') || ''),
+            docno: pmkAddDocno()
         },
         success: function (res) {
             /* abaikan respons lama bila user sudah mengganti pilihan */
@@ -1320,7 +1322,7 @@ function pmkAddRecalcRow($tr) {
     var d = pmkAddCollect($tr);
     var valsum = Number((d.qty * d.val).toFixed(4));
 
-    $tr.find('[data-field="valsum"]').val(valsum > 0 ? pmkAddDec(valsum, 4) : '');
+    $tr.find('[data-field="valsum"]').val(valsum > 0 ? pmkAddDec(valsum, 2) : '');
 
     return { qty: d.qty, val: d.val, valsum: valsum };
 }
@@ -1341,8 +1343,8 @@ function pmkAddRecalcTotal() {
         totalNilai += hitung.valsum;
     });
 
-    $('#totalQty').text(pmkAddDec(totalQty, 4));
-    $('#totalNilai').text(pmkAddDec(totalNilai, 4));
+    $('#totalQty').text(pmkAddDec(totalQty, 2));
+    $('#totalNilai').text(pmkAddDec(totalNilai, 2));
 }
 
 /* ------------------------------------------------------------------ */
@@ -1447,10 +1449,14 @@ function pmkAddBindRow($tr) {
         pmkAddRecalcTotal();
     });
 
-    /* QTY berubah -> stok tersedia baris lain pada kombinasi gudang + barang +
-       batch yang sama ikut dihitung ulang (buffering stok) */
+    /* QTY berubah -> ambil ulang informasi stok (get_stock_pmk_brng) untuk baris
+       ini via pmkAddLoadStock (harga rata-rata yang sudah ada dipertahankan).
+       pmkAddLoadStock memakai idurut baris ini sehingga server menghitung ulang
+       stok tersedia & stok_max tanpa memotong qty baris ini sendiri. Setelah itu
+       sinkronisasi stok baris lain pada kombinasi gudang + barang + batch yang
+       sama ikut dijadwalkan (buffering stok). */
     $tr.find('[data-field="qty"]').off('change.pmkstock').on('change.pmkstock', function () {
-        pmkAddScheduleStockSync();
+        pmkAddLoadStock($tr, null, true);
     });
 
     /* ENTER = kolom berikutnya; ENTER di kolom terakhir = simpan baris
@@ -1742,7 +1748,7 @@ function pmkAddValidateRow($tr) {
             ok: false,
             field: 'qty',
             message: 'Qty melebihi stok tersedia. Maksimal untuk baris ini: '
-                + pmkAddDec(stokTersedia, 4) + '.'
+                + pmkAddDec(stokTersedia, 2) + '.'
         };
     }
 
@@ -2414,22 +2420,27 @@ function pmkAddBuildDetailPayload(rows) {
     });
 }
 
-/** Cari baris yang Qty-nya melebihi batas stok (validasi ulang saat final) */
+/** Cari baris yang Qty-nya melebihi Qtystock (validasi ulang saat final) */
 function pmkAddFirstOverStock(rows) {
     var found = null;
 
     $.each(rows || [], function (i, row) {
         var qty  = pmkAddNum(row.qty);
 
-        /* batas baris = stok fisik - draft baris lain (fallback ke stok tampil) */
-        var stok = pmkAddNum(row.stok_max !== undefined && row.stok_max !== null
-            ? row.stok_max
-            : row.stok);
+        /* Batas baris = Qtystock (stok tersedia yang tersimpan untuk baris ini).
+           Bila qtystock belum tersedia, fallback ke stok_max/stok. */
+        var rawQs = (row.qtystock === null || row.qtystock === undefined)
+            ? ''
+            : $.trim(String(row.qtystock));
 
-        if (row.stok_max === null || row.stok_max === undefined) {
-            if (row.stok === null || row.stok === undefined || ($.trim(String(row.stok)) === '')) {
-                stok = 0;
-            }
+        var stok;
+
+        if (rawQs !== '') {
+            stok = pmkAddNum(row.qtystock);
+        } else {
+            stok = pmkAddNum(row.stok_max !== undefined && row.stok_max !== null
+                ? row.stok_max
+                : row.stok);
         }
 
         if (qty > stok) {
@@ -2554,8 +2565,8 @@ function pmkAddBindSubmit() {
                             Swal.fire({
                                 icon: 'error',
                                 title: 'Stok Tidak Mencukupi',
-                                text: 'Barang ' + over.idbarang + ': Qty ' + pmkAddDec(over.qty, 4)
-                                    + ' melebihi stok tersedia ' + pmkAddDec(over.stok, 4) + '.'
+                                text: 'Barang ' + over.idbarang + ': Qty ' + pmkAddDec(over.qty, 2)
+                                    + ' melebihi stok tersedia ' + pmkAddDec(over.stok, 2) + '.'
                             });
 
                             return;

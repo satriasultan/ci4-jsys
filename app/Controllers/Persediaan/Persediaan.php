@@ -2136,6 +2136,46 @@ $data[] = $row;
         $data['docnoParam'] = $decoded_docno;
         $data['dtldata'] = $this->m_persediaan->q_trx_transfer_location_mst($param)->getRowArray();
         $data['hdr'] = $this->hdrDetailPersediaan($data['dtldata']);
+
+        /* ==================================================================
+           STATUS PERIODE (TUTUP BULAN)
+           Bila periode sudah ditutup -> HAPUS TRANSAKSI tidak diizinkan.
+           Sumber: sc_trx.closeperiod (Tools :: Proses Tutup Bulan)
+             a. periode tanggal login berstatus TUTUP      -> $periodeTutup
+             b. docdate transaksi  <= akhir periode TUTUP  -> $docClosedByPeriode
+           (pola sama dengan detail_pmk_brng_mst)
+           ================================================================== */
+        $logindate  = trim((string) $this->session->get('logindate'));
+        $periode    = $logindate !== '' ? date('ym', strtotime($logindate)) : date('ym');
+        $dtlPeriode = $this->m_persediaan->q_cek_periode($periode)->getRowArray();
+
+        $data['periodeTutup'] = false;
+
+        if ($dtlPeriode && strtoupper(trim((string) $dtlPeriode['flagproses'])) === 'TUTUP') {
+            $data['periodeTutup'] = true;
+            $data['periodeInfo']  = [
+                'periode'    => trim((string) $dtlPeriode['periode']),
+                'keterangan' => trim((string) $dtlPeriode['keterangan']),
+            ];
+        }
+
+        $closingPeriode = $this->m_persediaan->q_periode_closing_last()->getRowArray();
+        $docdateView    = trim((string) ($data['dtldata']['docdate'] ?? ''));
+
+        $data['docClosedByPeriode'] = (!empty($closingPeriode) && $docdateView !== ''
+            && $this->m_persediaan->isPeriodeClosed($docdateView, $closingPeriode)) ? 1 : 0;
+
+        $closingLabel = trim((string) ($closingPeriode['periode'] ?? ''));
+
+        if ($closingLabel === '') {
+            $closingLabel = trim((string) ($closingPeriode['tanggal_akhir'] ?? ''));
+        }
+
+        $data['closingLabel'] = $closingLabel;
+
+        /* dokumen terkunci (periode tutup) -> Hapus Transaksi tidak boleh dipakai */
+        $data['isTransLocked'] = ($data['periodeTutup'] || $data['docClosedByPeriode'] === 1) ? 1 : 0;
+
         return $this->template->render('persediaan/transferlocation/v_detail_transfer_location',$data);
     }
 
@@ -2308,6 +2348,181 @@ $data[] = $row;
             ]);
         }
     }
+    /* ============================================================
+       HAPUS TRANSAKSI TRANSFER LOKASI (header + detail ter-posting)
+       Route : delete_trx_transfer_location
+       ------------------------------------------------------------
+       Tabel target : sc_trx.transfer_location_mst (header)
+                      sc_trx.transfer_location_dtl  (detail)
+
+       Catatan posting (mengikuti pola delete_trx_pmk_brng):
+        - Stok (sc_trx.stkblc) dan jurnal (sc_trx.jurnal_hd/dt) TIDAK
+          dihapus manual. Baris sc_trx.transfer_location_dtl diposting ke
+          sc_trx.transaction_dt oleh trigger
+          sc_trx.tr_transfer_location_dtl_to_transaction; pada operasi
+          DELETE trigger tersebut menghapus transaction_dt sehingga
+          trg_transaction_stock & trg_zz_transaction_accounting
+          otomatis membalik stok dan jurnal.
+        - Karena itu urutan hapus WAJIB detail dahulu, kemudian header.
+        - Bila stok sudah terpakai transaksi downstream, trigger
+          trg_block_delete_downstream_stock akan menolak (RAISE EXCEPTION);
+          seluruh proses di-rollback dan pesan error dikembalikan ke user.
+
+       Hanya dokumen berstatus 'F' (final) yang boleh dihapus.
+       Input POST : docno (plain atau hex).
+       ============================================================ */
+    public function delete_trx_transfer_location()
+    {
+        $nama = trim((string) $this->session->get('nama'));
+
+        if ($nama === '') {
+            return $this->response->setJSON([
+                'status'   => false,
+                'success'  => false,
+                'messages' => 'Session user tidak ditemukan, silakan login ulang.',
+            ]);
+        }
+
+        /* docno bisa dikirim plain atau hex (mengikuti tautan list) */
+        $raw = trim((string) ($this->request->getPost('docno') ?? ''));
+
+        if ($raw === '') {
+            $raw = trim((string) $this->request->getPost('id'));
+        }
+
+        $raw   = trim(urldecode($raw), " \t\n\r\0\x0B\"'");
+        $docno = $raw;
+
+        if ($raw !== '' && strpos($raw, '/') === false && ctype_xdigit($raw) && (strlen($raw) % 2 === 0)) {
+            $decoded = @hex2bin($raw);
+
+            if ($decoded !== false && trim($decoded) !== '') {
+                $docno = trim($decoded);
+            }
+        }
+
+        if ($docno === '') {
+            return $this->response->setJSON([
+                'status'   => false,
+                'success'  => false,
+                'messages' => 'Doc No Transfer Lokasi tidak ditemukan.',
+            ]);
+        }
+
+        $db = \Config\Database::connect();
+
+        $header = $db->query(
+            "SELECT TRIM(docno) AS docno, TRIM(COALESCE(status, '')) AS status, docdate
+               FROM sc_trx.transfer_location_mst
+              WHERE BTRIM(docno) = ?",
+            [$docno]
+        )->getRowArray();
+
+        if (!$header) {
+            return $this->response->setJSON([
+                'status'   => false,
+                'success'  => false,
+                'messages' => 'Transaksi ' . $docno . ' tidak ditemukan pada sc_trx.transfer_location_mst.',
+            ]);
+        }
+
+        $status = trim((string) $header['status']);
+
+        if ($status !== 'F') {
+            return $this->response->setJSON([
+                'status'   => false,
+                'success'  => false,
+                'messages' => 'Hanya transaksi berstatus FINAL (F) yang dapat dihapus. Status dokumen saat ini: '
+                    . ($status === '' ? '-' : $status) . '.',
+            ]);
+        }
+
+        /* ==================================================================
+           GUARD PERIODE TUTUP (anti bypass)
+           Bila docdate transaksi sudah masuk periode yang DITUTUP
+           (sc_trx.closeperiod.flagproses = 'TUTUP') maka HAPUS ditolak.
+           ================================================================== */
+        $closingPeriode = $this->m_persediaan->q_periode_closing_last()->getRowArray();
+
+        if (!empty($closingPeriode)
+            && $this->m_persediaan->isPeriodeClosed(trim((string) ($header['docdate'] ?? '')), $closingPeriode)
+        ) {
+            $closingLabel = trim((string) ($closingPeriode['periode'] ?? ''));
+
+            if ($closingLabel === '') {
+                $closingLabel = trim((string) ($closingPeriode['tanggal_akhir'] ?? ''));
+            }
+
+            return $this->response->setJSON([
+                'status'   => false,
+                'success'  => false,
+                'messages' => 'Transaksi ' . $docno . ' tidak dapat dihapus, periode '
+                    . ($closingLabel !== '' ? $closingLabel : '') . ' sudah ditutup.',
+            ]);
+        }
+
+        $db->transBegin();
+
+        try {
+
+            /* 1. DETAIL -> trigger membalik stok & jurnal otomatis */
+            $db->query("DELETE FROM sc_trx.transfer_location_dtl WHERE BTRIM(docno) = ?", [$docno]);
+
+            if ($db->transStatus() === false) {
+                throw new \Exception('Gagal menghapus detail transaksi.');
+            }
+
+            /* 2. HEADER */
+            $db->query("DELETE FROM sc_trx.transfer_location_mst WHERE BTRIM(docno) = ?", [$docno]);
+
+            /* 3. Sisa draft revisi di sc_tmp (bila ada) */
+            $db->query(
+                "DELETE FROM sc_tmp.transfer_location_dtl
+                  WHERE BTRIM(docno) = ?
+                     OR BTRIM(COALESCE(docnotmp, '')) = ?",
+                [$docno, $docno]
+            );
+            $db->query(
+                "DELETE FROM sc_tmp.transfer_location_mst
+                  WHERE BTRIM(docno) = ?
+                     OR BTRIM(COALESCE(docnotmp, '')) = ?",
+                [$docno, $docno]
+            );
+
+            if ($db->transStatus() === false) {
+                throw new \Exception('Transaksi gagal diproses.');
+            }
+
+            $db->transCommit();
+
+        } catch (\Throwable $e) {
+
+            $db->transRollback();
+
+            log_message('error', 'delete_trx_transfer_location: ' . $e->getMessage());
+
+            return $this->response->setJSON([
+                'status'   => false,
+                'success'  => false,
+                'messages' => 'Gagal menghapus transaksi ' . $docno . ': ' . $e->getMessage(),
+            ]);
+        }
+
+        /* LOG transaksi (audit trail) */
+        try {
+            $this->m_global->insertlogtrans($docno, 'D', 'I.Q', 'I.Q.A.2');
+        } catch (\Throwable $e) {
+            log_message('error', 'delete_trx_transfer_location log: ' . $e->getMessage());
+        }
+
+        return $this->response->setJSON([
+            'status'   => true,
+            'success'  => true,
+            'docno'    => $docno,
+            'messages' => 'Transaksi ' . $docno . ' berhasil dihapus. Stok dan jurnal terkait telah dibalik.',
+        ]);
+    }
+
     /* ============================================================
    CLEAR TRANSFER LOKASI
    - Kembalikan status sc_trx.transfer_location_mst ke 'F'
@@ -4234,9 +4449,26 @@ $data[] = $row;
         // Tidak mengurangi stok: pengurangan dilakukan trigger saat Simpan Final.
         // Qty tidak boleh melebihi stok tersedia, yaitu stok fisik dikurangi
         // qty baris draft LAIN pada kombinasi gudang + barang + batch yang sama.
+        //
+        // SESI EDIT DOKUMEN FINAL (F -> E): qty dokumen sudah memotong stok
+        // fisik (sc_trx.stkblc) ketika Simpan Final. Agar baris yang qty-nya
+        // tidak berubah tetap lolos validasi, kembalikan HANYA qty yang benar-
+        // benar sudah terposting untuk dokumen asal (sc_trx.pmk_brng_dtl via
+        // docnotmp). Qty dokumen asal bersifat TETAP sehingga stok efektif =
+        // fisik + qty asal = posisi stok sebelum dokumen ini diposting dan
+        // TIDAK bisa naik sendiri saat qty diperbesar lalu disimpan berulang.
+        // Dokumen baru (tanpa docnotmp) -> qty asal = 0 -> murni stok fisik.
         // =========================
-        $stokOnhand = (float) $this->m_persediaan->q_stock_onhand_pmk($idlocation, $idbarang, $batch);
-        $stokLain   = (float) $this->m_persediaan->q_stock_booked_pmk($nama, $idlocation, $idbarang, $batch, $idurut);
+        $stokOnhandDb = (float) $this->m_persediaan->q_stock_onhand_pmk($idlocation, $idbarang, $batch);
+        $stokLain     = (float) $this->m_persediaan->q_stock_booked_pmk($nama, $idlocation, $idbarang, $batch, $idurut);
+
+        $stokDocnotmp = $this->_pmk_brng_active_docnotmp($nama, $docno);
+        $stokOrigin   = $stokDocnotmp !== ''
+            ? (float) $this->m_persediaan->q_stock_origin_posted_pmk($stokDocnotmp, $idlocation, $idbarang, $batch)
+            : 0.0;
+
+        $stokOnhand = $stokOnhandDb + $stokOrigin;
+
         $stokSedia  = $stokOnhand - $stokLain;
 
         if ($stokSedia < 0) {
@@ -4528,6 +4760,7 @@ $data[] = $row;
                 'stok'        => $stok,
                 'stok_fisik'  => $stokFisik,
                 'stok_max'    => $stokMax,
+                'qtystock'    => (float) ($r['qtystock'] ?? 0),
                 'description' => trim((string) ($r['description'] ?? '')),
             );
 
@@ -4775,6 +5008,55 @@ $data[] = $row;
     }
 
     /**
+     * Deteksi sesi EDIT dokumen yang sudah final (F -> E).
+     * Draft aktif user di sc_tmp.pmk_brng_mst memiliki docnotmp terisi bila
+     * sesi merupakan edit dokumen final yang sudah memotong stok fisik.
+     */
+    private function _pmk_brng_is_edit_session($nama)
+    {
+        $row = $this->db->table('sc_tmp.pmk_brng_mst')
+            ->select('docnotmp')
+            ->where('inputby', $nama)
+            ->orderBy('inputdate', 'DESC')
+            ->limit(1)
+            ->get()->getRowArray();
+
+        return $row && trim((string) ($row['docnotmp'] ?? '')) !== '';
+    }
+
+    /**
+     * Nomor dokumen final asal (docnotmp) untuk sesi edit milik user.
+     *
+     * Bila $docno draft aktif diberikan, docnotmp diambil dari header draft
+     * tersebut; bila kosong, fallback ke header draft terbaru user.
+     * Mengembalikan '' bila bukan sesi edit dokumen final (dokumen baru).
+     *
+     * @param string $nama  user pemilik draft (session nama)
+     * @param string $docno docno draft aktif (opsional)
+     *
+     * @return string
+     */
+    private function _pmk_brng_active_docnotmp($nama, $docno = '')
+    {
+        $sql = "SELECT TRIM(COALESCE(docnotmp, '')) AS docnotmp
+                  FROM sc_tmp.pmk_brng_mst
+                 WHERE TRIM(inputby) = TRIM(?)";
+
+        $binds = array($nama);
+
+        if (trim((string) $docno) !== '') {
+            $sql .= " AND TRIM(docno) = TRIM(?)";
+            $binds[] = $docno;
+        }
+
+        $sql .= " ORDER BY inputdate DESC LIMIT 1";
+
+        $row = $this->db->query($sql, $binds)->getRowArray();
+
+        return trim((string) ($row['docnotmp'] ?? ''));
+    }
+
+    /**
      * STOK TERSEDIA untuk PMK (read-only).
      * Sumber on-hand: sc_trx.stkblc, harga rata-rata: sc_trx.stkblc_avgcost.
      */
@@ -4784,6 +5066,7 @@ $data[] = $row;
         $idlocation = trim((string) $this->request->getPost('idlocation'));
         $batch      = trim((string) $this->request->getPost('batch'));
         $idurut     = trim((string) $this->request->getPost('idurut'));
+        $docno      = trim((string) $this->request->getPost('docno'));
         $nama       = trim((string) $this->session->get('nama'));
 
         if ($idbarang === '' || $idlocation === '') {
@@ -4805,8 +5088,24 @@ $data[] = $row;
                            sc_tmp.pmk_brng_dtl (user + gudang + barang + batch)
            'stok_max' = batas Qty baris ini (idurut) = fisik - draft baris LAIN.
            ============================================================ */
-        $stokFisik = (float) $this->m_persediaan->q_stock_onhand_pmk($idlocation, $idbarang, $batch);
-        $stokTmp   = (float) $this->m_persediaan->q_stock_booked_pmk($nama, $idlocation, $idbarang, $batch);
+        $stokFisikDb = (float) $this->m_persediaan->q_stock_onhand_pmk($idlocation, $idbarang, $batch);
+        $stokTmp     = (float) $this->m_persediaan->q_stock_booked_pmk($nama, $idlocation, $idbarang, $batch);
+
+        /* Sesi edit dokumen final: stok fisik efektif = fisik (sc_trx.stkblc)
+           + qty yang BENAR-BENAR sudah terposting untuk dokumen asal
+           (sc_trx.pmk_brng_dtl via docnotmp). BUKAN total draft aktif, karena
+           draft bisa terus bertambah tiap kali qty diperbesar lalu disimpan
+           sehingga batas stok ikut naik (menyebabkan stok bisa bertambah).
+           Qty dokumen asal bersifat TETAP sehingga batas = posisi stok
+           sebelum dokumen diposting.
+           Dokumen baru (tanpa docnotmp) -> qty asal = 0 -> murni stok fisik. */
+        $docnotmp   = $this->_pmk_brng_active_docnotmp($nama, $docno);
+        $stokOrigin = $docnotmp !== ''
+            ? (float) $this->m_persediaan->q_stock_origin_posted_pmk($docnotmp, $idlocation, $idbarang, $batch)
+            : 0.0;
+
+        $stokFisik = $stokFisikDb + $stokOrigin;
+
         $tersedia  = $stokFisik - $stokTmp;
 
         if ($tersedia < 0) {
@@ -4938,18 +5237,20 @@ $data[] = $row;
 
             // =========================
             // 🔥 VALIDASI STOK (SERVER SIDE, ANTI BYPASS)
-            // PMK mengurangi stok -> qty total per barang/gudang/batch
-            // tidak boleh melebihi stok tersedia (sc_trx.stkblc).
+            // PMK mengurangi stok -> cukup bandingkan Qty baris dengan
+            // Qtystock yang tersimpan pada baris tsb (per baris).
+            // Qty TIDAK boleh melebihi Qtystock.
             // =========================
             $details = $db->query("
-                SELECT TRIM(idbarang)    AS idbarang,
-                       TRIM(idlocation)  AS idlocation,
-                       TRIM(COALESCE(batch,'')) AS batch,
-                       SUM(COALESCE(qty,0)) AS qty
+                SELECT TRIM(idbarang)            AS idbarang,
+                       TRIM(idlocation)          AS idlocation,
+                       TRIM(COALESCE(batch,''))  AS batch,
+                       COALESCE(qty,0)           AS qty,
+                       COALESCE(qtystock,0)      AS qtystock
                   FROM sc_tmp.pmk_brng_dtl
                  WHERE TRIM(docno) = ?
                    AND TRIM(inputby) = ?
-                 GROUP BY TRIM(idbarang), TRIM(idlocation), TRIM(COALESCE(batch,''))
+                 ORDER BY idurut
             ", [$docno, $nama])->getResultArray();
 
             if (count($details) === 0) {
@@ -4957,18 +5258,15 @@ $data[] = $row;
             }
 
             foreach ($details as $d) {
-                $stok = (float) $this->m_persediaan->q_stock_onhand_pmk(
-                    trim((string) $d['idlocation']),
-                    trim((string) $d['idbarang']),
-                    trim((string) $d['batch'])
-                );
+                $qty      = (float) $d['qty'];
+                $qtystock = (float) $d['qtystock'];
 
-                if ((float) $d['qty'] > $stok) {
+                if ($qty > $qtystock) {
                     throw new \Exception(
                         'Stok tidak mencukupi untuk barang ' . trim((string) $d['idbarang'])
                         . ' (gudang ' . trim((string) $d['idlocation']) . '). Qty '
-                        . number_format((float) $d['qty'], 2, '.', ',')
-                        . ' > stok ' . number_format($stok, 2, '.', ',') . '.'
+                        . number_format($qty, 2, '.', ',')
+                        . ' > qtystock ' . number_format($qtystock, 2, '.', ',') . '.'
                     );
                 }
             }

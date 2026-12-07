@@ -273,9 +273,9 @@
                         <button type="button"
                                 class="btn btn-info pj-tarik-do"
                                 data-bs-toggle="tooltip"
-                                title="Tarik sebagian/seluruh detail dari Delivery Order"
+                                title="Tarik sebagian/seluruh detail dari Sales Order atau Delivery Order"
                                 id="btnTarikDO">
-                            <i class="fa fa-download"></i> Tarik DO
+                            <i class="fa fa-download"></i> Tarik SO / DO
                         </button>
                     </h3>
 
@@ -319,8 +319,8 @@
                                             </th>
                                             <th>No. SJ / DO</th>
                                             <th>SO</th>
-                                            <th>ID Barang</th>
-                                            <th>Nama Barang</th>
+                                            <th class="pj-col-item">Item SJ / DO</th>
+                                            <th class="pj-col-item">Item</th>
                                             <th>Principal</th>
                                             <th>Gudang</th>
                                             <th>Spec</th>
@@ -349,7 +349,8 @@
                                 Angka bulat cukup ditulis tanpa koma, mis. <code>5</code>.
                                 <br>
                                 Baris detail dapat diambil dari <b>No. SO</b> / <b>No. SJ</b> (pilih salah satu pada baris input),
-                                atau klik tombol <b>Tarik DO</b> di atas tabel untuk menarik sebagian / seluruh detail Delivery Order.
+                                atau klik tombol <b>Tarik SO / DO</b> di atas tabel untuk menarik sebagian / seluruh detail
+                                Sales Order (sisa outstanding) maupun Delivery Order.
                                 Qty / Harga / Multi Disc dapat diubah langsung pada baris.
                             </div>
 
@@ -495,7 +496,7 @@
             <!-- HEADER -->
             <div class="modal-header bg-primary">
                 <h5 class="modal-title" id="modalTarikDOLabel">
-                    <i class="fa fa-download"></i> Tarik Delivery Order
+                    <i class="fa fa-download"></i> <span id="doPickTitle">Tarik SO / DO</span>
                 </h5>
                 <button type="button" class="close text-white" data-bs-dismiss="modal">
                     <span>&times;</span>
@@ -504,11 +505,24 @@
 
             <!-- BODY -->
             <div class="modal-body">
-                <div class="row g-1 mb-1">
-                    <div class="col-8">
+                <div class="row g-1 mb-1 align-items-center">
+                    <div class="col-auto">
+                        <div class="do-pick-src">
+                            <span class="do-pick-src-lbl">Sumber:</span>
+                            <label class="do-pick-src-opt">
+                                <input type="radio" name="doPickSrc" id="doPickSrcDO" value="DO" checked>
+                                <span>Delivery Order</span>
+                            </label>
+                            <label class="do-pick-src-opt">
+                                <input type="radio" name="doPickSrc" id="doPickSrcSO" value="SO">
+                                <span>Sales Order</span>
+                            </label>
+                        </div>
+                    </div>
+                    <div class="col">
                         <input type="text" id="doSearch" class="form-control form-control-sm" placeholder="Cari No. DO / Customer...">
                     </div>
-                    <div class="col-4 text-end">
+                    <div class="col-auto text-end">
                         <button type="button" class="btn btn-sm btn-outline-primary" id="btnSearchDO">
                             <i class="fa fa-search"></i> Cari
                         </button>
@@ -523,11 +537,11 @@
                         <thead class="bg-primary text-white">
                             <tr>
                                 <th width="22"></th>
-                                <th width="24"><input type="checkbox" id="doChkAll" title="Centang semua detail DO yang sudah dibuka"></th>
-                                <th>No. DO</th>
+                                <th width="24"><input type="checkbox" id="doChkAll" title="Centang semua detail dokumen yang sudah dibuka"></th>
+                                <th><span id="doPickNoLabel">No. DO</span></th>
                                 <th width="82">Tanggal</th>
                                 <th>Customer</th>
-                                <th width="108" class="text-end">Total</th>
+                                <th width="108" class="text-end"><span id="doPickSumLabel">Total</span></th>
                                 <th width="58">Status</th>
                             </tr>
                         </thead>
@@ -538,9 +552,9 @@
                 </div>
 
                 <div class="do-pick-note">
-                    Klik baris DO untuk membuka detailnya, lalu centang detail yang mau ditarik (boleh sebagian).
+                    <span id="doPickNote">Klik baris DO untuk membuka detailnya, lalu centang detail yang mau ditarik (boleh sebagian).
                     <b>Sisa qty</b> = Qty DO dikurangi qty yang sudah masuk SJ,
-                    dokumen penjualan ini, dan dokumen penjualan final.
+                    dokumen penjualan ini, dan dokumen penjualan final.</span>
                 </div>
             </div>
 
@@ -589,6 +603,63 @@
     #tabpenjualandtl tbody td.pj-col-unit-cell {
         width: 72px !important;
         min-width: 72px !important;
+    }
+
+    /* Kolom Item SJ / DO (4) dan Item (5): kode barang tebal + nama barang
+       di bawahnya agar kode dan nama barang sama-sama terlihat
+       (pola kolom Item SO / Item DO pada grid Delivery Order) */
+    #tabpenjualandtl thead th.pj-col-item {
+        min-width: 130px !important;
+    }
+
+    #tabpenjualandtl tbody td:nth-child(4),
+    #tabpenjualandtl tbody td:nth-child(5) {
+        min-width: 130px !important;
+        white-space: normal !important;
+        line-height: 1.2 !important;
+    }
+
+    #tabpenjualandtl tbody td:nth-child(4) strong,
+    #tabpenjualandtl tbody td:nth-child(5) strong {
+        display: block;
+    }
+
+    #tabpenjualandtl tbody td:nth-child(4) small,
+    #tabpenjualandtl tbody td:nth-child(5) small {
+        display: block;
+        font-size: 11px;
+        line-height: 1.15;
+    }
+
+    /* Sel item pada baris input inline: kode barang tebal + nama barang */
+    #tabpenjualandtl tfoot tr.pj-inline-row td.pj-col-item-cell {
+        min-width: 130px !important;
+        max-width: 190px;
+        white-space: normal !important;
+        line-height: 1.2 !important;
+        font-size: 11px;
+        vertical-align: middle;
+    }
+
+    #tabpenjualandtl tfoot tr.pj-inline-row td.pj-col-item-cell strong {
+        display: block;
+        font-weight: 600;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+
+    #tabpenjualandtl tfoot tr.pj-inline-row td.pj-col-item-cell small {
+        display: block;
+        font-size: 10px;
+        line-height: 1.15;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+
+    /* Dropdown Item pada baris edit */
+    #tabpenjualandtl tfoot tr.pj-inline-row td.pj-col-item-cell .select2-container {
+        min-width: 118px;
+        width: 100% !important;
     }
 
     #tabpenjualandtl tfoot tr.pj-inline-row .select2-container {
@@ -846,6 +917,37 @@
     #modalTarikDO .do-pick-loading { padding: 2px 4px; font-size: 11px; }
 
     #modalTarikDO input[type="checkbox"] { margin: 0; vertical-align: middle; cursor: pointer; }
+
+    /* ===== Pilihan sumber tarikan: Delivery Order / Sales Order ===== */
+    #modalTarikDO .do-pick-src {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        flex-wrap: nowrap;
+        font-size: 11.5px;
+        white-space: nowrap;
+    }
+    #modalTarikDO .do-pick-src-lbl { font-weight: 600; color: #33475b; }
+    #modalTarikDO .do-pick-src-opt {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        margin: 0;
+        padding: 2px 8px;
+        border: 1px solid #c8d3e0;
+        border-radius: 12px;
+        background-color: #f7f9fc;
+        cursor: pointer;
+        font-weight: 500;
+        color: #33475b;
+    }
+    #modalTarikDO .do-pick-src-opt:hover { background-color: #eef5ff; }
+    #modalTarikDO .do-pick-src-opt input[type="radio"] {
+        margin: 0;
+        cursor: pointer;
+        accent-color: #0d6efd;
+    }
+    #modalTarikDO .do-pick-src-opt input[type="radio"]:checked + span { font-weight: 700; color: #0b5ed7; }
 </style>
 
 <?php

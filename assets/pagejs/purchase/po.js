@@ -1135,8 +1135,8 @@ function tablePODetail(){
         if ($toolbarRow.length && !$toolbarRow.find('#poDetailCheckedCount').length) {
             $toolbarRow.prepend(
                 '<div class="po-detail-checkinfo is-empty" id="poDetailCheckedCount">' +
-                    '<i class="fa fa-check-square-o"></i>' +
-                    '<span>Terpilih: <strong>0</strong> item</span>' +
+                '<i class="fa fa-check-square-o"></i>' +
+                '<span>Terpilih: <strong>0</strong> item</span>' +
                 '</div>'
             );
         }
@@ -1197,8 +1197,8 @@ function updatePODetailFooter(settings) {
         if (term !== '') {
             $filterInfo
                 .html('<i class="fa fa-filter"></i>Hasil pencarian &ldquo;' +
-                      $('<div>').text(term).html() +
-                      '&rdquo;: <strong>' + shown.toLocaleString('id-ID') + '</strong> baris')
+                    $('<div>').text(term).html() +
+                    '&rdquo;: <strong>' + shown.toLocaleString('id-ID') + '</strong> baris')
                 .show();
         } else {
             $filterInfo.text('').hide();
@@ -2139,7 +2139,7 @@ function taxCodeBySupplier(supplier) {
 
     var pkp = $.trim(
         (supplier && supplier.pkp_non_pkp !== null &&
-         supplier.pkp_non_pkp !== undefined) ?
+            supplier.pkp_non_pkp !== undefined) ?
             String(supplier.pkp_non_pkp) : ''
     ).toUpperCase();
 
@@ -2174,9 +2174,9 @@ function applySupplierTax(supplier) {
     loadDefaultTax(
         idtax,
         'Supplier terpilih berstatus ' +
-            (idtax === 'PPN11' ? 'PKP (PPN)' : 'NON PKP') +
-            ', tetapi kode pajak "' + idtax +
-            '" tidak ditemukan di Master Tax.'
+        (idtax === 'PPN11' ? 'PKP (PPN)' : 'NON PKP') +
+        ', tetapi kode pajak "' + idtax +
+        '" tidak ditemukan di Master Tax.'
     );
 }
 
@@ -2640,18 +2640,18 @@ $('#cabang').on('change', function () {
 
                 // Ambil docdate dari field
                 var docdate = $('#docdate').val() || '';
-                
+
                 // Load Currency dengan docdate
                 if (res.currcode) {
                     // Kosongkan Select2 terlebih dahulu
                     $('[name="currcode"]').empty().trigger('change');
-                    
+
                     // Panggil API dengan docdate
                     var url = HOST_URL + 'api/globalmodule/list_currency' + '?var=' + res.currcode;
                     if (docdate) {
                         url += '&docdate=' + encodeURIComponent(docdate);
                     }
-                    
+
                     $.ajax({
                         type: 'GET',
                         url: url,
@@ -2661,14 +2661,14 @@ $('#cabang').on('change', function () {
                         if (datax.items && datax.items.length > 0) {
                             // create the option and append to Select2
                             var currencyData = datax.items[0];
-                            
-                            
+
+
                             // create the option dan simpan data lengkap
                             var option = new Option(currencyData.currname, currencyData.currcode, true, true);
                             $(option).data('currency-data', currencyData); // Simpan data lengkap
-                            
+
                             $('[name="currcode"]').append(option).trigger('change');
-                            
+
                             // Set kurs
                             setJtsValue('[name="kurs"]', convertToDbNumber(currencyData.kurs || 1));
                             $('[name="kurs"]').prop('readonly', false);
@@ -2682,7 +2682,7 @@ $('#cabang').on('change', function () {
                 if (res.idtax) {
                     // Kosongkan Select2 terlebih dahulu
                     $('[name="idtax"]').empty().trigger('change');
-                    
+
                     $.ajax({
                         type: 'GET',
                         url: HOST_URL + 'api/globalmodule/list_tax' + '?var=' + res.idtax,
@@ -2706,7 +2706,7 @@ $('#cabang').on('change', function () {
                         console.error('Failed to load tax data');
                     });
                 }
-                
+
             },
 
             error: function (xhr) {
@@ -2719,7 +2719,7 @@ $('#cabang').on('change', function () {
 
 
 function loadNextSuffixPO() {
-    
+
     let prefix = $.trim($('#prefix').val()).toUpperCase();
     let infix = $.trim($('#infix').val());
 

@@ -110,7 +110,7 @@ function getMode() {
             type:       'KS',
             previewUrl: HOST_URL + 'report/trans/previewLaporanKartuStock',
             bodyId:     'tblPreviewKSBody',
-            colspan:    15
+            colspan:    15        // No + 14 data (per batch)
         };
     }
 
@@ -119,7 +119,7 @@ function getMode() {
             type:       'PB',
             previewUrl: HOST_URL + 'report/trans/previewLaporanPosisiBrg',
             bodyId:     'tblPreviewPBBody',
-            colspan:    20
+            colspan:    20        // No + 19 data (per batch)
         };
     }
 

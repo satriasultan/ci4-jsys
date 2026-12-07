@@ -827,6 +827,7 @@ $routes->group('/sales/postsales', ["namespace" => "App\Controllers\Sales"], fun
     $routes->add('list_salesorder_balance_order', 'PostSales::list_salesorder_balance_order');
     $routes->add('updateStatusSalesOrderDtl', 'PostSales::updateStatusSalesOrderDtl');
     $routes->add('justifikasiToleranceSalesOrder', 'PostSales::justifikasiToleranceSalesOrder');
+    $routes->add('deliveryOrderBalanceInfo', 'PostSales::deliveryOrderBalanceInfo');
 
     $routes->add('addSalesOrder', 'PostSales::addSalesOrder');
     $routes->add('detailSalesOrder', 'PostSales::detailSalesOrder');
@@ -977,6 +978,10 @@ $routes->group('/sales/postsales', ["namespace" => "App\Controllers\Sales"], fun
     $routes->post('pjListDO', 'PostSales::pjListDO');
     $routes->post('pjListDODetail', 'PostSales::pjListDODetail');
     $routes->post('pjPullDO', 'PostSales::pjPullDO');
+    // Tarik SO -> Penjualan (modal Tarik SO / DO pada addPenjualan)
+    $routes->post('pjListSO', 'PostSales::pjListSO');
+    $routes->post('pjListSODetail', 'PostSales::pjListSODetail');
+    $routes->post('pjPullSO', 'PostSales::pjPullSO');
     $routes->add("recalculate_tax_temp", "PostSales::recalculate_tax_temp");
     $routes->post(
         'laporan_jurnal_transaksi_pjo', 'PostSales::laporan_jurnal_transaksi_pjo');
@@ -1478,6 +1483,7 @@ $routes->group('/persediaan/trans', ["namespace" => "App\Controllers\Persediaan"
     $routes->add('list_trx_transfer_location', 'Persediaan::list_trx_transfer_location');
     $routes->add('updateTransfersLocation', 'Persediaan::updateTransfersLocation');
     $routes->add('detailTransfersLocation(:any)', 'Persediaan::detailTransfersLocation$1');
+    $routes->post('delete_trx_transfer_location', 'Persediaan::delete_trx_transfer_location');
 //TRX
     $routes->add('get_trx_transfer_location_dtl(:any)', 'Persediaan::get_trx_transfer_location_dtl$1');
     $routes->add('list_trx_transfer_location_dtl', 'Persediaan::list_trx_transfer_location_dtl');

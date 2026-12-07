@@ -107,6 +107,51 @@ function pjInlineSetSelectValue($sel, value, text) {
     $sel.val(value).trigger('change');
 }
 
+/* -------------------------------------------------------------------------
+ * FORMAT ITEM — pola kolom Item SO / Item DO pada Delivery Order
+ * (kode barang tebal + nama barang di bawahnya)
+ * ---------------------------------------------------------------------- */
+function pjInlineFormatItem(repo) {
+    if (repo.loading) return repo.text;
+
+    var kode = $.trim(repo.idbarang || repo.id || '');
+    var nama = $.trim(repo.nmbarang || '');
+
+    if (nama === '' || nama === kode) {
+        return $('<div></div>').text(kode);
+    }
+
+    return $('<div></div>')
+        .append($('<strong></strong>').text(kode))
+        .append($('<small class="text-muted d-block"></small>').text(nama));
+}
+
+function pjInlineFormatItemSelection(repo) {
+    return $.trim(repo.idbarang || repo.id || repo.text || '');
+}
+
+/* Sel item: kode barang (tebal) + nama barang (kecil) dalam satu sel */
+function pjInlineItemCell(kode, nama) {
+    kode = $.trim(kode || '');
+    nama = $.trim(nama || '');
+
+    var $td = $('<td class="pj-col-item-cell"></td>');
+
+    if (kode === '') {
+        return $td.append('<span class="text-muted">-</span>');
+    }
+
+    $td.append($('<div></div>').append($('<strong></strong>').text(kode)));
+
+    if (nama !== '' && nama !== kode) {
+        $td.append($('<small class="text-muted d-block"></small>').text(nama));
+    }
+
+    $td.attr('title', (nama !== '' ? kode + ' - ' + nama : kode));
+
+    return $td;
+}
+
 function pjInlineFocusSj($tr) {
     if (!$tr || !$tr.length) return;
 
@@ -396,6 +441,75 @@ function pjInlineInitSpecSelect($tr) {
     });
 }
 
+/* Dropdown Item / barang yang dijual (pola Item DO pada Delivery Order) */
+function pjInlineInitItemSelect($tr) {
+    var $item = $tr.find('select.pj-inline-item');
+    if (!$item.length) return;
+
+    $item.select2({
+        placeholder: 'Cari / pilih barang',
+        allowClear: false,
+        minimumInputLength: 2,
+        width: '100%',
+        dropdownParent: $(document.body),
+        ajax: {
+            url: HOST_URL + 'api/globalmodule/list_item',
+            type: 'POST',
+            dataType: 'json',
+            delay: 250,
+            data: function (params) {
+                return {
+                    _search_: params.term,
+                    _page_: params.page || 1,
+                    _draw_: true,
+                    _start_: 1,
+                    _perpage_: 30,
+                    /* _pagesize_ mengaktifkan mode paginasi list_item
+                       (LIMIT/OFFSET) supaya tidak menarik seluruh master barang */
+                    _pagesize_: 30,
+                    _paramglobal_: '',
+                    _parameterx_: '',
+                    term: params.term
+                };
+            },
+            processResults: function (data, params) {
+                params.page = params.page || 1;
+
+                return {
+                    results: (data && data.items) ? data.items : [],
+                    pagination: { more: !!(data && data.more) }
+                };
+            },
+            cache: false
+        },
+        escapeMarkup: function (markup) {
+            return markup;
+        },
+        templateResult: pjInlineFormatItem,
+        templateSelection: pjInlineFormatItemSelection
+    }).on('select2:select', function (e) {
+        var data = e.params.data || {};
+        var kode = $.trim(data.idbarang || data.id || '');
+        var nama = $.trim(data.nmbarang || '');
+        var unit = $.trim(data.unit || '');
+
+        $(this).find('option:selected').attr('data-nm', nama);
+
+        /* Item baru = barang yang dijual → stok gudang & batch dibaca ulang */
+        $tr.data('idbarang', kode);
+        $tr.data('nmbarang', nama);
+        $tr.data('unit', unit);
+
+        if (unit !== '') {
+            $tr.find('td.pj-col-unit-cell').text(unit);
+        }
+
+        /* Batch / spec milik barang sebelumnya tidak berlaku lagi.
+           Trigger change sekaligus memuat ulang stok (pjInlineInitSpecSelect). */
+        $tr.find('select.pj-inline-spec').val(null).trigger('change');
+    });
+}
+
 /* Stok gudang pada baris (dipakai validasi qty saat mode edit) */
 function pjInlineLoadStock($tr) {
     var $stok = $tr.find('[data-field="stok"]');
@@ -464,10 +578,10 @@ function pjInlineAddRow(focus) {
         .append($('<td></td>').append('<select class="pj-inline-sj" style="width:100%"></select>'))
         /* 3. No. SO */
         .append($('<td></td>').append('<select class="pj-inline-so" style="width:100%"></select>'))
-        /* 4. ID Barang */
-        .append($('<td></td>').append(autoText))
-        /* 5. Nama Barang */
-        .append($('<td></td>').append(autoText))
+        /* 4. Item SJ / DO (barang menurut dokumen sumber) */
+        .append($('<td class="pj-col-item-cell"></td>').append(autoText))
+        /* 5. Item (barang yang dijual, otomatis dari SO/SJ) */
+        .append($('<td class="pj-col-item-cell"></td>').append(autoText))
         /* 6. Principal */
         .append($('<td></td>').append(autoText))
         /* 7. Gudang */
@@ -538,7 +652,7 @@ function pjInlinePreview($tr) {
         label = 'SO: ' + $.trim(soData[0].id || '');
     }
 
-    // Kolom 4 (ID Barang) s.d. kolom 15 (Stok) menampilkan keterangan sumber
+    // Kolom 4 (Item SJ / DO) s.d. kolom 15 (Stok) menampilkan keterangan sumber
     $cells.slice(3, 15).find('input').each(function () {
         $(this).val(label);
     });
@@ -557,6 +671,8 @@ function pjInlineAddEditRow(data) {
     var docnoso     = $.trim(data.docnoso || '');
     var idbarang    = $.trim(data.idbarang || '');
     var nmbarang    = $.trim(data.nmbarang || '');
+    var idbarangref = $.trim(data.idbarangref || '');
+    var nmbarangref = $.trim(data.nmbarangref || '');
     var unit        = $.trim(data.unit || '');
     var idprincipal = $.trim(data.idprincipal || '');
     var idgudang    = $.trim(data.idgudang || '');
@@ -567,11 +683,24 @@ function pjInlineAddEditRow(data) {
     /* 1. penanda baris edit */
     $tr.append($('<td class="text-center pj-col-no"></td>')
         .append('<i class="fa fa-pencil" style="color:#d97706"></i>'));
-    /* 2 - 5. sumber & identitas barang (readonly) */
+    /* 2 - 3. nomor dokumen sumber (readonly) */
     $tr.append($('<td class="pj-inline-ro"></td>').text(docnosj !== '' ? docnosj : '-'));
     $tr.append($('<td class="pj-inline-ro"></td>').text(docnoso !== '' ? docnoso : '-'));
-    $tr.append($('<td class="pj-inline-ro"></td>').text(idbarang));
-    $tr.append($('<td class="pj-inline-ro"></td>').attr('title', nmbarang).text(nmbarang));
+    /* 4. Item SJ / DO: barang menurut dokumen sumber (readonly).
+       Draft lama belum menyimpan idbarangref → pakai barang yang dijual. */
+    var refKode = idbarangref !== '' ? idbarangref : idbarang;
+    var refNama = idbarangref !== '' ? nmbarangref : nmbarang;
+    $tr.append(pjInlineItemCell(refKode, refNama));
+    /* 5. Item: barang yang dijual (dapat diganti, pola Item DO) */
+    var $itemSelect = $('<select class="pj-inline-item" style="width:100%"></select>');
+    if (idbarang !== '') {
+        $itemSelect.append($('<option></option>')
+            .val(idbarang)
+            .text(idbarang)
+            .attr('data-nm', nmbarang)
+            .prop('selected', true));
+    }
+    $tr.append($('<td class="pj-col-item-cell"></td>').append($itemSelect));
     /* 6 - 8. principal / gudang / spec */
     $tr.append($('<td></td>').append('<select class="pj-inline-principal" style="width:100%"></select>'));
     $tr.append($('<td></td>').append('<select class="pj-inline-gudang" style="width:100%"></select>'));
@@ -597,6 +726,9 @@ function pjInlineAddEditRow(data) {
     $tr.data('idurut', data.idurut || '');
     $tr.data('uniqueid', data.uniqueid || '');
     $tr.data('idbarang', idbarang);
+    $tr.data('nmbarang', nmbarang);
+    $tr.data('unit', unit);
+    $tr.data('idbarangref', idbarangref);
     $tr.data('docnosj', docnosj);
     $tr.data('docnoso', docnoso);
 
@@ -605,6 +737,7 @@ function pjInlineAddEditRow(data) {
     pjInlineInitPrincipalSelect($tr);
     pjInlineInitGudangSelect($tr);
     pjInlineInitSpecSelect($tr);
+    pjInlineInitItemSelect($tr);
 
     pjInlineSetSelectValue($tr.find('select.pj-inline-principal'), idprincipal, idprincipal);
     pjInlineSetSelectValue($tr.find('select.pj-inline-gudang'), idgudang, idgudang);
@@ -689,7 +822,10 @@ function pjInlinePayload($tr) {
         mode:        mode,
         idurut:      $.trim(String($tr.data('idurut') || '')),
         uniqueid:    $.trim(String($tr.data('uniqueid') || '')),
-        idbarang:    $.trim(String($tr.data('idbarang') || '')),
+        idbarang:    $.trim(String($tr.find('select.pj-inline-item').val() || $tr.data('idbarang') || '')),
+        nmbarang:    $.trim(String($tr.data('nmbarang') || '')),
+        unit:        $.trim(String($tr.data('unit') || '')),
+        idbarangref: $.trim(String($tr.data('idbarangref') || '')),
         docnosj:     $.trim($tr.find('select.pj-inline-sj').val() || $tr.data('docnosj') || ''),
         docnoso:     $.trim($tr.find('select.pj-inline-so').val() || $tr.data('docnoso') || ''),
         qty:         qty,
@@ -759,6 +895,15 @@ function pjInlineSave($tr) {
     var isEdit = (p.mode === 'EDIT');
 
     if (isEdit) {
+        if (!p.idbarang) {
+            Swal.fire({
+                icon: 'warning',
+                title: 'Peringatan',
+                text: 'Item (barang yang dijual) wajib dipilih'
+            });
+            return;
+        }
+
         if (!p.qty || p.qty <= 0) {
             Swal.fire({
                 icon: 'warning',
@@ -831,6 +976,9 @@ function pjInlineSave($tr) {
     formData.set('docnoso', p.docnoso);
     formData.set('docnosj', p.docnosj);
     formData.set('idbarang', p.idbarang);
+    formData.set('nmbarang', p.nmbarang);
+    formData.set('idbarangref', p.idbarangref);
+    formData.set('unit', p.unit);
     formData.set('qty', p.qty);
     formData.set('harga', p.harga);
     formData.set('multidisc', p.multidisc);
@@ -1152,12 +1300,15 @@ $(function () {
 
 
 /* =========================================================================
- * TARIK DO -> PENJUALAN (modal Tarik DO)
+ * TARIK SO / DO -> PENJUALAN (modal Tarik SO / DO)
  * -------------------------------------------------------------------------
+ * Sumber tarikan dipilih lewat radio: Delivery Order (DO) atau Sales Order (SO).
  * Tampilan & interaksi mengikuti halaman addDeliveryOrder
- * (v_add_deliveryorder_inline: modal "Tarik SO") — parent-child DO header
- * dan detail DO, pencarian, centang sebagian, lalu tarik ke inline detail.
- * Endpoint: sales/postsales/pjListDO | pjListDODetail | pjPullDO
+ * (v_add_deliveryorder_inline: modal "Tarik SO") — parent-child header
+ * dan detail, pencarian, centang sebagian, lalu tarik ke inline detail.
+ * Endpoint:
+ *   DO: sales/postsales/pjListDO | pjListDODetail | pjPullDO
+ *   SO: sales/postsales/pjListSO | pjListSODetail | pjPullSO
  * ========================================================================= */
 
 var PJ_DO_URL = {
@@ -1166,7 +1317,48 @@ var PJ_DO_URL = {
     pull:   HOST_URL + 'sales/postsales/pjPullDO'
 };
 
-var PJ_DO_CACHE = {};
+var PJ_SO_URL = {
+    list:   HOST_URL + 'sales/postsales/pjListSO',
+    detail: HOST_URL + 'sales/postsales/pjListSODetail',
+    pull:   HOST_URL + 'sales/postsales/pjPullSO'
+};
+
+var PJ_PICK_CACHE = {};
+
+/* Sumber tarikan aktif: 'DO' (Delivery Order) atau 'SO' (Sales Order) */
+function pjPickSrc() {
+    var v = String($('input[name="doPickSrc"]:checked').val() || 'DO').toUpperCase();
+    return (v === 'SO') ? 'SO' : 'DO';
+}
+
+function pjPickUrl() {
+    return (pjPickSrc() === 'SO') ? PJ_SO_URL : PJ_DO_URL;
+}
+
+function pjPickCacheKey(no) {
+    return pjPickSrc() + '|' + no;
+}
+
+/* Samakan judul / label / catatan modal dengan sumber yang dipilih */
+function pjPickApplySrc() {
+    var src = pjPickSrc();
+    var isSO = (src === 'SO');
+
+    $('#doPickTitle').text(isSO ? 'Tarik Sales Order' : 'Tarik Delivery Order');
+    $('#doPickNoLabel').text(isSO ? 'No. SO' : 'No. DO');
+    $('#doPickSumLabel').text(isSO ? 'Sisa Nilai' : 'Total');
+    $('#doSearch').attr('placeholder', isSO ? 'Cari No. SO / Customer...' : 'Cari No. DO / Customer...');
+
+    $('#doPickNote').html(isSO
+        ? 'Klik baris SO untuk membuka detailnya, lalu centang detail yang mau ditarik (boleh sebagian). '
+          + '<b>Sisa qty</b> = Qty SO dikurangi qty yang sudah masuk DO, dokumen penjualan ini, '
+          + 'dokumen penjualan final, dan draft penjualan lain.'
+        : 'Klik baris DO untuk membuka detailnya, lalu centang detail yang mau ditarik (boleh sebagian). '
+          + '<b>Sisa qty</b> = Qty DO dikurangi qty yang sudah masuk SJ, '
+          + 'dokumen penjualan ini, dan dokumen penjualan final.');
+
+    $('#btnPullDO').html('<i class="fa fa-download"></i> Tarik ke Penjualan (<span id="doPickCount">0</span>)');
+}
 
 function pjDoTxt(v) {
     return $('<div>').text(v === undefined || v === null ? '' : String(v)).html();
@@ -1226,16 +1418,18 @@ function pjDoModalHide() {
     }
 }
 
-/* Daftar DO (header) untuk customer terpilih */
+/* Daftar dokumen (header) untuk customer terpilih — DO atau SO sesuai radio sumber */
 function pjDoLoadList() {
     var $tb = $('#tblDOList tbody');
+    var src = pjPickSrc();
+    var isSO = (src === 'SO');
 
-    PJ_DO_CACHE = {};
+    PJ_PICK_CACHE = {};
     $('#doChkAll').prop('checked', false).prop('indeterminate', false);
     $tb.html('<tr><td colspan="7" class="text-center text-muted py-2">Memuat data...</td></tr>');
 
     $.ajax({
-        url: PJ_DO_URL.list,
+        url: pjPickUrl().list,
         type: 'POST',
         dataType: 'json',
         data: {
@@ -1246,7 +1440,8 @@ function pjDoLoadList() {
             var rows = (res && res.rows) ? res.rows : [];
 
             if (!rows.length) {
-                $tb.html('<tr><td colspan="7" class="text-center text-muted py-2">Tidak ada DO yang bisa ditarik untuk customer ini.</td></tr>');
+                $tb.html('<tr><td colspan="7" class="text-center text-muted py-2">Tidak ada '
+                    + (isSO ? 'SO' : 'DO') + ' yang bisa ditarik untuk customer ini.</td></tr>');
                 pjDoUpdateCount();
                 return;
             }
@@ -1255,14 +1450,15 @@ function pjDoLoadList() {
 
             $.each(rows, function (i, r) {
                 var no = $.trim(r.docno);
+                var nilai = isSO ? (r.sisa_nilai !== undefined && r.sisa_nilai !== null ? r.sisa_nilai : r.total) : r.total;
 
                 h += '<tr class="do-pick-parent" data-docnodo="' + pjDoTxt(no) + '">'
                     + '<td class="do-pick-toggle"><i class="fa fa-caret-right"></i></td>'
-                    + '<td class="text-center"><input type="checkbox" class="do-pick-head" value="' + pjDoTxt(no) + '" title="Centang semua detail DO ini"></td>'
+                    + '<td class="text-center"><input type="checkbox" class="do-pick-head" value="' + pjDoTxt(no) + '" title="Centang semua detail ' + (isSO ? 'SO' : 'DO') + ' ini"></td>'
                     + '<td class="do-pick-col-no">' + pjDoTxt(no) + '</td>'
                     + '<td>' + pjDoTxt(pjDoDate(r.docdate)) + '</td>'
                     + '<td class="do-pick-col-cust">' + pjDoTxt($.trim(r.nmcustomer || '')) + '</td>'
-                    + '<td class="text-end">' + pjDoFmt(r.total, 2) + '</td>'
+                    + '<td class="text-end">' + pjDoFmt(nilai, 2) + '</td>'
                     + '<td>' + pjDoTxt($.trim(r.status || '')) + '</td>'
                     + '</tr>'
                     + '<tr class="do-pick-child" data-docnodo="' + pjDoTxt(no) + '" style="display:none;">'
@@ -1274,15 +1470,18 @@ function pjDoLoadList() {
             pjDoUpdateCount();
         },
         error: function () {
-            $tb.html('<tr><td colspan="7" class="text-center text-danger py-2">Gagal memuat daftar DO.</td></tr>');
+            $tb.html('<tr><td colspan="7" class="text-center text-danger py-2">Gagal memuat daftar '
+                + (isSO ? 'SO' : 'DO') + '.</td></tr>');
         }
     });
 }
 
 
-/* Detail DO (child row) untuk modal Tarik DO */
+/* Detail dokumen (child row) untuk modal Tarik SO / DO */
 function pjDoRenderChild(no, cb) {
-    var cache = PJ_DO_CACHE[no] || (PJ_DO_CACHE[no] = { loaded: false, rows: [] });
+    var isSO = (pjPickSrc() === 'SO');
+    var key  = pjPickCacheKey(no);
+    var cache = PJ_PICK_CACHE[key] || (PJ_PICK_CACHE[key] = { loaded: false, rows: [] });
     var $cell = $('#tblDOList tr.do-pick-child[data-docnodo="' + no + '"] td.do-pick-child-cell');
 
     if (!$cell.length) {
@@ -1293,14 +1492,18 @@ function pjDoRenderChild(no, cb) {
     if (!cache.loaded) {
         $cell.html('<div class="text-muted do-pick-loading">Memuat detail...</div>');
 
+        var payload = { docno: pjInlineDocno() };
+        if (isSO) {
+            payload.docnoso = no;
+        } else {
+            payload.docnodo = no;
+        }
+
         $.ajax({
-            url: PJ_DO_URL.detail,
+            url: pjPickUrl().detail,
             type: 'POST',
             dataType: 'json',
-            data: {
-                docnodo: no,
-                docno: pjInlineDocno()
-            },
+            data: payload,
             success: function (res) {
                 cache.loaded = true;
                 cache.rows = (res && res.rows) ? res.rows : [];
@@ -1317,28 +1520,39 @@ function pjDoRenderChild(no, cb) {
     }
 
     if (!cache.rows.length) {
-        $cell.html('<div class="text-muted do-pick-loading">Tidak ada detail pada DO ini.</div>');
+        $cell.html('<div class="text-muted do-pick-loading">Tidak ada detail pada ' + (isSO ? 'SO' : 'DO') + ' ini.</div>');
         if (cb) { cb(); }
         return;
     }
 
     var h = '<table class="table table-sm do-pick-dtl mb-0"><thead><tr>'
-        + '<th width="22"><input type="checkbox" class="do-pick-dtl-all" data-docnodo="' + pjDoTxt(no) + '" title="Centang semua detail DO ini"></th>'
+        + '<th width="22"><input type="checkbox" class="do-pick-dtl-all" data-docnodo="' + pjDoTxt(no) + '" title="Centang semua detail ' + (isSO ? 'SO' : 'DO') + ' ini"></th>'
         + '<th>Item</th>'
         + '<th width="96">Spec</th>'
-        + '<th width="44">Sat</th>'
-        + '<th width="66" class="text-end">Qty DO</th>'
-        + '<th width="66" class="text-end">Qty SJ</th>'
-        + '<th width="66" class="text-end">Sisa</th>'
-        + '<th width="94" class="text-end">Harga</th>'
-        + '</tr></thead><tbody>';
+        + '<th width="44">Sat</th>';
+
+    if (isSO) {
+        h += '<th width="62" class="text-end">Qty SO</th>'
+            + '<th width="70" class="text-end">Terpakai</th>'
+            + '<th width="66" class="text-end">Sisa</th>'
+            + '<th width="94" class="text-end">Harga</th>';
+    } else {
+        h += '<th width="66" class="text-end">Qty DO</th>'
+            + '<th width="66" class="text-end">Qty SJ</th>'
+            + '<th width="66" class="text-end">Sisa</th>'
+            + '<th width="94" class="text-end">Harga</th>';
+    }
+
+    h += '</tr></thead><tbody>';
 
     $.each(cache.rows, function (i, d) {
         var uid   = $.trim(d.uniqueid || '');
         var sisa  = pjDoNum(d.qtysisa);
         var sudah = pjDoNum(d.sudah) === 1;
         var off   = (sudah || sisa <= 0);
-        var ket   = sudah ? 'Sudah ditarik ke dokumen ini' : (sisa <= 0 ? 'Sudah full SJ / tidak ada sisa' : '');
+        var ket   = sudah
+            ? 'Sudah ditarik ke dokumen ini'
+            : (sisa <= 0 ? (isSO ? 'Sisa SO habis (sudah masuk DO / penjualan)' : 'Sudah full SJ / tidak ada sisa') : '');
 
         h += '<tr class="do-pick-dtl-row' + (off ? ' do-pick-dtl-done' : '') + '">'
             + '<td class="text-center">'
@@ -1347,10 +1561,17 @@ function pjDoRenderChild(no, cb) {
             + '</td>'
             + '<td><span class="do-pick-item">' + pjDoTxt($.trim(d.idbarang || '')) + '</span> ' + pjDoTxt($.trim(d.nmbarang || '')) + '</td>'
             + '<td>' + pjDoTxt($.trim(d.idspec || '')) + '</td>'
-            + '<td>' + pjDoTxt($.trim(d.unit || '')) + '</td>'
-            + '<td class="text-end">' + pjDoFmt(d.qty, 2) + '</td>'
-            + '<td class="text-end">' + pjDoFmt(d.qtysj, 2) + '</td>'
-            + '<td class="text-end' + (sisa <= 0 ? ' text-danger' : '') + '">' + pjDoFmt(sisa, 2) + '</td>'
+            + '<td>' + pjDoTxt($.trim(d.unit || '')) + '</td>';
+
+        if (isSO) {
+            h += '<td class="text-end">' + pjDoFmt(d.qtyso !== undefined ? d.qtyso : d.qty, 2) + '</td>'
+                + '<td class="text-end">' + pjDoFmt(d.qtyused, 2) + '</td>';
+        } else {
+            h += '<td class="text-end">' + pjDoFmt(d.qty, 2) + '</td>'
+                + '<td class="text-end">' + pjDoFmt(d.qtysj, 2) + '</td>';
+        }
+
+        h += '<td class="text-end' + (sisa <= 0 ? ' text-danger' : '') + '">' + pjDoFmt(sisa, 2) + '</td>'
             + '<td class="text-end">' + pjDoFmt(d.harga, 2) + '</td>'
             + '</tr>';
     });
@@ -1438,10 +1659,12 @@ function pjDoUpdateCount() {
     $('#doPickCount').text($('#tblDOList input.do-pick-dtl-chk:checked').length);
 }
 
-/* Tarik detail DO terpilih ke dokumen penjualan (per DO) */
+/* Tarik detail terpilih (SO / DO) ke dokumen penjualan */
 function pjDoPull() {
     var byDo  = {};
     var total = 0;
+    var src   = pjPickSrc();
+    var isSO  = (src === 'SO');
 
     $('#tblDOList input.do-pick-dtl-chk:checked').each(function () {
         var no  = String($(this).attr('data-docnodo') || '');
@@ -1455,7 +1678,7 @@ function pjDoPull() {
     });
 
     if (!total) {
-        Swal.fire('Perhatian', 'Centang minimal satu detail DO yang akan ditarik.', 'warning');
+        Swal.fire('Perhatian', 'Centang minimal satu detail ' + src + ' yang akan ditarik.', 'warning');
         return;
     }
 
@@ -1496,7 +1719,7 @@ function pjDoPull() {
             Swal.fire(
                 'Berhasil',
                 inserted > 0
-                    ? inserted + ' detail DO berhasil ditarik ke Penjualan.'
+                    ? inserted + ' detail ' + src + ' berhasil ditarik ke Penjualan.'
                     : 'Tidak ada detail baru yang ditarik (detail sudah ada di dokumen ini).',
                 'success'
             );
@@ -1512,14 +1735,19 @@ function pjDoPull() {
         });
 
         fd.set('docno', docno);
-        fd.set('docnodo', no);
+
+        if (isSO) {
+            fd.set('docnoso', no);
+        } else {
+            fd.set('docnodo', no);
+        }
 
         $.each(byDo[no], function (i, uid) {
             fd.append('ids[]', uid);
         });
 
         $.ajax({
-            url: PJ_DO_URL.pull,
+            url: pjPickUrl().pull,
             type: 'POST',
             data: fd,
             dataType: 'json',
@@ -1529,7 +1757,7 @@ function pjDoPull() {
                 if (!res || !res.success) {
                     $btn.prop('disabled', false);
                     if (inserted > 0) { reload_table_penjualan_dtl(); }
-                    Swal.fire('Gagal', (res && res.message) || 'DO gagal ditarik', 'error');
+                    Swal.fire('Gagal', (res && res.message) || (src + ' gagal ditarik'), 'error');
                     return;
                 }
 
@@ -1576,6 +1804,7 @@ $(document).on('click', '#btnTarikDO', function (e) {
     }
 
     $('#doSearch').val('');
+    pjPickApplySrc();
     pjDoModalShow();
     $('.do-pick-wrap').scrollTop(0);
     pjDoLoadList();
@@ -1635,13 +1864,22 @@ $(document).on('change', '#doChkAll', function () {
 
     $('#tblDOList tr.do-pick-parent').each(function () {
         var no = String($(this).attr('data-docnodo') || '');
+        var c  = PJ_PICK_CACHE[pjPickCacheKey(no)];
 
-        if (PJ_DO_CACHE[no] && PJ_DO_CACHE[no].loaded) {
+        if (c && c.loaded) {
             pjDoSetAll(no, on);
         }
     });
 
     pjDoSyncAll();
+});
+
+/* Ganti sumber tarikan: Delivery Order <-> Sales Order */
+$(document).on('change', 'input[name="doPickSrc"]', function () {
+    pjPickApplySrc();
+    $('#doChkAll').prop('checked', false).prop('indeterminate', false);
+    $('.do-pick-wrap').scrollTop(0);
+    pjDoLoadList();
 });
 
 $(document).on('click', '#btnCollapseDO', function (e) {

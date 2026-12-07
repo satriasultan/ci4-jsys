@@ -73,6 +73,13 @@
         font-family: "Segoe UI", Arial, sans-serif;
         font-size: 12.5px;
     }
+
+    /* Tombol Balance Order: menempel di samping menu, teks & ikon hitam */
+    .card-header #btnBalanceOrderSO,
+    .card-header #btnBalanceOrderSO i {
+        color: #000 !important;
+        font-weight: 600;
+    }
 </style>
 <div class="content-header">
     <div class="container-fluid">
@@ -117,7 +124,7 @@
                         <a class="dropdown-item" href="#"  onclick="reload_tablePOTrx()"><i class="fa fa-refresh"></i><?php echo '    Reload'; ?> </a>
                     </div>
                 </div>
-                <a class="btn btn-warning btn-sm" href="<?= base_url('sales/postsales/salesorder_balance_order') ?>" style="margin-left:6px;" title="Monitoring sisa qty / balance order per detail Sales Order">
+                <a class="btn btn-warning btn-sm" id="btnBalanceOrderSO" style="margin-left:6px;" href="<?= base_url('sales/postsales/salesorder_balance_order') ?>" title="Monitoring sisa qty / balance order per detail Sales Order">
                     <i class="fa fa-balance-scale"></i><?php echo '   Balance Order'; ?>
                 </a>
             </div><!-- /.card-header -->

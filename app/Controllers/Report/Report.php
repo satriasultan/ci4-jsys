@@ -3681,7 +3681,9 @@ ORDER BY
 
 
     /* =========================================================
-    LAPORAN KARTU STOCK PER GUDANG
+    LAPORAN KARTU STOCK PER GUDANG & BATCH
+    Saldo awal + mutasi dipecah per barang + gudang + batch
+    (bukan per barang+gudang saja)
     ========================================================= */
     public function kartustock()
     {
@@ -3717,11 +3719,19 @@ ORDER BY
             JOIN cabang_filter f ON TRIM(c.induk) = f.idbranch
         ),
 
+        /* saldo awal dipecah per batch & per area (bukan per barang+gudang saja) */
         saldo_sebelumnya AS (
             SELECT
-                s.idlocation, s.idarea, s.idbarang, s.warehouse,
-                TRIM(ml.idbranchjob) AS cabang, s.unit, s.subunit, s.idunit,
-                TRIM(ml.idbranchjob) AS idbranch,
+                COALESCE(TRIM(s.idlocation), '')   AS idlocation,
+                COALESCE(TRIM(s.idarea), '')       AS idarea,
+                COALESCE(TRIM(s.idbarang), '')     AS idbarang,
+                COALESCE(TRIM(s.warehouse), '')    AS warehouse,
+                COALESCE(TRIM(ml.idbranchjob), '') AS cabang,
+                COALESCE(TRIM(s.unit), '')         AS unit,
+                COALESCE(TRIM(s.subunit), '')      AS subunit,
+                COALESCE(TRIM(s.idunit), '')       AS idunit,
+                COALESCE(TRIM(ml.idbranchjob), '') AS idbranch,
+                COALESCE(TRIM(s.batch), '')        AS batch,
                 SUM(COALESCE(s.qty_in, 0)) - SUM(COALESCE(s.qty_out, 0)) AS saldo_qty
             FROM sc_trx.stkblc s
             CROSS JOIN parameter p
@@ -3731,8 +3741,11 @@ ORDER BY
             AND (p.idlocation IS NULL OR TRIM(p.idlocation) = '' OR TRIM(s.idlocation) = TRIM(p.idlocation))
             AND (p.idbarang   IS NULL OR TRIM(p.idbarang)   = '' OR TRIM(s.idbarang)   = TRIM(p.idbarang))
             GROUP BY
-                s.idlocation, s.idarea, s.idbarang, s.warehouse,
-                TRIM(ml.idbranchjob), s.unit, s.subunit, s.idunit
+                COALESCE(TRIM(s.idlocation), ''), COALESCE(TRIM(s.idarea), ''),
+                COALESCE(TRIM(s.idbarang), ''), COALESCE(TRIM(s.warehouse), ''),
+                COALESCE(TRIM(ml.idbranchjob), ''), COALESCE(TRIM(s.unit), ''),
+                COALESCE(TRIM(s.subunit), ''), COALESCE(TRIM(s.idunit), ''),
+                COALESCE(TRIM(s.batch), '')
         ),
 
         transaksi AS (
@@ -3751,12 +3764,19 @@ ORDER BY
         ),
 
         stock_list AS (
-            SELECT idlocation, idarea, idbarang, warehouse, cabang, unit, subunit, idunit, idbranch
+            SELECT idlocation, idarea, idbarang, warehouse, cabang, unit, subunit, idunit, idbranch, batch
             FROM saldo_sebelumnya
             UNION
-            SELECT t.idlocation, t.idarea, t.idbarang, t.warehouse,
-                   TRIM(ml.idbranchjob) AS cabang, t.unit, t.subunit, t.idunit,
-                   TRIM(ml.idbranchjob) AS idbranch
+            SELECT COALESCE(TRIM(t.idlocation), '')   AS idlocation,
+                   COALESCE(TRIM(t.idarea), '')       AS idarea,
+                   COALESCE(TRIM(t.idbarang), '')     AS idbarang,
+                   COALESCE(TRIM(t.warehouse), '')    AS warehouse,
+                   COALESCE(TRIM(ml.idbranchjob), '') AS cabang,
+                   COALESCE(TRIM(t.unit), '')         AS unit,
+                   COALESCE(TRIM(t.subunit), '')      AS subunit,
+                   COALESCE(TRIM(t.idunit), '')       AS idunit,
+                   COALESCE(TRIM(ml.idbranchjob), '') AS idbranch,
+                   COALESCE(TRIM(t.batch), '')        AS batch
             FROM transaksi t
             LEFT JOIN sc_mst.mlocation ml ON TRIM(ml.idlocation) = TRIM(t.idlocation)
         ),
@@ -3772,7 +3792,7 @@ ORDER BY
                 COALESCE(ss.saldo_qty, 0) AS qty_in,
                 0::numeric                AS qty_out,
                 'SALDO AWAL'::text        AS keterangan,
-                NULL::varchar             AS batch
+                sl.batch::varchar         AS batch
             FROM stock_list sl
             CROSS JOIN parameter p
             LEFT JOIN saldo_sebelumnya ss
@@ -3782,9 +3802,10 @@ ORDER BY
                 AND ss.warehouse  = sl.warehouse
                 AND ss.cabang     = sl.cabang
                 AND ss.unit       = sl.unit
-                AND COALESCE(ss.subunit, '') = COALESCE(sl.subunit, '')
+                AND ss.subunit    = sl.subunit
                 AND ss.idunit     = sl.idunit
                 AND ss.idbranch   = sl.idbranch
+                AND ss.batch      = sl.batch
         ),
 
         trx AS (
@@ -3821,14 +3842,20 @@ ORDER BY
             COALESCE(f.qty_out, 0)           AS qty_kredit,
             TRIM(ml.idbranchjob)             AS job,
             COALESCE(NULLIF(TRIM(pr.nmprincipal), ''), TRIM(mb.idprincipal), '') AS principal,
-            TRIM(f.batch)                    AS batch,
-            ''                               AS expdate
+            COALESCE(TRIM(f.batch), '')      AS batch,
+            COALESCE(TO_CHAR(bt.expired_date, 'DD/MM/YYYY'), '') AS expdate
         FROM gabung f
         LEFT JOIN sc_mst.mbarang   mb ON TRIM(mb.idbarang)    = TRIM(f.idbarang)
         LEFT JOIN sc_mst.principal pr ON TRIM(pr.idprincipal) = TRIM(mb.idprincipal)
         LEFT JOIN sc_mst.mlocation ml ON TRIM(ml.idlocation)  = TRIM(f.idlocation)
+        LEFT JOIN (
+            SELECT TRIM(b2.idbarang) AS idbarang, TRIM(b2.batch) AS batch,
+                   MAX(b2.expired_date) AS expired_date
+            FROM sc_mst.batch b2
+            GROUP BY TRIM(b2.idbarang), TRIM(b2.batch)
+        ) bt ON bt.idbarang = TRIM(f.idbarang) AND bt.batch = COALESCE(TRIM(f.batch), '')
         ORDER BY
-            f.idlocation, f.idbarang, f.unit, f.urut, f.trxdate, f.docno";
+            f.idlocation, f.idbarang, f.idarea, f.batch, f.unit, f.urut, f.trxdate, f.docno";
 
         return rtrim($sql, " \t\n\r\0\x0B;");
     }
@@ -3909,7 +3936,7 @@ ORDER BY
 
         $spreadsheet = new \PhpOffice\PhpSpreadsheet\Spreadsheet();
         $sheet = $spreadsheet->getActiveSheet();
-        $sheet->setCellValue('A1', 'LAPORAN KARTU STOCK PER GUDANG');
+        $sheet->setCellValue('A1', 'LAPORAN KARTU STOCK PER GUDANG & BATCH');
         $sheet->mergeCells('A1:N1');
         $sheet->getStyle('A1')->getFont()->setBold(true)->setSize(14);
         $sheet->getStyle('A1')->getAlignment()->setHorizontal('center');
@@ -3973,7 +4000,9 @@ ORDER BY
 
 
     /* =========================================================
-    LAPORAN POSISI BARANG PER GUDANG
+    LAPORAN POSISI BARANG PER GUDANG & BATCH
+    Agregrasi saldo awal / debet / kredit / saldo akhir
+    per barang + gudang + batch (bukan per barang+gudang saja)
     ========================================================= */
     public function posisibrg()
     {
@@ -4011,9 +4040,12 @@ ORDER BY
 
             saldo_awal AS (
                 SELECT
-                    s.idbarang, s.idlocation,
-                    TRIM(ml.idbranchjob) AS cabang,
-                    TRIM(ml.idbranchjob) AS idbranch,
+                    COALESCE(TRIM(s.idbarang), '')     AS idbarang,
+                    COALESCE(TRIM(s.idlocation), '')   AS idlocation,
+                    COALESCE(TRIM(s.idarea), '')       AS idarea,
+                    COALESCE(TRIM(s.batch), '')        AS batch,
+                    COALESCE(TRIM(ml.idbranchjob), '') AS cabang,
+                    COALESCE(TRIM(ml.idbranchjob), '') AS idbranch,
                     SUM(COALESCE(s.qty_in, 0)) - SUM(COALESCE(s.qty_out, 0)) AS saldo_awal
                 FROM sc_trx.stkblc s
                 CROSS JOIN parameter p
@@ -4022,14 +4054,22 @@ ORDER BY
                 AND (p.cabang     IS NULL OR TRIM(p.cabang)     = '' OR TRIM(ml.idbranchjob) IN (SELECT idbranch FROM cabang_filter))
                 AND (p.idlocation IS NULL OR TRIM(p.idlocation) = '' OR TRIM(s.idlocation) = TRIM(p.idlocation))
                 AND (p.idbarang   IS NULL OR TRIM(p.idbarang)   = '' OR TRIM(s.idbarang)   = TRIM(p.idbarang))
-                GROUP BY s.idbarang, s.idlocation, TRIM(ml.idbranchjob)
+                GROUP BY
+                    COALESCE(TRIM(s.idbarang), ''),
+                    COALESCE(TRIM(s.idlocation), ''),
+                    COALESCE(TRIM(s.idarea), ''),
+                    COALESCE(TRIM(s.batch), ''),
+                    COALESCE(TRIM(ml.idbranchjob), '')
             ),
 
             mutasi AS (
                 SELECT
-                    s.idbarang, s.idlocation,
-                    TRIM(ml.idbranchjob) AS cabang,
-                    TRIM(ml.idbranchjob) AS idbranch,
+                    COALESCE(TRIM(s.idbarang), '')     AS idbarang,
+                    COALESCE(TRIM(s.idlocation), '')   AS idlocation,
+                    COALESCE(TRIM(s.idarea), '')       AS idarea,
+                    COALESCE(TRIM(s.batch), '')        AS batch,
+                    COALESCE(TRIM(ml.idbranchjob), '') AS cabang,
+                    COALESCE(TRIM(ml.idbranchjob), '') AS idbranch,
                     SUM(COALESCE(s.qty_in, 0))  AS debet,
                     SUM(COALESCE(s.qty_out, 0)) AS kredit
                 FROM sc_trx.stkblc s
@@ -4040,18 +4080,23 @@ ORDER BY
                 AND (p.cabang     IS NULL OR TRIM(p.cabang)     = '' OR TRIM(ml.idbranchjob) IN (SELECT idbranch FROM cabang_filter))
                 AND (p.idlocation IS NULL OR TRIM(p.idlocation) = '' OR TRIM(s.idlocation) = TRIM(p.idlocation))
                 AND (p.idbarang   IS NULL OR TRIM(p.idbarang)   = '' OR TRIM(s.idbarang)   = TRIM(p.idbarang))
-                GROUP BY s.idbarang, s.idlocation, TRIM(ml.idbranchjob)
+                GROUP BY
+                    COALESCE(TRIM(s.idbarang), ''),
+                    COALESCE(TRIM(s.idlocation), ''),
+                    COALESCE(TRIM(s.idarea), ''),
+                    COALESCE(TRIM(s.batch), ''),
+                    COALESCE(TRIM(ml.idbranchjob), '')
             ),
 
             stock_list AS (
-                SELECT idbarang, idlocation, cabang, idbranch FROM saldo_awal
+                SELECT idbarang, idlocation, idarea, batch, cabang, idbranch FROM saldo_awal
                 UNION
-                SELECT idbarang, idlocation, cabang, idbranch FROM mutasi
+                SELECT idbarang, idlocation, idarea, batch, cabang, idbranch FROM mutasi
             ),
 
             final AS (
                 SELECT
-                    sl.idbarang, sl.idlocation,
+                    sl.idbarang, sl.idlocation, sl.idarea, sl.batch,
                     sl.cabang, sl.idbranch,
                     COALESCE(sa.saldo_awal, 0) AS saldo_awal,
                     COALESCE(m.debet, 0)       AS debet,
@@ -4061,11 +4106,15 @@ ORDER BY
                 LEFT JOIN saldo_awal sa
                     ON  sa.idbarang   = sl.idbarang
                     AND sa.idlocation = sl.idlocation
+                    AND sa.idarea     = sl.idarea
+                    AND sa.batch      = sl.batch
                     AND sa.cabang     = sl.cabang
                     AND sa.idbranch   = sl.idbranch
                 LEFT JOIN mutasi m
                     ON  m.idbarang   = sl.idbarang
                     AND m.idlocation = sl.idlocation
+                    AND m.idarea     = sl.idarea
+                    AND m.batch      = sl.batch
                     AND m.cabang     = sl.cabang
                     AND m.idbranch   = sl.idbranch
             )
@@ -4073,8 +4122,8 @@ ORDER BY
             SELECT
                 TRIM(f.idbarang)                          AS idbarang,
                 TRIM(mb.nmbarang)                         AS nmbarang,
-                ''                                        AS batch,
-                '01/01/0001'                              AS expdate,
+                f.batch                                   AS batch,
+                TO_CHAR(COALESCE(bt.expired_date, DATE '0001-01-01'), 'DD/MM/YYYY') AS expdate,
                 TRIM(f.idlocation)                        AS idlocation,
                 TRIM(ml.nmlocation)                       AS nmlocation,
                 TRIM(mb.unit)                             AS unit,
@@ -4095,8 +4144,14 @@ ORDER BY
             LEFT JOIN sc_mst.mlocation ml ON TRIM(ml.idlocation)  = TRIM(f.idlocation)
             LEFT JOIN sc_mst.principal pr ON TRIM(pr.idprincipal) = TRIM(mb.idprincipal)
             LEFT JOIN sc_mst.branchjob b  ON TRIM(b.idbranch)     = TRIM(f.idbranch)
+            LEFT JOIN (
+                SELECT TRIM(b2.idbarang) AS idbarang, TRIM(b2.batch) AS batch,
+                       MAX(b2.expired_date) AS expired_date
+                FROM sc_mst.batch b2
+                GROUP BY TRIM(b2.idbarang), TRIM(b2.batch)
+            ) bt ON bt.idbarang = f.idbarang AND bt.batch = f.batch
             ORDER BY
-                f.idbarang, f.idlocation";
+                f.idbarang, f.idlocation, f.idarea, f.batch";
 
         return rtrim($sql, " \t\n\r\0\x0B;");
     }
@@ -4177,8 +4232,8 @@ ORDER BY
 
         $spreadsheet = new \PhpOffice\PhpSpreadsheet\Spreadsheet();
         $sheet = $spreadsheet->getActiveSheet();
-        $sheet->setCellValue('A1', 'LAPORAN POSISI BARANG PER GUDANG');
-        $sheet->mergeCells('A1:R1');
+        $sheet->setCellValue('A1', 'LAPORAN POSISI BARANG PER GUDANG & BATCH');
+        $sheet->mergeCells('A1:S1');
         $sheet->getStyle('A1')->getFont()->setBold(true)->setSize(14);
         $sheet->getStyle('A1')->getAlignment()->setHorizontal('center');
 

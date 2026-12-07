@@ -23,10 +23,11 @@
     #tablesalesorderBO tbody td:nth-child(2),
     #tablesalesorderBO tbody td:nth-child(3),
     #tablesalesorderBO tbody td:nth-child(4),
-    #tablesalesorderBO tbody td:nth-child(6),
-    #tablesalesorderBO tbody td:nth-child(8),
+    #tablesalesorderBO tbody td:nth-child(5),
+    #tablesalesorderBO tbody td:nth-child(7),
     #tablesalesorderBO tbody td:nth-child(9),
-    #tablesalesorderBO tbody td:nth-child(10) {
+    #tablesalesorderBO tbody td:nth-child(10),
+    #tablesalesorderBO tbody td:nth-child(11) {
         white-space: nowrap;
     }
 
@@ -40,6 +41,12 @@
         color: #1e3a5f;
     }
 
+    /* Kolom No. PO Customer */
+    #tablesalesorderBO tbody td:nth-child(4) {
+        color: #0f766e;
+        font-weight: 600;
+    }
+
     #tablesalesorderBO .so-bo-cust b {
         display: block;
     }
@@ -48,6 +55,58 @@
         font-size: 10.5px;
         color: #64748b;
         white-space: nowrap;
+    }
+
+    /* Link nomor Delivery Order -> popup informasi pengiriman */
+    #tablesalesorderBO .so-bo-do-link {
+        color: #1d4ed8;
+        font-weight: 600;
+        text-decoration: none;
+        border-bottom: 1px dashed #94a3b8;
+        cursor: pointer;
+    }
+
+    #tablesalesorderBO .so-bo-do-link:hover {
+        color: #b91c1c;
+        border-bottom-color: #b91c1c;
+    }
+
+    /* Popup Informasi Delivery Order */
+    #modalDeliveryOrderInfo .so-do-info {
+        font-size: 12.5px;
+        margin-bottom: 12px;
+    }
+
+    #modalDeliveryOrderInfo .so-do-info th {
+        width: 135px;
+        font-weight: 600;
+        color: #475569;
+        padding: 3px 8px 3px 0;
+        vertical-align: top;
+        white-space: nowrap;
+    }
+
+    #modalDeliveryOrderInfo .so-do-info td {
+        padding: 3px 8px 3px 0;
+        vertical-align: top;
+    }
+
+    #modalDeliveryOrderInfo .table-do-dtl th,
+    #modalDeliveryOrderInfo .table-do-dtl td {
+        font-size: 12px;
+        vertical-align: middle;
+        padding: 5px 6px !important;
+    }
+
+    #modalDeliveryOrderInfo .table-do-dtl tfoot th {
+        background: #f1f5f9;
+        font-size: 12px;
+    }
+
+    /* Tombol Justifikasi Tolerance — font hitam */
+    #btnJustifikasiTolerance,
+    #btnJustifikasiTolerance i {
+        color: #000 !important;
     }
 
     #tablesalesorderBO .so-bo-balance {
@@ -116,24 +175,14 @@
             </div><!-- /.card-header -->
             <div class="card-body">
                 <div class="row so-bo-toolbar" style="margin-bottom:12px;">
-                    <div class="col-md-3">
-                        <input type="text" class="form-control form-control-sm" id="f_docno" placeholder="Cari No. SO" autocomplete="off">
-                    </div>
-                    <div class="col-md-3">
-                        <input type="text" class="form-control form-control-sm" id="f_customer" placeholder="Cari Customer" autocomplete="off">
-                    </div>
-                    <div class="col-md-3">
-                        <input type="text" class="form-control form-control-sm" id="f_barang" placeholder="Cari Kode / Nama Barang" autocomplete="off">
-                    </div>
-                    <div class="col-md-3">
-                        <select class="form-select form-select-sm" id="f_status_dtl">
+                    <div class="col-md-4">
+                        <select class="form-select form-select-sm" id="f_status_dtl" title="Filter status justifikasi tolerance">
                             <option value="OUT" selected>Outstanding (belum justifikasi)</option>
                             <option value="C">Sudah Justifikasi Tolerance</option>
                             <option value="ALL">Semua Status</option>
                         </select>
                     </div>
-                <div class="row so-bo-toolbar" style="margin-bottom:12px;">
-                    <div class="col-md-12">
+                    <div class="col-md-8">
                         <div class="btn-group">
                             <button type="button" class="btn btn-outline-primary btn-sm dropdown-toggle" data-bs-toggle="dropdown">
                                 <i class="fa fa-random"></i> Ubah Status Terpilih
@@ -155,6 +204,7 @@
                                 <th style="min-width:35px; text-align:center; vertical-align:middle;"><input type="checkbox" id="so-bo-check-all"></th>
                                 <th style="min-width:45px; text-align:center; vertical-align:middle;">No</th>
                                 <th style="min-width:130px; text-align:center; vertical-align:middle;">No. SO</th>
+                                <th style="min-width:135px; text-align:center; vertical-align:middle;">No. PO Cust</th>
                                 <th style="min-width:95px; text-align:center; vertical-align:middle;">Tanggal</th>
                                 <th style="min-width:190px; text-align:center; vertical-align:middle;">Customer</th>
                                 <th style="min-width:140px; text-align:center; vertical-align:middle;">Kode Barang</th>
@@ -241,5 +291,36 @@
 </div>
 <!-- /.modal -->
 
-<script type="application/javascript" src="<?= base_url('assets/pagejs/sales/postsales/salesorder/balance_order.js') ?>"></script>
+<!--Modal Informasi Delivery Order (klik nomor DO pada kolom Delivery)-->
+<div class="modal fade" id="modalDeliveryOrderInfo">
+    <div class="modal-dialog modal-xl">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h4 class="modal-title"><i class="fa fa-truck"></i> Informasi Delivery Order</h4>
+                <button type="button" class="close" data-bs-dismiss="modal" aria-label="Close">
+                    <span aria-hidden="true">&times;</span>
+                </button>
+            </div>
+            <div class="modal-body" id="modal-do-body">
+                <div class="text-center text-muted" style="padding:20px 0;">
+                    <i class="fa fa-spinner fa-spin"></i> Memuat data...
+                </div>
+            </div>
+            <div class="modal-footer justify-content-between">
+                <small class="text-muted" id="modal-do-footer-info"></small>
+                <button type="button" class="btn btn-default" data-bs-dismiss="modal">Tutup</button>
+            </div>
+        </div>
+        <!-- /.modal-content -->
+    </div>
+    <!-- /.modal-dialog -->
+</div>
+<!-- /.modal -->
+
+<?php
+$boJsRel = 'assets/pagejs/sales/postsales/salesorder/balance_order.js';
+$boJsAbs = (defined('FCPATH') ? FCPATH : '') . $boJsRel;
+$boJsVer = is_file($boJsAbs) ? filemtime($boJsAbs) : time();
+?>
+<script type="application/javascript" src="<?= base_url($boJsRel) ?>?v=<?= $boJsVer ?>"></script>
 

@@ -1818,6 +1818,9 @@ class PostSales extends BaseController
             $docno     = trim((string) $lm->docno);
             $idurut    = (int) $lm->dtl_idurut;
             $statusDtl = strtoupper(trim((string) $lm->dtl_status));
+            /* Sudah dijustifikasi: status 'C' atau ada catatan '[TOLERANCE ...]' */
+            $justified = ($statusDtl === 'C')
+                || (stripos((string) $lm->description, '[TOLERANCE') !== false);
             $balance   = (float) $lm->balance_order;
             $unit      = strtoupper(trim((string) $lm->unit));
 
@@ -1827,7 +1830,13 @@ class PostSales extends BaseController
                 . ($statusDtl === 'C' ? ' disabled title="Sudah dijustifikasi tolerance"' : '') . '></div>';
 
             $row[] = $no;
+
+            /* No. SO */
             $row[] = '<b>' . htmlspecialchars($docno, ENT_QUOTES, 'UTF-8') . '</b>';
+
+            /* No. PO Customer (pocust) — kolom sendiri sebelum Tanggal */
+            $row[] = htmlspecialchars(trim((string) $lm->pocust), ENT_QUOTES, 'UTF-8');
+
             $row[] = !empty(trim((string) $lm->docdate)) ? date('d-m-Y', strtotime(trim($lm->docdate))) : '';
 
             $custHtml = '<div class="so-bo-cust"><b>' . htmlspecialchars(trim((string) $lm->nmcustomer), ENT_QUOTES, 'UTF-8') . '</b>';
@@ -1855,7 +1864,7 @@ class PostSales extends BaseController
             $balanceClass = $balance > 0 ? 'so-bo-balance' : 'so-bo-balance-done';
             $row[] = '<div class="ratakanan ' . $balanceClass . '">' . $this->soFormatGridNumber($balance) . '</div>';
 
-            $row[] = $this->soBalanceStatusHtml($statusDtl);
+            $row[] = $this->soBalanceStatusHtml($statusDtl, $justified);
 
             $data[] = $row;
         }
@@ -1982,6 +1991,94 @@ class PostSales extends BaseController
         ]);
     }
 
+    /* =========================================================
+     * POPUP INFORMASI DELIVERY ORDER (klik kolom Delivery 1..5)
+     * ========================================================= */
+    public function deliveryOrderBalanceInfo()
+    {
+        $nama = trim($this->session->get('nama'));
+
+        if ($nama === '') {
+            return $this->response->setJSON(['success' => false, 'message' => 'Session berakhir, silakan login ulang.']);
+        }
+
+        $docno = trim((string) $this->request->getPost('docno'));
+
+        if ($docno === '') {
+            return $this->response->setJSON(['success' => false, 'message' => 'Nomor Delivery Order tidak valid.']);
+        }
+
+        $info = $this->m_postsales->q_deliveryorder_balance_info($docno);
+
+        if ($info === null) {
+            return $this->response->setJSON([
+                'success' => false,
+                'message' => 'Data Delivery Order ' . $docno . ' tidak ditemukan.',
+            ]);
+        }
+
+        $header = $info['header'];
+        $detail = $info['detail'];
+
+        $rows      = array();
+        $totalQty  = 0;
+        $totalQtySo = 0;
+        $no        = 0;
+
+        foreach ($detail as $d) {
+            $no++;
+            $qty   = (float) ($d['qty'] ?? 0);
+            $qtyso = (float) ($d['qtyso'] ?? 0);
+
+            $totalQty   += $qty;
+            $totalQtySo += $qtyso;
+
+            $rows[] = array(
+                'no'          => $no,
+                'docnoso'     => trim((string) ($d['docnoso'] ?? '')),
+                'idbarang'    => trim((string) ($d['idbarang'] ?? '')),
+                'nmbarang'    => trim((string) ($d['nmbarang'] ?? '')),
+                'idspec'      => trim((string) ($d['idspec'] ?? '')),
+                'unit'        => trim((string) ($d['unit'] ?? '')),
+                'qty'         => $this->soFormatGridNumber($qty),
+                'qtyso'       => $this->soFormatGridNumber($qtyso),
+                'description' => trim((string) ($d['description'] ?? '')),
+            );
+        }
+
+        $docdate     = trim((string) ($header['docdate'] ?? ''));
+        $inputdate   = trim((string) ($header['inputdate'] ?? ''));
+        $statusDesc  = trim((string) ($header['status_desc'] ?? ''));
+        $statusCode  = trim((string) ($header['status'] ?? ''));
+
+        return $this->response->setJSON([
+            'success' => true,
+            'header'  => array(
+                'docno'             => trim((string) ($header['docno'] ?? '')),
+                'docdate'           => $docdate !== '' ? date('d-m-Y', strtotime($docdate)) : '',
+                'docnoso'           => trim((string) ($header['docnoso'] ?? '')),
+                'status'            => $statusCode,
+                'status_desc'       => $statusDesc !== '' ? $statusDesc : $statusCode,
+                'kdcustomer'        => trim((string) ($header['kdcust'] ?? $header['kdcustomer'] ?? '')),
+                'nmcustomer'        => trim((string) ($header['nmcust'] ?? $header['nmcustomer'] ?? '')),
+                'alamatcustomer'    => trim((string) ($header['alamatcust'] ?? $header['alamatcustomer'] ?? '')),
+                'kdcustomerdeliv'   => trim((string) ($header['kdcustdeliv'] ?? $header['kdcustomerdeliv'] ?? '')),
+                'nmcustomerdeliv'   => trim((string) ($header['nmcustdeliv'] ?? $header['nmcustomerdeliv'] ?? '')),
+                'alamatdeliv'       => trim((string) ($header['alamatcustdeliv'] ?? $header['alamatcustomerdeliv'] ?? '')),
+                'nmsalesman'        => trim((string) ($header['nmsalesman'] ?? $header['kdsalesman'] ?? '')),
+                'nmbranch'          => trim((string) ($header['nmbranch'] ?? '')),
+                'keterangan'        => trim((string) ($header['keterangan'] ?? '')),
+                'inputby'           => trim((string) ($header['inputby'] ?? '')),
+                'inputdate'         => $inputdate !== '' ? date('d-m-Y H:i', strtotime($inputdate)) : '',
+            ),
+            'detail'        => $rows,
+            'total_row'     => count($rows),
+            'total_qty'     => $this->soFormatGridNumber($totalQty),
+            'total_qty_raw' => $totalQty,
+            'total_qtyso'   => $this->soFormatGridNumber($totalQtySo),
+        ]);
+    }
+
     /* Parse item terpilih: JSON string / array "docno|idurut" */
     private function soBalanceParseItems($raw)
     {
@@ -2016,26 +2113,31 @@ class PostSales extends BaseController
         return array_values($items);
     }
 
-    /* Cell qty pengiriman + dokumen DO */
+    /* Cell qty pengiriman + dokumen DO (klik DO -> popup informasi pengiriman) */
     private function soBalanceDeliveryCell($qty, $docno)
     {
         if ((float) $qty <= 0) {
             return '<div class="ratakanan text-muted">-</div>';
         }
 
-        $html = '<div class="ratakanan">' . $this->soFormatGridNumber($qty);
+        $docno = trim((string) $docno);
+        $html  = '<div class="ratakanan">' . $this->soFormatGridNumber($qty);
 
-        if (trim((string) $docno) !== '') {
-            $html .= '<div class="so-bo-sub">' . htmlspecialchars(trim((string) $docno), ENT_QUOTES, 'UTF-8') . '</div>';
+        if ($docno !== '') {
+            $html .= '<div class="so-bo-sub"><a href="#" class="so-bo-do-link" data-docno="'
+                . htmlspecialchars($docno, ENT_QUOTES, 'UTF-8')
+                . '" title="Klik untuk lihat informasi Delivery Order">'
+                . htmlspecialchars($docno, ENT_QUOTES, 'UTF-8') . '</a></div>';
         }
 
         return $html . '</div>';
     }
 
-    /* Badge status detail SO */
-    private function soBalanceStatusHtml($status)
+    /* Badge status detail SO (justified = sudah ada justifikasi tolerance) */
+    private function soBalanceStatusHtml($status, $justified = false)
     {
-        $status = strtoupper(trim((string) $status));
+        $status    = strtoupper(trim((string) $status));
+        $justified = $justified || ($status === 'C');
 
         switch ($status) {
             case 'C':
@@ -2043,8 +2145,8 @@ class PostSales extends BaseController
                 $class = 'badge-success';
                 break;
             case 'F':
-                $label = 'AKTIF';
-                $class = 'badge-info';
+                $label = $justified ? 'JUSTIFIKASI' : 'AKTIF';
+                $class = $justified ? 'badge-success' : 'badge-info';
                 break;
             case 'E':
                 $label = 'REVISI';
@@ -9631,6 +9733,10 @@ class PostSales extends BaseController
                                         : $uid,
                 'idbarang'       => strtoupper(trim((string) ($row['idbarang'] ?? ''))),
                 'nmbarang'       => strtoupper(trim((string) ($row['nmbarang'] ?? ''))),
+                /* Barang menurut dokumen sumber (DO) disimpan sebagai referensi
+                   sehingga kolom "Item SJ / DO" pada grid terisi. */
+                'idbarangref'    => strtoupper(trim((string) ($row['idbarang'] ?? ''))),
+                'nmbarangref'    => strtoupper(trim((string) ($row['nmbarang'] ?? ''))),
                 'idprincipal'    => strtoupper(trim((string) ($row['idprincipal'] ?? ''))),
                 'idgudang'       => strtoupper(trim((string) ($row['idgudang'] ?? ''))),
                 'idspec'         => $idspec,
@@ -9717,6 +9823,729 @@ class PostSales extends BaseController
             'message'  => $inserted > 0
                 ? $inserted . ' detail DO berhasil ditarik'
                 : 'Tidak ada detail baru (sudah ada di dokumen ini)',
+        ]);
+    }
+
+    /* =====================================================================
+     * TARIK SO -> PENJUALAN (modal Tarik SO / DO pada addPenjualan)
+     * ---------------------------------------------------------------------
+     * Catatan outstanding SO:
+     * kolom sc_trx.salesorder_dtl.qtydo & qtypenjualan TIDAK dipelihara
+     * (tidak ada trigger/function yang meng-update-nya, nilainya selalu 0),
+     * jadi sisa SO dihitung dari dokumen nyata:
+     *   1) qty yang sudah masuk DO di sc_trx (status bukan C / E)
+     *   2) qty yang sudah masuk Penjualan final yang ditarik langsung dari SO
+     *      (penjualan_dtl.uniqueiddo kosong + docnoso terisi)
+     *   3) qty yang masih berstatus draft di sc_tmp.penjualan_dtl
+     * Baris penjualan yang berasal dari DO / SJ tidak dihitung lagi karena
+     * sudah terwakili oleh qty DO pada poin 1.
+     * ===================================================================== */
+
+    /**
+     * Subquery agregat qty SO yang sudah terpakai (per uniqueid baris SO).
+     * Kolom: uid, qty_do, qty_pj, qty_used.
+     */
+    private function pjSoUsedQtySql(): string
+    {
+        return "(SELECT u.uid,
+                        SUM(u.qty_do) AS qty_do,
+                        SUM(u.qty_pj) AS qty_pj,
+                        SUM(u.qty_do) + SUM(u.qty_pj) AS qty_used
+                   FROM (
+                         SELECT TRIM(d.uniqueidso) AS uid,
+                                COALESCE(d.qty, 0) AS qty_do,
+                                0::numeric AS qty_pj
+                           FROM sc_trx.deliveryorder_dtl d
+                           JOIN sc_trx.deliveryorder h ON h.docno = d.docno
+                          WHERE COALESCE(TRIM(d.uniqueidso), '') <> ''
+                            AND h.status NOT IN ('C', 'E')
+                         UNION ALL
+                         SELECT TRIM(p.uniqueid) AS uid,
+                                0::numeric AS qty_do,
+                                COALESCE(p.qty, 0) AS qty_pj
+                           FROM sc_trx.penjualan_dtl p
+                           JOIN sc_trx.penjualan ph ON ph.docno = p.docno
+                          WHERE COALESCE(TRIM(p.uniqueid), '') <> ''
+                            AND COALESCE(TRIM(p.uniqueiddo), '') = ''
+                            AND COALESCE(TRIM(p.docnoso), '') <> ''
+                            AND ph.status NOT IN ('C')
+                        ) u
+                  GROUP BY u.uid)";
+    }
+
+    /** Normalisasi nilai boolean PostgreSQL menjadi 'YES' / 'NO'. */
+    private function pjYesNo($v): string
+    {
+        if (is_bool($v)) {
+            return $v ? 'YES' : 'NO';
+        }
+
+        return in_array(strtoupper(trim((string) $v)), ['T', 'TRUE', '1', 'Y', 'YES'], true)
+            ? 'YES'
+            : 'NO';
+    }
+
+    /**
+     * Daftar SO outstanding untuk modal Tarik SO.
+     * Hanya SO yang masih punya minimal satu baris outstanding yang tampil.
+     */
+    public function pjListSO()
+    {
+        $kdcustomer = strtoupper(trim((string) $this->request->getPost('kdcustomer')));
+        $search     = trim((string) $this->request->getPost('search'));
+        $used       = $this->pjSoUsedQtySql();
+
+        $sql = "SELECT a.docno,
+                       a.docdate,
+                       a.kdcustomer,
+                       a.nmcustomer,
+                       COALESCE(a.total, 0) AS total,
+                       a.status,
+                       COALESCE(a.currcode, '') AS currcode,
+                       COALESCE(a.kurs, 0) AS kurs,
+                       COALESCE(o.sisa_qty, 0) AS sisa_qty,
+                       COALESCE(o.sisa_nilai, 0) AS sisa_nilai,
+                       COALESCE(o.jml_baris, 0) AS jml_baris
+                  FROM sc_trx.salesorder a
+                  JOIN (SELECT z.docno,
+                               SUM(z.sisa) AS sisa_qty,
+                               SUM(z.sisa * z.harga * (1 - COALESCE(z.multidisc, 0) / 100)) AS sisa_nilai,
+                               COUNT(*) AS jml_baris
+                          FROM (SELECT TRIM(sd.docno) AS docno,
+                                       GREATEST(COALESCE(sd.qty, 0) - COALESCE(u.qty_used, 0), 0) AS sisa,
+                                       COALESCE(sd.harga, 0) AS harga,
+                                       COALESCE(sd.multidisc, 0) AS multidisc
+                                  FROM sc_trx.salesorder_dtl sd
+                                  LEFT JOIN {$used} u ON u.uid = TRIM(sd.uniqueid)) z
+                         WHERE z.sisa > 0
+                         GROUP BY z.docno) o
+                    ON o.docno = TRIM(a.docno)
+                 WHERE COALESCE(TRIM(a.docno), '') <> ''
+                   AND UPPER(TRIM(a.status)) = 'P'
+                   AND (? = '' OR TRIM(a.kdcustomer) = ?)
+                   AND (? = '' OR a.docno ILIKE ? OR a.nmcustomer ILIKE ?)
+                 ORDER BY a.docdate DESC, a.docno DESC
+                 LIMIT 50";
+
+        $rows = $this->db->query($sql, [
+            $kdcustomer, $kdcustomer,
+            $search, '%' . $search . '%', '%' . $search . '%',
+        ])->getResultArray();
+
+        return $this->response->setJSON([
+            'success' => true,
+            'rows'    => $rows,
+        ]);
+    }
+
+    /**
+     * Detail baris SO + qty outstanding (untuk modal Tarik SO).
+     */
+    public function pjListSODetail()
+    {
+        $nama    = trim((string) $this->session->get('nama'));
+        $docnoso = strtoupper(trim((string) $this->request->getPost('docnoso')));
+        $docno   = strtoupper(trim((string) $this->request->getPost('docno')));
+
+        if ($docnoso === '') {
+            return $this->response->setJSON([
+                'success' => false,
+                'message' => 'Nomor SO tidak valid',
+                'rows'    => [],
+            ]);
+        }
+
+        $db = $this->db;
+
+        $head = $db->table('sc_trx.salesorder')
+            ->select('docno, docdate, kdcustomer, nmcustomer, status, currcode, kurs')
+            ->where('docno', $docnoso)
+            ->get()
+            ->getRowArray();
+
+        if (!$head) {
+            return $this->response->setJSON([
+                'success' => false,
+                'message' => "Data SO dengan nomor {$docnoso} tidak ditemukan",
+                'rows'    => [],
+            ]);
+        }
+
+        $rows = $db->query("
+            SELECT idurut,
+                   TRIM(uniqueid) AS uniqueid,
+                   idbarang,
+                   nmbarang,
+                   COALESCE(idspec, '') AS idspec,
+                   COALESCE(unit, '') AS unit,
+                   COALESCE(qty, 0) AS qty,
+                   COALESCE(harga, 0) AS harga,
+                   COALESCE(multidisc, 0) AS multidisc,
+                   COALESCE(idprincipal, '') AS idprincipal,
+                   COALESCE(idgudang, '') AS idgudang,
+                   COALESCE(description, '') AS description,
+                   etd,
+                   eta
+              FROM sc_trx.salesorder_dtl
+             WHERE TRIM(docno) = ?
+             ORDER BY idurut ASC
+        ", [$docnoso])->getResultArray();
+
+        // Qty yang sudah terpakai di dokumen final (DO + penjualan langsung dari SO)
+        $usedMap  = [];
+        $usedSql  = $this->pjSoUsedQtySql();
+
+        $usedRows = $db->query("
+            SELECT u.uid, u.qty_do, u.qty_pj
+              FROM {$usedSql} u
+             WHERE u.uid IN (SELECT TRIM(uniqueid) FROM sc_trx.salesorder_dtl WHERE TRIM(docno) = ?)
+        ", [$docnoso])->getResultArray();
+
+        foreach ($usedRows as $used) {
+            $uid = trim((string) ($used['uid'] ?? ''));
+            if ($uid !== '') {
+                $usedMap[$uid] = [
+                    'qty_do' => (float) ($used['qty_do'] ?? 0),
+                    'qty_pj' => (float) ($used['qty_pj'] ?? 0),
+                ];
+            }
+        }
+
+        // Qty draft penjualan: dipisah antara dokumen ini dan dokumen lain
+        $draftMap = [];
+
+        $draftRows = $db->query("
+            SELECT TRIM(COALESCE(uniqueid, '')) AS uid,
+                   COALESCE(SUM(CASE WHEN TRIM(docno) = ? AND inputby = ? THEN COALESCE(qty, 0) ELSE 0 END), 0) AS qty_this,
+                   COALESCE(SUM(CASE WHEN TRIM(docno) <> ? THEN COALESCE(qty, 0) ELSE 0 END), 0) AS qty_other
+              FROM sc_tmp.penjualan_dtl
+             WHERE COALESCE(TRIM(uniqueid), '') <> ''
+               AND COALESCE(TRIM(uniqueiddo), '') = ''
+               AND COALESCE(TRIM(docnoso), '') <> ''
+             GROUP BY 1
+        ", [$docno, $nama, $docno])->getResultArray();
+
+        foreach ($draftRows as $draft) {
+            $uid = trim((string) ($draft['uid'] ?? ''));
+            if ($uid !== '') {
+                $draftMap[$uid] = [
+                    'qty_this'  => (float) ($draft['qty_this'] ?? 0),
+                    'qty_other' => (float) ($draft['qty_other'] ?? 0),
+                ];
+            }
+        }
+
+        foreach ($rows as &$row) {
+            $uid     = trim((string) ($row['uniqueid'] ?? ''));
+            $qtySo   = (float) ($row['qty'] ?? 0);
+            $qtyDo   = (float) ($usedMap[$uid]['qty_do'] ?? 0);
+            $qtyPj   = (float) ($usedMap[$uid]['qty_pj'] ?? 0);
+            $qtyLain = (float) ($draftMap[$uid]['qty_other'] ?? 0);
+            $pulled  = (float) ($draftMap[$uid]['qty_this'] ?? 0);
+
+            $row['qtyso']   = $qtySo;
+            $row['qtydo']   = $qtyDo;
+            $row['qtypj']   = $qtyPj;
+            $row['qtylain'] = $qtyLain;
+            $row['qtyused'] = $qtyDo + $qtyPj + $qtyLain;
+            $row['qtysisa'] = max(0, $qtySo - $row['qtyused'] - $pulled);
+            $row['sudah']   = ($pulled > 0) ? 1 : 0;
+        }
+        unset($row);
+
+        return $this->response->setJSON([
+            'success' => true,
+            'head'    => [
+                'docno'       => trim((string) ($head['docno'] ?? '')),
+                'docdate'     => $head['docdate'] ?? null,
+                'kdcustomer'  => trim((string) ($head['kdcustomer'] ?? '')),
+                'nmcustomer'  => trim((string) ($head['nmcustomer'] ?? '')),
+                'currcode'    => trim((string) ($head['currcode'] ?? '')),
+                'kurs'        => (float) ($head['kurs'] ?? 0),
+            ],
+            'rows'    => $rows,
+        ]);
+    }
+
+    /**
+     * Tarik detail SO (sc_trx.salesorder_dtl) -> sc_tmp.penjualan_dtl.
+     * Pola mengikuti pjPullDO, sumber data SO dan memperhitungkan qty
+     * yang sudah terpakai DO / penjualan / draft penjualan lain.
+     */
+    public function pjPullSO()
+    {
+        $nama    = trim($this->session->get('nama'));
+        $docno   = strtoupper(trim((string) $this->request->getPost('docno')));
+        $docnoso = strtoupper(trim((string) $this->request->getPost('docnoso')));
+
+        // Detail SO terpilih (uniqueid baris SO)
+        $ids = $this->request->getPost('ids');
+        if (is_string($ids)) {
+            $ids     = trim($ids);
+            $decoded = ($ids !== '' && $ids[0] === '[') ? json_decode($ids, true) : null;
+            $ids     = is_array($decoded) ? $decoded : ($ids === '' ? [] : explode(',', $ids));
+        }
+        $ids = is_array($ids) ? $ids : [];
+
+        $picks = [];
+        foreach ($ids as $v) {
+            $v = trim((string) $v);
+            if ($v !== '') {
+                $picks[$v] = $v;
+            }
+        }
+
+        if ($docno === '' || $docnoso === '') {
+            return $this->response->setJSON([
+                'success' => false,
+                'message' => 'Nomor jurnal / SO tidak valid',
+            ]);
+        }
+
+        if (empty($picks)) {
+            return $this->response->setJSON([
+                'success' => false,
+                'message' => 'Centang minimal satu detail SO yang akan ditarik',
+            ]);
+        }
+
+        $db  = $this->db;
+        $soH = $db->table('sc_trx.salesorder')->where('docno', $docnoso)->get()->getRowArray();
+
+        if (!$soH) {
+            return $this->response->setJSON([
+                'success' => false,
+                'message' => "Data SO dengan nomor {$docnoso} tidak ditemukan",
+            ]);
+        }
+
+        /* Hanya SO yang sudah POSTED (status P) yang boleh ditarik. */
+        if (strtoupper(trim((string) ($soH['status'] ?? ''))) !== 'P') {
+            return $this->response->setJSON([
+                'success' => false,
+                'message' => "SO {$docnoso} belum berstatus POSTED (P), tidak dapat ditarik",
+            ]);
+        }
+
+        $db->transStart();
+
+        // =====================================================
+        // HEADER (pola sama dengan pjPullDO)
+        // =====================================================
+        $builderHeader = $db->table('sc_tmp.penjualan');
+
+        $exists = $builderHeader
+            ->where('docno', $docno)
+            ->where('inputby', $nama)
+            ->countAllResults();
+
+        $reload = false;
+
+        if ($exists == 0) {
+            $isinclusive = strtoupper(trim($this->request->getPost('isinclusive') ?? ''));
+            if ($isinclusive !== 'YES' && $isinclusive !== 'NO') {
+                $isinclusive = $this->pjYesNo($soH['isinclusive'] ?? null);
+            }
+
+            $isopenprice = strtoupper(trim($this->request->getPost('isopenprice') ?? ''));
+            if ($isopenprice !== 'YES' && $isopenprice !== 'NO') {
+                $isopenprice = $this->pjYesNo($soH['isopenprice'] ?? null);
+            }
+
+            $docdatePost = trim((string) $this->request->getPost('docdate'));
+            $docdate     = ($docdatePost !== '')
+                ? date('Y-m-d', strtotime($docdatePost))
+                : (trim((string) ($soH['docdate'] ?? '')) !== ''
+                    ? date('Y-m-d', strtotime((string) $soH['docdate']))
+                    : date('Y-m-d'));
+
+            $kdcustomer = strtoupper(trim((string) $this->request->getPost('kdcustomer')));
+            if ($kdcustomer === '') {
+                $kdcustomer = strtoupper(trim((string) ($soH['kdcustomer'] ?? '')));
+            }
+
+            $nmcustomer = trim((string) $this->request->getPost('nmcustomer'));
+            if ($nmcustomer === '') {
+                $nmcustomer = trim((string) ($soH['nmcustomer'] ?? ''));
+            }
+
+            $alamatcustomer = trim((string) $this->request->getPost('alamatcustomer'));
+            if ($alamatcustomer === '') {
+                $alamatcustomer = trim((string) ($soH['alamatcustomer'] ?? ''));
+            }
+
+            $kdcustomerdeliv = strtoupper(trim((string) $this->request->getPost('kdcustomerdeliv')));
+            if ($kdcustomerdeliv === '') {
+                $kdcustomerdeliv = $kdcustomer;
+            }
+
+            $nmcustomerdeliv = trim((string) $this->request->getPost('nmcustomerdeliv'));
+            if ($nmcustomerdeliv === '') {
+                $nmcustomerdeliv = $nmcustomer;
+            }
+
+            $alamatcustomerdeliv = trim((string) $this->request->getPost('alamatcustomerdeliv'));
+            if ($alamatcustomerdeliv === '') {
+                $alamatcustomerdeliv = $alamatcustomer;
+            }
+
+            $idtax = strtoupper(trim((string) $this->request->getPost('idtax')));
+            if ($idtax === '') {
+                $idtax = strtoupper(trim((string) ($soH['idtax'] ?? '')));
+            }
+
+            $currcode = strtoupper(trim((string) $this->request->getPost('currcode')));
+            if ($currcode === '') {
+                $currcode = strtoupper(trim((string) ($soH['currcode'] ?? '')));
+            }
+
+            $kurs = $this->request->getPost('kurs');
+            if (trim((string) $kurs) === '' || (float) $kurs <= 0) {
+                $kurs = $soH['kurs'] ?? 1;
+            }
+
+            $pemohon = trim((string) $this->request->getPost('pemohon'));
+            if ($pemohon === '') {
+                $pemohon = trim((string) ($soH['pemohon'] ?? ''));
+            }
+
+            $jthtempo = trim((string) $this->request->getPost('jthtempo'));
+            if ($jthtempo === '') {
+                $jthtempo = trim((string) ($soH['jthtempo'] ?? ''));
+            }
+
+            $kdsalesman = strtoupper(trim((string) $this->request->getPost('kdsalesman')));
+            if ($kdsalesman === '') {
+                $kdsalesman = strtoupper(trim((string) ($soH['kdsalesman'] ?? '')));
+            }
+
+            $gradecustomer = strtoupper(trim((string) $this->request->getPost('gradecustomer')));
+            if ($gradecustomer === '') {
+                $gradecustomer = strtoupper(trim((string) ($soH['gradecustomer'] ?? '')));
+            }
+
+            /* sc_trx.salesorder tidak memiliki kolom carabayar. */
+            $carabayar = strtoupper(trim((string) $this->request->getPost('carabayar')));
+
+            $keterangan = strtoupper(trim((string) $this->request->getPost('keterangan')));
+            if ($keterangan === '') {
+                $keterangan = strtoupper(trim((string) ($soH['keterangan'] ?? '')));
+            }
+
+            $builderHeader->insert([
+                'docno'               => $docno,
+                'docnoso'             => $docnoso,
+                'docnodo'             => null,
+                'cabang'              => $this->request->getPost('cabang'),
+                'docdate'             => $docdate,
+                'pemohon'             => $pemohon,
+                'jthtempo'            => ($jthtempo !== '') ? $jthtempo : null,
+                'isinclusive'         => $isinclusive,
+                'isopenprice'         => $isopenprice,
+                'kdcustomer'          => $kdcustomer,
+                'nmcustomer'          => $nmcustomer,
+                'alamatcustomer'      => strtoupper($alamatcustomer),
+                'kdcustomerdeliv'     => $kdcustomerdeliv,
+                'nmcustomerdeliv'     => $nmcustomerdeliv,
+                'alamatcustomerdeliv' => strtoupper($alamatcustomerdeliv),
+                'idtax'               => $idtax,
+                'kdsalesman'          => $kdsalesman,
+                'gradecustomer'       => $gradecustomer,
+                'carabayar'           => $carabayar,
+                'currcode'            => $currcode,
+                'kurs'                => $kurs,
+                'keterangan'          => $keterangan,
+                'status'              => 'E',
+                'inputby'             => $nama,
+                'inputdate'           => date('Y-m-d H:i:s'),
+            ]);
+
+            $reload = true;
+        } else {
+            /* Header sudah ada: lengkapi informasi yang masih kosong dari
+               header SO. docnodo tidak diubah agar referensi DO tetap utuh. */
+            $headNow = $builderHeader
+                ->select('pemohon, nmcustomer, nmcustomerdeliv, keterangan, kdsalesman, gradecustomer, jthtempo, docnoso')
+                ->where('docno', $docno)
+                ->where('inputby', $nama)
+                ->get()
+                ->getRowArray();
+
+            if ($headNow) {
+                $soInfo = [
+                    'pemohon'         => (string) ($soH['pemohon'] ?? ''),
+                    'nmcustomer'      => (string) ($soH['nmcustomer'] ?? ''),
+                    'nmcustomerdeliv' => (string) ($soH['nmcustomer'] ?? ''),
+                    'keterangan'      => (string) ($soH['keterangan'] ?? ''),
+                    'kdsalesman'      => (string) ($soH['kdsalesman'] ?? ''),
+                    'gradecustomer'   => (string) ($soH['gradecustomer'] ?? ''),
+                    'jthtempo'        => (string) ($soH['jthtempo'] ?? ''),
+                    'docnoso'         => $docnoso,
+                ];
+
+                $fill = [];
+                foreach ($soInfo as $col => $val) {
+                    if (trim((string) ($headNow[$col] ?? '')) === '' && trim($val) !== '') {
+                        $fill[$col] = $val;
+                    }
+                }
+
+                if (!empty($fill)) {
+                    $fill['updateby']   = $nama;
+                    $fill['updatedate'] = date('Y-m-d H:i:s');
+
+                    $db->table('sc_tmp.penjualan')
+                        ->where('docno', $docno)
+                        ->where('inputby', $nama)
+                        ->update($fill);
+                }
+            }
+        }
+
+        // =====================================================
+        // DETAIL SO -> sc_tmp.penjualan_dtl
+        // =====================================================
+        $builderDetail = $db->table('sc_tmp.penjualan_dtl');
+
+        $ph      = implode(',', array_fill(0, count($picks), '?'));
+        $pickIds = array_values($picks);
+
+        $rows = $db->query("
+            SELECT idurut,
+                   TRIM(uniqueid) AS uniqueid,
+                   idbarang,
+                   nmbarang,
+                   COALESCE(idspec, '') AS idspec,
+                   COALESCE(unit, '') AS unit,
+                   COALESCE(qty, 0) AS qty,
+                   COALESCE(harga, 0) AS harga,
+                   COALESCE(multidisc, 0) AS multidisc,
+                   COALESCE(idprincipal, '') AS idprincipal,
+                   COALESCE(idgudang, '') AS idgudang,
+                   COALESCE(description, '') AS description,
+                   etd,
+                   eta
+              FROM sc_trx.salesorder_dtl
+             WHERE TRIM(docno) = ?
+               AND TRIM(uniqueid) IN ({$ph})
+             ORDER BY idurut ASC
+        ", array_merge([$docnoso], $pickIds))->getResultArray();
+
+        if (empty($rows)) {
+            $db->transRollback();
+
+            return $this->response->setJSON([
+                'success' => false,
+                'message' => 'Detail SO yang dipilih tidak ditemukan',
+            ]);
+        }
+
+        // Qty outstanding per baris SO (dokumen final: DO + penjualan langsung SO)
+        $usedSql  = $this->pjSoUsedQtySql();
+        $usedMap  = [];
+        $usedRows = $db->query("
+            SELECT u.uid, u.qty_used
+              FROM {$usedSql} u
+             WHERE u.uid IN ({$ph})
+        ", $pickIds)->getResultArray();
+
+        foreach ($usedRows as $used) {
+            $uid = trim((string) ($used['uid'] ?? ''));
+            if ($uid !== '') {
+                $usedMap[$uid] = (float) ($used['qty_used'] ?? 0);
+            }
+        }
+
+        // Qty yang sudah dipakai draft penjualan dokumen lain
+        $draftMap  = [];
+        $draftRows = $db->query("
+            SELECT TRIM(COALESCE(uniqueid, '')) AS uid,
+                   COALESCE(SUM(COALESCE(qty, 0)), 0) AS qty
+              FROM sc_tmp.penjualan_dtl
+             WHERE COALESCE(TRIM(uniqueid), '') <> ''
+               AND COALESCE(TRIM(uniqueiddo), '') = ''
+               AND COALESCE(TRIM(docnoso), '') <> ''
+               AND TRIM(docno) <> ?
+             GROUP BY 1
+        ", [$docno])->getResultArray();
+
+        foreach ($draftRows as $draft) {
+            $uid = trim((string) ($draft['uid'] ?? ''));
+            if ($uid !== '') {
+                $draftMap[$uid] = (float) ($draft['qty'] ?? 0);
+            }
+        }
+
+        $head = $db->table('sc_tmp.penjualan')
+            ->select('kurs, idtax, currcode')
+            ->where('docno', $docno)
+            ->where('inputby', $nama)
+            ->get()
+            ->getRowArray();
+
+        $kursHeader = (float) ($head['kurs'] ?? 1);
+        if ($kursHeader <= 0) {
+            $kursHeader = 1;
+        }
+
+        $idtaxHeader = trim((string) ($head['idtax'] ?? 'NON'));
+        $currHeader  = trim((string) ($head['currcode'] ?? ''));
+
+        $taxPercent = 0;
+        if ($idtaxHeader !== '' && strtoupper($idtaxHeader) !== 'NON') {
+            $taxRows = $db->table('sc_mst.tax_dtl')
+                ->select('percentation')
+                ->where('idtax', $idtaxHeader)
+                ->get()
+                ->getResultArray();
+
+            $taxPercent = array_sum(array_column($taxRows, 'percentation'));
+        }
+
+        $inserted = 0;
+
+        foreach ($rows as $row) {
+            $uid = trim((string) ($row['uniqueid'] ?? ''));
+            if ($uid === '') {
+                continue;
+            }
+
+            // Sudah ada di dokumen ini? (baris yang ditarik langsung dari SO)
+            $dup = $db->query("
+                SELECT COUNT(*) AS c
+                  FROM sc_tmp.penjualan_dtl
+                 WHERE docno = ?
+                   AND inputby = ?
+                   AND TRIM(COALESCE(uniqueid, '')) = ?
+                   AND COALESCE(TRIM(uniqueiddo), '') = ''
+            ", [$docno, $nama, $uid])->getRowArray();
+
+            if ((int) ($dup['c'] ?? 0) > 0) {
+                continue;
+            }
+
+            $sisa = (float) ($row['qty'] ?? 0)
+                  - (float) ($usedMap[$uid] ?? 0)
+                  - (float) ($draftMap[$uid] ?? 0);
+
+            if ($sisa <= 0) {
+                continue;
+            }
+
+            $harga = (float) ($row['harga'] ?? 0);
+            $disc  = (float) ($row['multidisc'] ?? 0);
+
+            $idspec = trim((string) ($row['idspec'] ?? ''));
+            if (strtoupper($idspec) === 'NULL') {
+                $idspec = '';
+            }
+
+            $etdRow = (trim((string) ($row['etd'] ?? '')) !== '') ? $row['etd'] : null;
+            $etaRow = (trim((string) ($row['eta'] ?? '')) !== '') ? $row['eta'] : null;
+
+            $nilai         = $sisa * $harga;
+            $nilaikonversi = $nilai * $kursHeader;
+            $nilaipajak    = ($taxPercent > 0) ? ($nilai * $taxPercent / 100) : 0;
+
+            $builderDetail->insert([
+                'docno'          => $docno,
+                'docnoso'        => $docnoso,
+                'docnodo'        => null,
+                'idurutso'       => (int) ($row['idurut'] ?? 0),
+                'uniqueidso'     => $uid,
+                'uniqueid'       => $uid,
+                'idbarang'       => strtoupper(trim((string) ($row['idbarang'] ?? ''))),
+                'nmbarang'       => strtoupper(trim((string) ($row['nmbarang'] ?? ''))),
+                /* Barang menurut dokumen sumber (SO) disimpan sebagai referensi
+                   sehingga kolom "Item SJ / DO" pada grid terisi. */
+                'idbarangref'    => strtoupper(trim((string) ($row['idbarang'] ?? ''))),
+                'nmbarangref'    => strtoupper(trim((string) ($row['nmbarang'] ?? ''))),
+                'idprincipal'    => strtoupper(trim((string) ($row['idprincipal'] ?? ''))),
+                'idgudang'       => strtoupper(trim((string) ($row['idgudang'] ?? ''))),
+                'idspec'         => $idspec,
+                'unit'           => strtoupper(trim((string) ($row['unit'] ?? ''))),
+                'qtyref'         => (float) ($row['qty'] ?? 0),
+                'hargasatuanref' => $harga,
+                'qty'            => $sisa,
+                'harga'          => $harga,
+                'hargasatuan'    => $harga,
+                'multidisc'      => $disc,
+                'nilai'          => $nilai,
+                'idtax'          => $idtaxHeader,
+                'currcode'       => $currHeader,
+                'kurs'           => $kursHeader,
+                'nilaikonversi'  => $nilaikonversi,
+                'nilaipajak'     => $nilaipajak,
+                'description'    => strtoupper(trim((string) ($row['description'] ?? ''))),
+                'etd'            => $etdRow,
+                'eta'            => $etaRow,
+                'inputby'        => $nama,
+                'inputdate'      => date('Y-m-d H:i:s'),
+            ]);
+
+            $inserted++;
+        }
+
+        // =====================================================
+        // HITUNG TOTAL HEADER
+        // =====================================================
+        $penjualanHeader = $builderHeader->select('idtax')
+            ->where('docno', $docno)
+            ->where('inputby', $nama)
+            ->get()->getRowArray();
+
+        $idtaxHead = trim((string) ($penjualanHeader['idtax'] ?? ''));
+
+        $totalDpp = $db->table('sc_tmp.penjualan_dtl')
+            ->select('COALESCE(SUM(nilai), 0) AS total_dpp')
+            ->where('docno', $docno)
+            ->where('inputby', $nama)
+            ->get()
+            ->getRowArray();
+
+        $dpp         = (float) ($totalDpp['total_dpp'] ?? 0);
+        $jumlahPajak = 0;
+
+        if ($idtaxHead !== '' && strtoupper($idtaxHead) !== 'NON' && $dpp > 0) {
+            $taxRows = $db->table('sc_mst.tax_dtl')
+                ->select('percentation')
+                ->where('idtax', $idtaxHead)
+                ->get()
+                ->getResultArray();
+
+            foreach ($taxRows as $tax) {
+                $jumlahPajak += $dpp * (((float) ($tax['percentation'] ?? 0)) / 100);
+            }
+        }
+
+        $total = $dpp + $jumlahPajak;
+
+        $builderHeader->where('inputby', $nama)
+            ->where('docno', $docno)
+            ->update([
+                'dpp'         => number_format($dpp, 4, '.', ''),
+                'jumlahpajak' => number_format($jumlahPajak, 4, '.', ''),
+                'total'       => number_format($total, 4, '.', ''),
+                'updateby'    => $nama,
+                'updatedate'  => date('Y-m-d H:i:s'),
+            ]);
+
+        $db->transComplete();
+
+        if (!$db->transStatus()) {
+            return $this->response->setJSON([
+                'success' => false,
+                'message' => 'Gagal menarik SO, transaksi dibatalkan',
+            ]);
+        }
+
+        return $this->response->setJSON([
+            'success'  => true,
+            'reload'   => $reload,
+            'inserted' => $inserted,
+            'message'  => $inserted > 0
+                ? $inserted . ' detail SO berhasil ditarik'
+                : 'Tidak ada detail baru (sisa SO sudah habis / sudah ada di dokumen ini)',
         ]);
     }
 
@@ -9863,6 +10692,12 @@ class PostSales extends BaseController
                 $idspec = '';
             }
 
+            /* "Item" (barang yang dijual) dapat diganti, mengikuti pola
+               "Item DO" pada Delivery Order. Barang menurut dokumen sumber
+               tetap disimpan pada idbarangref / nmbarangref. */
+            $idbarangPost = strtoupper(trim((string) $this->request->getPost('idbarang')));
+            $unitPost     = strtoupper(trim((string) $this->request->getPost('unit')));
+
             $nilai = $qty * $harga;
 
             $h = $db->table('sc_tmp.penjualan')
@@ -9892,15 +10727,62 @@ class PostSales extends BaseController
 
             // ===== VALIDASI STOK (mode edit) =====
             $rowCek = $db->table('sc_tmp.penjualan_dtl')
-                ->select('idbarang, nmbarang')
+                ->select('idbarang, nmbarang, unit, idbarangref, nmbarangref')
                 ->where('docno', $docno)
                 ->where('inputby', $nama)
                 ->where('uniqueid', $uniqueid)
                 ->get()
                 ->getRowArray();
 
-            $idbarangCek = trim((string) ($rowCek['idbarang'] ?? ''));
-            $nmbarangCek = trim((string) ($rowCek['nmbarang'] ?? ''));
+            $idbarangLama = trim((string) ($rowCek['idbarang'] ?? ''));
+            $nmbarangLama = trim((string) ($rowCek['nmbarang'] ?? ''));
+            $unitLama     = strtoupper(trim((string) ($rowCek['unit'] ?? '')));
+            $refKodeLama  = trim((string) ($rowCek['idbarangref'] ?? ''));
+
+            $idbarangCek = $idbarangLama;
+            $nmbarangCek = $nmbarangLama;
+            $updateItem  = array();
+
+            /* Ganti barang yang dijual: barang baru wajib ada pada master
+               barang; bila baris belum punya barang referensi maka barang
+               dokumen sumber disimpan lebih dahulu. */
+            if ($idbarangPost !== '' && strtoupper($idbarangLama) !== $idbarangPost) {
+                $barangBaru = $db->table('sc_mst.mbarang')
+                    ->select('idbarang, nmbarang, unit')
+                    ->where('idbarang', $idbarangPost)
+                    ->get()
+                    ->getRowArray();
+
+                if (!$barangBaru) {
+                    $db->transRollback();
+                    return $this->response->setJSON([
+                        'success' => false,
+                        'message' => 'Barang ' . $idbarangPost . ' tidak ditemukan pada master barang.'
+                    ]);
+                }
+
+                $idbarangCek = strtoupper(trim((string) ($barangBaru['idbarang'] ?? $idbarangPost)));
+                $nmbarangCek = strtoupper(trim((string) ($barangBaru['nmbarang'] ?? '')));
+
+                $unitBaru = ($unitPost !== '')
+                    ? $unitPost
+                    : strtoupper(trim((string) ($barangBaru['unit'] ?? '')));
+
+                if ($unitBaru === '') {
+                    $unitBaru = $unitLama;
+                }
+
+                $updateItem = array(
+                    'idbarang' => $idbarangCek,
+                    'nmbarang' => $nmbarangCek,
+                    'unit'     => $unitBaru
+                );
+
+                if ($refKodeLama === '' && $idbarangLama !== '') {
+                    $updateItem['idbarangref'] = strtoupper($idbarangLama);
+                    $updateItem['nmbarangref'] = strtoupper($nmbarangLama);
+                }
+            }
 
             if ($idbarangCek === '') {
                 $db->transRollback();
@@ -9945,26 +10827,34 @@ class PostSales extends BaseController
                 ]);
             }
             // ===== END VALIDASI STOK =====
+            $updateData = array(
+                'qty'           => $qty,
+                'harga'         => $harga,
+                'multidisc'     => $multidisc,
+                'nilai'         => $nilai,
+                'nilaikonversi' => $nilaikonversi,
+                'nilaipajak'    => $nilaipajak,
+                'idtax'         => $idtax,
+                'kurs'          => $kurs,
+                'currcode'      => $currcode,
+                'idprincipal'   => $idprincipal,
+                'idgudang'      => $idgudang,
+                'idspec'        => $idspec,
+                'description'   => $description
+            );
+
+            /* Barang yang dijual ikut diperbarui bila diganti */
+            if (!empty($updateItem)) {
+                $updateData = array_merge($updateData, $updateItem);
+            }
+
+            $updateData['updateby']   = $nama;
+            $updateData['updatedate'] = date('Y-m-d H:i:s');
+
             $builderDetail
                 ->where('docno', $docno)
                 ->where('inputby', $nama)
-                ->where('uniqueid', $uniqueid)->update([
-                    'qty'           => $qty,
-                    'harga'         => $harga,
-                    'multidisc'     => $multidisc,
-                    'nilai'         => $nilai,
-                    'nilaikonversi' => $nilaikonversi,
-                    'nilaipajak'    => $nilaipajak,
-                    'idtax'         => $idtax,
-                    'kurs'          => $kurs,
-                    'currcode'      => $currcode,
-                    'idprincipal'   => $idprincipal,
-                    'idgudang'      => $idgudang,
-                    'idspec'        => $idspec,
-                    'description'   => $description,
-                    'updateby'      => $nama,
-                    'updatedate'    => date('Y-m-d H:i:s')
-                ]);
+                ->where('uniqueid', $uniqueid)->update($updateData);
 
             $message = 'Data berhasil diupdate';
 
@@ -10042,6 +10932,54 @@ class PostSales extends BaseController
                 ]);
             }
 
+            /* =====================================================
+               OUTSTANDING SO (untuk penarikan langsung dari SO)
+               sc_trx.salesorder_dtl.qtydo & qtypenjualan TIDAK dipelihara
+               (selalu 0), jadi sisa dihitung dari dokumen nyata:
+               DO final + penjualan final (tarik langsung SO) + draft
+               penjualan pada dokumen lain.
+               ===================================================== */
+            $soUsedTrx   = [];
+            $soDraftLain = [];
+
+            if (!$isFromSJ) {
+                $usedSql  = $this->pjSoUsedQtySql();
+                $usedRows = $db->query("
+                    SELECT u.uid, u.qty_used
+                      FROM {$usedSql} u
+                     WHERE u.uid IN (
+                           SELECT TRIM(uniqueid)
+                             FROM sc_trx.salesorder_dtl
+                            WHERE TRIM(docno) = ?
+                     )
+                ", [$docnoso])->getResultArray();
+
+                foreach ($usedRows as $used) {
+                    $uid = trim((string) ($used['uid'] ?? ''));
+                    if ($uid !== '') {
+                        $soUsedTrx[$uid] = (float) ($used['qty_used'] ?? 0);
+                    }
+                }
+
+                $draftRows = $db->query("
+                    SELECT TRIM(COALESCE(uniqueid, '')) AS uid,
+                           COALESCE(SUM(COALESCE(qty, 0)), 0) AS qty
+                      FROM sc_tmp.penjualan_dtl
+                     WHERE COALESCE(TRIM(uniqueid), '') <> ''
+                       AND COALESCE(TRIM(uniqueiddo), '') = ''
+                       AND COALESCE(TRIM(docnoso), '') <> ''
+                       AND TRIM(docno) <> ?
+                     GROUP BY 1
+                ", [$docno])->getResultArray();
+
+                foreach ($draftRows as $draft) {
+                    $uid = trim((string) ($draft['uid'] ?? ''));
+                    if ($uid !== '') {
+                        $soDraftLain[$uid] = (float) ($draft['qty'] ?? 0);
+                    }
+                }
+            }
+
             foreach ($soDetails as $row) {
 
                 if ($isFromSJ) {
@@ -10061,19 +10999,13 @@ class PostSales extends BaseController
                     $sisaQty = $row->qty - ($row->qtypenjualan - $qtyPenjualanSaatIni);
 
                 } else {
-                    $qtyDOSaatIni = 0;
-
-                    $existingDO = $db->query("
-                        SELECT COALESCE(SUM(qty), 0) AS qty
-                        FROM sc_tmp.deliveryorder_dtl
-                        WHERE uniqueid = ?
-                    ", [$row->uniqueid])->getRow();
-
-                    if ($existingDO) {
-                        $qtyDOSaatIni = $existingDO->qty;
-                    }
-
-                    $sisaQty = $row->qty - ($row->qtypenjualan + $row->qtydo - $qtyDOSaatIni);
+                    /* Sisa SO = qty SO - (DO + penjualan final + draft lain).
+                       Kolom qtydo / qtypenjualan pada salesorder_dtl tidak
+                       dipakai karena tidak pernah dipelihara. */
+                    $uidRow  = trim((string) $row->uniqueid);
+                    $sisaQty = (float) $row->qty
+                             - (float) ($soUsedTrx[$uidRow] ?? 0)
+                             - (float) ($soDraftLain[$uidRow] ?? 0);
                 }
 
                 if ($sisaQty <= 0) continue;
@@ -10126,6 +11058,10 @@ class PostSales extends BaseController
                         'docnoso'       => $isFromSJ ? null : $docnoso,
                         // kolom docnosj tidak ada pada sc_tmp.penjualan_dtl
                         'idbarang'      => $row->idbarang,
+                        /* Barang menurut dokumen sumber (SO / SJ) disimpan
+                           sebagai referensi kolom "Item SJ / DO". */
+                        'idbarangref'   => strtoupper(trim((string) $row->idbarang)),
+                        'nmbarangref'   => strtoupper(trim((string) $row->nmbarang)),
                         'uniqueid'      => $row->uniqueid,
                         'nmbarang'      => $row->nmbarang,
                         'unit'          => $row->unit,
@@ -10536,6 +11472,75 @@ class PostSales extends BaseController
         return '';
     }
 
+    /* Baca satu kolom baris detail Penjualan dengan aman (kolom bisa tidak
+       tersedia pada view / skema lama). */
+    private function penjualan_dtl_attr($row, $col)
+    {
+        if (!is_object($row) || !property_exists($row, $col)) {
+            return '';
+        }
+
+        $val = trim((string) $row->$col);
+
+        return (strtoupper($val) === 'NULL') ? '' : $val;
+    }
+
+    /* Sel barang pada grid detail Penjualan: kode barang (tebal) + nama
+       barang (kecil) supaya kode dan nama barang sama-sama terlihat.
+       mode 'ref'  => "Item SJ / DO" : barang menurut dokumen sumber
+                      (idbarangref / nmbarangref)
+       mode 'item' => "Item"         : barang yang dijual
+                      (idbarang / nmbarang) + penanda bila berbeda */
+    private function penjualan_item_cell($row, $mode = 'item')
+    {
+        $refKode = $this->penjualan_dtl_attr($row, 'idbarangref');
+        $refNama = $this->penjualan_dtl_attr($row, 'nmbarangref');
+        $kode    = $this->penjualan_dtl_attr($row, 'idbarang');
+        $nama    = $this->penjualan_dtl_attr($row, 'nmbarang');
+
+        if ($mode === 'ref') {
+            /* Baris lama (draft sebelum kolom referensi terisi) memakai
+               barang yang dijual sebagai acuan dokumen sumber. */
+            if ($refKode === '') {
+                $refKode = $kode;
+                $refNama = $nama;
+            }
+
+            if ($refKode === '') {
+                return '<span class="text-muted">-</span>';
+            }
+
+            return $this->penjualan_item_label($refKode, $refNama);
+        }
+
+        if ($kode === '') {
+            return '<span class="text-muted">-</span>';
+        }
+
+        $html = $this->penjualan_item_label($kode, $nama);
+
+        if ($refKode !== '' && strtoupper($refKode) !== strtoupper($kode)) {
+            $html .= ' <span class="badge bg-warning text-dark" '
+                   . 'title="Barang yang dijual berbeda dari barang pada dokumen sumber">SUBST</span>';
+        }
+
+        return $html;
+    }
+
+    /* Markup kode barang + nama barang dalam satu sel. */
+    private function penjualan_item_label($kode, $nama)
+    {
+        $kode = esc(trim((string) $kode), 'html');
+        $nama = esc(trim((string) $nama), 'html');
+
+        if ($nama === '' || $nama === $kode) {
+            return '<div><strong>' . $kode . '</strong></div>';
+        }
+
+        return '<div><strong>' . $kode . '</strong></div>'
+             . '<small class="text-muted">' . $nama . '</small>';
+    }
+
     function list_tmp_penjualan_dtl(){
         $docno = trim($this->request->getPost('docno')); // ambil dari POST
         $list = $this->m_postsales->get_t_penjualan_dtl_temp_view($docno);
@@ -10550,8 +11555,11 @@ class PostSales extends BaseController
             //item
             $row[] = $this->penjualan_dtl_ref_doc($lm);
             $row[] = $lm->docnoso;
-            $row[] = $lm->idbarang;
-            $row[] = $lm->nmbarang;
+            // Kolom "Item SJ / DO" (barang menurut dokumen sumber) dan
+            // "Item" (barang yang dijual): kode tebal + nama barang,
+            // mengikuti tampilan Item SO / Item DO pada grid Delivery Order.
+            $row[] = $this->penjualan_item_cell($lm, 'ref');
+            $row[] = $this->penjualan_item_cell($lm, 'item');
             $row[] = $lm->idprincipal;
             $row[] = $lm->idgudang;
             $row[] = $lm->idspec;

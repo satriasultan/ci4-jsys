@@ -98,16 +98,14 @@ LANGUAGE plpgsql
 AS $$
 DECLARE
     r RECORD;
-    v_qty            NUMERIC(18,6) := 0;
-    v_value          NUMERIC(18,6) := 0;
-    v_avg_cost       NUMERIC(18,6) := 0;
-    v_cost_out       NUMERIC(18,6) := 0;
-    v_out_avg        NUMERIC(18,6) := 0;
-    v_unit           VARCHAR(12);
-    v_found          BOOLEAN := FALSE;
-
-    /* Guard untuk restore session_replication_role */
-    v_old_replica    TEXT;
+    v_qty       NUMERIC := 0;
+    v_value     NUMERIC := 0;
+    v_avg_cost  NUMERIC := 0;
+    v_cost_out  NUMERIC := 0;
+    v_out_avg   NUMERIC := 0;
+    v_unit      VARCHAR(12);
+    v_found     BOOLEAN := FALSE;
+    v_old_replica TEXT;
 BEGIN
 
     IF NULLIF(BTRIM(p_idbarang), '') IS NULL THEN

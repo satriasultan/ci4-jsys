@@ -1853,6 +1853,48 @@ left outer join sc_mst.costcenter c on trim(c.idcostcenter)=trim(a.idcostcenter)
     }
 
     /**
+     * Qty yang SUDAH benar-benar terposting untuk kombinasi barang + gudang
+     * (+ batch) pada DOKUMEN FINAL ASAL (sc_trx.pmk_brng_dtl).
+     *
+     * Dipakai saat sesi edit dokumen final (F -> E): qty dokumen sudah
+     * memotong stok fisik (sc_trx.stkblc) ketika Simpan Final. Untuk
+     * menghitung stok efektif = posisi stok SEBELUM dokumen diposting,
+     * kembalikan qty dokumen asal (bersifat TETAP) — bukan total draft
+     * aktif yang bisa terus bertambah setiap kali qty diperbesar lalu
+     * disimpan (penyebab batas stok bisa naik sendiri).
+     *
+     * @param string $docno      nomor dokumen final asal (docnotmp)
+     * @param string $idlocation gudang
+     * @param string $idbarang   barang
+     * @param string $batch      batch ('' = semua batch)
+     *
+     * @return float
+     */
+    public function q_stock_origin_posted_pmk($docno, $idlocation, $idbarang, $batch = '')
+    {
+        if (trim((string) $docno) === '') {
+            return 0.0;
+        }
+
+        $sql = "SELECT COALESCE(SUM(COALESCE(d.qty, 0)), 0) AS qty
+                  FROM sc_trx.pmk_brng_dtl d
+                 WHERE TRIM(d.docno) = TRIM(?)
+                   AND TRIM(d.idbarang) = TRIM(?)
+                   AND TRIM(COALESCE(d.idlocation, '')) = TRIM(?)";
+
+        $binds = array($docno, $idbarang, $idlocation);
+
+        if (trim((string) $batch) !== '') {
+            $sql .= " AND TRIM(COALESCE(d.batch, '')) = TRIM(?)";
+            $binds[] = $batch;
+        }
+
+        $row = $this->db->query($sql, $binds)->getRowArray();
+
+        return (float) ($row['qty'] ?? 0);
+    }
+
+    /**
      * Stok tersedia (buffered) = stok fisik - qty draft user.
      * Hasil tidak pernah negatif.
      */
