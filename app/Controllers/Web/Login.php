@@ -3,6 +3,7 @@
 namespace App\Controllers\Web;
 
 use App\Controllers\BaseController;
+use App\Libraries\Exchange_rate_sync;
 use App\Models\Web\MWeb;
 use Config\MyConfig; // Loading config class
 
@@ -274,6 +275,12 @@ order by msession);");
         );
 
         // ==========================================
+        // PEMBACAAN KURS OTOMATIS HARIAN (SEKALI SEHARI)
+        // ==========================================
+
+        $this->syncDailyExchangeRate(trim($dtl['username']));
+
+        // ==========================================
         // LOGIN SUCCESS
         // ==========================================
 
@@ -283,5 +290,26 @@ order by msession);");
             'result'   => 'ok',
             'redirect' => base_url('dashboard/menu')
         ]);
+    }
+
+    /* ==========================================
+       PEMBACAAN KURS OTOMATIS HARIAN
+       Dipicu setelah login sukses dan hanya berjalan
+       sekali sehari (dijaga auto_sync_date pada
+       writable/exchange_rate_setting.json).
+       Kegagalan proses kurs tidak boleh menggagalkan login.
+       ========================================== */
+    private function syncDailyExchangeRate($username)
+    {
+        try {
+            $lib    = new Exchange_rate_sync();
+            $result = $lib->syncDailyOnLogin($username, ['max_seconds' => 10]);
+
+            if (empty($result['already_done'])) {
+                log_message('info', 'ExchangeRateDailyLogin: ' . ($result['message'] ?? ''));
+            }
+        } catch (\Throwable $e) {
+            log_message('error', 'ExchangeRateDailyLogin: ' . $e->getMessage());
+        }
     }
 }

@@ -1171,6 +1171,15 @@ $routes->group('/master/data', ["namespace" => "App\Controllers\Master"], functi
     $routes->post("update_exchangerate", "Currency::update_exchangerate");
     $routes->add('deleteExchangeRate', 'Currency::deleteExchangeRate');
 
+    /* Pengaturan & sinkronisasi exchange rate otomatis */
+    $routes->get('getExchangeSetting', 'Currency::getExchangeSetting');
+    $routes->post('saveExchangeSetting', 'Currency::saveExchangeSetting');
+    $routes->post('testExchangeApi', 'Currency::testExchangeApi');
+    $routes->post('fetchExchangeRate', 'Currency::fetchExchangeRate');
+    $routes->post('syncAllExchangeRate', 'Currency::syncAllExchangeRate');
+    /* Pembacaan kurs harian otomatis (mode OTOMATIS, sekali sehari) */
+    $routes->post('autoDailyExchangeRate', 'Currency::autoDailyExchangeRate');
+
 
     $routes->add('coa', 'Coa::coa');
     $routes->add('js_vtree_query', 'Coa::js_vtree_query');

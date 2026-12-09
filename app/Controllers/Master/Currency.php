@@ -1244,6 +1244,163 @@ class Currency extends BaseController
     }
 
 
+    /* PEMBACAAN KURS OTOMATIS HARIAN (dipanggil otomatis saat halaman dibuka)
+       - Hanya berjalan pada mode OTOMATIS.
+       - idcurrency kosong => semua currency (halaman list currency).
+       - idcurrency diisi  => hanya currency tersebut (halaman input/edit/detail).
+       - Currency yang sudah dibaca pada hari yang sama dilewati tanpa memanggil API,
+         sehingga kurs dibaca sekali sehari. */
+    public function autoDailyExchangeRate()
+    {
+        $setting = $this->m_currency->getExchangeRateSetting();
+
+        if (strtolower((string) $setting['mode']) !== 'auto') {
+            return $this->response->setJSON([
+                'status'   => false,
+                'mode'     => 'manual',
+                'messages' => 'Mode pengambilan exchange rate masih MANUAL.',
+            ]);
+        }
+
+        $today = date('Y-m-d');
+
+        /* Currency yang sudah dibaca hari ini */
+        $doneIds = ($setting['auto_sync_date'] === $today && is_array($setting['auto_sync_ids']))
+            ? array_map('intval', $setting['auto_sync_ids'])
+            : [];
+
+        $idcurrency = (int) $this->request->getPost('idcurrency');
+        if ($idcurrency > 0) {
+            $list = $this->m_currency->q_mstcurrency(' AND id = ' . $idcurrency)->getResultArray();
+        } else {
+            $list = $this->m_currency->q_mstcurrency('')->getResultArray();
+        }
+
+        if ($idcurrency > 0 && empty($list)) {
+            return $this->response->setJSON([
+                'status'   => false,
+                'mode'     => 'auto',
+                'messages' => 'Data currency tidak ditemukan.',
+            ]);
+        }
+
+        $targets = [];
+        foreach ($list as $row) {
+            if (in_array((int) $row['id'], $doneIds, true)) {
+                continue;
+            }
+
+            $targets[] = $row;
+        }
+
+        if (empty($targets)) {
+            return $this->response->setJSON([
+                'status'   => false,
+                'mode'     => 'auto',
+                'skipped'  => true,
+                'messages' => 'Kurs harian tanggal ' . date('d-m-Y') . ' sudah dibaca.',
+            ]);
+        }
+
+        $nama = trim($this->session->get('nama'));
+        $now = date('Y-m-d H:i:s');
+        $success = 0;
+        $skipped = 0;
+        $failed = 0;
+        $details = [];
+        $processed = [];
+
+        foreach ($targets as $row) {
+            $currcode = strtoupper(trim($row['currcode']));
+            $idcurr = (int) $row['id'];
+
+            if ($currcode === strtoupper((string) $setting['base_currency'])) {
+                $processed[] = $idcurr;
+                $details[] = ['currcode' => $currcode, 'status' => 'SKIP', 'message' => 'Base currency, dilewati.'];
+                continue;
+            }
+
+            /* Kurs tanggal hari ini sudah ada => tidak perlu memanggil API. */
+            $todayRate = $this->_getExchangeRateByDate($idcurr, $today);
+            if ($todayRate !== null) {
+                $skipped++;
+                $processed[] = $idcurr;
+                $details[] = [
+                    'currcode' => $currcode,
+                    'status'   => 'SKIP',
+                    'message'  => 'Kurs tanggal ' . date('d-m-Y', strtotime($today)) . ' sudah ada ('
+                        . number_format((float) $todayRate['nilai'], 4, '.', '') . ').',
+                ];
+                continue;
+            }
+
+            $result = $this->_fetchExchangeRateFromApi($currcode, $setting);
+            if (!$result['ok'] || $result['rate'] === null) {
+                /* Gagal => tidak ditandai selesai agar dapat dicoba lagi. */
+                $failed++;
+                $details[] = ['currcode' => $currcode, 'status' => 'FAILED', 'message' => $result['error']];
+                continue;
+            }
+
+            $nilai_rate = number_format((float) $result['rate'], 4, '.', '');
+
+            /* Exchange date mengikuti tanggal kurs dari response API (jam 00:00:00)
+               dan tanggal yang sudah ada dilewati (tidak dioverwrite). */
+            $rateDate = $this->_resolveExchangeDate(isset($result['date']) ? $result['date'] : '');
+            $processed[] = $idcurr;
+
+            $existing = $this->_getExchangeRateByDate($idcurr, $rateDate);
+            if ($existing !== null) {
+                $skipped++;
+                $details[] = [
+                    'currcode' => $currcode,
+                    'status'   => 'SKIP',
+                    'message'  => 'Tanggal kurs API ' . date('d-m-Y', strtotime($rateDate))
+                        . ' sudah ada (' . number_format((float) $existing['nilai'], 4, '.', '') . ').',
+                ];
+                continue;
+            }
+
+            $insert = $this->db->table('sc_mst.exchangerate')->insert([
+                'idcurr'       => $idcurr,
+                'exchangedate' => $rateDate . ' 00:00:00',
+                'nilai'        => $nilai_rate,
+                'createdby'    => substr($nama, 0, 20),
+                'createddate'  => $now,
+            ]);
+
+            if ($insert) {
+                $success++;
+                $details[] = [
+                    'currcode' => $currcode,
+                    'status'   => 'SUCCESS',
+                    'message'  => date('d-m-Y', strtotime($rateDate)) . ' 00:00:00 = ' . $nilai_rate,
+                ];
+            } else {
+                $failed++;
+                $details[] = ['currcode' => $currcode, 'status' => 'FAILED', 'message' => 'Insert gagal.'];
+            }
+        }
+
+        /* Catat pembacaan harian (kecuali seluruh target gagal, agar bisa dicoba lagi). */
+        if (!($failed > 0 && $success === 0 && $skipped === 0)) {
+            $this->m_currency->markExchangeAutoSync($today, $processed);
+        }
+
+        return $this->response->setJSON([
+            'status'   => true,
+            'mode'     => 'auto',
+            'messages' => 'Pembacaan kurs harian selesai. Berhasil: ' . $success
+                . ', Dilewati: ' . $skipped . ', Gagal: ' . $failed . '.',
+            'success'  => $success,
+            'skipped'  => $skipped,
+            'failed'   => $failed,
+            'date'     => $today,
+            'details'  => $details,
+        ]);
+    }
+
+
     /* Tentukan tanggal kurs (Y-m-d) dari response API.
        Jam tidak pernah dipakai : exchange date selalu disimpan 00:00:00.
        Tanggal kosong / tidak valid / tanggal masa depan => pakai tanggal hari ini. */
@@ -1300,6 +1457,13 @@ class Currency extends BaseController
 
         $response = $this->_httpGetJson($url);
         if (!$response['ok']) {
+            $error = $response['error'];
+
+            /* Arahkan user ke mapping kode currency bila API tidak mengenali kode. */
+            if (stripos($error, 'invalid currency') !== false || (int) $response['http'] === 404) {
+                $error .= ' Periksa mapping kode currency pada Pengaturan Kurs Otomatis (contoh: YEN=JPY, RMB=CNY).';
+            }
+
             return [
                 'ok'    => false,
                 'rate'  => null,
@@ -1307,7 +1471,7 @@ class Currency extends BaseController
                 'to'    => $to,
                 'url'   => $url,
                 'date'  => '',
-                'error' => $response['error'],
+                'error' => $error,
             ];
         }
 
@@ -1403,11 +1567,24 @@ class Currency extends BaseController
         }
 
         if ($result['http'] < 200 || $result['http'] >= 300) {
+            $json = json_decode($result['body'], true);
+            $apiMessage = '';
+
+            /* Tampilkan pesan dari API (mis. "invalid currency: RMB") agar
+               penyebab kegagalan mudah diketahui user. */
+            if (is_array($json)) {
+                if (isset($json['message']) && trim((string) $json['message']) !== '') {
+                    $apiMessage = ' ' . trim((string) $json['message']);
+                } elseif (isset($json['error']) && is_string($json['error']) && trim($json['error']) !== '') {
+                    $apiMessage = ' ' . trim($json['error']);
+                }
+            }
+
             return [
                 'ok'    => false,
-                'error' => 'API mengembalikan HTTP ' . $result['http'] . '.',
+                'error' => 'API mengembalikan HTTP ' . $result['http'] . '.' . $apiMessage,
                 'http'  => $result['http'],
-                'json'  => json_decode($result['body'], true),
+                'json'  => $json,
             ];
         }
 

@@ -146,6 +146,8 @@
                                 </div>
                                 <small class="text-muted">
                                     OTOMATIS : kurs diambil dari API dan disimpan ke tabel exchange rate.
+                                    Kurs dibaca otomatis sekali sehari, dipicu setelah login berhasil
+                                    dan saat halaman currency dibuka (tidak perlu klik tombol).
                                     MANUAL : kurs hanya diinput manual oleh user.
                                 </small>
                                 <input type="hidden" id="exr_mode" name="mode" value="manual">
@@ -180,7 +182,7 @@
                             placeholder="YEN=JPY"></textarea>
                         <small class="text-muted">
                             Format <code>KODE_DB=KODE_API</code> dipisahkan koma atau baris baru.
-                            Default : <code>YEN=JPY</code> (API Frankfurter memakai JPY).
+                            Default : <code>YEN=JPY</code>, <code>RMB=CNY</code> (kode yang dipakai API kurs).
                         </small>
                     </div>
                     <div class="form-group">

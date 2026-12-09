@@ -1136,6 +1136,53 @@ function autoFetchExchangeRate() {
     });
 }
 
+/* =========================================================
+ * PEMBACAAN KURS OTOMATIS HARIAN
+ * Mode OTOMATIS : kurs dibaca sekali sehari saat halaman dibuka,
+ * tanpa perlu klik tombol. Halaman list currency => semua currency,
+ * halaman input/edit/detail => currency yang sedang dibuka.
+ * ========================================================= */
+function autoDailyExchangeRateRead() {
+    var payload = {};
+
+    if ($('#modal_exchange_setting').length === 0) {
+        var idcurrency = $('[name="idcurrency"]').val();
+
+        if (!idcurrency) {
+            return;
+        }
+
+        payload.idcurrency = idcurrency;
+    }
+
+    $.ajax({
+        url: HOST_URL + 'master/data/autoDailyExchangeRate',
+        type: 'POST',
+        dataType: 'json',
+        data: payload,
+        success: function (resp) {
+            /* MANUAL / sudah dibaca hari ini / gagal => cukup diabaikan */
+            if (!resp || !resp.status || !resp.success) {
+                return;
+            }
+
+            if (typeof Swal !== 'undefined') {
+                Swal.fire({
+                    icon: 'info',
+                    title: 'Kurs Harian',
+                    text: resp.messages,
+                    timer: 5000,
+                    showConfirmButton: false
+                });
+            }
+
+            if ($('#t_exchange').length && $.fn.DataTable && $.fn.DataTable.isDataTable('#t_exchange')) {
+                reloadtableExchangeRate();
+            }
+        }
+    });
+}
+
 $(document).on('keyup blur change', '.jtsseparator', function () {
     _jtsseparator(this);
 });
@@ -1144,6 +1191,9 @@ $(document).ready(function () {
     if ($('#modal_exchange_setting').length) {
         loadExchangeSetting();
     }
+
+    /* Pembacaan kurs otomatis harian (hanya berjalan pada mode OTOMATIS) */
+    setTimeout(autoDailyExchangeRateRead, 1200);
 
     /* Switch mode auto / manual */
     $('#exr_mode_auto').on('change', function () {

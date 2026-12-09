@@ -194,7 +194,15 @@ class M_Currency extends Model
             'mode'          => 'manual', // auto | manual
             'api_url'       => 'https://api.frankfurter.dev/v2/rate/{FROM}/{TO}',
             'base_currency' => 'IDR',
-            'code_alias'    => ['YEN' => 'JPY'],
+            /* Kode currency pada master (RMB, YEN) berbeda dengan kode yang
+               dipakai API kurs, sehingga perlu mapping default. */
+            'code_alias'    => ['YEN' => 'JPY', 'RMB' => 'CNY'],
+            /* Jejak pembacaan kurs otomatis harian :
+               tanggal pembacaan terakhir + id currency yang sudah dibaca
+               pada tanggal tersebut, agar API tidak dipanggil berulang kali
+               pada hari yang sama. */
+            'auto_sync_date' => '',
+            'auto_sync_ids'  => [],
         ];
 
         $file = $this->_exchangeSettingFile();
@@ -215,6 +223,19 @@ class M_Currency extends Model
         $setting = array_merge($default, $json);
         if (!isset($setting['code_alias']) || !is_array($setting['code_alias'])) {
             $setting['code_alias'] = $default['code_alias'];
+        } else {
+            /* Alias default tetap berlaku, alias dari file pengaturan boleh menimpa. */
+            $setting['code_alias'] = array_merge($default['code_alias'], $setting['code_alias']);
+        }
+
+        if (!isset($setting['auto_sync_date']) || !is_string($setting['auto_sync_date'])) {
+            $setting['auto_sync_date'] = '';
+        }
+
+        if (!isset($setting['auto_sync_ids']) || !is_array($setting['auto_sync_ids'])) {
+            $setting['auto_sync_ids'] = [];
+        } else {
+            $setting['auto_sync_ids'] = array_values(array_unique(array_map('intval', $setting['auto_sync_ids'])));
         }
 
         return $setting;
@@ -229,6 +250,9 @@ class M_Currency extends Model
             'api_url'       => isset($setting['api_url']) ? trim($setting['api_url']) : $current['api_url'],
             'base_currency' => isset($setting['base_currency']) ? strtoupper(trim($setting['base_currency'])) : $current['base_currency'],
             'code_alias'    => (isset($setting['code_alias']) && is_array($setting['code_alias'])) ? $setting['code_alias'] : $current['code_alias'],
+            /* Jejak pembacaan harian tetap dipertahankan saat pengaturan disimpan. */
+            'auto_sync_date' => (isset($current['auto_sync_date']) ? $current['auto_sync_date'] : ''),
+            'auto_sync_ids'  => (isset($current['auto_sync_ids']) && is_array($current['auto_sync_ids']) ? $current['auto_sync_ids'] : []),
             'updatedby'     => isset($setting['updatedby']) ? substr(trim($setting['updatedby']), 0, 20) : '',
             'updateddate'   => date('Y-m-d H:i:s'),
         ];
@@ -236,6 +260,32 @@ class M_Currency extends Model
         return @file_put_contents(
             $this->_exchangeSettingFile(),
             json_encode($save, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES),
+            LOCK_EX
+        ) !== false;
+    }
+
+    /* Catat currency yang sudah dibaca otomatis pada tanggal tertentu,
+       sehingga pembacaan harian tidak memanggil API berulang kali. */
+    public function markExchangeAutoSync($date, array $ids)
+    {
+        $current = $this->getExchangeRateSetting();
+        $date = trim((string) $date);
+        $ids = array_values(array_unique(array_map('intval', $ids)));
+
+        if ($date === '') {
+            return false;
+        }
+
+        if ((string) $current['auto_sync_date'] !== $date) {
+            $current['auto_sync_date'] = $date;
+            $current['auto_sync_ids'] = $ids;
+        } else {
+            $current['auto_sync_ids'] = array_values(array_unique(array_merge($current['auto_sync_ids'], $ids)));
+        }
+
+        return @file_put_contents(
+            $this->_exchangeSettingFile(),
+            json_encode($current, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES),
             LOCK_EX
         ) !== false;
     }

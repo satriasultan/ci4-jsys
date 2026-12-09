@@ -56,6 +56,9 @@ class Exchange_rate_sync
     {
         $dryRun    = ! empty($options['dry_run']);
         $force     = ! empty($options['force']);
+        /* Batas waktu total (detik) agar pemanggilan dari proses login tidak tertahan lama.
+           0 = tanpa batas. */
+        $maxSeconds = isset($options['max_seconds']) ? (int) $options['max_seconds'] : 0;
         $createdBy = isset($options['createdby']) && trim((string) $options['createdby']) !== ''
             ? substr(trim((string) $options['createdby']), 0, 20)
             : 'SYSTEM';
@@ -71,6 +74,7 @@ class Exchange_rate_sync
             'planned' => 0,
             'skipped' => 0,
             'failed'  => 0,
+            'deferred' => 0,
             'details' => [],
         ];
 
@@ -110,11 +114,36 @@ class Exchange_rate_sync
         }
 
         $now = date('Y-m-d H:i:s');
+        $startedAt = microtime(true);
 
         foreach ($rows as $row) {
             $idcurr   = (int) $row['id'];
             $currcode = strtoupper(trim((string) $row['currcode']));
-            $api      = $this->fetchRate($currcode, $setting);
+
+            /* Batas waktu tercapai : currency berikutnya dicoba pada proses selanjutnya. */
+            if ($maxSeconds > 0 && (microtime(true) - $startedAt) >= $maxSeconds) {
+                $result['deferred']++;
+                $result['details'][] = [
+                    'currcode' => $currcode,
+                    'api_code' => '',
+                    'status'   => 'DEFERRED',
+                    'message'  => 'Batas waktu pembacaan (' . $maxSeconds . ' detik) tercapai. Dicoba lagi berikutnya.',
+                    'date'     => '',
+                    'nilai'    => '',
+                ];
+                $this->writeLog('DEFERRED | ' . $currcode . ' | batas waktu ' . $maxSeconds . ' detik');
+
+                continue;
+            }
+
+            /* Sisa waktu dari batas total dipakai sebagai timeout request. */
+            $timeout = 20;
+            if ($maxSeconds > 0) {
+                $remaining = (int) ceil($maxSeconds - (microtime(true) - $startedAt));
+                $timeout   = max(1, min(20, $remaining));
+            }
+
+            $api      = $this->fetchRate($currcode, $setting, $timeout);
 
             $detail = [
                 'currcode' => $currcode,
@@ -241,16 +270,157 @@ class Exchange_rate_sync
         } else {
             $result['message'] = 'Sinkronisasi selesai. Berhasil: ' . $result['success']
                 . ', Dilewati: ' . $result['skipped']
-                . ', Gagal: ' . $result['failed'] . '.';
+                . ', Gagal: ' . $result['failed']
+                . ($result['deferred'] > 0 ? ', Tertunda: ' . $result['deferred'] : '') . '.';
         }
 
         $this->writeLog('RUN end   | success=' . $result['success']
             . ' planned=' . $result['planned']
             . ' skipped=' . $result['skipped']
             . ' failed=' . $result['failed']
+            . ' deferred=' . $result['deferred']
             . ' | ' . $result['message']);
 
         return $result;
+    }
+
+    /**
+     * Pembacaan kurs otomatis harian yang dipicu setelah login sukses.
+     *
+     * - Hanya berjalan pada mode OTOMATIS.
+     * - Currency yang sudah dibaca hari ini (auto_sync_date + auto_sync_ids),
+     *   termasuk yang sudah dibaca dari halaman master currency, dilewati.
+     * - max_seconds membatasi total waktu agar proses login tidak tertahan lama;
+     *   currency yang tertunda tidak ditandai selesai sehingga dicoba lagi
+     *   pada login berikutnya.
+     *
+     * @return array{ok:bool,already_done:bool,message:string,success:int,planned:int,skipped:int,failed:int,deferred:int,details:array}
+     */
+    public function syncDailyOnLogin(?string $createdBy = null, array $options = []): array
+    {
+        $model   = $this->model();
+        $setting = $model->getExchangeRateSetting();
+
+        $idle = static function (string $message) {
+            return [
+                'ok'           => true,
+                'already_done' => true,
+                'message'      => $message,
+                'success'      => 0,
+                'planned'      => 0,
+                'skipped'      => 0,
+                'failed'       => 0,
+                'deferred'     => 0,
+                'details'      => [],
+            ];
+        };
+
+        if (strtolower(trim((string) ($setting['mode'] ?? 'manual'))) !== 'auto') {
+            return $idle('Mode pengambilan exchange rate masih MANUAL.');
+        }
+
+        $today    = date('Y-m-d');
+        $markDate = trim((string) ($setting['auto_sync_date'] ?? ''));
+        $doneIds  = ($markDate === $today && isset($setting['auto_sync_ids']) && is_array($setting['auto_sync_ids']))
+            ? array_map('intval', $setting['auto_sync_ids'])
+            : [];
+
+        $base     = strtoupper(trim((string) ($setting['base_currency'] ?? '')));
+        $codes    = [];
+        $idByCode = [];
+
+        foreach ($model->q_mstcurrency('')->getResultArray() as $row) {
+            $idcurr = (int) $row['id'];
+            $code   = strtoupper(trim((string) $row['currcode']));
+
+            /* Base currency tidak perlu diambil kursnya. */
+            if ($code === '' || ($base !== '' && $code === $base)) {
+                continue;
+            }
+
+            if (! empty($doneIds) && in_array($idcurr, $doneIds, true)) {
+                continue;
+            }
+
+            $codes[]         = $code;
+            $idByCode[$code] = $idcurr;
+        }
+
+        if ($codes === []) {
+            return $idle('Kurs harian tanggal ' . date('d-m-Y') . ' sudah dibaca.');
+        }
+
+        $lock = $this->acquireDailyLock();
+        if ($lock === false) {
+            return $idle('Pembacaan kurs harian sedang berjalan pada proses lain.');
+        }
+
+        try {
+            $sync = $this->sync($codes, [
+                'createdby'   => $createdBy,
+                'max_seconds' => isset($options['max_seconds']) ? (int) $options['max_seconds'] : 10,
+                'dry_run'     => ! empty($options['dry_run']),
+            ]);
+
+            /* Tandai currency yang sudah dibaca hari ini (SUCCESS / SKIPPED saja).
+               Currency gagal atau tertunda tidak ditandai agar dapat dicoba lagi. */
+            $processed = [];
+            foreach ($sync['details'] as $detail) {
+                $status   = strtoupper((string) ($detail['status'] ?? ''));
+                $currcode = strtoupper((string) ($detail['currcode'] ?? ''));
+
+                if (($status === 'SUCCESS' || $status === 'SKIPPED') && isset($idByCode[$currcode])) {
+                    $processed[] = $idByCode[$currcode];
+                }
+            }
+
+            if ($processed !== [] && empty($options['dry_run'])) {
+                $model->markExchangeAutoSync($today, $processed);
+            }
+        } finally {
+            $this->releaseDailyLock($lock);
+        }
+
+        $sync['already_done'] = false;
+
+        return $sync;
+    }
+
+    /**
+     * Kunci file agar pembacaan kurs harian tidak berjalan ganda
+     * saat beberapa user login bersamaan.
+     *
+     * @return resource|false|null false = sedang dikerjakan proses lain,
+     *                             null  = lock tidak tersedia (lanjut tanpa lock).
+     */
+    protected function acquireDailyLock()
+    {
+        $handle = @fopen(WRITEPATH . 'exchange_rate_daily.lock', 'c');
+
+        if ($handle === false) {
+            return null;
+        }
+
+        if (! flock($handle, LOCK_EX | LOCK_NB)) {
+            fclose($handle);
+
+            return false;
+        }
+
+        return $handle;
+    }
+
+    /**
+     * @param resource|null $handle
+     */
+    protected function releaseDailyLock($handle): void
+    {
+        if (! is_resource($handle)) {
+            return;
+        }
+
+        flock($handle, LOCK_UN);
+        fclose($handle);
     }
 
     /**
@@ -258,7 +428,7 @@ class Exchange_rate_sync
      *
      * @return array{ok:bool,rate:float|null,from:string,to:string,url:string,date:string,rate_date:string|null,error:string}
      */
-    public function fetchRate(string $currcode, array $setting): array
+    public function fetchRate(string $currcode, array $setting, int $timeout = 20): array
     {
         $from = strtoupper(trim($currcode));
         $to   = strtoupper(trim((string) ($setting['base_currency'] ?? 'IDR')));
@@ -270,7 +440,7 @@ class Exchange_rate_sync
 
         $url = str_replace(['{FROM}', '{TO}'], [$from, $to], (string) ($setting['api_url'] ?? ''));
 
-        $response = $this->httpGetJson($url);
+        $response = $this->httpGetJson($url, $timeout);
         if (! $response['ok']) {
             return [
                 'ok'        => false,
@@ -385,18 +555,18 @@ class Exchange_rate_sync
         return null;
     }
 
-    public function httpGetJson($url)
+    public function httpGetJson($url, int $timeout = 20)
     {
         if (! function_exists('curl_init')) {
             return ['ok' => false, 'error' => 'Extension cURL tidak tersedia pada server.', 'http' => 0, 'json' => null];
         }
 
-        $request = function ($verifyPeer) use ($url) {
+        $request = function ($verifyPeer) use ($url, $timeout) {
             $ch      = curl_init($url);
             $options = [
                 CURLOPT_RETURNTRANSFER => true,
-                CURLOPT_CONNECTTIMEOUT => 10,
-                CURLOPT_TIMEOUT        => 20,
+                CURLOPT_CONNECTTIMEOUT => min(10, max(1, $timeout)),
+                CURLOPT_TIMEOUT        => max(1, $timeout),
                 CURLOPT_FOLLOWLOCATION => true,
                 CURLOPT_USERAGENT      => 'JAccounting-ExchangeRate/1.0',
                 CURLOPT_HTTPHEADER     => ['Accept: application/json'],
