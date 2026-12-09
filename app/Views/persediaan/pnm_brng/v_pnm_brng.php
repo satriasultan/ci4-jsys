@@ -335,6 +335,10 @@
 
 <?php
 /* cache-busting JS khusus halaman list */
+$pnmMainJsRel = 'assets/pagejs/persediaan/pnm_brng/pnm_brng.js';
+$pnmMainJsAbs = (defined('FCPATH') ? FCPATH : '') . $pnmMainJsRel;
+$pnmMainJsVer = is_file($pnmMainJsAbs) ? filemtime($pnmMainJsAbs) : date('YmdHis');
+
 $pnmListJsRel = 'assets/pagejs/persediaan/pnm_brng/pnm_brng_list.js';
 $pnmListJsAbs = (defined('FCPATH') ? FCPATH : '') . $pnmListJsRel;
 $pnmListJsVer = is_file($pnmListJsAbs) ? filemtime($pnmListJsAbs) : date('YmdHis');
@@ -342,7 +346,7 @@ $pnmListJsVer = is_file($pnmListJsAbs) ? filemtime($pnmListJsAbs) : date('YmdHis
 
 
 
-<script type="application/javascript" src="<?= base_url('assets/pagejs/persediaan/pnm_brng/pnm_brng.js') ?>"></script>
+<script type="application/javascript" src="<?= base_url($pnmMainJsRel) ?>?v=<?= $pnmMainJsVer ?>"></script>
 <script type="text/javascript">
     $(function() {
         $("#example1").dataTable();

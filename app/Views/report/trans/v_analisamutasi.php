@@ -135,6 +135,7 @@
                                 <th>Qty Kredit</th>
                                 <th>Nilai Kredit</th>
                                 <th>Saldo Qty</th>
+                                <th>HPP</th>
                                 <th>Saldo Nilai</th>
                                 <th>Job</th>
                                 <th>Principal</th>
@@ -143,7 +144,7 @@
                             </tr>
                         </thead>
                         <tbody id="tblPreviewAMBody">
-                            <tr><td colspan="16" class="text-center text-muted">Belum ada data.</td></tr>
+                            <tr><td colspan="18" class="text-center text-muted">Belum ada data.</td></tr>
                         </tbody>
                     </table>
                 </div>

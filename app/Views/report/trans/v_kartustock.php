@@ -141,6 +141,7 @@
                                 <th>Keterangan</th>
                                 <th>Qty Debet</th>
                                 <th>Qty Kredit</th>
+                                <th>Qty Saldo</th>
                                 <th>Job</th>
                                 <th>Principal</th>
                                 <th>No.Batch/Spec</th>
@@ -148,7 +149,7 @@
                             </tr>
                         </thead>
                         <tbody id="tblPreviewKSBody">
-                            <tr><td colspan="15" class="text-center text-muted">Belum ada data.</td></tr>
+                            <tr><td colspan="16" class="text-center text-muted">Belum ada data.</td></tr>
                         </tbody>
                     </table>
                 </div>

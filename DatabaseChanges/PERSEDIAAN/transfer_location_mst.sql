@@ -936,3 +936,436 @@ END;
 $$;
 
 COMMIT;
+
+
+
+/* PATCH 2 PERBAIKAN */
+BEGIN;
+
+-- =====================================================================
+-- FIX 1 — sc_trx.tr_trx_transfer_location_mst()
+--   - Idempoten (DELETE guard)
+--   - Detail status = 'E' (bukan 'F')
+--   - Tidak copy docnotmp (biar di-set eksplisit)
+-- =====================================================================
+
+CREATE OR REPLACE FUNCTION sc_trx.tr_trx_transfer_location_mst()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+AS $BODY$
+BEGIN
+    IF (OLD.status = 'F' AND NEW.status = 'E') THEN
+
+        -- idempoten: hapus sisa revisi sebelumnya
+        DELETE FROM sc_tmp.transfer_location_dtl
+        WHERE BTRIM(docno) = BTRIM(NEW.docno);
+        DELETE FROM sc_tmp.transfer_location_mst
+        WHERE BTRIM(docno) = BTRIM(NEW.docno);
+
+        -- header tmp: docno = docnotmp = docno asli, status = 'E'
+        INSERT INTO sc_tmp.transfer_location_mst (
+            docno, doctype, docdate, docref, cabang, cabang_sent, pemohon,
+            estpakai, idlocation_from, idlocation_to, idlocation_transit,
+            status, description, inputby, inputdate, updateby, updatedate,
+            printby, printdate, docnotmp
+        )
+        SELECT
+            BTRIM(docno), 'TRFWHS', docdate, docref, cabang, cabang_sent, pemohon,
+            estpakai, idlocation_from, idlocation_to, idlocation_transit,
+            'E', description, inputby, inputdate, updateby, updatedate,
+            printby, printdate, BTRIM(docno)
+        FROM sc_trx.transfer_location_mst
+        WHERE BTRIM(docno) = BTRIM(NEW.docno);
+
+        -- detail tmp: status = 'E' (draft), iduniq tetap
+        INSERT INTO sc_tmp.transfer_location_dtl (
+            docno, iduniq, docref, doctype, idbarang, nmbarang,
+            unit, unit_default, conversion_factor, qty, qty_base, qtystock,
+            batch, lotno,
+            description, status, val, valsum,
+            inputby, inputdate, updateby, updatedate,
+            docnotmp
+        )
+        SELECT
+            BTRIM(docno), iduniq, docref, 'TRFWHS', idbarang, nmbarang,
+            unit, unit_default, conversion_factor, qty, qty_base, qtystock,
+            batch, lotno,
+            description, 'E', val, valsum,
+            inputby, inputdate, updateby, updatedate,
+            BTRIM(docno)
+        FROM sc_trx.transfer_location_dtl
+        WHERE BTRIM(docno) = BTRIM(NEW.docno);
+
+    END IF;
+
+    RETURN NEW;
+END;
+$BODY$;
+
+-- =====================================================================
+-- FIX 2 — sc_tmp.tr_tmp_transfer_location_mst()
+--   - BUG #2: E→C tidak pernah tercapai (early-return salah)
+--   - BUG #1/#15: INKONSISTEN docno vs docnotmp di E→F revisi
+--   - Tambah idempoten guard
+-- =====================================================================
+
+CREATE OR REPLACE FUNCTION sc_tmp.tr_tmp_transfer_location_mst()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+AS $BODY$
+DECLARE
+    v_docno       TEXT;
+    v_inputby     TEXT;
+    v_lock_key    BIGINT;
+    v_base_docno  TEXT;
+    v_new_docno   TEXT;
+    v_num         TEXT;
+    v_num_int     INTEGER;
+BEGIN
+    -- =====================================================
+    -- KASUS CANCEL: E -> C
+    -- Harus di-handle SEBELUM early-return E->F
+    -- =====================================================
+    IF OLD.status = 'E' AND NEW.status = 'C' THEN
+        v_inputby := NEW.inputby;
+
+        -- kembalikan status trx asal (docnotmp)
+        IF COALESCE(BTRIM(NEW.docnotmp), '') <> '' THEN
+            IF NEW.printby IS NOT NULL AND BTRIM(NEW.printby) <> ''
+               AND NEW.printdate IS NOT NULL
+            THEN
+                UPDATE sc_trx.transfer_location_mst
+                SET status = 'P'
+                WHERE BTRIM(docno) = BTRIM(NEW.docnotmp);
+            ELSE
+                UPDATE sc_trx.transfer_location_mst
+                SET status = 'F'
+                WHERE BTRIM(docno) = BTRIM(NEW.docnotmp);
+            END IF;
+        END IF;
+
+        -- hapus draft tmp
+        DELETE FROM sc_tmp.transfer_location_dtl
+        WHERE BTRIM(docno) = BTRIM(NEW.docno)
+          AND inputby = v_inputby;
+        DELETE FROM sc_tmp.transfer_location_mst
+        WHERE BTRIM(docno) = BTRIM(NEW.docno)
+          AND inputby = v_inputby;
+
+        RETURN NEW;
+    END IF;
+
+    -- hanya proses E -> F untuk sisanya
+    IF NOT (OLD.status = 'E' AND NEW.status = 'F') THEN
+        RETURN NEW;
+    END IF;
+
+    v_docno   := BTRIM(NEW.docno);
+    v_inputby := NEW.inputby;
+
+    -- =====================================================
+    -- KASUS 1: DRAFT BARU (docnotmp kosong)
+    -- =====================================================
+    IF COALESCE(BTRIM(NEW.docnotmp), '') = '' THEN
+
+        v_base_docno := regexp_replace(v_docno, '[0-9]+$', '');
+        v_lock_key   := hashtext(v_base_docno);
+        PERFORM pg_advisory_xact_lock(v_lock_key);
+
+        v_new_docno := v_docno;
+        LOOP
+            EXIT WHEN NOT EXISTS (
+                SELECT 1 FROM sc_trx.transfer_location_mst
+                WHERE TRIM(docno) = TRIM(v_new_docno)
+            );
+            v_num := regexp_replace(v_new_docno, '.*?([0-9]+)$', '\1');
+            IF COALESCE(v_num, '') = '' THEN
+                RAISE EXCEPTION 'Format DOCNO tidak valid: %', v_new_docno;
+            END IF;
+            v_num_int   := v_num::INTEGER + 1;
+            v_new_docno := v_base_docno ||
+                lpad(v_num_int::TEXT, length(v_num), '0');
+        END LOOP;
+
+        v_docno := v_new_docno;
+
+        INSERT INTO sc_trx.transfer_location_mst (
+            docno, doctype, docdate, docref, cabang, cabang_sent, pemohon,
+            estpakai, idlocation_from, idlocation_to, idlocation_transit,
+            status, description, inputby, inputdate, updateby, updatedate,
+            printby, printdate, docnotmp
+        )
+        SELECT
+            v_docno, 'TRFWHS', docdate, docref, cabang, cabang_sent, pemohon,
+            estpakai, idlocation_from, idlocation_to, idlocation_transit,
+            'F', description, inputby, inputdate, updateby, updatedate,
+            printby, printdate, docnotmp
+        FROM sc_tmp.transfer_location_mst
+        WHERE BTRIM(docno) = BTRIM(OLD.docno)
+          AND inputby = v_inputby;
+
+        INSERT INTO sc_trx.transfer_location_dtl (
+            docno, iduniq, docref, doctype, idbarang, nmbarang,
+            unit, unit_default, conversion_factor, qty, qty_base, qtystock,
+            batch, lotno,
+            description, status, val, valsum,
+            inputby, inputdate, updateby, updatedate,
+            docnotmp
+        )
+        SELECT
+            v_docno, iduniq, docref, 'TRFWHS', idbarang, nmbarang,
+            unit, unit_default, conversion_factor, qty, qty_base, qtystock,
+            batch, lotno,
+            description, 'F', val, valsum,
+            inputby, inputdate, updateby, updatedate,
+            docnotmp
+        FROM sc_tmp.transfer_location_dtl
+        WHERE BTRIM(docno) = BTRIM(OLD.docno)
+          AND inputby = v_inputby;
+
+        DELETE FROM sc_tmp.transfer_location_dtl
+        WHERE BTRIM(docno) = BTRIM(OLD.docno)
+          AND inputby = v_inputby;
+        DELETE FROM sc_tmp.transfer_location_mst
+        WHERE BTRIM(docno) = BTRIM(OLD.docno)
+          AND inputby = v_inputby;
+
+    -- =====================================================
+    -- KASUS 2: REVISI (docnotmp <> '')
+    -- FIX: konsisten pakai NEW.docno untuk DELETE trx & WHERE tmp
+    --      (di tmp, docno = docnotmp = docno asli)
+    -- =====================================================
+    ELSIF COALESCE(BTRIM(NEW.docnotmp), '') <> '' THEN
+
+        -- hapus trx lama (docno asli, sama dengan docnotmp)
+        DELETE FROM sc_trx.transfer_location_dtl
+        WHERE BTRIM(docno) = BTRIM(NEW.docnotmp);
+        DELETE FROM sc_trx.transfer_location_mst
+        WHERE BTRIM(docno) = BTRIM(NEW.docnotmp);
+
+        -- header
+        INSERT INTO sc_trx.transfer_location_mst (
+            docno, doctype, docdate, docref, cabang, cabang_sent, pemohon,
+            estpakai, idlocation_from, idlocation_to, idlocation_transit,
+            status, description, inputby, inputdate, updateby, updatedate,
+            printby, printdate, docnotmp
+        )
+        SELECT
+            NEW.docnotmp, 'TRFWHS', docdate, docref, cabang, cabang_sent, pemohon,
+            estpakai, idlocation_from, idlocation_to, idlocation_transit,
+            'F', description, inputby, inputdate, updateby, updatedate,
+            printby, printdate, docnotmp
+        FROM sc_tmp.transfer_location_mst
+        WHERE BTRIM(docno) = BTRIM(NEW.docno)   -- ✅ FIX: konsisten
+          AND inputby = v_inputby;
+
+        -- detail
+        INSERT INTO sc_trx.transfer_location_dtl (
+            docno, iduniq, docref, doctype, idbarang, nmbarang,
+            unit, unit_default, conversion_factor, qty, qty_base, qtystock,
+            batch, lotno,
+            description, status, val, valsum,
+            inputby, inputdate, updateby, updatedate,
+            docnotmp
+        )
+        SELECT
+            NEW.docnotmp, iduniq, docref, 'TRFWHS', idbarang, nmbarang,
+            unit, unit_default, conversion_factor, qty, qty_base, qtystock,
+            batch, lotno,
+            description, 'F', val, valsum,
+            inputby, inputdate, updateby, updatedate,
+            docnotmp
+        FROM sc_tmp.transfer_location_dtl
+        WHERE BTRIM(docno) = BTRIM(NEW.docno)   -- ✅ FIX: konsisten
+          AND inputby = v_inputby;
+
+        DELETE FROM sc_tmp.transfer_location_dtl
+        WHERE BTRIM(docno) = BTRIM(NEW.docno)
+          AND inputby = v_inputby;
+        DELETE FROM sc_tmp.transfer_location_mst
+        WHERE BTRIM(docno) = BTRIM(NEW.docno)
+          AND inputby = v_inputby;
+    END IF;
+
+    RETURN NEW;
+END;
+$BODY$;
+
+-- =====================================================================
+-- FIX 3 — sc_trx.fn_sync_transfer_location_dtl_to_transaction()
+--   - BUG #13: dpp = v_valsum (bukan 0)
+--   - line_no: gunakan idurut (dokumentasi) — atau perbaiki dengan row_number
+-- =====================================================================
+
+CREATE OR REPLACE FUNCTION sc_trx.fn_sync_transfer_location_dtl_to_transaction(
+    p_docno    TEXT,
+    p_uniqueid TEXT
+)
+RETURNS VOID
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    v_hdr             sc_trx.transfer_location_mst%ROWTYPE;
+    v_dtl             sc_trx.transfer_location_dtl%ROWTYPE;
+    v_journal         CHAR(6);
+    v_idbranch        CHAR(20);
+    v_qty_base        NUMERIC(18,2);
+    v_val             NUMERIC(18,2);
+    v_valsum          NUMERIC(18,2);
+    v_from            TEXT;
+    v_to              TEXT;
+    v_src_uid         TEXT;
+    v_uid             TEXT;
+    v_type            CHAR(3);
+    v_loc             TEXT;
+    v_cabang          TEXT;
+    v_step            TEXT;
+    v_docdate         DATE;
+    v_ref_docno       TEXT;
+    v_idbarang        TEXT;
+    v_nmbarang        TEXT;
+    v_unit_default    TEXT;
+    v_batch           TEXT;
+    v_lotno           TEXT;
+    v_keterangan      TEXT;
+BEGIN
+    SELECT * INTO v_hdr
+    FROM sc_trx.transfer_location_mst
+    WHERE BTRIM(docno) = BTRIM(p_docno);
+    IF NOT FOUND THEN RETURN; END IF;
+
+    SELECT * INTO v_dtl
+    FROM sc_trx.transfer_location_dtl
+    WHERE BTRIM(docno) = BTRIM(p_docno)
+      AND iduniq = p_uniqueid;
+    IF NOT FOUND THEN RETURN; END IF;
+
+    v_docdate :=
+        CASE
+            WHEN v_hdr.docdate IS NULL OR BTRIM(v_hdr.docdate::TEXT) = ''
+            THEN CURRENT_DATE
+            ELSE v_hdr.docdate::DATE
+        END;
+
+    v_ref_docno := COALESCE(BTRIM(v_dtl.docref), '');
+    v_idbarang  := COALESCE(BTRIM(v_dtl.idbarang), '');
+    v_nmbarang  := COALESCE(BTRIM(v_dtl.nmbarang), '');
+    v_batch     := COALESCE(BTRIM(v_dtl.batch), '');
+    v_lotno     := COALESCE(BTRIM(v_dtl.lotno), '');
+    v_keterangan := COALESCE(BTRIM(v_dtl.description), '');
+
+    v_unit_default := COALESCE(
+        NULLIF(BTRIM(v_dtl.unit_default), ''),
+        NULLIF(BTRIM(v_dtl.unit), ''),
+        ''
+    );
+
+    v_journal := CASE
+        WHEN BTRIM(COALESCE(v_hdr.cabang,'')) = BTRIM(COALESCE(v_hdr.cabang_sent,''))
+            THEN 'TRFWHS'::CHAR(6)
+        ELSE 'BRNTRF'::CHAR(6)
+    END;
+
+    v_idbranch := CASE BTRIM(COALESCE(v_hdr.cabang,''))
+        WHEN 'JTS1' THEN 'JTS'::CHAR(20)
+        WHEN 'JTS2' THEN 'JTS'::CHAR(20)
+        ELSE COALESCE(NULLIF(BTRIM(v_hdr.cabang), ''), 'JTS')::CHAR(20)
+    END;
+
+    v_cabang := COALESCE(BTRIM(v_hdr.cabang), '');
+
+    v_qty_base := COALESCE(v_dtl.qty_base, v_dtl.qty, 0);
+    v_val      := COALESCE(v_dtl.val, 0);
+    v_valsum   := ROUND(v_val * v_qty_base, 2);
+
+    v_src_uid  := COALESCE(v_dtl.iduniq, '');
+
+    v_from := BTRIM(COALESCE(v_hdr.idlocation_from, ''));
+    v_to   := BTRIM(COALESCE(v_hdr.idlocation_to, ''));
+
+    IF v_from = '' OR v_to = '' THEN RETURN; END IF;
+    IF v_from = v_to THEN RETURN; END IF;
+
+    FOR v_step IN SELECT unnest(ARRAY['OUT-FROM', 'IN-TO'])
+    LOOP
+        v_type := CASE WHEN v_step = 'OUT-FROM' THEN 'OUT' ELSE 'IN' END;
+
+        v_loc := CASE v_step
+            WHEN 'OUT-FROM' THEN v_from
+            WHEN 'IN-TO'    THEN v_to
+        END;
+
+        v_uid := v_type || '-' || v_src_uid;
+
+        INSERT INTO sc_trx.transaction_dt (
+            uniqueid, source_uniqueid, iduniq, docno, doctype, journal_type,
+            line_no, docdate, idbranch, cabang, type_in_out,
+            ref_docno, ref_doctype,
+            idbarang, namabarang, idunit, idarea, warehouse,
+            bin, batch, lotno,
+            qty, harga, bruto, discount, nilai, dpp, pajak, total,
+
+            source_table,
+            source_id,
+            source_line_id,
+            kdcustomer, ncustomer,
+            kdsupplier, nsupplier,
+            idtax, isinclusive,
+            currcode, kurs,
+            keterangan,
+
+            createdby
+        )
+        VALUES (
+            v_uid, v_src_uid, v_src_uid, BTRIM(p_docno), 'TRFWHS', v_journal,
+            v_dtl.idurut, v_docdate, v_idbranch, v_cabang, v_type,
+            v_ref_docno, 'TRF',
+            v_idbarang, v_nmbarang, v_unit_default, '',
+            v_loc,
+            '', v_batch, v_lotno,
+            v_qty_base, v_val, v_valsum, 0, v_valsum, v_valsum, 0, v_valsum,  -- ✅ FIX: dpp = v_valsum
+
+            'sc_trx.transfer_location_dtl',
+            v_dtl.idurut,
+            v_dtl.idurut,
+            '', '',
+            '', '',
+            'NON', 'NO',
+            'IDR', 1,
+            v_keterangan,
+
+            COALESCE(BTRIM(v_hdr.inputby), '')
+        )
+        ON CONFLICT (uniqueid) DO UPDATE
+        SET
+            qty         = EXCLUDED.qty,
+            harga       = EXCLUDED.harga,
+            bruto       = EXCLUDED.bruto,
+            nilai       = EXCLUDED.nilai,
+            dpp         = EXCLUDED.dpp,      -- ✅ FIX
+            total       = EXCLUDED.total,
+            idunit      = EXCLUDED.idunit,
+            warehouse   = EXCLUDED.warehouse,
+            idarea      = EXCLUDED.idarea,
+            cabang      = EXCLUDED.cabang,
+            idbranch    = EXCLUDED.idbranch,
+            batch       = EXCLUDED.batch,
+            lotno       = EXCLUDED.lotno,
+            iduniq      = EXCLUDED.iduniq,
+
+            source_table   = EXCLUDED.source_table,
+            source_id      = EXCLUDED.source_id,
+            source_line_id = EXCLUDED.source_line_id,
+            idtax          = EXCLUDED.idtax,
+            isinclusive    = EXCLUDED.isinclusive,
+            currcode       = EXCLUDED.currcode,
+            kurs           = EXCLUDED.kurs,
+            keterangan     = EXCLUDED.keterangan,
+
+            updateddate = CURRENT_TIMESTAMP;
+    END LOOP;
+
+END;
+$$;
+
+COMMIT;

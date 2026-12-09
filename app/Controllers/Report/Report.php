@@ -3462,40 +3462,98 @@ final AS (
             ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
         ) AS saldo_cost_akhir
     FROM gabung g
+),
+
+/* ============================================================
+   DETAIL — baris mutasi + saldo berjalan per barang/satuan/job
+   ============================================================ */
+detail AS (
+    SELECT
+        TRIM(f.idbarang)                 AS idbarang,
+        TRIM(mb.nmbarang)                AS nmbarang,
+        TRIM(f.unit)                     AS unit,
+        -- ✅ FORMAT TANGGAL DD-MM-YYYY
+        TO_CHAR(f.trxdate, 'DD-MM-YYYY') AS trxdate,
+        TRIM(f.docno)                    AS docno,
+        TRIM(f.keterangan)               AS keterangan,
+        COALESCE(f.qty_in, 0)            AS qty_debet,
+        COALESCE(f.cost_in, 0)           AS nilai_debet,
+        COALESCE(f.qty_out, 0)           AS qty_kredit,
+        COALESCE(f.cost_out, 0)          AS nilai_kredit,
+        COALESCE(f.saldo_qty_akhir, 0)   AS saldo_qty_akhir,
+        COALESCE(f.saldo_cost_akhir, 0)  AS saldo_cost_akhir,
+        TRIM(f.idbranch)                 AS job,
+        COALESCE(NULLIF(TRIM(pr.nmprincipal), ''), TRIM(mb.idprincipal), '') AS principal,
+        -- ============================================================
+        -- ✅ KOLOM COA LENGKAP
+        -- ============================================================
+        TRIM(mb.ppersediaan)             AS perkiraan,        -- kode COA
+        COALESCE(TRIM(coa.nmcoa), '')    AS nama_perkiraan,   -- nama COA
+        TRIM(f.batch)                    AS batch,
+        ''                               AS expdate,
+        0                                AS is_total,
+        /* kolom bantu urutan (tidak ditampilkan) */
+        TRIM(f.cabang)                   AS cabang,
+        f.urut                           AS urut,
+        f.trxdate                        AS trxdate_ts,
+        TRIM(f.docno)                    AS docno_sort
+    FROM final f
+    LEFT JOIN sc_mst.mbarang   mb  ON TRIM(mb.idbarang)    = TRIM(f.idbarang)
+    LEFT JOIN sc_mst.principal pr  ON TRIM(pr.idprincipal) = TRIM(mb.idprincipal)
+    -- ✅ JOIN KE sc_mst.coa (kolom: idcoa & nmcoa)
+    LEFT JOIN sc_mst.coa       coa ON TRIM(coa.idcoa)      = TRIM(mb.ppersediaan)
 )
 
+/* ============================================================
+   HASIL — detail + baris TOTAL per barang (UNION)
+   saldo akhir total = akumulasi debet - kredit (termasuk saldo awal)
+   ============================================================ */
 SELECT
-    TRIM(f.idbarang)                 AS idbarang,
-    TRIM(mb.nmbarang)                AS nmbarang,
-    TRIM(f.unit)                     AS unit,
-    -- ✅ FORMAT TANGGAL DD-MM-YYYY
-    TO_CHAR(f.trxdate, 'DD-MM-YYYY') AS trxdate,
-    TRIM(f.docno)                    AS docno,
-    TRIM(f.keterangan)               AS keterangan,
-    COALESCE(f.qty_in, 0)            AS qty_debet,
-    COALESCE(f.cost_in, 0)           AS nilai_debet,
-    COALESCE(f.qty_out, 0)           AS qty_kredit,
-    COALESCE(f.cost_out, 0)          AS nilai_kredit,
-    COALESCE(f.saldo_qty_akhir, 0)   AS saldo_qty_akhir,
-    COALESCE(f.saldo_cost_akhir, 0)  AS saldo_cost_akhir,
-    TRIM(f.idbranch)                 AS job,
-    COALESCE(NULLIF(TRIM(pr.nmprincipal), ''), TRIM(mb.idprincipal), '') AS principal,
+    x.idbarang, x.nmbarang, x.unit, x.trxdate, x.docno, x.keterangan,
+    x.qty_debet, x.nilai_debet, x.qty_kredit, x.nilai_kredit,
+    x.saldo_qty_akhir,
+    /* HPP = harga rata-rata per unit pada saldo akhir (nilai / qty) */
+    CASE WHEN COALESCE(x.saldo_qty_akhir, 0) <> 0
+         THEN x.saldo_cost_akhir / x.saldo_qty_akhir
+         ELSE 0 END AS hpp,
+    x.saldo_cost_akhir,
+    x.job, x.principal, x.perkiraan, x.nama_perkiraan,
+    x.batch, x.expdate, x.is_total
+FROM (
+    SELECT d.* FROM detail d
 
-    -- ============================================================
-    -- ✅ KOLOM COA LENGKAP
-    -- ============================================================
-    TRIM(mb.ppersediaan)             AS perkiraan,        -- kode COA
-    COALESCE(TRIM(coa.nmcoa), '')    AS nama_perkiraan,   -- nama COA
-    
-    TRIM(f.batch)                    AS batch,
-    ''                               AS expdate
-FROM final f
-LEFT JOIN sc_mst.mbarang   mb  ON TRIM(mb.idbarang)    = TRIM(f.idbarang)
-LEFT JOIN sc_mst.principal pr  ON TRIM(pr.idprincipal) = TRIM(mb.idprincipal)
--- ✅ JOIN KE sc_mst.coa (kolom: idcoa & nmcoa)
-LEFT JOIN sc_mst.coa       coa ON TRIM(coa.idcoa)      = TRIM(mb.ppersediaan)
+    UNION ALL
+
+    SELECT
+        d.idbarang,
+        MAX(d.nmbarang)                          AS nmbarang,
+        d.unit,
+        ''::varchar                              AS trxdate,
+        ''::varchar                              AS docno,
+        'TOTAL'::varchar                         AS keterangan,
+        SUM(d.qty_debet)                         AS qty_debet,
+        SUM(d.nilai_debet)                       AS nilai_debet,
+        SUM(d.qty_kredit)                        AS qty_kredit,
+        SUM(d.nilai_kredit)                      AS nilai_kredit,
+        SUM(d.qty_debet) - SUM(d.qty_kredit)     AS saldo_qty_akhir,
+        SUM(d.nilai_debet) - SUM(d.nilai_kredit) AS saldo_cost_akhir,
+        d.job,
+        MAX(d.principal)                         AS principal,
+        MAX(d.perkiraan)                         AS perkiraan,
+        MAX(d.nama_perkiraan)                    AS nama_perkiraan,
+        ''::varchar                              AS batch,
+        ''                                       AS expdate,
+        1                                        AS is_total,
+        d.cabang,
+        NULL::integer                            AS urut,
+        NULL::timestamp                          AS trxdate_ts,
+        ''::varchar                              AS docno_sort
+    FROM detail d
+    GROUP BY d.idbarang, d.unit, d.cabang, d.job
+) x
 ORDER BY
-    f.idbarang, f.unit, f.urut, f.trxdate, f.docno";
+    x.idbarang, x.unit, x.cabang, x.job, x.is_total,
+    x.urut, x.trxdate_ts, x.docno_sort";
 
         if ($withLimit) {
             $sql .= " LIMIT ? OFFSET ?";
@@ -3599,20 +3657,20 @@ ORDER BY
         $spreadsheet = new \PhpOffice\PhpSpreadsheet\Spreadsheet();
         $sheet = $spreadsheet->getActiveSheet();
         $sheet->setCellValue('A1', 'LAPORAN ANALISA MUTASI STOCK');
-        $sheet->mergeCells('A1:P1');   // ✅ dari O ke P
+        $sheet->mergeCells('A1:Q1');
         $sheet->getStyle('A1')->getFont()->setBold(true)->setSize(14);
         $sheet->getStyle('A1')->getAlignment()->setHorizontal('center');
 
-        // ✅ TAMBAH 'Nama Perkiraan'
+        // ✅ TAMBAH 'HPP' sebelum Saldo Nilai
         $headers = [
             'Kode Barang', 'Nama Barang', 'Satuan', 'Tanggal', 'No. Jurnal',
             'Keterangan', 'Qty Debet', 'Nilai Debet', 'Qty Kredit', 'Nilai Kredit',
-            'Saldo Qty', 'Saldo Nilai', 'Job', 'Principal',
+            'Saldo Qty', 'HPP', 'Saldo Nilai', 'Job', 'Principal',
             'Perkiraan', 'Nama Perkiraan'
         ];
         $sheet->fromArray($headers, null, 'A3');
 
-        $lastCol = 'P';   // ✅ dari O ke P
+        $lastCol = 'Q';
         $sheet->getStyle("A3:{$lastCol}3")->getFont()->setBold(true);
         $sheet->getStyle("A3:{$lastCol}3")->getFill()
             ->setFillType(\PhpOffice\PhpSpreadsheet\Style\Fill::FILL_SOLID)
@@ -3622,6 +3680,38 @@ ORDER BY
         $rowCount = 0;
 
         while ($r = $query->getUnbufferedRow('array')) {
+            $isTotal = ((int) ($r['is_total'] ?? 0)) === 1;
+
+            if ($isTotal) {
+                /* baris TOTAL per barang (dari UNION di query) */
+                $sheet->setCellValue('A' . $rowNum, 'TOTAL');
+                $sheet->setCellValue('B' . $rowNum, $r['nmbarang']);
+                $sheet->setCellValue('C' . $rowNum, $r['unit']);
+                $sheet->setCellValue('F' . $rowNum, 'TOTAL');
+                $sheet->setCellValue('G' . $rowNum, $r['qty_debet']);
+                $sheet->setCellValue('H' . $rowNum, $r['nilai_debet']);
+                $sheet->setCellValue('I' . $rowNum, $r['qty_kredit']);
+                $sheet->setCellValue('J' . $rowNum, $r['nilai_kredit']);
+                $sheet->setCellValue('K' . $rowNum, $r['saldo_qty_akhir']);
+                $sheet->setCellValue('L' . $rowNum, $r['hpp']);
+                $sheet->setCellValue('M' . $rowNum, $r['saldo_cost_akhir']);
+                $sheet->setCellValue('N' . $rowNum, $r['job']);
+                $sheet->setCellValue('O' . $rowNum, $r['principal']);
+                $sheet->setCellValue('P' . $rowNum, $r['perkiraan']);
+                $sheet->setCellValue('Q' . $rowNum, $r['nama_perkiraan']);
+
+                $sheet->getStyle('A' . $rowNum . ':' . $lastCol . $rowNum)->getFont()->setBold(true);
+                $sheet->getStyle('A' . $rowNum . ':' . $lastCol . $rowNum)->getFill()
+                    ->setFillType(\PhpOffice\PhpSpreadsheet\Style\Fill::FILL_SOLID)
+                    ->getStartColor()->setARGB('FFFFFF00');
+                foreach (['G','H','I','J','K','L','M'] as $col) {
+                    $sheet->getStyle($col . $rowNum)->getNumberFormat()->setFormatCode('#,##0.00');
+                }
+
+                $rowNum++;
+                continue;
+            }
+
             $sheet->fromArray([
                 $r['idbarang'],
                 $r['nmbarang'],
@@ -3634,6 +3724,7 @@ ORDER BY
                 $r['qty_kredit'],
                 $r['nilai_kredit'],
                 $r['saldo_qty_akhir'],
+                $r['hpp'],
                 $r['saldo_cost_akhir'],
                 $r['job'],
                 $r['principal'],
@@ -3656,10 +3747,10 @@ ORDER BY
             $colLetter++;
         }
 
-        // format angka — kolom G sampai L (qty/nilai)
+        // format angka — kolom G sampai M (qty/nilai/HPP)
         $firstData = 4;
         $lastData  = max(4, $rowNum - 1);
-        foreach (['G','H','I','J','K','L'] as $col) {
+        foreach (['G','H','I','J','K','L','M'] as $col) {
             $sheet->getStyle("{$col}{$firstData}:{$col}{$lastData}")
                 ->getNumberFormat()->setFormatCode('#,##0.00');
         }
@@ -3789,10 +3880,14 @@ ORDER BY
                 p.tanggal_awal AS trxdate,
                 'SALDO AWAL'::varchar AS doctype,
                 NULL::varchar AS docno,
+                NULL::varchar AS docref,
                 COALESCE(ss.saldo_qty, 0) AS qty_in,
                 0::numeric                AS qty_out,
                 'SALDO AWAL'::text        AS keterangan,
-                sl.batch::varchar         AS batch
+                sl.batch::varchar         AS batch,
+                NULL::timestamp           AS createddate,
+                NULL::bigint              AS idsort,
+                NULL::bigint              AS stkid
             FROM stock_list sl
             CROSS JOIN parameter p
             LEFT JOIN saldo_sebelumnya ss
@@ -3815,10 +3910,14 @@ ORDER BY
                 t.cabang, t.unit, t.subunit, t.idunit, t.idbranch,
                 t.trxdate,
                 t.doctype, t.docno,
+                TRIM(COALESCE(t.docref, ''))::varchar AS docref,
                 COALESCE(t.qty_in, 0)  AS qty_in,
                 COALESCE(t.qty_out, 0) AS qty_out,
                 t.keterangan,
-                t.batch
+                t.batch,
+                t.createddate,
+                t.idsort,
+                t.id                   AS stkid
             FROM transaksi t
         ),
 
@@ -3826,36 +3925,112 @@ ORDER BY
             SELECT * FROM saldo_awal
             UNION ALL
             SELECT * FROM trx
+        ),
+
+        /* saldo berjalan (running balance) per barang + gudang + batch,
+           mengikuti perhitungan inquiry kartu stock:
+           saldo awal ikut diperhitungkan sebelum mutasi.
+           Urutan dalam tanggal yang sama memakai urutan posting sebenarnya
+           (createddate lalu idsort/id baris sc_trx.stkblc), bukan urut docno,
+           supaya penerimaan yang diposting lebih dulu tampil lebih dulu
+           sehingga qty saldo tidak minus. */
+        final AS (
+            SELECT
+                g.*,
+                SUM(COALESCE(g.qty_in, 0) - COALESCE(g.qty_out, 0)) OVER (
+                    PARTITION BY g.idlocation, g.idarea, g.idbarang, g.batch, g.unit
+                    ORDER BY g.urut, g.trxdate::date, g.createddate NULLS FIRST,
+                             g.idsort NULLS LAST, g.stkid NULLS LAST,
+                             g.docno NULLS FIRST, g.docref NULLS FIRST, g.doctype
+                    ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
+                ) AS saldo_qty
+            FROM gabung g
+        ),
+
+        /* detail per baris kartu stock (saldo berjalan sudah dihitung di final) */
+        detail AS (
+            SELECT
+                TRIM(f.idlocation)               AS idlocation,
+                TRIM(ml.nmlocation)              AS nmgudang,
+                TRIM(f.idbarang)                 AS idbarang,
+                TRIM(mb.nmbarang)                AS nmbarang,
+                TRIM(f.unit)                     AS unit,
+                -- ✅ FORMAT TANGGAL DD-MM-YYYY
+                TO_CHAR(f.trxdate, 'DD-MM-YYYY') AS trxdate,
+                TRIM(f.docno)                    AS docno,
+                TRIM(f.keterangan)               AS keterangan,
+                COALESCE(f.qty_in, 0)            AS qty_debet,
+                COALESCE(f.qty_out, 0)           AS qty_kredit,
+                COALESCE(f.saldo_qty, 0)         AS qty_saldo,
+                TRIM(ml.idbranchjob)             AS job,
+                COALESCE(NULLIF(TRIM(pr.nmprincipal), ''), TRIM(mb.idprincipal), '') AS principal,
+                COALESCE(TRIM(f.batch), '')      AS batch,
+                COALESCE(TO_CHAR(bt.expired_date, 'DD/MM/YYYY'), '') AS expdate,
+                0                                AS is_total,
+                /* kolom bantu urutan (tidak ditampilkan) */
+                f.idarea                         AS idarea,
+                f.urut                           AS urut,
+                f.trxdate                        AS trxdate_ts,
+                f.createddate                    AS createddate,
+                f.idsort                         AS idsort,
+                f.stkid                          AS stkid,
+                TRIM(f.docref)                   AS docref,
+                f.doctype                        AS doctype
+            FROM final f
+            LEFT JOIN sc_mst.mbarang   mb ON TRIM(mb.idbarang)    = TRIM(f.idbarang)
+            LEFT JOIN sc_mst.principal pr ON TRIM(pr.idprincipal) = TRIM(mb.idprincipal)
+            LEFT JOIN sc_mst.mlocation ml ON TRIM(ml.idlocation)  = TRIM(f.idlocation)
+            LEFT JOIN (
+                SELECT TRIM(b2.idbarang) AS idbarang, TRIM(b2.batch) AS batch,
+                       MAX(b2.expired_date) AS expired_date
+                FROM sc_mst.batch b2
+                GROUP BY TRIM(b2.idbarang), TRIM(b2.batch)
+            ) bt ON bt.idbarang = TRIM(f.idbarang) AND bt.batch = COALESCE(TRIM(f.batch), '')
         )
 
+        /* detail + baris TOTAL per gudang (UNION), dikelompokkan per gudang */
         SELECT
-            TRIM(f.idlocation)               AS idlocation,
-            TRIM(ml.nmlocation)              AS nmgudang,
-            TRIM(f.idbarang)                 AS idbarang,
-            TRIM(mb.nmbarang)                AS nmbarang,
-            TRIM(f.unit)                     AS unit,
-            -- ✅ FORMAT TANGGAL DD-MM-YYYY
-            TO_CHAR(f.trxdate, 'DD-MM-YYYY') AS trxdate,
-            TRIM(f.docno)                    AS docno,
-            TRIM(f.keterangan)               AS keterangan,
-            COALESCE(f.qty_in, 0)            AS qty_debet,
-            COALESCE(f.qty_out, 0)           AS qty_kredit,
-            TRIM(ml.idbranchjob)             AS job,
-            COALESCE(NULLIF(TRIM(pr.nmprincipal), ''), TRIM(mb.idprincipal), '') AS principal,
-            COALESCE(TRIM(f.batch), '')      AS batch,
-            COALESCE(TO_CHAR(bt.expired_date, 'DD/MM/YYYY'), '') AS expdate
-        FROM gabung f
-        LEFT JOIN sc_mst.mbarang   mb ON TRIM(mb.idbarang)    = TRIM(f.idbarang)
-        LEFT JOIN sc_mst.principal pr ON TRIM(pr.idprincipal) = TRIM(mb.idprincipal)
-        LEFT JOIN sc_mst.mlocation ml ON TRIM(ml.idlocation)  = TRIM(f.idlocation)
-        LEFT JOIN (
-            SELECT TRIM(b2.idbarang) AS idbarang, TRIM(b2.batch) AS batch,
-                   MAX(b2.expired_date) AS expired_date
-            FROM sc_mst.batch b2
-            GROUP BY TRIM(b2.idbarang), TRIM(b2.batch)
-        ) bt ON bt.idbarang = TRIM(f.idbarang) AND bt.batch = COALESCE(TRIM(f.batch), '')
+            x.idlocation, x.nmgudang, x.idbarang, x.nmbarang, x.unit,
+            x.trxdate, x.docno, x.keterangan,
+            x.qty_debet, x.qty_kredit, x.qty_saldo,
+            x.job, x.principal, x.batch, x.expdate, x.is_total
+        FROM (
+            SELECT d.* FROM detail d
+
+            UNION ALL
+
+            SELECT
+                d.idlocation,
+                MAX(d.nmgudang)                                 AS nmgudang,
+                'TOTAL'::varchar                                AS idbarang,
+                ''::varchar                                     AS nmbarang,
+                ''::varchar                                     AS unit,
+                ''::varchar                                     AS trxdate,
+                ''::varchar                                     AS docno,
+                'TOTAL'::varchar                                AS keterangan,
+                SUM(d.qty_debet)                                AS qty_debet,
+                SUM(d.qty_kredit)                               AS qty_kredit,
+                SUM(d.qty_debet) - SUM(d.qty_kredit)            AS qty_saldo,
+                d.job,
+                ''::varchar                                     AS principal,
+                ''::varchar                                     AS batch,
+                ''::varchar                                     AS expdate,
+                1                                               AS is_total,
+                NULL::varchar                                   AS idarea,
+                NULL::integer                                   AS urut,
+                NULL::timestamp                                 AS trxdate_ts,
+                NULL::timestamp                                 AS createddate,
+                NULL::bigint                                    AS idsort,
+                NULL::bigint                                    AS stkid,
+                ''::varchar                                     AS docref,
+                ''::varchar                                     AS doctype
+            FROM detail d
+            GROUP BY d.idlocation, d.job
+        ) x
         ORDER BY
-            f.idlocation, f.idbarang, f.idarea, f.batch, f.unit, f.urut, f.trxdate, f.docno";
+            x.idlocation, x.is_total, x.idbarang, x.idarea, x.batch, x.unit,
+            x.urut, x.trxdate_ts::date, x.createddate, x.idsort, x.stkid,
+            x.docno, x.docref, x.doctype";
 
         return rtrim($sql, " \t\n\r\0\x0B;");
     }
@@ -3937,18 +4112,18 @@ ORDER BY
         $spreadsheet = new \PhpOffice\PhpSpreadsheet\Spreadsheet();
         $sheet = $spreadsheet->getActiveSheet();
         $sheet->setCellValue('A1', 'LAPORAN KARTU STOCK PER GUDANG & BATCH');
-        $sheet->mergeCells('A1:N1');
+        $sheet->mergeCells('A1:O1');
         $sheet->getStyle('A1')->getFont()->setBold(true)->setSize(14);
         $sheet->getStyle('A1')->getAlignment()->setHorizontal('center');
 
         $headers = [
             'Kode Gudang', 'Gudang', 'Kode Barang', 'Nama Barang', 'Satuan',
             'Tanggal', 'No. Jurnal', 'Keterangan', 'Qty Debet', 'Qty Kredit',
-            'Job', 'Principal', 'No. Batch/Spec', 'Expired Date'
+            'Qty Saldo', 'Job', 'Principal', 'No. Batch/Spec', 'Expired Date'
         ];
         $sheet->fromArray($headers, null, 'A3');
 
-        $lastCol = 'N';
+        $lastCol = 'O';
         $sheet->getStyle("A3:{$lastCol}3")->getFont()->setBold(true);
         $sheet->getStyle("A3:{$lastCol}3")->getFill()
             ->setFillType(\PhpOffice\PhpSpreadsheet\Style\Fill::FILL_SOLID)
@@ -3957,9 +4132,35 @@ ORDER BY
         $rowNum = 4;
         $rowCount = 0;
         while ($r = $query->getUnbufferedRow('array')) {
+            $isTotal = ((int) ($r['is_total'] ?? 0)) === 1;
+
+            if ($isTotal) {
+                /* baris TOTAL per gudang (dari UNION di query) */
+                $sheet->setCellValue('A' . $rowNum, $r['idlocation']);
+                $sheet->setCellValue('B' . $rowNum, $r['nmgudang']);
+                $sheet->setCellValue('C' . $rowNum, 'TOTAL');
+                $sheet->setCellValue('H' . $rowNum, 'TOTAL');
+                $sheet->setCellValue('I' . $rowNum, $r['qty_debet']);
+                $sheet->setCellValue('J' . $rowNum, $r['qty_kredit']);
+                $sheet->setCellValue('K' . $rowNum, $r['qty_saldo']);
+                $sheet->setCellValue('L' . $rowNum, $r['job']);
+
+                $sheet->getStyle('A' . $rowNum . ':' . $lastCol . $rowNum)->getFont()->setBold(true);
+                $sheet->getStyle('A' . $rowNum . ':' . $lastCol . $rowNum)->getFill()
+                    ->setFillType(\PhpOffice\PhpSpreadsheet\Style\Fill::FILL_SOLID)
+                    ->getStartColor()->setARGB('FFFFFF00');
+                foreach (['I','J','K'] as $col) {
+                    $sheet->getStyle($col . $rowNum)->getNumberFormat()->setFormatCode('#,##0.00');
+                }
+
+                $rowNum++;
+                continue;
+            }
+
             $sheet->fromArray([
                 $r['idlocation'], $r['nmgudang'], $r['idbarang'], $r['nmbarang'], $r['unit'],
                 $r['trxdate'], $r['docno'], $r['keterangan'], $r['qty_debet'], $r['qty_kredit'],
+                $r['qty_saldo'],
                 $r['job'], $r['principal'], $r['batch'], $r['expdate']
             ], null, 'A' . $rowNum);
             $rowNum++;
@@ -3979,7 +4180,7 @@ ORDER BY
 
         $firstData = 4;
         $lastData  = max(4, $rowNum - 1);
-        foreach (['I','J'] as $col) {
+        foreach (['I','J','K'] as $col) {
             $sheet->getStyle("{$col}{$firstData}:{$col}{$lastData}")
                 ->getNumberFormat()->setFormatCode('#,##0.00');
         }
@@ -4117,41 +4318,86 @@ ORDER BY
                     AND m.batch      = sl.batch
                     AND m.cabang     = sl.cabang
                     AND m.idbranch   = sl.idbranch
+            ),
+
+            /* detail per barang + gudang + batch */
+            detail AS (
+                SELECT
+                    TRIM(f.idbarang)                      AS idbarang,
+                    TRIM(mb.nmbarang)                     AS nmbarang,
+                    f.batch                               AS batch,
+                    /* expired date 0001-01-01 (default lama) dianggap kosong */
+                    CASE WHEN bt.expired_date IS NULL OR bt.expired_date <= DATE '1900-01-01'
+                         THEN ''::text
+                         ELSE TO_CHAR(bt.expired_date, 'DD/MM/YYYY')
+                    END                                   AS expdate,
+                    TRIM(f.idlocation)                    AS idlocation,
+                    TRIM(ml.nmlocation)                   AS nmlocation,
+                    TRIM(mb.unit)                         AS unit,
+                    COALESCE(f.saldo_awal, 0)             AS saldo_awal,
+                    COALESCE(f.debet, 0)                  AS debet,
+                    COALESCE(f.kredit, 0)                 AS kredit,
+                    COALESCE(f.saldo_akhir, 0)            AS saldo_akhir,
+                    TRIM(f.cabang)                        AS job_kode,
+                    TRIM(b.nmbranch)                      AS namajob,
+                    TRIM(mb.idgolonganbarang)             AS golongan,
+                    TRIM(mb.idjenisproduk)                AS jenisproduk,
+                    TRIM(mb.idkelompokbarang)             AS kelompok,
+                    COALESCE(NULLIF(TRIM(pr.nmprincipal), ''), TRIM(mb.idprincipal), '') AS principal,
+                    TRIM(mb.description)                  AS keteranganbarang,
+                    TRIM(mb.nmbarang)                     AS bomdesc,
+                    0                                     AS is_total
+                FROM final f
+                LEFT JOIN sc_mst.mbarang   mb ON TRIM(mb.idbarang)    = TRIM(f.idbarang)
+                LEFT JOIN sc_mst.mlocation ml ON TRIM(ml.idlocation)  = TRIM(f.idlocation)
+                LEFT JOIN sc_mst.principal pr ON TRIM(pr.idprincipal) = TRIM(mb.idprincipal)
+                LEFT JOIN sc_mst.branchjob b  ON TRIM(b.idbranch)     = TRIM(f.idbranch)
+                LEFT JOIN (
+                    SELECT TRIM(b2.idbarang) AS idbarang, TRIM(b2.batch) AS batch,
+                           MAX(b2.expired_date) AS expired_date
+                    FROM sc_mst.batch b2
+                    GROUP BY TRIM(b2.idbarang), TRIM(b2.batch)
+                ) bt ON bt.idbarang = f.idbarang AND bt.batch = f.batch
             )
 
+            /* detail + baris TOTAL per gudang (UNION), diurutkan per gudang */
             SELECT
-                TRIM(f.idbarang)                          AS idbarang,
-                TRIM(mb.nmbarang)                         AS nmbarang,
-                f.batch                                   AS batch,
-                TO_CHAR(COALESCE(bt.expired_date, DATE '0001-01-01'), 'DD/MM/YYYY') AS expdate,
-                TRIM(f.idlocation)                        AS idlocation,
-                TRIM(ml.nmlocation)                       AS nmlocation,
-                TRIM(mb.unit)                             AS unit,
-                COALESCE(f.saldo_awal, 0)                 AS saldo_awal,
-                COALESCE(f.debet, 0)                      AS debet,
-                COALESCE(f.kredit, 0)                     AS kredit,
-                COALESCE(f.saldo_akhir, 0)                AS saldo_akhir,
-                TRIM(f.cabang)                            AS job_kode,
-                TRIM(b.nmbranch)                          AS namajob,
-                TRIM(mb.idgolonganbarang)                 AS golongan,
-                TRIM(mb.idjenisproduk)                    AS jenisproduk,
-                TRIM(mb.idkelompokbarang)                 AS kelompok,
-                COALESCE(NULLIF(TRIM(pr.nmprincipal), ''), TRIM(mb.idprincipal), '') AS principal,
-                TRIM(mb.description)                      AS keteranganbarang,
-                TRIM(mb.nmbarang)                         AS bomdesc
-            FROM final f
-            LEFT JOIN sc_mst.mbarang   mb ON TRIM(mb.idbarang)    = TRIM(f.idbarang)
-            LEFT JOIN sc_mst.mlocation ml ON TRIM(ml.idlocation)  = TRIM(f.idlocation)
-            LEFT JOIN sc_mst.principal pr ON TRIM(pr.idprincipal) = TRIM(mb.idprincipal)
-            LEFT JOIN sc_mst.branchjob b  ON TRIM(b.idbranch)     = TRIM(f.idbranch)
-            LEFT JOIN (
-                SELECT TRIM(b2.idbarang) AS idbarang, TRIM(b2.batch) AS batch,
-                       MAX(b2.expired_date) AS expired_date
-                FROM sc_mst.batch b2
-                GROUP BY TRIM(b2.idbarang), TRIM(b2.batch)
-            ) bt ON bt.idbarang = f.idbarang AND bt.batch = f.batch
+                d.idbarang, d.nmbarang, d.batch, d.expdate,
+                d.idlocation, d.nmlocation, d.unit,
+                d.saldo_awal, d.debet, d.kredit, d.saldo_akhir,
+                d.job_kode, d.namajob, d.golongan, d.jenisproduk, d.kelompok,
+                d.principal, d.keteranganbarang, d.bomdesc,
+                d.is_total
+            FROM detail d
+
+            UNION ALL
+
+            SELECT
+                'TOTAL'::varchar                      AS idbarang,
+                ''::varchar                           AS nmbarang,
+                ''::varchar                           AS batch,
+                ''::text                              AS expdate,
+                d.idlocation                          AS idlocation,
+                MAX(d.nmlocation)                     AS nmlocation,
+                ''::varchar                           AS unit,
+                SUM(d.saldo_awal)                     AS saldo_awal,
+                SUM(d.debet)                          AS debet,
+                SUM(d.kredit)                         AS kredit,
+                SUM(d.saldo_akhir)                    AS saldo_akhir,
+                ''::varchar                           AS job_kode,
+                ''::varchar                           AS namajob,
+                ''::varchar                           AS golongan,
+                ''::varchar                           AS jenisproduk,
+                ''::varchar                           AS kelompok,
+                ''::varchar                           AS principal,
+                ''::varchar                           AS keteranganbarang,
+                ''::varchar                           AS bomdesc,
+                1                                     AS is_total
+            FROM detail d
+            GROUP BY d.idlocation
+
             ORDER BY
-                f.idbarang, f.idlocation, f.idarea, f.batch";
+                idlocation, is_total, idbarang, batch";
 
         return rtrim($sql, " \t\n\r\0\x0B;");
     }
@@ -4237,6 +4483,12 @@ ORDER BY
         $sheet->getStyle('A1')->getFont()->setBold(true)->setSize(14);
         $sheet->getStyle('A1')->getAlignment()->setHorizontal('center');
 
+        /* info cetak (dipindah ke atas, karena total di bawah grid dihilangkan) */
+        $sheet->setCellValue('A2', 'Tgl Cetak : ' . date('d/m/Y H:i:s')
+            . '   Oleh : ' . trim((string) $this->session->get('nama')));
+        $sheet->mergeCells('A2:S2');
+        $sheet->getStyle('A2')->getFont()->setItalic(true)->setSize(9);
+
         $headers = [
             'Kode', 'Nama Barang', 'No.Batch', 'Expired Date',
             'Kode Gudang', 'Nama Gudang', 'Satuan',
@@ -4256,6 +4508,30 @@ ORDER BY
         $rowNum = 4;
         $rowCount = 0;
         while ($r = $query->getUnbufferedRow('array')) {
+            $isTotal = ((int) ($r['is_total'] ?? 0)) === 1;
+
+            if ($isTotal) {
+                /* baris summary per gudang (dari UNION di query) */
+                $sheet->setCellValue('A' . $rowNum, 'TOTAL');
+                $sheet->setCellValue('E' . $rowNum, $r['nmlocation']);
+                $sheet->mergeCells('E' . $rowNum . ':F' . $rowNum);
+                $sheet->setCellValue('H' . $rowNum, $r['saldo_awal']);
+                $sheet->setCellValue('I' . $rowNum, $r['debet']);
+                $sheet->setCellValue('J' . $rowNum, $r['kredit']);
+                $sheet->setCellValue('K' . $rowNum, $r['saldo_akhir']);
+
+                $sheet->getStyle('A' . $rowNum . ':' . $lastCol . $rowNum)->getFont()->setBold(true);
+                $sheet->getStyle('A' . $rowNum . ':' . $lastCol . $rowNum)->getFill()
+                    ->setFillType(\PhpOffice\PhpSpreadsheet\Style\Fill::FILL_SOLID)
+                    ->getStartColor()->setARGB('FFFFFF00');
+                foreach (['H','I','J','K'] as $col) {
+                    $sheet->getStyle($col . $rowNum)->getNumberFormat()->setFormatCode('#,##0.00');
+                }
+
+                $rowNum++;
+                continue;   // baris total tidak ikut dihitung ke grand total
+            }
+
             $sheet->fromArray([
                 $r['idbarang'], $r['nmbarang'], $r['batch'], $r['expdate'],
                 $r['idlocation'], $r['nmlocation'], $r['unit'],
@@ -4264,6 +4540,7 @@ ORDER BY
                 $r['golongan'], $r['jenisproduk'], $r['kelompok'], $r['principal'],
                 $r['keteranganbarang'], $r['bomdesc']
             ], null, 'A' . $rowNum);
+
             $rowNum++;
             $rowCount++;
         }

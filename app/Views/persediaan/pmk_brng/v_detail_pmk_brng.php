@@ -19,6 +19,10 @@ $vDesc    = trim((string) ($dtldata['description'] ?? ''));
 $vDate    = trim((string) ($dtldata['docdate'] ?? ''));
 $vStatus  = trim((string) ($dtldata['status'] ?? ''));
 
+/* ====== HAK HAPUS: HANYA USER PEMOHON (session == pemohon dokumen) ====== */
+$vIsPemohon  = !empty($isPemohon);
+$vPemohonDoc = trim((string) ($pemohonDoc ?? $vPemohon));
+
 /* ====== PERIODE TUTUP (sc_trx.closeperiod) : EDIT & HAPUS DILARANG ====== */
 $vLocked  = !empty($isTransLocked);
 $vClosing = trim((string) ($closingLabel ?? ''));
@@ -190,25 +194,35 @@ $vLockMsg = $vClosing !== ''
                             <i class="fa fa-arrow-left"></i> Back
                         </a>
                         <?php
-                        /* Hapus Transaksi hanya boleh bila status FINAL (F)
-                           dan periode transaksi BELUM ditutup. */
-                        $vCanDelete  = ($vStatus === 'F' && !$vLocked);
+                        /* Hapus Transaksi hanya boleh bila:
+                           1. user yang login adalah PEMOHON dokumen
+                           2. status FINAL (F)
+                           3. periode transaksi BELUM ditutup. */
+                        $vCanDelete  = ($vStatus === 'F' && !$vLocked && $vIsPemohon);
                         $vHapusTitle = $vLocked
                             ? $vLockMsg
                             : ($vStatus === 'F'
                                 ? 'Hapus transaksi beserta seluruh detailnya'
                                 : 'Hapus hanya tersedia untuk transaksi berstatus FINAL (F)');
                         ?>
-                        <button type="button"
-                                id="btnHapusTrxPmk"
-                                class="btn btn-danger float-left ml-2"
-                                data-docno="<?= esc($viewDocno) ?>"
-                                data-status="<?= esc($vStatus) ?>"
-                                data-locked="<?= $vLocked ? 1 : 0 ?>"
-                                <?= $vCanDelete ? '' : 'disabled' ?>
-                                title="<?= esc($vHapusTitle) ?>">
-                            <i class="fa fa-trash"></i> Hapus Transaksi
-                        </button>
+                        <?php if ($vIsPemohon): ?>
+                            <button type="button"
+                                    id="btnHapusTrxPmk"
+                                    class="btn btn-danger float-left ml-2"
+                                    data-docno="<?= esc($viewDocno) ?>"
+                                    data-status="<?= esc($vStatus) ?>"
+                                    data-locked="<?= $vLocked ? 1 : 0 ?>"
+                                    data-owner="1"
+                                    <?= $vCanDelete ? '' : 'disabled' ?>
+                                    title="<?= esc($vHapusTitle) ?>">
+                                <i class="fa fa-trash"></i> Hapus Transaksi
+                            </button>
+                        <?php else: ?>
+                            <span class="badge badge-secondary ml-2 align-self-center p-2"
+                                  title="Hapus transaksi hanya dapat dilakukan oleh user pemohon.">
+                                <i class="fa fa-user-lock"></i> Hapus hanya oleh pemohon<?= $vPemohonDoc !== '' ? ' (' . esc($vPemohonDoc) . ')' : '' ?>
+                            </span>
+                        <?php endif; ?>
                         <?php if ($vLocked): ?>
                             <span class="badge badge-warning ml-2 align-self-center p-2">
                                 <i class="fa fa-lock"></i> Periode tutup &mdash; tidak dapat diubah / dihapus
@@ -347,6 +361,21 @@ $vLockMsg = $vClosing !== ''
             let btn    = $(this);
             let docno  = $.trim(String(btn.data('docno') || $('#docno').val() || ''));
             let status = $.trim(String(btn.data('status') || ''));
+
+            /* ============================================================
+               GUARD PEMILIK : hanya user pemohon yang boleh menghapus
+               ============================================================ */
+            if (String(btn.data('owner')) !== '1') {
+                Swal.fire({
+                    icon: 'error',
+                    title: 'Tidak dapat dihapus',
+                    text: <?= json_encode('Hapus transaksi hanya dapat dilakukan oleh user pemohon'
+                        . ($vPemohonDoc !== '' ? ' (' . $vPemohonDoc . ')' : '') . '.') ?>,
+                    confirmButtonText: 'Mengerti',
+                    confirmButtonColor: '#d33'
+                });
+                return;
+            }
 
             /* ============================================================
                GUARD PERIODE TUTUP : edit & hapus tidak diperbolehkan

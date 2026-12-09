@@ -1032,6 +1032,18 @@ $data[] = $row;
         $canView   = isset($datadtl['dtl_akses']['a_view'])   && trim($datadtl['dtl_akses']['a_view']) === 't';
         $canInput  = isset($datadtl['dtl_akses']['a_input'])  && trim($datadtl['dtl_akses']['a_input']) === 't';
 
+        /* ====== PERIODE CLOSING TERAKHIR (validasi berdasarkan docdate) ====== */
+        $closingPeriode = $this->m_persediaan->q_periode_closing_last()->getRowArray();
+        $closingLabel   = '';
+
+        if (!empty($closingPeriode)) {
+            $closingLabel = trim((string) ($closingPeriode['periode'] ?? ''));
+
+            if ($closingLabel === '') {
+                $closingLabel = trim((string) ($closingPeriode['tanggal_akhir'] ?? ''));
+            }
+        }
+
         foreach ($list as $lm) {
             $no++;
             $row = array();
@@ -1044,6 +1056,9 @@ $data[] = $row;
             $detailBtn = '';
             $printBtn  = '';
 
+            /* docdate transaksi masuk periode yang sudah ditutup? */
+            $isClosed = $this->m_persediaan->isPeriodeClosed(trim((string) $lm->docdate), $closingPeriode);
+
             // =========================
             // Build button by access
             // =========================
@@ -1053,12 +1068,35 @@ $data[] = $row;
                 trim($status) !== 'DITARIK PO'
             ) {
 
-                $updateBtn = '
-                    <a class="dropdown-item bg-warning" 
-                    href="' . base_url('persediaan/trans/updateTransfersLocation') . '/?id=' . $docnoHex . '&docno=' . $docnoHex . '" 
-                    onclick="return guardPeriodeTutup(event) && confirm(\'Update Transfers Location : ' . $docno . '\')">
-                        <i class="fa fa-edit"></i> Update 
-                    </a>';
+                if ($isClosed) {
+
+                    /* docdate sudah masuk periode closing -> Update tidak dapat diklik */
+                    $closedTitle = 'Tidak dapat diupdate, periode sudah ditutup.';
+
+                    if ($closingLabel !== '') {
+                        $closedTitle = 'Tidak dapat diupdate, periode ' . $closingLabel . ' sudah ditutup.';
+                    }
+
+                    $closedTitleEsc = htmlspecialchars($closedTitle, ENT_QUOTES, 'UTF-8');
+
+                    $updateBtn = '
+                        <span class="dropdown-item bg-warning disabled"
+                              role="button"
+                              aria-disabled="true"
+                              title="' . $closedTitleEsc . '"
+                              style="cursor:not-allowed;pointer-events:auto;opacity:.65;">
+                            <i class="fa fa-edit"></i> Update
+                            <small style="font-weight:700;">(Periode Tutup)</small>
+                        </span>';
+                } else {
+
+                    $updateBtn = '
+                        <a class="dropdown-item bg-warning" 
+                        href="' . base_url('persediaan/trans/updateTransfersLocation') . '/?id=' . $docnoHex . '&docno=' . $docnoHex . '" 
+                        onclick="return guardPeriodeTutup(event) && confirm(\'Update Transfers Location : ' . $docno . '\')">
+                            <i class="fa fa-edit"></i> Update 
+                        </a>';
+                }
             }
 
             if ($canView) {
@@ -1613,10 +1651,59 @@ $data[] = $row;
         $paramdtl = " AND COALESCE(inputby, '') = '$nama'";
         $paramdtl2 = " and coalesce(inputby,'')='$nama'";
 
-        $header = $this->m_persediaan->q_tmp_transfer_location_mst($param);
-        $status = trim($header->getRowArray()['status']);
+        $header    = $this->m_persediaan->q_tmp_transfer_location_mst($param);
+        $tmpHeader = $header->getRowArray();
+        $status    = trim((string) ($tmpHeader['status'] ?? ''));
         $cek = $this->m_persediaan->q_tmp_transfer_location_mst($paramdtl);
         $cek2 = $this->m_persediaan->q_tmp_transfer_location_mst($paramdtl2);
+
+        /* ==================================================================
+           GUARD PERIODE TUTUP (anti bypass saat finalize)
+           Bila docdate dokumen (tmp header maupun dokumen asal di sc_trx)
+           sudah masuk periode yang DITUTUP (sc_trx.closeperiod), proses
+           simpan/finalize tidak diizinkan (tidak ada data yang diubah).
+           ================================================================== */
+        $docdateFinalize = trim((string) ($tmpHeader['docdate'] ?? ''));
+        $origDocdate     = '';
+
+        if (!empty($tmpHeader['docno'])) {
+            $orig = $this->db->query(
+                "SELECT docdate
+                   FROM sc_trx.transfer_location_mst
+                  WHERE BTRIM(docno) = ?
+                  LIMIT 1",
+                [trim((string) $tmpHeader['docno'])]
+            )->getRowArray();
+
+            if (!empty($orig['docdate'])) {
+                $origDocdate = trim((string) $orig['docdate']);
+            }
+        }
+
+        $closingPeriode = $this->m_persediaan->q_periode_closing_last()->getRowArray();
+
+        $docClosed = (!empty($closingPeriode)
+                && $docdateFinalize !== ''
+                && $this->m_persediaan->isPeriodeClosed($docdateFinalize, $closingPeriode))
+            || (!empty($closingPeriode)
+                && $origDocdate !== ''
+                && $this->m_persediaan->isPeriodeClosed($origDocdate, $closingPeriode));
+
+        if ($docClosed) {
+            $closingLabel = trim((string) ($closingPeriode['periode'] ?? ''));
+
+            if ($closingLabel === '') {
+                $closingLabel = trim((string) ($closingPeriode['tanggal_akhir'] ?? ''));
+            }
+
+            session()->setFlashdata('periode_error',
+                'Tanggal transaksi sudah masuk periode TUTUP'
+                . ($closingLabel !== '' ? ' (' . $closingLabel . ')' : '')
+                . '. Dokumen tidak dapat disimpan/diupdate.'
+            );
+
+            return redirect()->to(base_url('/persediaan/trans/transfer_lokasi'));
+        }
 
 
         $builder = $this->db->table(' sc_tmp.transfer_location_mst');
@@ -2007,6 +2094,27 @@ $data[] = $row;
             session()->setFlashdata('periode_error',
                 'Periode ' . $periode . ' sudah TUTUP. Tidak dapat melakukan input.'
             );
+            return redirect()->to(base_url('persediaan/trans/transfer_lokasi'));
+        }
+
+        /* ====== GUARD PERIODE CLOSING BERDASARKAN DOCDATE (ANTI BYPASS) ====== */
+        $closingPeriode = $this->m_persediaan->q_periode_closing_last()->getRowArray();
+
+        if (!empty($dtl)
+            && $this->m_persediaan->isPeriodeClosed(trim((string) ($dtl['docdate'] ?? '')), $closingPeriode)
+        ) {
+            $closingLabel = trim((string) ($closingPeriode['periode'] ?? ''));
+
+            if ($closingLabel === '') {
+                $closingLabel = trim((string) ($closingPeriode['tanggal_akhir'] ?? ''));
+            }
+
+            session()->setFlashdata('periode_error',
+                'Tanggal transaksi sudah masuk periode TUTUP'
+                . ($closingLabel !== '' ? ' (' . $closingLabel . ')' : '')
+                . '. Dokumen tidak dapat diupdate.'
+            );
+
             return redirect()->to(base_url('persediaan/trans/transfer_lokasi'));
         }
 
@@ -4232,7 +4340,7 @@ $data[] = $row;
 
             // =========================
             // ROW DATA (urutan harus sama dengan <th> view)
-            // No | Action | Docno | Tanggal | Cabang | Bagian/CC | Referensi | Total | Status
+            // No | Action | Docno | Tanggal | Cabang | Bagian/CC | Description | Total | Status
             // =========================
             $row[] = $no;
             $row[] = $dropdownMenu;
@@ -4240,7 +4348,7 @@ $data[] = $row;
             $row[] = date('d-m-Y', strtotime(trim((string) $lm->docdate)));
             $row[] = htmlspecialchars($cabangText, ENT_QUOTES, 'UTF-8');
             $row[] = htmlspecialchars($bagianText, ENT_QUOTES, 'UTF-8');
-            $row[] = htmlspecialchars(trim((string) $lm->docref), ENT_QUOTES, 'UTF-8');
+            $row[] = htmlspecialchars(trim((string) $lm->description), ENT_QUOTES, 'UTF-8');
             $row[] = number_format((float) $lm->total, 4, '.', ',');
                         $row[] = trim((string) ($lm->inputby ?? ''));
             $row[] = !empty($lm->inputdate) ? date('d-m-Y', strtotime($lm->inputdate)) : '';
@@ -4342,6 +4450,7 @@ $data[] = $row;
         }
 
         $db = $this->db;
+        $hasViewOrder = $this->_pmkBrngHasIdurutView();
         $db->transStart();
 
         $builderHeader = $db->table('sc_tmp.pmk_brng_mst');
@@ -4469,6 +4578,11 @@ $data[] = $row;
 
         $stokOnhand = $stokOnhandDb + $stokOrigin;
 
+        /* qtystock disimpan dari hasil hitung server (bukan nilai kiriman
+           client), agar stok pada detail pemakaian selalu sama dengan
+           kartu stock / ledger sc_trx.stkblc. */
+        $qtystock = $stokOnhand;
+
         $stokSedia  = $stokOnhand - $stokLain;
 
         if ($stokSedia < 0) {
@@ -4565,7 +4679,7 @@ $data[] = $row;
             $rawUnique = $idbarang . '|' . $docno . '|' . $inputdate;
             $uniqueid  = hash('sha256', $rawUnique);
 
-            $insertDetail = $builderDetail->insert([
+            $rowInsert = [
                 'doctype'    => 'PMKBRG',
                 'docno'       => $docno,
                 'docref'     => $docref,
@@ -4584,7 +4698,22 @@ $data[] = $row;
                 'inputby'     => $nama,
                 'inputdate'   => $inputdate,
                 'iduniq'      => $uniqueid
-            ]);
+            ];
+
+            /* Baris baru selalu masuk di urutan paling bawah. */
+            if ($hasViewOrder) {
+                $maxView = $db->query(
+                    "SELECT COALESCE(MAX(COALESCE(idurut_view, idurut)), 0) AS max_view
+                       FROM sc_tmp.pmk_brng_dtl
+                      WHERE TRIM(inputby) = ?
+                        AND TRIM(docno) = ?",
+                    [$nama, $docno]
+                )->getRowArray();
+
+                $rowInsert['idurut_view'] = ((int) ($maxView['max_view'] ?? 0)) + 1;
+            }
+
+            $insertDetail = $builderDetail->insert($rowInsert);
 
             if (!$insertDetail) {
                 $error = $db->error();
@@ -4624,14 +4753,38 @@ $data[] = $row;
      */
     public function list_pmk_brng_dtl_grid()
     {
-        $nama = trim($this->session->get('nama'));
+        $nama  = trim($this->session->get('nama'));
+        $docno = trim((string) $this->request->getPost('docno'));
 
         $param = " and coalesce(inputby,'') = " . $this->db->escape($nama);
-        $rows  = $this->m_persediaan->q_tmp_pmk_brng_dtl($param)->getResultArray();
 
-        /* q_tmp_pmk_brng_dtl memakai order by idurut desc; grid dibaca
-           dari baris terlama ke terbaru (baris baru di bawah). */
-        $rows = array_reverse($rows);
+        /* Grid hanya menampilkan baris milik dokumen yang sedang dibuka.
+           Tanpa filter docno, baris dari draft lain milik user yang sama
+           ikut terbawa dan urutannya menjadi tidak sesuai input. */
+        if ($docno !== '') {
+            $param .= " and trim(docno) = " . $this->db->escape($docno);
+        }
+
+        $hasViewOrder = $this->_pmkBrngHasIdurutView();
+        $rows         = $this->m_persediaan->q_tmp_pmk_brng_dtl($param)->getResultArray();
+
+        /* Urutan input: idurut_view (bila kolom tersedia), fallback idurut.
+           q_tmp_pmk_brng_dtl mengembalikan idurut DESC, jadi diurutkan ulang
+           di sini agar baris terlama selalu berada di atas. */
+        usort($rows, function ($a, $b) use ($hasViewOrder) {
+            $aView = $hasViewOrder && isset($a['idurut_view']) && $a['idurut_view'] !== null
+                ? (int) $a['idurut_view']
+                : (int) ($a['idurut'] ?? 0);
+            $bView = $hasViewOrder && isset($b['idurut_view']) && $b['idurut_view'] !== null
+                ? (int) $b['idurut_view']
+                : (int) ($b['idurut'] ?? 0);
+
+            if ($aView === $bView) {
+                return ((int) ($a['idurut'] ?? 0)) <=> ((int) ($b['idurut'] ?? 0));
+            }
+
+            return $aView <=> $bView;
+        });
 
         $items      = array();
         $totalQty   = 0;
@@ -4671,7 +4824,11 @@ $data[] = $row;
                 $keyItem = $sr['idbarang'] . '|' . $sr['idlocation'];
                 $stok     = (float) $sr['stok'];
 
-                $stokMap[$keyItem . '|' . $sr['batch']] = $stok;
+                /* Kunci batch diseragamkan uppercase karena draft lama /
+                   pilihan grid dapat tersimpan uppercase, sedangkan
+                   sc_trx.stkblc menyimpan batch sesuai master (mixed-case). */
+                $mapKey = $keyItem . '|' . strtoupper((string) $sr['batch']);
+                $stokMap[$mapKey] = (isset($stokMap[$mapKey]) ? $stokMap[$mapKey] : 0) + $stok;
                 $stokTotal[$keyItem] = (isset($stokTotal[$keyItem]) ? $stokTotal[$keyItem] : 0) + $stok;
             }
         }
@@ -4692,9 +4849,10 @@ $data[] = $row;
 
             $keyItem = $idb . '|' . $idl;
             $qtyRow  = (float) ($rb['qty'] ?? 0);
+            $bchKey  = strtoupper($bch);
 
-            $bookedMap[$keyItem . '|' . $bch] = (isset($bookedMap[$keyItem . '|' . $bch])
-                ? $bookedMap[$keyItem . '|' . $bch] : 0) + $qtyRow;
+            $bookedMap[$keyItem . '|' . $bchKey] = (isset($bookedMap[$keyItem . '|' . $bchKey])
+                ? $bookedMap[$keyItem . '|' . $bchKey] : 0) + $qtyRow;
 
             $bookedTotal[$keyItem] = (isset($bookedTotal[$keyItem])
                 ? $bookedTotal[$keyItem] : 0) + $qtyRow;
@@ -4717,8 +4875,9 @@ $data[] = $row;
                 $keyItem = $idbarang . '|' . $idlocation;
 
                 if ($batch !== '') {
-                    $stokFisik = isset($stokMap[$keyItem . '|' . $batch]) ? $stokMap[$keyItem . '|' . $batch] : 0;
-                    $booked    = isset($bookedMap[$keyItem . '|' . $batch]) ? $bookedMap[$keyItem . '|' . $batch] : 0;
+                    $batchKey  = strtoupper($batch);
+                    $stokFisik = isset($stokMap[$keyItem . '|' . $batchKey]) ? $stokMap[$keyItem . '|' . $batchKey] : 0;
+                    $booked    = isset($bookedMap[$keyItem . '|' . $batchKey]) ? $bookedMap[$keyItem . '|' . $batchKey] : 0;
                 } else {
                     $stokFisik = isset($stokTotal[$keyItem]) ? $stokTotal[$keyItem] : 0;
                     $booked    = isset($bookedTotal[$keyItem]) ? $bookedTotal[$keyItem] : 0;
@@ -4777,6 +4936,229 @@ $data[] = $row;
     }
 
     /**
+     * Pindah urutan detail draft Pemakaian Barang (tombol ▲ / ▼).
+     *
+     * Mengikuti pola addLPB:
+     *  - bila sc_tmp.pmk_brng_dtl sudah memiliki kolom idurut_view (patch
+     *    opsional sql/pmk_patch01_idurut_view.sql), urutan manual disimpan
+     *    pada kolom tersebut;
+     *  - bila kolom belum ada (instalasi lama), urutan dipindahkan dengan
+     *    menukar nilai idurut. Cara ini tetap aman karena idurut hanya
+     *    primary key tabel draft dan trigger finalisasi menyalin idurut
+     *    apa adanya ke sc_trx.pmk_brng_dtl.
+     */
+    public function movePmkBrngDetailOrder()
+    {
+        $nama = trim((string) $this->session->get('nama'));
+
+        if ($nama === '') {
+            return $this->response->setJSON([
+                'status'  => false,
+                'message' => 'Session login tidak ditemukan'
+            ]);
+        }
+
+        $idurut    = (int) $this->request->getPost('idurut');
+        $direction = strtolower(trim((string) $this->request->getPost('direction')));
+
+        if ($idurut <= 0 || ! in_array($direction, ['up', 'down'], true)) {
+            return $this->response->setJSON([
+                'status'  => false,
+                'message' => 'Parameter urutan tidak valid'
+            ]);
+        }
+
+        $hasViewOrder = $this->_pmkBrngHasIdurutView();
+
+        $rowDetail = $this->db->query(
+            "SELECT TRIM(docno) AS docno
+               FROM sc_tmp.pmk_brng_dtl
+              WHERE idurut = ?
+                AND TRIM(inputby) = ?
+              LIMIT 1",
+            [$idurut, $nama]
+        )->getRowArray();
+
+        if (! $rowDetail) {
+            return $this->response->setJSON([
+                'status'  => false,
+                'message' => 'Data detail tidak ditemukan'
+            ]);
+        }
+
+        $docno = trim((string) $rowDetail['docno']);
+
+        $rowHeader = $this->db->table('sc_tmp.pmk_brng_mst')
+            ->select('status')
+            ->where('docno', $docno)
+            ->where('inputby', $nama)
+            ->get()
+            ->getRowArray();
+
+        if ($rowHeader && strtoupper(trim((string) $rowHeader['status'])) === 'F') {
+            return $this->response->setJSON([
+                'status'  => false,
+                'message' => 'Dokumen sudah final, urutan tidak dapat diubah'
+            ]);
+        }
+
+        $orderExpr = $hasViewOrder
+            ? 'COALESCE(idurut_view, idurut) ASC, idurut ASC'
+            : 'idurut ASC';
+
+        $orderRows = $this->db->query(
+            "SELECT idurut
+               FROM sc_tmp.pmk_brng_dtl
+              WHERE TRIM(inputby) = ?
+                AND TRIM(docno) = ?
+              ORDER BY $orderExpr",
+            [$nama, $docno]
+        )->getResultArray();
+
+        $ids   = array_map('intval', array_column($orderRows, 'idurut'));
+        $index = array_search($idurut, $ids, true);
+
+        if ($index === false) {
+            return $this->response->setJSON([
+                'status'  => false,
+                'message' => 'Data detail tidak ditemukan'
+            ]);
+        }
+
+        $target = ($direction === 'up') ? $index - 1 : $index + 1;
+
+        if ($target < 0 || $target >= count($ids)) {
+            return $this->response->setJSON([
+                'status'  => true,
+                'changed' => false,
+                'message' => 'Urutan sudah berada di batas'
+            ]);
+        }
+
+        $this->db->transBegin();
+
+        try {
+            $this->_pmkBrngSwapIdurut($nama, $docno, $ids[$index], $ids[$target], $hasViewOrder);
+
+            $this->db->transCommit();
+
+            return $this->response->setJSON([
+                'status'  => true,
+                'changed' => true,
+                'message' => 'Urutan detail berhasil diubah'
+            ]);
+        } catch (\Throwable $e) {
+            $this->db->transRollback();
+
+            log_message('error', 'MOVE PMK DETAIL GAGAL: ' . $e->getMessage());
+
+            return $this->response->setJSON([
+                'status'  => false,
+                'message' => 'Gagal mengubah urutan: ' . $e->getMessage()
+            ]);
+        }
+    }
+
+    /**
+     * Tukar posisi dua baris draft PMK tanpa mengubah struktur database.
+     * idurut ditukar lewat nilai sementara negatif agar tidak melanggar
+     * primary key saat proses update.
+     */
+    private function _pmkBrngSwapIdurut($nama, $docno, $idA, $idB, $hasViewOrder)
+    {
+        $idA = (int) $idA;
+        $idB = (int) $idB;
+
+        if ($idA === $idB) {
+            return;
+        }
+
+        $tempId = -1 * (max(abs($idA), abs($idB)) + 1000);
+
+        while ($this->db->table('sc_tmp.pmk_brng_dtl')
+            ->where('idurut', $tempId)
+            ->countAllResults() > 0) {
+            $tempId--;
+        }
+
+        $this->db->table('sc_tmp.pmk_brng_dtl')
+            ->where('idurut', $idA)
+            ->where('inputby', $nama)
+            ->where('docno', $docno)
+            ->update(['idurut' => $tempId]);
+
+        $this->db->table('sc_tmp.pmk_brng_dtl')
+            ->where('idurut', $idB)
+            ->where('inputby', $nama)
+            ->where('docno', $docno)
+            ->update(['idurut' => $idA]);
+
+        $this->db->table('sc_tmp.pmk_brng_dtl')
+            ->where('idurut', $tempId)
+            ->where('inputby', $nama)
+            ->where('docno', $docno)
+            ->update(['idurut' => $idB]);
+
+        if (! $hasViewOrder) {
+            return;
+        }
+
+        /* Samakan idurut_view dengan urutan idurut yang baru. */
+        $rows = $this->db->query(
+            "SELECT idurut
+               FROM sc_tmp.pmk_brng_dtl
+              WHERE TRIM(inputby) = ?
+                AND TRIM(docno) = ?
+              ORDER BY idurut ASC",
+            [$nama, $docno]
+        )->getResultArray();
+
+        $seq = 1;
+
+        foreach ($rows as $row) {
+            $this->db->table('sc_tmp.pmk_brng_dtl')
+                ->where('idurut', (int) $row['idurut'])
+                ->where('inputby', $nama)
+                ->where('docno', $docno)
+                ->update(['idurut_view' => $seq]);
+
+            $seq++;
+        }
+    }
+
+    /**
+     * Cek keberadaan kolom pada tabel PostgreSQL (read-only).
+     * Dipakai untuk kolom opsional hasil patch DB (mis. idurut_view).
+     */
+    private function _pmkBrngHasColumn($schemaTable, $column)
+    {
+        try {
+            [$schema, $tabel] = array_pad(explode('.', (string) $schemaTable, 2), 2, 'public');
+
+            $row = $this->db->query(
+                "SELECT 1
+                   FROM information_schema.columns
+                  WHERE table_schema = ?
+                    AND table_name   = ?
+                    AND column_name  = ?
+                  LIMIT 1",
+                [$schema, $tabel, $column]
+            )->getRowArray();
+
+            return ! empty($row);
+        } catch (\Throwable $e) {
+            log_message('error', 'CEK KOLOM PMK GAGAL: ' . $e->getMessage());
+
+            return false;
+        }
+    }
+
+    private function _pmkBrngHasIdurutView()
+    {
+        return $this->_pmkBrngHasColumn('sc_tmp.pmk_brng_dtl', 'idurut_view');
+    }
+
+    /**
      * Master gudang untuk dropdown grid detail (read-only).
      * Sumber: sc_mst.mlocation.
      */
@@ -4793,8 +5175,15 @@ $data[] = $row;
         $branch = trim((string) $this->request->getPost('branch'));
         $items  = $rows;
 
-        /* Prioritaskan gudang milik cabang; bila tidak ada, tampilkan semua */
-        if ($branch !== '') {
+        /* Admin / user scope semua cabang harus bisa melihat seluruh gudang.
+           User cabang tetap diprioritaskan melihat gudang cabangnya sendiri. */
+        $role    = strtoupper(trim((string) $this->session->get('roleid')));
+        $isAdmin = $this->branchScopeIsAll()
+            || in_array($role, array('AD', 'ADM', 'SA', 'SUBIT'), true)
+            || strpos($role, 'ADM') === 0
+            || strpos($role, 'IT') === 0;
+
+        if (!$isAdmin && $branch !== '') {
             $filtered = array_values(array_filter($rows, function ($row) use ($branch) {
                 return trim((string) $row['idbranchjob']) === $branch;
             }));
@@ -5521,6 +5910,24 @@ $data[] = $row;
         $data['dtldata'] = $this->m_persediaan->q_trx_pmk_brng_mst($param)->getRowArray();
 
         /* ==================================================================
+           HAK HAPUS TRANSAKSI: HANYA USER PEMOHON
+           Tombol "Hapus Transaksi" hanya boleh muncul bila user yang login
+           (session 'nama') sama dengan pemohon dokumen (sc_trx.pmk_brng_mst).
+           Dokumen lama tanpa pemohon -> pemilik dianggap inputby (pembuat).
+           ================================================================== */
+        $pemohonDoc = isset($data['dtldata']['pemohon']) ? trim((string) $data['dtldata']['pemohon']) : '';
+        $inputbyDoc = isset($data['dtldata']['inputby']) ? trim((string) $data['dtldata']['inputby']) : '';
+
+        if ($pemohonDoc !== '') {
+            $data['isPemohon'] = (strcasecmp($pemohonDoc, $nama) === 0) ? 1 : 0;
+        } else {
+            $data['isPemohon'] = ($inputbyDoc !== '' && strcasecmp($inputbyDoc, $nama) === 0) ? 1 : 0;
+        }
+
+        /* nama pemohon untuk ditampilkan pada pesan view */
+        $data['pemohonDoc'] = $pemohonDoc !== '' ? $pemohonDoc : $inputbyDoc;
+
+        /* ==================================================================
            STATUS PERIODE (TUTUP BULAN)
            Bila periode sudah ditutup -> EDIT (Update) & HAPUS tidak diizinkan.
            Sumber: sc_trx.closeperiod (Tools :: Proses Tutup Bulan)
@@ -5881,6 +6288,15 @@ $data[] = $row;
 
     public function delete_pmk_brng()
     {
+        $nama = trim((string) $this->session->get('nama'));
+
+        if ($nama === '') {
+            return $this->response->setJSON([
+                'success' => false,
+                'message' => 'Session login tidak ditemukan'
+            ]);
+        }
+
         $ids = $this->request->getPost('ids');
 
         if (!$ids || !is_array($ids)) {
@@ -5890,14 +6306,45 @@ $data[] = $row;
             ]);
         }
 
+        /* Hanya idurut numerik yang diproses. */
+        $ids = array_values(array_unique(array_filter(array_map(
+            static function ($id) {
+                return (int) trim((string) $id);
+            },
+            $ids
+        ), static function ($id) {
+            return $id > 0;
+        })));
+
+        if (empty($ids)) {
+            return $this->response->setJSON([
+                'success' => false,
+                'message' => 'Data tidak valid'
+            ]);
+        }
+
         $db = \Config\Database::connect();
-        $builder = $db->table('sc_trx.pmk_brng_dtl');
+
+        /*
+         * Halaman add/edit PMK mengirim source=tmp karena detailnya berada di
+         * sc_tmp.pmk_brng_dtl. Pemanggil lama (detail transaksi final) tidak
+         * mengirim source sehingga tetap memakai sc_trx.pmk_brng_dtl.
+         */
+        $source  = strtolower(trim((string) $this->request->getPost('source')));
+        $isTmp   = ($source === 'tmp');
+        $builder = $db->table($isTmp ? 'sc_tmp.pmk_brng_dtl' : 'sc_trx.pmk_brng_dtl');
 
         try {
 
             $db->transBegin(); // START TRANSACTION
 
-            $builder->whereIn('idurut', $ids)->delete();
+            $builder->whereIn('idurut', $ids);
+
+            if ($isTmp) {
+                $builder->where('inputby', $nama);
+            }
+
+            $builder->delete();
 
             // Cek apakah semua benar-benar terhapus
             if ($db->affectedRows() !== count($ids)) {
@@ -5986,7 +6433,11 @@ $data[] = $row;
         $db = \Config\Database::connect();
 
         $header = $db->query(
-            "SELECT TRIM(docno) AS docno, TRIM(COALESCE(status, '')) AS status, docdate
+            "SELECT TRIM(docno) AS docno,
+                    TRIM(COALESCE(status, '')) AS status,
+                    TRIM(COALESCE(pemohon, '')) AS pemohon,
+                    TRIM(COALESCE(inputby, '')) AS inputby,
+                    docdate
                FROM sc_trx.pmk_brng_mst
               WHERE BTRIM(docno) = ?",
             [$docno]
@@ -5997,6 +6448,25 @@ $data[] = $row;
                 'status'   => false,
                 'success'  => false,
                 'messages' => 'Transaksi ' . $docno . ' tidak ditemukan pada sc_trx.pmk_brng_mst.',
+            ]);
+        }
+
+        /* ==================================================================
+           GUARD PEMILIK (anti bypass)
+           Hapus HANYA boleh dilakukan oleh user pemohon dokumen
+           (session 'nama' == sc_trx.pmk_brng_mst.pemohon).
+           Dokumen lama tanpa pemohon -> pemilik = inputby (pembuat).
+           ================================================================== */
+        $pemohonDoc = trim((string) ($header['pemohon'] ?? ''));
+        $inputbyDoc = trim((string) ($header['inputby'] ?? ''));
+        $pemilikDoc = $pemohonDoc !== '' ? $pemohonDoc : $inputbyDoc;
+
+        if ($pemilikDoc === '' || strcasecmp($pemilikDoc, $nama) !== 0) {
+            return $this->response->setJSON([
+                'status'   => false,
+                'success'  => false,
+                'messages' => 'Transaksi ' . $docno . ' hanya dapat dihapus oleh user pemohon'
+                    . ($pemilikDoc !== '' ? ' (' . $pemilikDoc . ')' : '') . '.',
             ]);
         }
 

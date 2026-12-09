@@ -34,6 +34,15 @@
         </div>
 
     <?php endif; ?>
+
+    <?php if (session()->getFlashdata('periode_error')) : ?>
+
+        <div class="alert alert-warning">
+            <i class="fa fa-lock"></i>
+            <?= esc(session()->getFlashdata('periode_error')); ?>
+        </div>
+
+    <?php endif; ?>
     <?php
     $isIT = isset($userinfo['rolename']) && trim($userinfo['rolename']) === 'IT';
     $disabled = $isIT ? '' : 'disabled';

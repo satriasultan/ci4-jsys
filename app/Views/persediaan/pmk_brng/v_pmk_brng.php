@@ -61,93 +61,113 @@
     }
 
     /* ===============================
-   TABLE HEADER STYLE - CORPORATE
-================================ */
+       TABLE STYLE — COMPACT CORPORATE GRID
+       Header abu-abu dan baris rapat
+    ================================ */
 
     #tPmkBrg {
-        border-collapse: separate;
+        border-collapse: collapse;
         border-spacing: 0;
         font-size: 13px;
+        margin: 0;
     }
 
-    /* HEADER */
+    /* HEADER — font disamakan dengan referensi pnm_barang */
     #tPmkBrg thead th {
-        background: linear-gradient(135deg, #1f2937, #374151);
+        background: #8f969b;
         color: #ffffff;
+        font-family: inherit;
         font-weight: 600;
+        font-size: 13px;
+        letter-spacing: normal;
+        text-transform: none;
         text-align: center;
-        padding: 10px 8px;
-        border: 1px solid #dee2e6;
+        padding: 8px;
+        border: 1px solid #7c8489;
         vertical-align: middle;
         white-space: nowrap;
-        position: sticky;
-        top: 0;
-        z-index: 2;
+        position: static;
     }
 
-    /* Rounded corner atas */
-    #tPmkBrg thead th:first-child {
-        border-top-left-radius: 8px;
-    }
-
-    #tPmkBrg thead th:last-child {
-        border-top-right-radius: 8px;
+    /* Kolom aksi (dropdown) mengikuti spasi referensi pnm_barang */
+    #tPmkBrg thead th.pmk-col-action,
+    #tPmkBrg tbody td.pmk-col-action {
+        width: 1%;
+        min-width: 52px;
+        padding: 8px;
+        text-align: center;
+        white-space: nowrap;
     }
 
     /* Zebra row */
     #tPmkBrg tbody tr:nth-child(even) {
-        background-color: #f8f9fa;
+        background-color: #f3f4f6;
     }
 
     /* Hover row */
     #tPmkBrg tbody tr:hover {
-        background-color: #e9f2ff;
-        transition: 0.2s ease-in-out;
+        background-color: #e8f1ff;
     }
 
-    /* Body cell dasar */
+    /* Baris terpilih (klik baris) */
+    #tPmkBrg tbody tr.pmk-row-selected,
+    #tPmkBrg tbody tr.pmk-row-selected:hover {
+        background-color: #1f6fd6 !important;
+    }
+
+    #tPmkBrg tbody tr.pmk-row-selected > td,
+    #tPmkBrg tbody tr.pmk-row-selected > td:nth-child(odd),
+    #tPmkBrg tbody tr.pmk-row-selected > td:nth-child(even) {
+        background-color: #1f6fd6 !important;
+        color: #ffffff;
+        border-color: #1a5fb4;
+    }
+
+    /* Body cell dasar — padding & line-height disamakan dengan pnm_barang */
     #tPmkBrg tbody td {
         vertical-align: middle;
-        padding: 9px 10px;
-        border-color: #e5e7eb;
-        color: #374151;
+        padding: 8px;
+        border: 1px solid #d9d9d9;
+        color: #1f2937;
+        white-space: nowrap;
+        line-height: 1.5;
     }
 
-    /* Center kolom: No, Action, Document, Cabang, Bagian, Docdate, User, Status */
-    #tPmkBrg tbody td:nth-child(1),
-    #tPmkBrg tbody td:nth-child(2),
-    #tPmkBrg tbody td:nth-child(3),
-    #tPmkBrg tbody td:nth-child(4),
-    #tPmkBrg tbody td:nth-child(5),
-    #tPmkBrg tbody td:nth-child(6),
-    #tPmkBrg tbody td:nth-child(8),
-    #tPmkBrg tbody td:nth-child(9) {
-        text-align: center;
+    /* Kode transaksi */
+    #tPmkBrg tbody td.pmk-col-kode {
+        font-weight: 600;
     }
 
-    /* Description rata kiri + wrap */
-    #tPmkBrg tbody td:nth-child(7) {
-        text-align: left;
-        white-space: normal;
-        min-width: 180px;
+    /* STATUS BADGE — padding disamakan dengan pnm_barang */
+    #tPmkBrg .badge {
+        padding: 5px 6px;
+        font-weight: 600;
+        letter-spacing: .2px;
     }
 
-    /* STATUS BADGE */
     #tPmkBrg .badge-status {
         display: inline-block;
         min-width: 80px;
-        padding: 6px 12px;
-        font-size: 11px;
+        padding: 5px 6px;
+        font-size: 10px;
         font-weight: 700;
         letter-spacing: .4px;
         text-transform: uppercase;
         border-radius: 30px;
     }
 
+    /* Tombol dropdown aksi mengikuti pnm_barang */
+    #tPmkBrg .dropdown-toggle {
+        padding: 3px 9px;
+        font-size: 13px;
+        line-height: 1.2;
+        border-radius: 4px;
+    }
+
     /* ===============================
        DATATABLE CONTROLS (bs4 integration)
     ================================ */
-    .card-body .dataTables_wrapper { padding: 2px 4px 0; }
+    .card-body .dataTables_wrapper { padding: 0; }
 
     .card-body .dataTables_wrapper .dt-buttons { margin-bottom: 12px; }
 
@@ -327,22 +347,22 @@
                     <?php endif; ?>
                 </div>
             </div><!-- /.card-header -->
-            <div class="card-body table-responsive" style='overflow-x:scroll;'>
-                <table id="tPmkBrg" class="table table-bordered table-striped" style="width:100%;" cellspacing="0">
-                    <thead class="text-center">
+            <div class="card-body table-responsive" style='overflow-x:auto;'>
+                <table id="tPmkBrg" class="table table-bordered" style="width:100%;" cellspacing="0">
+                    <thead>
                     <tr>
-                        <th style="min-width:10px; text-align:center; vertical-align:middle;">No.</th>
-                        <th style="min-width:10px; text-align:center; vertical-align:middle;">Action</th>
-                        <th style="min-width:130px; text-align:center; vertical-align:middle;">Docno</th>
-                        <th style="min-width:100px; text-align:center; vertical-align:middle;">Tanggal</th>
-                        <th style="min-width:150px; text-align:center; vertical-align:middle;">Cabang</th>
-                        <th style="min-width:170px; text-align:center; vertical-align:middle;">Bagian / Cost Center</th>
-                        <th style="min-width:120px; text-align:center; vertical-align:middle;">Referensi</th>
-                        <th style="min-width:140px; text-align:center; vertical-align:middle;">Total</th>
-                        <th style="min-width:100px; text-align:center; vertical-align:middle;">Input By</th>
-                                        <th style="min-width:100px; text-align:center; vertical-align:middle;">Input Date</th>
-                                        <th style="min-width:100px; text-align:center; vertical-align:middle;">Update Date</th><th style="min-width:90px; text-align:center; vertical-align:middle;">Status</th>
-                                        
+                        <th style="min-width:10px;">No.</th>
+                        <th class="pmk-col-action"><span class="visually-hidden">Aksi</span></th>
+                        <th style="min-width:190px;">Kode</th>
+                        <th style="min-width:95px;">Tanggal</th>
+                        <th style="min-width:220px;">Bagian</th>
+                        <th style="min-width:260px;">Remark</th>
+                        <th style="min-width:150px;">Costcenter</th>
+                        <th style="min-width:120px;">Total</th>
+                        <th style="min-width:100px;">Input By</th>
+                        <th style="min-width:100px;">Input Date</th>
+                        <th style="min-width:100px;">Update Date</th>
+                        <th style="min-width:110px;">Status</th>
                     </tr>
                     </thead>
                     <tbody>

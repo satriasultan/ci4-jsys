@@ -1584,3 +1584,607 @@ COMMIT;
 
 
 
+/* ############################### PATCH PMK BARANG  02 #################################### */
+BEGIN;
+
+-- ============================================================
+-- STEP 0 — ALTER TABLE: TAMBAH KOLOM idurut_view (PALING ATAS)
+-- ============================================================
+-- Wajib dijalankan SEBELUM function/trigger yang mereferensikan
+-- kolom ini. IF NOT EXISTS → aman diulang.
+
+ALTER TABLE sc_tmp.pmk_brng_dtl
+    ADD COLUMN IF NOT EXISTS idurut_view INTEGER;
+
+ALTER TABLE sc_trx.pmk_brng_dtl
+    ADD COLUMN IF NOT EXISTS idurut_view INTEGER;
+
+-- Backfill untuk data lama (hanya yang masih NULL, aman diulang)
+UPDATE sc_tmp.pmk_brng_dtl d
+SET idurut_view = sub.rn
+FROM (
+    SELECT ctid, ROW_NUMBER() OVER (PARTITION BY docno ORDER BY idurut) AS rn
+    FROM sc_tmp.pmk_brng_dtl
+    WHERE idurut_view IS NULL
+) sub
+WHERE d.ctid = sub.ctid
+  AND d.idurut_view IS NULL;
+
+UPDATE sc_trx.pmk_brng_dtl d
+SET idurut_view = sub.rn
+FROM (
+    SELECT ctid, ROW_NUMBER() OVER (PARTITION BY docno ORDER BY idurut) AS rn
+    FROM sc_trx.pmk_brng_dtl
+    WHERE idurut_view IS NULL
+) sub
+WHERE d.ctid = sub.ctid
+  AND d.idurut_view IS NULL;
+
+-- Index opsional untuk performa query by idurut_view
+CREATE INDEX IF NOT EXISTS idx_tmp_pmk_brng_dtl_idurut_view
+    ON sc_tmp.pmk_brng_dtl(docno, idurut_view);
+CREATE INDEX IF NOT EXISTS idx_trx_pmk_brng_dtl_idurut_view
+    ON sc_trx.pmk_brng_dtl(docno, idurut_view);
+
+-- ============================================================
+-- FIX 1 — sc_trx.fn_sync_pmk_dtl_to_transaction()
+--   - line_no pakai idurut_view (fallback idurut)
+--   - UPDATE path: tambah doctype, line_no, ref_docno, ref_doctype
+-- ============================================================
+
+CREATE OR REPLACE FUNCTION sc_trx.fn_sync_pmk_dtl_to_transaction(
+    p_docno    TEXT,
+    p_uniqueid TEXT
+)
+RETURNS VOID
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    v_mst        sc_trx.pmk_brng_mst%ROWTYPE;
+    v_dtl        sc_trx.pmk_brng_dtl%ROWTYPE;
+    v_journal    CHAR(6) := 'STKOUT';
+    v_type       CHAR(3) := 'OUT';
+    v_tx_uid     TEXT;
+    v_idbranch   CHAR(20);
+    v_idlocation TEXT;
+    v_currcode   CHAR(3);
+    v_kurs       NUMERIC(18,6);
+    v_idtax      VARCHAR(20);
+    v_isincl     CHAR(3);
+    v_qty        NUMERIC(18,6);
+    v_harga      NUMERIC(18,6);
+    v_nilai      NUMERIC(18,2);
+    v_dpp        NUMERIC(18,2);
+    v_pajak      NUMERIC(18,2);
+    v_total      NUMERIC(18,2);
+    v_bruto      NUMERIC(18,2);
+    v_line_no    INTEGER;
+    v_keterangan TEXT;
+    v_idcoa      VARCHAR(20);
+    v_counter    VARCHAR(20);
+BEGIN
+    SELECT * INTO v_mst
+    FROM sc_trx.pmk_brng_mst
+    WHERE BTRIM(docno) = BTRIM(p_docno);
+    IF NOT FOUND THEN RETURN; END IF;
+
+    SELECT * INTO v_dtl
+    FROM sc_trx.pmk_brng_dtl
+    WHERE BTRIM(docno) = BTRIM(p_docno)
+      AND iduniq = p_uniqueid;
+    IF NOT FOUND THEN RETURN; END IF;
+
+    v_idbranch := CASE BTRIM(COALESCE(v_mst.cabang, ''))
+        WHEN 'JTS1' THEN 'JTS'::CHAR(20)
+        WHEN 'JTS2' THEN 'JTS'::CHAR(20)
+        ELSE BTRIM(COALESCE(v_mst.cabang, ''))::CHAR(20)
+    END;
+
+    v_idlocation := BTRIM(COALESCE(v_dtl.idlocation, ''));
+    v_currcode   := 'IDR'::CHAR(3);
+    v_kurs       := 1;
+    v_idtax      := 'NON';
+    v_isincl     := 'NO'::CHAR(3);
+
+    v_qty   := COALESCE(v_dtl.qty, 0);
+    v_harga := COALESCE(NULLIF(v_dtl.val, 0), 0);
+    v_nilai := COALESCE(NULLIF(v_dtl.valsum, 0), v_harga * v_qty, 0);
+
+    -- FALLBACK avg_cost
+    IF COALESCE(v_nilai, 0) <= 0
+       AND NULLIF(BTRIM(v_dtl.idbarang::TEXT), '') IS NOT NULL
+       AND NULLIF(v_idlocation, '') IS NOT NULL
+    THEN
+        SELECT ROUND(COALESCE(ac.avg_cost, 0) * v_qty, 2)
+        INTO v_nilai
+        FROM sc_trx.stkblc_avgcost ac
+        WHERE BTRIM(ac.idbarang::TEXT) = BTRIM(v_dtl.idbarang::TEXT)
+          AND BTRIM(ac.idlocation::TEXT) = v_idlocation
+          AND BTRIM(COALESCE(ac.batch::TEXT, ''))
+              = BTRIM(COALESCE(v_dtl.batch::TEXT, ''))
+        LIMIT 1;
+
+        v_nilai := COALESCE(v_nilai, 0);
+        IF v_nilai > 0 AND v_qty > 0 THEN
+            v_harga := ROUND(v_nilai / v_qty, 6);
+        END IF;
+    END IF;
+
+    v_bruto := v_nilai;
+    v_dpp   := v_nilai;
+    v_pajak := 0;
+    v_total := v_nilai + v_pajak;
+
+    -- idcoa = COA BEBAN
+    v_idcoa := COALESCE(NULLIF(BTRIM(v_dtl.idcoa::TEXT), ''), '');
+    IF v_idcoa = '' THEN
+        v_idcoa := sc_trx.fn_resolve_pmk_expense_coa(
+            v_dtl.idcostcenter::TEXT,
+            v_dtl.idbarang::TEXT,
+            COALESCE(v_dtl.pbiaya::TEXT, '')
+        );
+    END IF;
+    IF v_idcoa IS NULL THEN
+        RAISE EXCEPTION
+            'COA beban tidak ter-resolve untuk PMK % line %. cost center=%, barang=%',
+            p_docno, v_dtl.idurut,
+            COALESCE(v_dtl.idcostcenter::TEXT, ''),
+            COALESCE(v_dtl.idbarang::TEXT, '');
+    END IF;
+
+    -- counter_idcoa = COA PERSEDIAAN
+    v_counter := COALESCE(NULLIF(BTRIM(v_dtl.counter_idcoa::TEXT), ''), '');
+    IF v_counter = '' THEN
+        SELECT NULLIF(BTRIM(to_jsonb(b)->>'ppersediaan'), '')
+        INTO v_counter
+        FROM sc_mst.mbarang b
+        WHERE BTRIM(to_jsonb(b)->>'idbarang') = BTRIM(v_dtl.idbarang::TEXT)
+        LIMIT 1;
+    END IF;
+    IF v_counter IS NULL THEN
+        RAISE EXCEPTION
+            'COA persediaan tidak ditemukan untuk barang %',
+            COALESCE(v_dtl.idbarang::TEXT, '');
+    END IF;
+
+    v_keterangan := TRIM(
+        COALESCE(v_dtl.description, '') ||
+        CASE
+            WHEN NULLIF(BTRIM(COALESCE(v_dtl.nmcostcenter::TEXT, '')), '') IS NOT NULL
+            THEN ' | CC: ' || BTRIM(v_dtl.nmcostcenter::TEXT)
+            ELSE ''
+        END
+    );
+
+    -- ✅ line_no pakai idurut_view (fallback idurut)
+    v_line_no := GREATEST(
+        COALESCE(v_dtl.idurut_view, v_dtl.idurut, 1),
+        1
+    );
+
+    v_tx_uid := MD5(BTRIM(p_docno) || '|' || COALESCE(v_dtl.iduniq, '') || '|pmk');
+
+    IF EXISTS (
+        SELECT 1 FROM sc_trx.transaction_dt
+        WHERE BTRIM(docno) = BTRIM(p_docno)
+          AND uniqueid = v_tx_uid
+    ) THEN
+        UPDATE sc_trx.transaction_dt SET
+            journal_type  = v_journal,
+            type_in_out   = v_type,
+            doctype       = 'PMKBRG',           -- ✅ FIX
+            line_no       = v_line_no,          -- ✅ FIX
+            docdate       = COALESCE(v_mst.docdate::DATE, CURRENT_DATE),
+            idbranch      = v_idbranch,
+            cabang        = BTRIM(COALESCE(v_mst.cabang, '')),
+            ref_docno     = BTRIM(COALESCE(v_mst.docref, '')),  -- ✅ FIX
+            ref_doctype   = 'PMK',                              -- ✅ FIX
+            idbarang      = BTRIM(COALESCE(v_dtl.idbarang, '')),
+            namabarang    = BTRIM(COALESCE(v_dtl.nmbarang, '')),
+            idunit        = BTRIM(COALESCE(v_dtl.unit, '')),
+            warehouse     = v_idlocation,
+            idarea        = v_idlocation,
+            bin           = '',
+            batch         = BTRIM(COALESCE(v_dtl.batch, '')),
+            lotno         = '',
+            qty           = v_qty,
+            harga         = v_harga,
+            bruto         = v_bruto,
+            discount      = 0,
+            nilai         = v_nilai,
+            dpp           = v_dpp,
+            pajak         = v_pajak,
+            total         = v_total,
+            idtax         = v_idtax,
+            isinclusive   = v_isincl,
+            currcode      = v_currcode,
+            kurs          = v_kurs,
+            idcoa         = v_idcoa,
+            counter_idcoa = v_counter,
+            debet_kredit  = 'D',
+            keterangan    = v_keterangan,
+            updatedby     = v_mst.updateby,
+            updateddate   = CURRENT_TIMESTAMP
+        WHERE BTRIM(docno) = BTRIM(p_docno)
+          AND uniqueid = v_tx_uid;
+    ELSE
+        INSERT INTO sc_trx.transaction_dt (
+            uniqueid, source_uniqueid,
+            docno, doctype, journal_type, line_no, docdate,
+            idbranch, cabang, type_in_out,
+            ref_docno, ref_doctype,
+            idbarang, namabarang, idunit, idarea, warehouse,
+            bin, batch, lotno,
+            qty, harga, bruto, discount, nilai, dpp, pajak, total,
+            idtax, isinclusive, currcode, kurs,
+            idcoa, counter_idcoa, debet_kredit,
+            keterangan, createdby
+        )
+        VALUES (
+            v_tx_uid,
+            COALESCE(v_dtl.iduniq, ''),
+            BTRIM(p_docno),
+            'PMKBRG',
+            v_journal,
+            v_line_no,
+            COALESCE(v_mst.docdate::DATE, CURRENT_DATE),
+            v_idbranch,
+            BTRIM(COALESCE(v_mst.cabang, '')),
+            v_type,
+            BTRIM(COALESCE(v_mst.docref, '')),
+            'PMK',
+            BTRIM(COALESCE(v_dtl.idbarang, '')),
+            BTRIM(COALESCE(v_dtl.nmbarang, '')),
+            BTRIM(COALESCE(v_dtl.unit, '')),
+            v_idlocation,
+            v_idlocation,
+            '', BTRIM(COALESCE(v_dtl.batch, '')), '',
+            v_qty, v_harga, v_bruto, 0, v_nilai, v_dpp, v_pajak, v_total,
+            v_idtax, v_isincl, v_currcode, v_kurs,
+            v_idcoa, v_counter, 'D',
+            v_keterangan,
+            COALESCE(v_mst.inputby, 'SYSTEM')
+        );
+    END IF;
+END;
+$$;
+
+-- ============================================================
+-- FIX 2 — sc_trx.fn_pmk_dtl_to_transaction()
+--   - DELETE: hilangkan filter doctype (uniqueid sudah unik)
+-- ============================================================
+
+CREATE OR REPLACE FUNCTION sc_trx.fn_pmk_dtl_to_transaction()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    v_old_uid TEXT;
+BEGIN
+    IF TG_OP = 'INSERT' THEN
+        PERFORM sc_trx.fn_sync_pmk_dtl_to_transaction(NEW.docno, NEW.iduniq);
+        RETURN NEW;
+
+    ELSIF TG_OP = 'UPDATE' THEN
+        IF OLD.iduniq IS DISTINCT FROM NEW.iduniq
+           OR BTRIM(OLD.docno) IS DISTINCT FROM BTRIM(NEW.docno)
+        THEN
+            v_old_uid := MD5(BTRIM(OLD.docno) || '|' || COALESCE(OLD.iduniq, '') || '|pmk');
+            DELETE FROM sc_trx.transaction_dt
+            WHERE uniqueid = v_old_uid;
+        END IF;
+        PERFORM sc_trx.fn_sync_pmk_dtl_to_transaction(NEW.docno, NEW.iduniq);
+        RETURN NEW;
+
+    ELSIF TG_OP = 'DELETE' THEN
+        v_old_uid := MD5(BTRIM(OLD.docno) || '|' || COALESCE(OLD.iduniq, '') || '|pmk');
+        DELETE FROM sc_trx.transaction_dt
+        WHERE uniqueid = v_old_uid;
+        RETURN OLD;
+    END IF;
+
+    RETURN NEW;
+END;
+$$;
+
+-- ============================================================
+-- FIX 3 — sc_trx.tr_trx_pmk_brng_mst() (revisi F→E)
+--   - idempoten guard pakai AND (bukan OR)
+--   - idurut_view di-copy trx → tmp
+-- ============================================================
+
+CREATE OR REPLACE FUNCTION sc_trx.tr_trx_pmk_brng_mst()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    IF OLD.status = 'F' AND NEW.status = 'E' THEN
+
+        -- idempoten: hapus hanya revisi yang identik
+        DELETE FROM sc_tmp.pmk_brng_dtl
+        WHERE BTRIM(docno) = BTRIM(NEW.docno)
+          AND BTRIM(COALESCE(docnotmp, '')) = BTRIM(NEW.docno);
+        DELETE FROM sc_tmp.pmk_brng_mst
+        WHERE BTRIM(docno) = BTRIM(NEW.docno)
+          AND BTRIM(COALESCE(docnotmp, '')) = BTRIM(NEW.docno);
+
+        -- header
+        INSERT INTO sc_tmp.pmk_brng_mst (
+            docno, doctype, docdate, docref, cabang, cabang_sent,
+            pemohon, estpakai, idlocation_from, idlocation_to,
+            idlocation_transit, status, description,
+            inputby, inputdate, updateby, updatedate,
+            printby, printdate, docnotmp, idcostcenter, nmcostcenter
+        )
+        SELECT
+            docno, doctype, docdate, docref, cabang, cabang_sent,
+            pemohon, estpakai, idlocation_from, idlocation_to,
+            idlocation_transit, 'E', description,
+            inputby, inputdate, updateby, updatedate,
+            printby, printdate, docno, idcostcenter, nmcostcenter
+        FROM sc_trx.pmk_brng_mst
+        WHERE BTRIM(docno) = BTRIM(NEW.docno);
+
+        -- detail: copy iduniq + idurut_view (identitas stabil)
+        INSERT INTO sc_tmp.pmk_brng_dtl (
+            docno, docref, doctype, idbarang, nmbarang, unit,
+            qtystock, qty, description, status, val, valsum,
+            inputby, inputdate, updateby, updatedate,
+            iduniq, docnotmp, idcostcenter, nmcostcenter, pbiaya,
+            batch, idlocation, idcoa, counter_idcoa,
+            conversion_factor, unit_default, qty_base,
+            idurut_view
+        )
+        SELECT
+            docno, docref, doctype, idbarang, nmbarang, unit,
+            qtystock, qty, description, 'E', val, valsum,
+            inputby, inputdate, updateby, updatedate,
+            iduniq, docno, idcostcenter, nmcostcenter, pbiaya,
+            batch, idlocation, idcoa, counter_idcoa,
+            conversion_factor, unit_default, qty_base,
+            idurut_view
+        FROM sc_trx.pmk_brng_dtl
+        WHERE BTRIM(docno) = BTRIM(NEW.docno);
+
+    END IF;
+
+    RETURN NEW;
+END;
+$$;
+
+-- ============================================================
+-- FIX 4 — sc_tmp.tr_tmp_pmk_brng_mst() (E→F, E→C)
+--   - KASUS 1 (draft baru): generate idurut_view = ROW_NUMBER
+--   - KASUS 2 (revisi): idurut_view di-copy tmp → trx
+--   - KASUS 3 (cancel): kembalikan status trx
+-- ============================================================
+
+CREATE OR REPLACE FUNCTION sc_tmp.tr_tmp_pmk_brng_mst()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    v_docno      TEXT;
+    v_inputby    TEXT;
+    v_inputdate  TIMESTAMP;
+    v_base_docno TEXT;
+    v_new_docno  TEXT;
+    v_num        TEXT;
+    v_num_int    INTEGER;
+    v_doctype    TEXT;
+    v_idurut     BIGINT;
+    v_lock_key   BIGINT;
+BEGIN
+    v_doctype := UPPER(TRIM(COALESCE(NEW.doctype, 'PMKBRG')));
+
+    -- =========================================================
+    -- KASUS 1: E -> F, DRAFT BARU (docnotmp kosong)
+    -- =========================================================
+    IF OLD.status = 'E' AND NEW.status = 'F'
+       AND COALESCE(BTRIM(NEW.docnotmp), '') = ''
+    THEN
+        v_docno     := TRIM(NEW.docno);
+        v_inputby   := NEW.inputby;
+        v_inputdate := NEW.inputdate;
+        v_idurut    := NEW.idurut;
+
+        IF EXISTS (
+            SELECT 1 FROM sc_trx.pmk_brng_mst
+            WHERE idurut = v_idurut
+              AND TRIM(COALESCE(inputby, '')) = TRIM(COALESCE(v_inputby, ''))
+        ) THEN
+            DELETE FROM sc_tmp.pmk_brng_dtl
+            WHERE TRIM(docno) = TRIM(OLD.docno);
+            DELETE FROM sc_tmp.pmk_brng_mst
+            WHERE TRIM(docno) = TRIM(OLD.docno);
+            RETURN NEW;
+        END IF;
+
+        v_base_docno := regexp_replace(v_docno, '[0-9]+$', '');
+        v_lock_key   := hashtext(v_base_docno);
+        PERFORM pg_advisory_xact_lock(v_lock_key);
+
+        v_new_docno := v_docno;
+        LOOP
+            EXIT WHEN NOT EXISTS (
+                SELECT 1 FROM sc_trx.pmk_brng_mst
+                WHERE TRIM(docno) = TRIM(v_new_docno)
+            );
+            v_num := regexp_replace(v_new_docno, '.*?([0-9]+)$', '\1');
+            IF COALESCE(v_num, '') = '' THEN
+                RAISE EXCEPTION
+                    'Format DOCNO Pemakaian Barang tidak valid: %', v_new_docno;
+            END IF;
+            v_num_int   := v_num::INTEGER + 1;
+            v_new_docno := v_base_docno || lpad(v_num_int::TEXT, length(v_num), '0');
+        END LOOP;
+
+        v_docno := v_new_docno;
+
+        -- ✅ generate idurut_view untuk draft baru (urutan line)
+        UPDATE sc_tmp.pmk_brng_dtl d
+        SET idurut_view = sub.rn
+        FROM (
+            SELECT ctid, ROW_NUMBER() OVER (ORDER BY idurut) AS rn
+            FROM sc_tmp.pmk_brng_dtl
+            WHERE TRIM(docno) = TRIM(OLD.docno)
+        ) sub
+        WHERE d.ctid = sub.ctid
+          AND TRIM(d.docno) = TRIM(OLD.docno);
+
+        -- header
+        INSERT INTO sc_trx.pmk_brng_mst (
+            idurut, docno, doctype, docdate, docref, cabang, cabang_sent,
+            pemohon, estpakai, idlocation_from, idlocation_to, idlocation_transit,
+            status, description, inputby, inputdate, updateby, updatedate,
+            printby, printdate, docnotmp, idcostcenter, nmcostcenter
+        )
+        SELECT
+            idurut, v_docno, v_doctype, docdate, docref, cabang, cabang_sent,
+            pemohon, estpakai, idlocation_from, idlocation_to, idlocation_transit,
+            'F', description, inputby, inputdate, updateby, updatedate,
+            printby, printdate, docnotmp, idcostcenter, nmcostcenter
+        FROM sc_tmp.pmk_brng_mst
+        WHERE TRIM(docno) = TRIM(OLD.docno);
+
+        -- detail
+        INSERT INTO sc_trx.pmk_brng_dtl (
+            idurut, docno, docref, doctype, idbarang, nmbarang, unit,
+            qtystock, qty, description, status, val, valsum,
+            inputby, inputdate, updateby, updatedate,
+            iduniq, docnotmp, idcostcenter, nmcostcenter, pbiaya,
+            batch, idlocation, idcoa, counter_idcoa,
+            conversion_factor, unit_default, qty_base,
+            idurut_view
+        )
+        SELECT
+            idurut, v_docno, docref, v_doctype, idbarang, nmbarang, unit,
+            qtystock, qty, description, 'F', val, valsum,
+            inputby, inputdate, updateby, updatedate,
+            iduniq, docnotmp, idcostcenter, nmcostcenter, pbiaya,
+            batch, idlocation, idcoa, counter_idcoa,
+            conversion_factor, unit_default, qty_base,
+            idurut_view
+        FROM sc_tmp.pmk_brng_dtl
+        WHERE TRIM(docno) = TRIM(OLD.docno);
+
+        DELETE FROM sc_tmp.pmk_brng_dtl WHERE TRIM(docno) = TRIM(OLD.docno);
+        DELETE FROM sc_tmp.pmk_brng_mst WHERE TRIM(docno) = TRIM(OLD.docno);
+
+    -- =========================================================
+    -- KASUS 2: E -> F, REVISI (docnotmp <> '')
+    -- =========================================================
+    ELSIF OLD.status = 'E' AND NEW.status = 'F'
+          AND COALESCE(BTRIM(NEW.docnotmp), '') <> ''
+    THEN
+        DELETE FROM sc_trx.pmk_brng_dtl
+        WHERE BTRIM(docno) = BTRIM(NEW.docnotmp);
+        DELETE FROM sc_trx.pmk_brng_mst
+        WHERE BTRIM(docno) = BTRIM(NEW.docnotmp);
+
+        INSERT INTO sc_trx.pmk_brng_mst (
+            idurut, docno, doctype, docdate, docref, cabang, cabang_sent,
+            pemohon, estpakai, idlocation_from, idlocation_to, idlocation_transit,
+            status, description, inputby, inputdate, updateby, updatedate,
+            printby, printdate, docnotmp, idcostcenter, nmcostcenter
+        )
+        SELECT
+            idurut, NEW.docnotmp, v_doctype, docdate, docref, cabang, cabang_sent,
+            pemohon, estpakai, idlocation_from, idlocation_to, idlocation_transit,
+            'F', description, inputby, inputdate, updateby, updatedate,
+            printby, printdate, docnotmp, idcostcenter, nmcostcenter
+        FROM sc_tmp.pmk_brng_mst
+        WHERE TRIM(docno) = TRIM(NEW.docno);
+
+        INSERT INTO sc_trx.pmk_brng_dtl (
+            idurut, docno, docref, doctype, idbarang, nmbarang, unit,
+            qtystock, qty, description, status, val, valsum,
+            inputby, inputdate, updateby, updatedate,
+            iduniq, docnotmp, idcostcenter, nmcostcenter, pbiaya,
+            batch, idlocation, idcoa, counter_idcoa,
+            conversion_factor, unit_default, qty_base,
+            idurut_view
+        )
+        SELECT
+            idurut, NEW.docnotmp, docref, v_doctype, idbarang, nmbarang, unit,
+            qtystock, qty, description, 'F', val, valsum,
+            inputby, inputdate, updateby, updatedate,
+            iduniq, docnotmp, idcostcenter, nmcostcenter, pbiaya,
+            batch, idlocation, idcoa, counter_idcoa,
+            conversion_factor, unit_default, qty_base,
+            idurut_view
+        FROM sc_tmp.pmk_brng_dtl
+        WHERE TRIM(docno) = TRIM(NEW.docno);
+
+        DELETE FROM sc_tmp.pmk_brng_dtl WHERE TRIM(docno) = TRIM(NEW.docno);
+        DELETE FROM sc_tmp.pmk_brng_mst WHERE TRIM(docno) = TRIM(NEW.docno);
+
+    -- =========================================================
+    -- KASUS 3: E -> C (cancel draft / revisi)
+    -- ✅ FIX: kembalikan status trx jika cancel revisi
+    -- =========================================================
+    ELSIF OLD.status = 'E' AND NEW.status = 'C' THEN
+        IF COALESCE(BTRIM(NEW.docnotmp), '') <> '' THEN
+            IF NEW.printby IS NOT NULL AND BTRIM(NEW.printby) <> ''
+               AND NEW.printdate IS NOT NULL
+            THEN
+                UPDATE sc_trx.pmk_brng_mst
+                SET status = 'P'
+                WHERE BTRIM(docno) = BTRIM(NEW.docnotmp);
+            ELSE
+                UPDATE sc_trx.pmk_brng_mst
+                SET status = 'F'
+                WHERE BTRIM(docno) = BTRIM(NEW.docnotmp);
+            END IF;
+        END IF;
+
+        DELETE FROM sc_tmp.pmk_brng_mst WHERE TRIM(docno) = TRIM(NEW.docno);
+        DELETE FROM sc_tmp.pmk_brng_dtl WHERE TRIM(docno) = TRIM(NEW.docno);
+    END IF;
+
+    RETURN NEW;
+END;
+$$;
+
+-- ============================================================
+-- VERIFIKASI
+-- ============================================================
+
+DO $$
+DECLARE
+    v_ok INTEGER := 0;
+BEGIN
+    IF EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_schema = 'sc_tmp' AND table_name = 'pmk_brng_dtl'
+          AND column_name = 'idurut_view'
+    ) THEN v_ok := v_ok + 1; END IF;
+
+    IF EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_schema = 'sc_trx' AND table_name = 'pmk_brng_dtl'
+          AND column_name = 'idurut_view'
+    ) THEN v_ok := v_ok + 1; END IF;
+
+    IF to_regprocedure('sc_trx.fn_sync_pmk_dtl_to_transaction(text,text)') IS NOT NULL
+    THEN v_ok := v_ok + 1; END IF;
+
+    IF to_regprocedure('sc_trx.fn_pmk_dtl_to_transaction()') IS NOT NULL
+    THEN v_ok := v_ok + 1; END IF;
+
+    IF to_regprocedure('sc_trx.tr_trx_pmk_brng_mst()') IS NOT NULL
+    THEN v_ok := v_ok + 1; END IF;
+
+    IF to_regprocedure('sc_tmp.tr_tmp_pmk_brng_mst()') IS NOT NULL
+    THEN v_ok := v_ok + 1; END IF;
+
+    RAISE NOTICE '=========================================================';
+    RAISE NOTICE 'PMK BRNG PATCH 02 : idurut_view TERPASANG';
+    RAISE NOTICE '  Kolom idurut_view : tmp & trx OK';
+    RAISE NOTICE '  Fungsi modul      : % / 4', v_ok - 2;
+    RAISE NOTICE '  line_no di transaction_dt = idurut_view (fallback idurut)';
+    RAISE NOTICE '=========================================================';
+END;
+$$;
+
+COMMIT;

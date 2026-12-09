@@ -61,7 +61,7 @@ function table_trx_pnm_brng_mst() {
             },
 
             //Set column definition initialisation properties.
-            //Urutan kolom: No | Action | Docno | Tanggal | Cabang | Bagian | Referensi | Total | Status
+            //Urutan kolom: No | Action | Docno | Tanggal | Cabang | Bagian | Referensi | Total | Input By | Input Date | Update Date | Status
             "columnDefs": [
                 {
                     "targets": [0],          // No.
@@ -78,11 +78,13 @@ function table_trx_pnm_brng_mst() {
                     "className": "text-center"
                 },
                 {
-                    "targets": [7],          // Total
+                    "targets": [7],          // Total (disembunyikan, sama seperti pmk_brng)
+                    "visible": false,
+                    "orderable": false,
                     "className": "text-end"
                 },
                 {
-                    "targets": [8],          // Status
+                    "targets": [11],         // Status
                     "orderable": false,
                     "className": "text-center"
                 }

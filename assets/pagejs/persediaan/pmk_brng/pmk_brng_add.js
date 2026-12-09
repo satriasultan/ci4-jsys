@@ -11,6 +11,8 @@
  *  - Grid input langsung (custom jQuery table, tanpa library baru).
  *  - 1 baris kosong selalu tersedia untuk input cepat.
  *  - Checkbox per baris + Select All; tombol Update/Hapus memakai baris terpilih.
+ *  - Tombol ▲ / ▼ pada toolbar untuk memindahkan urutan baris terpilih
+ *    (disimpan pada idurut_view bila tersedia, fallback idurut).
  *  - TAB / ENTER memindah kolom; TAB/ENTER di kolom terakhir menyimpan baris
  *    dan otomatis menambah baris baru.
  *  - Gudang (select2), ID Barang (select2 + pencarian AJAX), Nama/Satuan/Harga
@@ -229,6 +231,9 @@ function pmkAddLoadRowsAsync(focusDraft, withDraft) {
         url: HOST_URL + 'persediaan/trans/list_pmk_brng_dtl_grid',
         type: 'POST',
         dataType: 'json',
+        data: {
+            docno: pmkAddDocno()
+        },
         success: function (res) {
             pmkAddState.rows = (res && res.items) ? res.items : [];
             pmkAddState.loaded = true;
@@ -353,23 +358,25 @@ function pmkAddSavedRow(row) {
         + '    data-unit="' + pmkAddEsc($.trim(row.unit || '')) + '"'
         + '    data-val="' + pmkAddNum(row.val) + '"'
         + '    data-valsum="' + pmkAddNum(row.valsum) + '"'
-        + '    data-description="' + pmkAddEsc($.trim(row.description || '')) + '">'
+        + '    data-description="' + pmkAddEsc($.trim(row.description || '')) + '"'
+        + '    data-locname="' + pmkAddEsc(locName) + '">'
         + '  <td class="pmk-col-no"><input type="checkbox" class="row-check" value="' + idurut + '"></td>'
-        + '  <td title="' + pmkAddEsc(row.idlocation + ' - ' + locName) + '">'
-        + '      <span class="pmk-readonly-text">' + pmkAddEsc(locName) + '</span></td>'
-        + '  <td>' + pmkAddEsc(row.idbarang) + '</td>'
+        + '  <td class="pmk-cell-loc" title="' + pmkAddEsc(row.idlocation + ' - ' + locName) + '">'
+        + '      <span class="pmk-readonly-text pmk-loc-code">' + pmkAddEsc(row.idlocation) + '</span></td>'
+        + '  <td class="pmk-cell-idbarang" title="' + pmkAddEsc(row.idbarang) + '">'
+        + '      <span class="pmk-readonly-text pmk-idbarang">' + pmkAddEsc(row.idbarang) + '</span></td>'
         + '  <td title="' + pmkAddEsc(row.nmbarang) + '">'
         + '      <span class="pmk-readonly-text">' + pmkAddEsc(row.nmbarang) + '</span></td>'
         + '  <td>' + pmkAddEsc(row.batch) + '</td>'
         + '  <td class="text-center">' + pmkAddEsc(row.unit) + '</td>'
         + '  <td class="text-end"><span class="pmk-readonly-number">' + pmkAddDec(row.qty, 2) + '</span></td>'
-        + '  <td class="text-end"><span class="pmk-readonly-number">' + pmkAddDec(row.val, 4) + '</span></td>'
+        + '  <td class="text-end"><span class="pmk-readonly-number">' + pmkAddDec(row.val, 2) + '</span></td>'
         + '  <td class="text-end"><span class="pmk-readonly-number">' + pmkAddDec(row.valsum, 2) + '</span></td>'
         + '  <td class="text-end" title="' + pmkAddEsc(stokTitle) + '">'
         + '      <span class="pmk-readonly-number pmk-stock-text">'
         +      pmkAddDec(stokTampil, 2) + '</span></td>'
-        + '  <td title="' + pmkAddEsc(desc) + '">'
-        + '      <span class="pmk-readonly-text">' + pmkAddEsc(desc) + '</span></td>'
+        + '  <td class="pmk-cell-desc" title="' + pmkAddEsc(desc) + '">'
+        + '      <span class="pmk-readonly-text pmk-desc-text">' + pmkAddEsc(desc) + '</span></td>'
         + '  <td class="pmk-col-aksi">'
         + '      <button type="button" class="pmk-btn pmk-btn-edit" title="Edit baris">'
         + '          <i class="fa fa-pencil"></i></button>'
@@ -404,13 +411,13 @@ function pmkAddEditorRow(data) {
         ? '<i class="fa fa-pencil-square-o" style="color:#d97706"></i>'
         : '<i class="fa fa-plus-circle" style="color:#16a34a"></i>'));
 
-    /* 2. gudang (select2) */
-    $tr.append($('<td class="pmk-cell"></td>').append(
+    /* 2. gudang (select2 - tampilan kode gudang saja) */
+    $tr.append($('<td class="pmk-cell pmk-cell-loc"></td>').append(
         $('<select class="pmk-loc" data-field="idlocation" style="width:100%"></select>')
     ));
 
     /* 3. id barang (select2 + pencarian) */
-    $tr.append($('<td class="pmk-cell"></td>').append(
+    $tr.append($('<td class="pmk-cell pmk-cell-idbarang"></td>').append(
         $('<select class="pmk-item" data-field="idbarang" style="width:100%"></select>')
     ));
 
@@ -437,10 +444,10 @@ function pmkAddEditorRow(data) {
             .val(data.qty !== undefined && data.qty !== null ? pmkAddDec(data.qty, 2) : '')
     ));
 
-    /* 8. harga (auto-fill dari average cost, readonly) */
+    /* 8. harga (auto-fill dari average cost, readonly - 2 desimal) */
     $tr.append($('<td class="pmk-cell"></td>').append(
-        $('<input type="text" class="pmk-cell-input text-end" data-field="val" data-dec="4" readonly tabindex="-1" placeholder="0.0000">')
-            .val(data.val !== undefined && data.val !== null ? pmkAddDec(data.val, 4) : '')
+        $('<input type="text" class="pmk-cell-input text-end" data-field="val" data-dec="2" readonly tabindex="-1" placeholder="0.00">')
+            .val(data.val !== undefined && data.val !== null ? pmkAddDec(data.val, 2) : '')
     ));
 
     /* 9. nilai = qty x harga (readonly) */
@@ -455,9 +462,9 @@ function pmkAddEditorRow(data) {
             .val(data.stok !== undefined && data.stok !== null ? pmkAddDec(data.stok, 2) : '')
     ));
 
-    /* 11. keterangan */
-    $tr.append($('<td class="pmk-cell"></td>').append(
-        $('<input type="text" class="pmk-cell-input pmk-input" data-field="description" maxlength="200" placeholder="Keterangan" style="text-transform:uppercase">')
+    /* 11. keterangan (textarea 2 baris agar tulisan mudah dibaca) */
+    $tr.append($('<td class="pmk-cell pmk-cell-desc"></td>').append(
+        $('<textarea class="pmk-cell-input pmk-cell-textarea pmk-input" data-field="description" rows="2" maxlength="200" placeholder="Keterangan" style="text-transform:uppercase"></textarea>')
             .val(data.description || '')
     ));
 
@@ -658,7 +665,12 @@ function pmkAddInitLocationSelect($loc, selected) {
         allowClear: true,
         width: '100%',
         dropdownParent: pmkAddDropdownParent(),
-        data: pmkAddLocData(selected)
+        data: pmkAddLocData(selected),
+        /* Kolom & pilihan terpilih hanya menampilkan KODE gudang.
+           Daftar dropdown tetap "kode - nama" agar pencarian nama tetap jalan. */
+        templateSelection: function (data) {
+            return data.id ? data.id : (data.text || '');
+        }
     });
 
     if ($.trim(selected || '') !== '') {
@@ -853,7 +865,9 @@ function pmkAddSetupSelects($tr, data) {
                 pmkAddEsc(repo.nmbarang || repo.text) + '</div>';
         },
         templateSelection: function (repo) {
-            return repo.nmbarang || repo.text || repo.id || '';
+            /* Kolom & pilihan terpilih hanya menampilkan ID barang.
+               Daftar dropdown tetap "ID - Nama" agar pencarian nama tetap jalan. */
+            return repo.idbarang || repo.id || repo.text || '';
         },
         escapeMarkup: function (markup) {
             return markup;
@@ -966,7 +980,7 @@ function pmkAddLoadItemInfo($tr, idbarang, preservePrice) {
                 var $val = $tr.find('[data-field="val"]');
 
                 if ($.trim($val.val() || '') === '' || pmkAddNum($val.val()) === 0) {
-                    $val.val(pmkAddDec(item.lastprice || 0, 4));
+                    $val.val(pmkAddDec(item.lastprice || 0, 2));
                 }
             }
 
@@ -1099,7 +1113,7 @@ function pmkAddSetStock($tr, fisik, avgcost, preservePrice, booked) {
     }
 
     if (!preservePrice && avgcost > 0) {
-        $tr.find('[data-field="val"]').val(pmkAddDec(avgcost, 4));
+        $tr.find('[data-field="val"]').val(pmkAddDec(avgcost, 2));
     }
 
     pmkAddApplyStock($tr, fisik, booked);
@@ -1304,7 +1318,10 @@ function pmkAddCollect($tr) {
         idlocation: $.trim($tr.find('select[data-field="idlocation"]').val() || ''),
         idbarang: $.trim($tr.find('select[data-field="idbarang"]').val() || ''),
         nmbarang: $.trim($tr.find('[data-field="nmbarang"]').val() || ''),
-        batch: $.trim($tr.find('[data-field="batch"]').val() || '').toUpperCase(),
+        /* Batch disimpan apa adanya mengikuti master/ledger (bisa
+           mixed-case). Pencocokan stok di server bersifat
+           case-insensitive. */
+        batch: $.trim($tr.find('[data-field="batch"]').val() || ''),
         unit: $.trim($tr.find('[data-field="unit"]').val() || ''),
         qty: pmkAddNum($tr.find('[data-field="qty"]').val()),
         val: pmkAddNum($tr.find('[data-field="val"]').val()),
@@ -1942,6 +1959,108 @@ function pmkAddSelectionState() {
     pmkAddSyncEditingState();
 }
 
+/* ------------------------------------------------------------------ */
+/* URUTAN DETAIL (▲ / ▼)                                              */
+/* Baris harus dicentang tepat satu; urutan disimpan pada idurut_view  */
+/* (bila kolom tersedia) / idurut (fallback instalasi lama).           */
+/* ------------------------------------------------------------------ */
+function pmkAddMoveDetail(direction) {
+    if (!pmkAddExists()) {
+        return;
+    }
+
+    if (pmkAddState.saving || pmkAddState.isSaving || pmkAddState.finalizing) {
+        Swal.fire({
+            icon: 'info',
+            title: 'Tunggu',
+            text: 'Proses penyimpanan sedang berjalan. Coba lagi setelah selesai.'
+        });
+        return;
+    }
+
+    if ($('#pmkGridBody tr.pmk-row-draft').length > 0) {
+        Swal.fire({
+            icon: 'warning',
+            title: 'Masih ada baris input',
+            text: 'Selesaikan atau batalkan baris yang sedang diedit sebelum memindahkan urutan.'
+        });
+        return;
+    }
+
+    var ids = pmkAddCheckedIds();
+
+    if (ids.length === 0) {
+        Swal.fire({
+            icon: 'warning',
+            title: 'Peringatan',
+            text: 'Centang satu baris detail terlebih dahulu sebelum memindahkan urutan.'
+        });
+        return;
+    }
+
+    if (ids.length > 1) {
+        Swal.fire({
+            icon: 'warning',
+            title: 'Peringatan',
+            text: 'Pemindahan urutan hanya untuk satu baris.'
+        });
+        return;
+    }
+
+    pmkAddMoveDetailOrder(ids[0], direction);
+}
+
+function pmkAddMoveDetailOrder(idurut, direction) {
+    if (!idurut) {
+        return;
+    }
+
+    $.ajax({
+        url: HOST_URL + 'persediaan/trans/movePmkBrngDetailOrder',
+        type: 'POST',
+        dataType: 'json',
+        data: {
+            idurut: idurut,
+            direction: direction
+        },
+        success: function (res) {
+            if (!res || !res.status) {
+                Swal.fire({
+                    icon: 'warning',
+                    title: 'Urutan tidak dapat diubah',
+                    text: (res && res.message) ? res.message : 'Terjadi kesalahan pada server'
+                });
+                return;
+            }
+
+            if (res.changed === false) {
+                Swal.fire({
+                    icon: 'info',
+                    title: 'Urutan',
+                    text: res.message || 'Urutan sudah berada di batas.'
+                });
+                return;
+            }
+
+            /* tampilkan urutan manual (bukan hasil sort kolom) */
+            pmkAddGridSort.key = null;
+            pmkAddGridSort.dir = 'asc';
+
+            pmkAddLoadRows(false, false);
+            pmkAddToast(res.message || 'Urutan detail berhasil diubah', 'success');
+        },
+        error: function (xhr) {
+            console.error(xhr.responseText);
+
+            Swal.fire({
+                icon: 'error',
+                title: 'Server Error',
+                text: 'Terjadi kesalahan pada server (500)'
+            });
+        }
+    });
+}
+
 function pmkAddEditSelected() {
     var ids = pmkAddCheckedIds();
 
@@ -2101,7 +2220,10 @@ function pmkAddDeleteIds(ids) {
     $.ajax({
         url: HOST_URL + 'persediaan/trans/delete_pmk_brng',
         type: 'POST',
-        data: { ids: ids },
+        data: {
+            ids: ids,
+            source: 'tmp'
+        },
         dataType: 'json',
         success: function (res) {
             if (res && res.success) {
@@ -2294,6 +2416,21 @@ function pmkAddBindStatic() {
             e.preventDefault();
             e.stopPropagation();
             pmkAddUpdateSelected();
+        });
+
+    /* Tombol urutan detail ▲ / ▼ (toolbar, pola Sales Order / LPB) */
+    $(document).off('click.pmkmoveup', '#btnPmkMoveUp')
+        .on('click.pmkmoveup', '#btnPmkMoveUp', function (e) {
+            e.preventDefault();
+            e.stopPropagation();
+            pmkAddMoveDetail('up');
+        });
+
+    $(document).off('click.pmkmovedown', '#btnPmkMoveDown')
+        .on('click.pmkmovedown', '#btnPmkMoveDown', function (e) {
+            e.preventDefault();
+            e.stopPropagation();
+            pmkAddMoveDetail('down');
         });
 
     /* Tombol Simpan (✓), Batal (X) dan tombol ESC ditangani oleh
@@ -2709,7 +2846,8 @@ function pmkAddGridApply() {
 
     $rows.each(function () {
         var $tr = $(this);
-        var match = (term === '') || ($tr.text().toLowerCase().indexOf(term) !== -1);
+        var haystack = ($tr.text() + ' ' + ($tr.attr('data-locname') || '')).toLowerCase();
+        var match = (term === '') || (haystack.indexOf(term) !== -1);
 
         $tr.toggle(match);
 

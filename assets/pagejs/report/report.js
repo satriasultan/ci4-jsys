@@ -101,7 +101,7 @@ function getMode() {
             type:       'AM',
             previewUrl: HOST_URL + 'report/trans/previewLaporanAnalisaMutasi',
             bodyId:     'tblPreviewAMBody',
-            colspan:    17
+            colspan:    18   // No + 17 data (termasuk HPP)
         };
     }
 
@@ -110,7 +110,7 @@ function getMode() {
             type:       'KS',
             previewUrl: HOST_URL + 'report/trans/previewLaporanKartuStock',
             bodyId:     'tblPreviewKSBody',
-            colspan:    15        // No + 14 data (per batch)
+            colspan:    16        // No + 15 data (per batch)
         };
     }
 
@@ -456,6 +456,9 @@ function renderPreview(rows, page, perpage, mode) {
 
     var startNo = ((page - 1) * perpage) + 1;
     var kbNo    = startNo - 1;   // nomor baris mutasi kas/bank (baris saldo awal tanpa nomor)
+    var pbNo    = startNo - 1;   // nomor baris posisi barang (baris TOTAL tidak bernomor)
+    var amNo    = startNo - 1;   // nomor baris analisa mutasi (baris TOTAL tidak bernomor)
+    var ksNo    = startNo - 1;   // nomor baris kartu stock (baris TOTAL tidak bernomor)
     var html = '';
 
     rows.forEach(function (r, i) {
@@ -758,8 +761,33 @@ function renderPreview(rows, page, perpage, mode) {
                 '<td>' + escapeHtml(r.satuantax) + '</td>' +
             '</tr>';
         } else if (mode.type === 'AM') {
+            /* ---------- ANALISA MUTASI: baris TOTAL per barang (hasil UNION) ---------- */
+            if (parseInt(r.is_total, 10) === 1) {
+                html += '<tr class="font-weight-bold" style="background:#fff200;">' +
+                    '<td class="text-center">-</td>' +
+                    '<td>TOTAL</td>' +
+                    '<td>' + escapeHtml(r.nmbarang) + '</td>' +
+                    '<td>' + escapeHtml(r.unit) + '</td>' +
+                    '<td></td>' +
+                    '<td></td>' +
+                    '<td>TOTAL</td>' +
+                    '<td class="text-right">' + fmtNum(r.qty_debet) + '</td>' +
+                    '<td class="text-right">' + fmtNum(r.nilai_debet) + '</td>' +
+                    '<td class="text-right">' + fmtNum(r.qty_kredit) + '</td>' +
+                    '<td class="text-right">' + fmtNum(r.nilai_kredit) + '</td>' +
+                    '<td class="text-right">' + fmtNum(r.saldo_qty_akhir) + '</td>' +
+                    '<td class="text-right">' + fmtNum(r.hpp) + '</td>' +
+                    '<td class="text-right">' + fmtNum(r.saldo_cost_akhir) + '</td>' +
+                    '<td>' + escapeHtml(r.job) + '</td>' +
+                    '<td>' + escapeHtml(r.principal) + '</td>' +
+                    '<td>' + escapeHtml(r.perkiraan) + '</td>' +
+                    '<td>' + escapeHtml(r.nama_perkiraan) + '</td>' +
+                '</tr>';
+                return;   // baris total tidak menambah nomor urut
+            }
+
             html += '<tr>' +
-                '<td>' + (startNo + i) + '</td>' +
+                '<td>' + (++amNo) + '</td>' +
                 '<td>' + escapeHtml(r.idbarang) + '</td>' +
                 '<td>' + escapeHtml(r.nmbarang) + '</td>' +
                 '<td>' + escapeHtml(r.unit) + '</td>' +
@@ -771,6 +799,7 @@ function renderPreview(rows, page, perpage, mode) {
                 '<td class="text-right">' + fmtNum(r.qty_kredit) + '</td>' +
                 '<td class="text-right">' + fmtNum(r.nilai_kredit) + '</td>' +
                 '<td class="text-right">' + fmtNum(r.saldo_qty_akhir) + '</td>' +
+                '<td class="text-right">' + fmtNum(r.hpp) + '</td>' +
                 '<td class="text-right">' + fmtNum(r.saldo_cost_akhir) + '</td>' +
                 '<td>' + escapeHtml(r.job) + '</td>' +
                 '<td>' + escapeHtml(r.principal) + '</td>' +
@@ -778,8 +807,31 @@ function renderPreview(rows, page, perpage, mode) {
                 '<td>' + escapeHtml(r.nama_perkiraan) + '</td>' +
             '</tr>';
         } else if (mode.type === 'KS') {
+            /* ---------- KARTU STOCK: baris TOTAL per gudang (hasil UNION) ---------- */
+            if (parseInt(r.is_total, 10) === 1) {
+                html += '<tr class="font-weight-bold" style="background:#fff200;">' +
+                    '<td class="text-center">-</td>' +
+                    '<td>' + escapeHtml(r.idlocation) + '</td>' +
+                    '<td>' + escapeHtml(r.nmgudang) + '</td>' +
+                    '<td>TOTAL</td>' +
+                    '<td></td>' +
+                    '<td></td>' +
+                    '<td></td>' +
+                    '<td></td>' +
+                    '<td>TOTAL</td>' +
+                    '<td class="text-right">' + fmtNum(r.qty_debet) + '</td>' +
+                    '<td class="text-right">' + fmtNum(r.qty_kredit) + '</td>' +
+                    '<td class="text-right"><b>' + fmtNum(r.qty_saldo) + '</b></td>' +
+                    '<td>' + escapeHtml(r.job) + '</td>' +
+                    '<td></td>' +
+                    '<td></td>' +
+                    '<td></td>' +
+                '</tr>';
+                return;   // baris total tidak menambah nomor urut
+            }
+
             html += '<tr>' +
-                '<td>' + (startNo + i) + '</td>' +
+                '<td>' + (++ksNo) + '</td>' +
                 '<td>' + escapeHtml(r.idlocation) + '</td>' +
                 '<td>' + escapeHtml(r.nmgudang) + '</td>' +
                 '<td>' + escapeHtml(r.idbarang) + '</td>' +
@@ -790,14 +842,35 @@ function renderPreview(rows, page, perpage, mode) {
                 '<td>' + escapeHtml(r.keterangan) + '</td>' +
                 '<td class="text-right">' + fmtNum(r.qty_debet) + '</td>' +
                 '<td class="text-right">' + fmtNum(r.qty_kredit) + '</td>' +
+                '<td class="text-right"><b>' + fmtNum(r.qty_saldo) + '</b></td>' +
                 '<td>' + escapeHtml(r.job) + '</td>' +
                 '<td>' + escapeHtml(r.principal) + '</td>' +
                 '<td>' + escapeHtml(r.batch) + '</td>' +
                 '<td>' + escapeHtml(r.expdate) + '</td>' +
             '</tr>';
         } else if (mode.type === 'PB') {
+            /* ---------- POSISI BARANG: baris TOTAL per gudang (hasil UNION) ---------- */
+            if (parseInt(r.is_total, 10) === 1) {
+                html += '<tr class="font-weight-bold" style="background:#fff200;">' +
+                    '<td class="text-center">-</td>' +
+                    '<td>TOTAL</td>' +
+                    '<td></td>' +
+                    '<td></td>' +
+                    '<td></td>' +
+                    '<td>' + escapeHtml(r.idlocation) + '</td>' +
+                    '<td>' + escapeHtml(r.nmlocation) + '</td>' +
+                    '<td></td>' +
+                    '<td class="text-right">' + fmtNum(r.saldo_awal) + '</td>' +
+                    '<td class="text-right">' + fmtNum(r.debet) + '</td>' +
+                    '<td class="text-right">' + fmtNum(r.kredit) + '</td>' +
+                    '<td class="text-right">' + fmtNum(r.saldo_akhir) + '</td>' +
+                    '<td></td><td></td><td></td><td></td><td></td><td></td><td></td>' +
+                '</tr>';
+                return;   // baris total tidak menambah nomor urut
+            }
+
             html += '<tr>' +
-                '<td>' + (startNo + i) + '</td>' +
+                '<td>' + (++pbNo) + '</td>' +
                 '<td>' + escapeHtml(r.idbarang) + '</td>' +
                 '<td>' + escapeHtml(r.nmbarang) + '</td>' +
                 '<td>' + escapeHtml(r.batch) + '</td>' +

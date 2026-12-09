@@ -1549,7 +1549,7 @@ left outer join sc_mst.costcenter c on trim(c.idcostcenter)=trim(a.idcostcenter)
 
     var $tmp_pmk_brng_dtl_view = "sc_tmp.pmk_brng_dtl";
     var $tmp_pmk_brng_dtl_view_column = array('idurut','idbarang','nmbarang','unit','qty','description');
-    var $tmp_pmk_brng_dtl_view_order = array("idurut" => 'desc'); // default order
+    var $tmp_pmk_brng_dtl_view_order = array("idurut" => 'asc'); // default order
     private function _get_query_tmp_pmk_brng_dtl($docno)
     {
         $this->session = \Config\Services::session();
@@ -1584,7 +1584,7 @@ left outer join sc_mst.costcenter c on trim(c.idcostcenter)=trim(a.idcostcenter)
             $i++;
         }
 
-        if(isset($_POST['order'])) // here order processing
+        if(isset($_POST['order']) && !empty($_POST['order'])) // here order processing
         {
             if ($_POST['order']['0']['column']!= 0){ //diset klo post column 0
                 $builder->orderBy($this->tmp_pmk_brng_dtl_view_column[$_POST['order']['0']['column']-1], $_POST['order']['0']['dir']);
@@ -1650,7 +1650,7 @@ left outer join sc_mst.costcenter c on trim(c.idcostcenter)=trim(a.idcostcenter)
  left outer join sc_mst.trxtype z on trim(coalesce(z.jenistrx,''))='I.Q.A.1' and trim(a.status)=trim(z.kdtrx)
  left outer join sc_mst.branchjob b on trim(b.idbranch)=trim(a.cabang)
  left outer join sc_mst.costcenter c on trim(c.idcostcenter)=trim(a.idcostcenter)) as x";
-    var $trx_pmk_brng_mst_view_column = array('docno','docdate','cabang','idcostcenter','docref','total','nmstatus','nmbranch','nmcostcenter');
+    var $trx_pmk_brng_mst_view_column = array('docno','docdate','cabang','idcostcenter','docref','description','total','nmstatus','nmbranch','nmcostcenter');
     var $trx_pmk_brng_mst_view_order = array('docno' => 'asc'); // default order
     private function _get_trx_pmk_brng_mst()
     {
@@ -1709,7 +1709,7 @@ left outer join sc_mst.costcenter c on trim(c.idcostcenter)=trim(a.idcostcenter)
                 3 => 'docdate',
                 4 => 'cabang',
                 5 => 'idcostcenter',
-                6 => 'docref',
+                6 => 'description',
                 7 => 'total',
             );
 
@@ -1802,8 +1802,11 @@ left outer join sc_mst.costcenter c on trim(c.idcostcenter)=trim(a.idcostcenter)
 
         $binds = array($idbarang, $idlocation);
 
+        /* Batch master/ledger dapat mengandung huruf kecil (mis.
+           "DWT d80xD98x9"), sedangkan grid menyimpan batch dalam huruf
+           besar. Bandingkan case-insensitive agar stok tetap terbaca. */
         if (trim((string) $batch) !== '') {
-            $sql .= " AND TRIM(COALESCE(sb.batch, '')) = TRIM(?)";
+            $sql .= " AND UPPER(TRIM(COALESCE(sb.batch, ''))) = UPPER(TRIM(?))";
             $binds[] = $batch;
         }
 
@@ -1838,7 +1841,7 @@ left outer join sc_mst.costcenter c on trim(c.idcostcenter)=trim(a.idcostcenter)
         $binds = array($inputby, $idbarang, $idlocation);
 
         if (trim((string) $batch) !== '') {
-            $sql .= " AND TRIM(COALESCE(d.batch, '')) = TRIM(?)";
+            $sql .= " AND UPPER(TRIM(COALESCE(d.batch, ''))) = UPPER(TRIM(?))";
             $binds[] = $batch;
         }
 
@@ -1885,7 +1888,7 @@ left outer join sc_mst.costcenter c on trim(c.idcostcenter)=trim(a.idcostcenter)
         $binds = array($docno, $idbarang, $idlocation);
 
         if (trim((string) $batch) !== '') {
-            $sql .= " AND TRIM(COALESCE(d.batch, '')) = TRIM(?)";
+            $sql .= " AND UPPER(TRIM(COALESCE(d.batch, ''))) = UPPER(TRIM(?))";
             $binds[] = $batch;
         }
 
@@ -1927,7 +1930,7 @@ left outer join sc_mst.costcenter c on trim(c.idcostcenter)=trim(a.idcostcenter)
         $binds = array($idbarang, $idlocation);
 
         if (trim((string) $batch) !== '') {
-            $sql .= " AND TRIM(COALESCE(ac.batch, '')) = TRIM(?)";
+            $sql .= " AND UPPER(TRIM(COALESCE(ac.batch, ''))) = UPPER(TRIM(?))";
             $binds[] = $batch;
         }
 

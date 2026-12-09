@@ -1550,6 +1550,8 @@ $routes->group('/persediaan/trans', ["namespace" => "App\Controllers\Persediaan"
 
     /* Pemakaian Barang - GRID INLINE (setara modul Penerimaan Barang) */
     $routes->add('list_pmk_brng_dtl_grid', 'Persediaan::list_pmk_brng_dtl_grid');
+    // Pindah urutan detail draft PMK (tombol ▲ / ▼) memakai idurut_view
+    $routes->add('movePmkBrngDetailOrder', 'Persediaan::movePmkBrngDetailOrder');
     $routes->add('list_location_pmk_brng', 'Persediaan::list_location_pmk_brng');
     $routes->add('search_item_pmk_brng', 'Persediaan::search_item_pmk_brng');
     $routes->add('get_item_pmk_brng', 'Persediaan::get_item_pmk_brng');

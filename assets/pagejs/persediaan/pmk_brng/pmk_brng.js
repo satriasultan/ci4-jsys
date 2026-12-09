@@ -32,6 +32,7 @@ function table_trx_pmk_brng_mst() {
                 [10, 25, 50, -1],
                 ['10 rows', '25 rows', '50 rows', 'Show all']
             ],
+            /* Pencarian memakai search box standar DataTables. */
             "dom": 'Bfrtip',
             "buttons": ['pageLength', 'excel'],
             "ajax": {
@@ -53,10 +54,38 @@ function table_trx_pmk_brng_mst() {
                     return JSON.stringify(json);
                 }
             },
-            "columnDefs": [
-                { "targets": [-1], "orderable": false }
+            /* Urutan tampilan:
+               No | Aksi | Kode | Tanggal | Bagian | Remark | Costcenter | Status
+               Remark memakai Description header pmk_brng_mst (index 6) dan
+               Costcenter memakai data Bagian/Cost Center (index 5).
+               Kolom lain disembunyikan. */
+            "columns": [
+                { "data": 0,  "orderable": false, "className": "text-center" }, // No
+                { "data": 1,  "orderable": false, "className": "pmk-col-action" }, // Action
+                { "data": 2, "className": "pmk-col-kode" }, // Kode (docno)
+                { "data": 3 }, // Tanggal (docdate)
+                { "data": 4 }, // Bagian (nmbranch)
+                { "data": 6,  "orderable": false }, // Remark (docref)
+                { "data": 5,  "orderable": false }, // Costcenter (nmcostcenter)
+                { "data": 7,  "visible": false, "orderable": false }, // Total
+                { "data": 8,  "visible": false, "orderable": false }, // Input By
+                { "data": 9,  "visible": false, "orderable": false }, // Input Date
+                { "data": 10, "visible": false, "orderable": false }, // Update Date
+                { "data": 11, "orderable": false } // Status
             ]
         });
+
+        /* Highlight baris yang diklik (grid biru seperti referensi) */
+        $('#tPmkBrg tbody')
+            .off('click.pmkRow')
+            .on('click.pmkRow', 'tr', function (e) {
+                if ($(e.target).closest('a, button, input, select, .dropdown-menu').length) {
+                    return;
+                }
+
+                $('#tPmkBrg tbody tr').removeClass('pmk-row-selected');
+                $(this).addClass('pmk-row-selected');
+            });
     };
     return initTable();
 }
@@ -609,6 +638,7 @@ function tabletmpSPKDetail() {
         table.DataTable({
             "processing": true,
             "serverSide": true,
+            "order": [],
             "language": languageDatatable(),
             "paging": false,
             "lengthChange": true,

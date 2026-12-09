@@ -5,7 +5,12 @@
                kerapian layout. Nama field, id, dan fungsi
                JavaScript tidak diubah.
 ========================================================== -->
-<link rel="stylesheet" href="<?= base_url('assets/pagejs/persediaan/pmk_brng/pmk_brng_theme.css') ?>">
+<?php
+$pmkThemeRel = 'assets/pagejs/persediaan/pmk_brng/pmk_brng_theme.css';
+$pmkThemeAbs = (defined('FCPATH') ? FCPATH : '') . $pmkThemeRel;
+$pmkThemeVer = is_file($pmkThemeAbs) ? filemtime($pmkThemeAbs) : date('YmdHis');
+?>
+<link rel="stylesheet" href="<?= base_url($pmkThemeRel) ?>?v=<?= $pmkThemeVer ?>">
 
 </style>
 <div class="corp-form-container">
@@ -191,6 +196,20 @@
                         <div class="row">
                             <div class="col-md-12">
                                 <div class="pmk-grid-toolbar">
+                                    <span class="pmk-dt-move">
+                                        <button type="button"
+                                                class="pmk-dt-btn pmk-dt-btn-up"
+                                                id="btnPmkMoveUp"
+                                                title="Naikkan urutan baris terpilih (centang 1 baris)">
+                                            <i class="fa fa-arrow-up"></i>
+                                        </button>
+                                        <button type="button"
+                                                class="pmk-dt-btn pmk-dt-btn-down"
+                                                id="btnPmkMoveDown"
+                                                title="Turunkan urutan baris terpilih (centang 1 baris)">
+                                            <i class="fa fa-arrow-down"></i>
+                                        </button>
+                                    </span>
                                     <label class="mr-2 mb-0">Search:</label>
                                     <input type="text"
                                            id="pmkGridSearch"
@@ -206,8 +225,8 @@
                                             <th class="pmk-col-no">
                                                 <input type="checkbox" id="checkAll">
                                             </th>
-                                            <th class="pmk-sortable" data-key="idlocation" style="min-width:170px;">Gudang</th>
-                                            <th class="pmk-sortable" data-key="idbarang" style="min-width:230px;">ID Barang</th>
+                                            <th class="pmk-sortable" data-key="idlocation" style="min-width:110px;">Gudang</th>
+                                            <th class="pmk-sortable" data-key="idbarang" style="min-width:150px;">ID Barang</th>
                                             <th class="pmk-sortable" data-key="nmbarang" style="min-width:180px;">Nama Barang</th>
                                             <th class="pmk-sortable" data-key="batch" style="min-width:150px;">Batch / Spec</th>
                                             <th class="pmk-sortable" data-key="unit" style="min-width:90px;">Satuan</th>
@@ -215,7 +234,7 @@
                                             <th class="pmk-sortable text-end" data-key="val" style="min-width:120px;">Harga</th>
                                             <th class="pmk-sortable text-end" data-key="valsum" style="min-width:140px;">Nilai</th>
                                             <th class="pmk-sortable text-end" data-key="stok" style="min-width:120px;">Stok Tersedia</th>
-                                            <th class="pmk-sortable" data-key="description" style="min-width:170px;">Keterangan</th>
+                                            <th class="pmk-sortable" data-key="description" style="min-width:220px;">Keterangan</th>
                                             <th class="pmk-col-aksi">Aksi</th>
                                         </tr>
                                         </thead>
