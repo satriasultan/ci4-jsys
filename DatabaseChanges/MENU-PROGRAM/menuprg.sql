@@ -138,7 +138,10 @@ INSERT INTO sc_mst.menuprg (branch, urut, kodemenu, namamenu, parentmenu, parent
 ('JTS',4,'I.T.D.4','UPLOAD SALDO GLL','I.T','I.T.D','P',false,'fa-book','tools/proses/uploadSaldoAwalGL','LEFT','NO'),
 ('JTS',5,'I.T.D.5','UPLOAD SALDO AP','I.T','I.T.D','P',false,'fa-arrow-circle-up','tools/proses/uploadSaldoAwalAP','LEFT','NO'),
 ('JTS',6,'I.T.D.6','UPLOAD SALDO AR','I.T','I.T.D','P',false,'fa-arrow-circle-down','tools/proses/uploadSaldoAwalAR','LEFT','NO'),
-('JTS',7,'I.T.D.7','UPLOAD SALDO AKTIVA','I.T','I.T.D','P',false,'fa-building','tools/proses/uploadSaldoAwalAsset','LEFT','NO');
+('JTS',7,'I.T.D.7','UPLOAD SALDO AKTIVA','I.T','I.T.D','P',false,'fa-building','tools/proses/uploadSaldoAwalAsset','LEFT','NO'),
+('JTS',8,'I.T.D.8','UPLOAD M.BARANG','I.T','I.T.D','P',false,'fa-building','tools/proses/upload_mbarang','LEFT','NO'),
+('JTS',9,'I.T.D.9','UPLOAD M.SUPPLIER','I.T','I.T.D','P',false,'fa-building','tools/proses/upload_msupplier','LEFT','NO'),
+('JTS',10,'I.T.D.10','UPLOAD M.CUSTOMER','I.T','I.T.D','P',false,'fa-building','tools/proses/upload_mcustomer','LEFT','NO');
 
 COMMIT;
 
