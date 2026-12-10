@@ -55,18 +55,36 @@ function table_trx_pmk_brng_mst() {
                 }
             },
             /* Urutan tampilan:
-               No | Aksi | Kode | Tanggal | Bagian | Remark | Costcenter | Status
-               Remark memakai Description header pmk_brng_mst (index 6) dan
-               Costcenter memakai data Bagian/Cost Center (index 5).
+               No | Aksi | Kode | Tanggal | Cabang | Kode Costcenter |
+               Bagian / Cost Center | Remark | Status
+               Remark memakai Description header pmk_brng_mst (index 6),
+               Bagian / Cost Center memakai data Bagian/Cost Center (index 5),
+               dan Kode Costcenter memakai idcostcenter (index 12).
                Kolom lain disembunyikan. */
             "columns": [
                 { "data": 0,  "orderable": false, "className": "text-center" }, // No
                 { "data": 1,  "orderable": false, "className": "pmk-col-action" }, // Action
                 { "data": 2, "className": "pmk-col-kode" }, // Kode (docno)
                 { "data": 3 }, // Tanggal (docdate)
-                { "data": 4 }, // Bagian (nmbranch)
-                { "data": 6,  "orderable": false }, // Remark (docref)
-                { "data": 5,  "orderable": false }, // Costcenter (nmcostcenter)
+                { "data": 4 }, // Cabang (nmbranch)
+                {
+                    /* Kode Costcenter (idcostcenter) + tooltip kode - nama bagian */
+                    "data": 12,
+                    "className": "text-center pmk-col-cc",
+                    "render": function (d, type, row) {
+                        var code = $.trim(d === null || d === undefined ? '' : String(d));
+                        var nama = $.trim(row && row[5] !== null && row[5] !== undefined ? String(row[5]) : '');
+                        var escTxt = function (t) { return $('<div>').text(t).html(); };
+
+                        if (code === '') { return ''; }
+
+                        var title = (nama !== '' ? code + ' - ' + nama : code);
+
+                        return '<span title="' + escTxt(title) + '">' + escTxt(code) + '</span>';
+                    }
+                }, // Kode Costcenter (idcostcenter)
+                { "data": 5,  "orderable": false }, // Bagian / Cost Center (nmcostcenter)
+                { "data": 6,  "orderable": false }, // Remark (description)
                 { "data": 7,  "visible": false, "orderable": false }, // Total
                 { "data": 8,  "visible": false, "orderable": false }, // Input By
                 { "data": 9,  "visible": false, "orderable": false }, // Input Date
@@ -158,7 +176,11 @@ function documentReadable() {
             $.when(branch1, cc).done(function (b1, c1) {
 
                 setSelect2('[name="cabang"]',       b1[0].items[0], 'nmbranch',     'idbranch',     true);
-                setSelect2('[name="idcostcenter"]', c1[0].items[0], 'nmcostcenter', 'idcostcenter', true);
+
+                /* Bagian / Cost Center TETAP BISA DIUBAH pada sesi edit.
+                   Label memakai KODE cost center (idcostcenter) agar sama
+                   dengan header halaman detail Pemakaian Barang. */
+                setSelect2('[name="idcostcenter"]', c1[0].items[0], 'idcostcenter', 'idcostcenter', false);
             });
 
         })
@@ -1614,7 +1636,9 @@ function formatCostcenter(repo) {
 }
 
 function formatCostcenterSelection(repo) {
-    return repo.nmcostcenter || repo.text;
+    /* Header Pemakaian Barang menampilkan KODE bagian / cost center
+       (idcostcenter), bukan nama bagian (nmcostcenter). */
+    return repo.id || repo.idcostcenter || repo.nmcostcenter || repo.text;
 }
 
 /* ============================================================

@@ -1369,3 +1369,523 @@ END;
 $$;
 
 COMMIT;
+
+
+/* ################# PATCH 2 TRANSFER LOCATION PENAMBAHAN IDURUT ############################## */
+-- =====================================================================
+-- PATCH 4 — KOLOM idurut_view + FIX TRIGGER TRANSFER LOCATION
+-- =====================================================================
+BEGIN;
+
+-- =====================================================================
+-- 1. ALTER TABLE — TAMBAH KOLOM idurut_view
+-- =====================================================================
+ALTER TABLE sc_tmp.transfer_location_dtl
+    ADD COLUMN IF NOT EXISTS idurut_view INTEGER;
+
+ALTER TABLE sc_trx.transfer_location_dtl
+    ADD COLUMN IF NOT EXISTS idurut_view INTEGER;
+
+-- backfill data existing: idurut_view = idurut
+UPDATE sc_tmp.transfer_location_dtl
+SET idurut_view = idurut
+WHERE idurut_view IS NULL;
+
+UPDATE sc_trx.transfer_location_dtl
+SET idurut_view = idurut
+WHERE idurut_view IS NULL;
+
+-- index untuk query view-ordering
+CREATE INDEX IF NOT EXISTS idx_tmp_tl_dtl_view
+    ON sc_tmp.transfer_location_dtl(docno, idurut_view);
+
+CREATE INDEX IF NOT EXISTS idx_trx_tl_dtl_view
+    ON sc_trx.transfer_location_dtl(docno, idurut_view);
+
+
+-- =====================================================================
+-- 2. FIX TRIGGER CALC — TMP
+--    Tambahan: auto-fill idurut_view = idurut jika NULL
+-- =====================================================================
+CREATE OR REPLACE FUNCTION sc_tmp.fn_tmp_transfer_location_dtl_calc()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    v_hdr             sc_tmp.transfer_location_mst%ROWTYPE;
+    v_idlocation_from TEXT;
+    v_avg_cost        NUMERIC(18,6);
+    v_stk_unitcost    NUMERIC(18,6);
+BEGIN
+
+    /* 1. AUTO iduniq */
+    IF NEW.iduniq IS NULL OR BTRIM(NEW.iduniq) = '' THEN
+        NEW.iduniq := md5(
+            'TRFWHS-TMP|'
+            || COALESCE(rtrim(NEW.docno), '')     || '|'
+            || COALESCE(NEW.inputby, '')          || '|'
+            || COALESCE(rtrim(NEW.idbarang), '')  || '|'
+            || COALESCE(rtrim(NEW.batch), '')     || '|'
+            || COALESCE(rtrim(NEW.lotno), '')     || '|'
+            || COALESCE(rtrim(NEW.unit), '')      || '|'
+            || COALESCE(NEW.idurut::TEXT, '')
+        );
+    END IF;
+
+    /* 2. Default conversion_factor & unit_default */
+    IF NEW.conversion_factor IS NULL OR NEW.conversion_factor <= 0 THEN
+        NEW.conversion_factor := 1;
+    END IF;
+
+    IF NEW.unit_default IS NULL OR BTRIM(NEW.unit_default) = '' THEN
+        NEW.unit_default := NEW.unit;
+    END IF;
+
+    /* 3. Hitung qty_base */
+    IF NEW.qty IS NOT NULL THEN
+        NEW.qty_base := ROUND(NEW.qty * NEW.conversion_factor, 2);
+    END IF;
+
+    /* 4. Auto-fill val dari avg cost gudang asal */
+    SELECT * INTO v_hdr
+    FROM sc_tmp.transfer_location_mst
+    WHERE rtrim(docno) = rtrim(NEW.docno)
+      AND inputby      = NEW.inputby;
+
+    IF FOUND THEN
+        v_idlocation_from := rtrim(COALESCE(v_hdr.idlocation_from, ''));
+
+        IF v_idlocation_from <> ''
+           AND NEW.idbarang IS NOT NULL
+           AND BTRIM(NEW.idbarang) <> ''
+        THEN
+            SELECT ac.avg_cost
+            INTO v_avg_cost
+            FROM sc_trx.stkblc_avgcost ac
+            WHERE BTRIM(ac.idbarang::TEXT)   = BTRIM(NEW.idbarang::TEXT)
+              AND BTRIM(ac.idlocation::TEXT) = BTRIM(v_idlocation_from)
+              AND BTRIM(COALESCE(ac.batch::TEXT,'')) = BTRIM(COALESCE(NEW.batch::TEXT,''))
+            LIMIT 1;
+
+            IF v_avg_cost IS NULL OR v_avg_cost <= 0 THEN
+                SELECT sb.unitcost
+                INTO v_stk_unitcost
+                FROM sc_trx.stkblc sb
+                WHERE BTRIM(sb.idbarang::TEXT)   = BTRIM(NEW.idbarang::TEXT)
+                  AND BTRIM(sb.idlocation::TEXT) = BTRIM(v_idlocation_from)
+                  AND BTRIM(COALESCE(sb.batch::TEXT,'')) = BTRIM(COALESCE(NEW.batch::TEXT,''))
+                  AND sb.type_in_out = 'IN'
+                  AND sb.unitcost > 0
+                ORDER BY sb.docdate DESC, sb.id DESC
+                LIMIT 1;
+
+                v_avg_cost := COALESCE(v_stk_unitcost, 0);
+            END IF;
+
+            NEW.val := ROUND(COALESCE(v_avg_cost, 0), 2);
+        ELSE
+            NEW.val := 0;
+        END IF;
+    ELSE
+        NEW.val := 0;
+    END IF;
+
+    /* 5. Hitung valsum = qty_base × val */
+    IF NEW.qty_base IS NOT NULL AND NEW.val IS NOT NULL THEN
+        NEW.valsum := ROUND(NEW.qty_base * NEW.val, 2);
+    ELSE
+        NEW.valsum := 0;
+    END IF;
+
+    /* 6. ✅ NEW: auto-fill idurut_view = idurut jika NULL */
+    IF NEW.idurut_view IS NULL THEN
+        NEW.idurut_view := NEW.idurut;
+    END IF;
+
+    RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_tmp_transfer_location_dtl_calc ON sc_tmp.transfer_location_dtl;
+CREATE TRIGGER trg_tmp_transfer_location_dtl_calc
+BEFORE INSERT OR UPDATE ON sc_tmp.transfer_location_dtl
+FOR EACH ROW
+EXECUTE FUNCTION sc_tmp.fn_tmp_transfer_location_dtl_calc();
+
+
+-- =====================================================================
+-- 3. FIX TRIGGER CALC — TRX
+--    Tambahan: auto-fill idurut_view = idurut jika NULL
+-- =====================================================================
+CREATE OR REPLACE FUNCTION sc_trx.fn_trx_transfer_location_dtl_calc()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    v_hdr             sc_trx.transfer_location_mst%ROWTYPE;
+    v_idlocation_from TEXT;
+    v_avg_cost        NUMERIC(18,6);
+    v_stk_unitcost    NUMERIC(18,6);
+BEGIN
+
+    IF NEW.iduniq IS NULL OR BTRIM(NEW.iduniq) = '' THEN
+        NEW.iduniq := md5(
+            'TRFWHS-TRX|'
+            || COALESCE(rtrim(NEW.docno), '')     || '|'
+            || COALESCE(rtrim(NEW.idbarang), '')  || '|'
+            || COALESCE(rtrim(NEW.batch), '')     || '|'
+            || COALESCE(rtrim(NEW.lotno), '')     || '|'
+            || COALESCE(rtrim(NEW.unit), '')      || '|'
+            || COALESCE(NEW.idurut::TEXT, '')
+        );
+    END IF;
+
+    IF NEW.conversion_factor IS NULL OR NEW.conversion_factor <= 0 THEN
+        NEW.conversion_factor := 1;
+    END IF;
+
+    IF NEW.unit_default IS NULL OR BTRIM(NEW.unit_default) = '' THEN
+        NEW.unit_default := NEW.unit;
+    END IF;
+
+    IF NEW.qty IS NOT NULL THEN
+        NEW.qty_base := ROUND(NEW.qty * NEW.conversion_factor, 2);
+    END IF;
+
+    SELECT * INTO v_hdr
+    FROM sc_trx.transfer_location_mst
+    WHERE rtrim(docno) = rtrim(NEW.docno);
+
+    IF FOUND THEN
+        v_idlocation_from := rtrim(COALESCE(v_hdr.idlocation_from, ''));
+
+        IF v_idlocation_from <> ''
+           AND NEW.idbarang IS NOT NULL
+           AND BTRIM(NEW.idbarang) <> ''
+        THEN
+            SELECT ac.avg_cost
+            INTO v_avg_cost
+            FROM sc_trx.stkblc_avgcost ac
+            WHERE BTRIM(ac.idbarang::TEXT)   = BTRIM(NEW.idbarang::TEXT)
+              AND BTRIM(ac.idlocation::TEXT) = BTRIM(v_idlocation_from)
+              AND BTRIM(COALESCE(ac.batch::TEXT,'')) = BTRIM(COALESCE(NEW.batch::TEXT,''))
+            LIMIT 1;
+
+            IF v_avg_cost IS NULL OR v_avg_cost <= 0 THEN
+                SELECT sb.unitcost
+                INTO v_stk_unitcost
+                FROM sc_trx.stkblc sb
+                WHERE BTRIM(sb.idbarang::TEXT)   = BTRIM(NEW.idbarang::TEXT)
+                  AND BTRIM(sb.idlocation::TEXT) = BTRIM(v_idlocation_from)
+                  AND BTRIM(COALESCE(sb.batch::TEXT,'')) = BTRIM(COALESCE(NEW.batch::TEXT,''))
+                  AND sb.type_in_out = 'IN'
+                  AND sb.unitcost > 0
+                ORDER BY sb.docdate DESC, sb.id DESC
+                LIMIT 1;
+
+                v_avg_cost := COALESCE(v_stk_unitcost, 0);
+            END IF;
+
+            NEW.val := ROUND(COALESCE(v_avg_cost, 0), 2);
+        ELSE
+            NEW.val := 0;
+        END IF;
+    ELSE
+        NEW.val := 0;
+    END IF;
+
+    IF NEW.qty_base IS NOT NULL AND NEW.val IS NOT NULL THEN
+        NEW.valsum := ROUND(NEW.qty_base * NEW.val, 2);
+    ELSE
+        NEW.valsum := 0;
+    END IF;
+
+    /* ✅ NEW: auto-fill idurut_view = idurut jika NULL */
+    IF NEW.idurut_view IS NULL THEN
+        NEW.idurut_view := NEW.idurut;
+    END IF;
+
+    RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_trx_transfer_location_dtl_calc ON sc_trx.transfer_location_dtl;
+CREATE TRIGGER trg_trx_transfer_location_dtl_calc
+BEFORE INSERT OR UPDATE ON sc_trx.transfer_location_dtl
+FOR EACH ROW
+EXECUTE FUNCTION sc_trx.fn_trx_transfer_location_dtl_calc();
+
+
+-- =====================================================================
+-- 4. FIX TRIGGER TMP → TRX (header)
+--    Tambahan: copy kolom idurut_view pada INSERT detail
+-- =====================================================================
+CREATE OR REPLACE FUNCTION sc_tmp.tr_tmp_transfer_location_mst()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+AS $BODY$
+DECLARE
+    v_docno       TEXT;
+    v_inputby     TEXT;
+    v_lock_key    BIGINT;
+    v_base_docno  TEXT;
+    v_new_docno   TEXT;
+    v_num         TEXT;
+    v_num_int     INTEGER;
+BEGIN
+
+    -- KASUS CANCEL: E -> C
+    IF OLD.status = 'E' AND NEW.status = 'C' THEN
+        v_inputby := NEW.inputby;
+
+        IF COALESCE(BTRIM(NEW.docnotmp), '') <> '' THEN
+            IF NEW.printby IS NOT NULL AND BTRIM(NEW.printby) <> ''
+               AND NEW.printdate IS NOT NULL
+            THEN
+                UPDATE sc_trx.transfer_location_mst
+                SET status = 'P'
+                WHERE BTRIM(docno) = BTRIM(NEW.docnotmp);
+            ELSE
+                UPDATE sc_trx.transfer_location_mst
+                SET status = 'F'
+                WHERE BTRIM(docno) = BTRIM(NEW.docnotmp);
+            END IF;
+        END IF;
+
+        DELETE FROM sc_tmp.transfer_location_dtl
+        WHERE BTRIM(docno) = BTRIM(NEW.docno) AND inputby = v_inputby;
+        DELETE FROM sc_tmp.transfer_location_mst
+        WHERE BTRIM(docno) = BTRIM(NEW.docno) AND inputby = v_inputby;
+
+        RETURN NEW;
+    END IF;
+
+    IF NOT (OLD.status = 'E' AND NEW.status = 'F') THEN
+        RETURN NEW;
+    END IF;
+
+    v_docno   := BTRIM(NEW.docno);
+    v_inputby := NEW.inputby;
+
+    -- KASUS 1: DRAFT BARU (docnotmp kosong)
+    IF COALESCE(BTRIM(NEW.docnotmp), '') = '' THEN
+
+        v_base_docno := regexp_replace(v_docno, '[0-9]+$', '');
+        v_lock_key   := hashtext(v_base_docno);
+        PERFORM pg_advisory_xact_lock(v_lock_key);
+
+        v_new_docno := v_docno;
+        LOOP
+            EXIT WHEN NOT EXISTS (
+                SELECT 1 FROM sc_trx.transfer_location_mst
+                WHERE TRIM(docno) = TRIM(v_new_docno)
+            );
+            v_num := regexp_replace(v_new_docno, '.*?([0-9]+)$', '\1');
+            IF COALESCE(v_num, '') = '' THEN
+                RAISE EXCEPTION 'Format DOCNO tidak valid: %', v_new_docno;
+            END IF;
+            v_num_int   := v_num::INTEGER + 1;
+            v_new_docno := v_base_docno ||
+                lpad(v_num_int::TEXT, length(v_num), '0');
+        END LOOP;
+
+        v_docno := v_new_docno;
+
+        INSERT INTO sc_trx.transfer_location_mst (
+            docno, doctype, docdate, docref, cabang, cabang_sent, pemohon,
+            estpakai, idlocation_from, idlocation_to, idlocation_transit,
+            status, description, inputby, inputdate, updateby, updatedate,
+            printby, printdate, docnotmp
+        )
+        SELECT v_docno, 'TRFWHS', docdate, docref, cabang, cabang_sent, pemohon,
+               estpakai, idlocation_from, idlocation_to, idlocation_transit,
+               'F', description, inputby, inputdate, updateby, updatedate,
+               printby, printdate, docnotmp
+        FROM sc_tmp.transfer_location_mst
+        WHERE BTRIM(docno) = BTRIM(OLD.docno)
+          AND inputby = v_inputby;
+
+        INSERT INTO sc_trx.transfer_location_dtl (
+            docno, iduniq, docref, doctype, idbarang, nmbarang,
+            unit, unit_default, conversion_factor, qty, qty_base, qtystock,
+            batch, lotno,
+            description, status, val, valsum,
+            idurut_view,                               -- ✅ NEW
+            inputby, inputdate, updateby, updatedate,
+            docnotmp
+        )
+        SELECT v_docno, iduniq, docref, 'TRFWHS', idbarang, nmbarang,
+               unit, unit_default, conversion_factor, qty, qty_base, qtystock,
+               batch, lotno,
+               description, 'F', val, valsum,
+               COALESCE(idurut_view, idurut),          -- ✅ NEW
+               inputby, inputdate, updateby, updatedate,
+               docnotmp
+        FROM sc_tmp.transfer_location_dtl
+        WHERE BTRIM(docno) = BTRIM(OLD.docno)
+          AND inputby = v_inputby;
+
+        DELETE FROM sc_tmp.transfer_location_dtl
+        WHERE BTRIM(docno) = BTRIM(OLD.docno)
+          AND inputby = v_inputby;
+
+        DELETE FROM sc_tmp.transfer_location_mst
+        WHERE BTRIM(docno) = BTRIM(OLD.docno)
+          AND inputby = v_inputby;
+
+    -- KASUS 2: REVISI (docnotmp <> '')
+    ELSIF COALESCE(BTRIM(NEW.docnotmp), '') <> '' THEN
+
+        DELETE FROM sc_trx.transfer_location_dtl
+        WHERE BTRIM(docno) = BTRIM(NEW.docnotmp);
+        DELETE FROM sc_trx.transfer_location_mst
+        WHERE BTRIM(docno) = BTRIM(NEW.docnotmp);
+
+        INSERT INTO sc_trx.transfer_location_mst (
+            docno, doctype, docdate, docref, cabang, cabang_sent, pemohon,
+            estpakai, idlocation_from, idlocation_to, idlocation_transit,
+            status, description, inputby, inputdate, updateby, updatedate,
+            printby, printdate, docnotmp
+        )
+        SELECT NEW.docnotmp, 'TRFWHS', docdate, docref, cabang, cabang_sent, pemohon,
+               estpakai, idlocation_from, idlocation_to, idlocation_transit,
+               'F', description, inputby, inputdate, updateby, updatedate,
+               printby, printdate, docnotmp
+        FROM sc_tmp.transfer_location_mst
+        WHERE BTRIM(docno) = BTRIM(NEW.docno)
+          AND inputby = v_inputby;
+
+        INSERT INTO sc_trx.transfer_location_dtl (
+            docno, iduniq, docref, doctype, idbarang, nmbarang,
+            unit, unit_default, conversion_factor, qty, qty_base, qtystock,
+            batch, lotno,
+            description, status, val, valsum,
+            idurut_view,                               -- ✅ NEW
+            inputby, inputdate, updateby, updatedate,
+            docnotmp
+        )
+        SELECT NEW.docnotmp, iduniq, docref, 'TRFWHS', idbarang, nmbarang,
+               unit, unit_default, conversion_factor, qty, qty_base, qtystock,
+               batch, lotno,
+               description, 'F', val, valsum,
+               COALESCE(idurut_view, idurut),          -- ✅ NEW
+               inputby, inputdate, updateby, updatedate,
+               docnotmp
+        FROM sc_tmp.transfer_location_dtl
+        WHERE BTRIM(docno) = BTRIM(NEW.docno)
+          AND inputby = v_inputby;
+
+        DELETE FROM sc_tmp.transfer_location_dtl
+        WHERE BTRIM(docno) = BTRIM(NEW.docno)
+          AND inputby = v_inputby;
+        DELETE FROM sc_tmp.transfer_location_mst
+        WHERE BTRIM(docno) = BTRIM(NEW.docno)
+          AND inputby = v_inputby;
+    END IF;
+
+    RETURN NEW;
+END;
+$BODY$;
+
+DROP TRIGGER IF EXISTS tr_tmp_transfer_location_mst ON sc_tmp.transfer_location_mst;
+CREATE TRIGGER tr_tmp_transfer_location_mst
+AFTER UPDATE ON sc_tmp.transfer_location_mst
+FOR EACH ROW
+EXECUTE FUNCTION sc_tmp.tr_tmp_transfer_location_mst();
+
+
+-- =====================================================================
+-- 5. FIX TRIGGER TRX → TMP (edit / revisi)
+--    Tambahan: copy idurut_view
+-- =====================================================================
+CREATE OR REPLACE FUNCTION sc_trx.tr_trx_transfer_location_mst()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+AS $BODY$
+BEGIN
+    IF (OLD.status = 'F' AND NEW.status = 'E') THEN
+
+        DELETE FROM sc_tmp.transfer_location_dtl
+        WHERE BTRIM(docno) = BTRIM(NEW.docno);
+        DELETE FROM sc_tmp.transfer_location_mst
+        WHERE BTRIM(docno) = BTRIM(NEW.docno);
+
+        INSERT INTO sc_tmp.transfer_location_mst (
+            docno, doctype, docdate, docref, cabang, cabang_sent, pemohon,
+            estpakai, idlocation_from, idlocation_to, idlocation_transit,
+            status, description, inputby, inputdate, updateby, updatedate,
+            printby, printdate, docnotmp
+        )
+        SELECT BTRIM(docno), 'TRFWHS', docdate, docref, cabang, cabang_sent, pemohon,
+               estpakai, idlocation_from, idlocation_to, idlocation_transit,
+               'E', description, inputby, inputdate, updateby, updatedate,
+               printby, printdate, BTRIM(docno)
+        FROM sc_trx.transfer_location_mst
+        WHERE BTRIM(docno) = BTRIM(NEW.docno);
+
+        INSERT INTO sc_tmp.transfer_location_dtl (
+            docno, iduniq, docref, doctype, idbarang, nmbarang,
+            unit, unit_default, conversion_factor, qty, qty_base, qtystock,
+            batch, lotno,
+            description, status, val, valsum,
+            idurut_view,                               -- ✅ NEW
+            inputby, inputdate, updateby, updatedate,
+            docnotmp
+        )
+        SELECT BTRIM(docno), iduniq, docref, 'TRFWHS', idbarang, nmbarang,
+               unit, unit_default, conversion_factor, qty, qty_base, qtystock,
+               batch, lotno,
+               description, 'E', val, valsum,
+               COALESCE(idurut_view, idurut),          -- ✅ NEW
+               inputby, inputdate, updateby, updatedate,
+               BTRIM(docno)
+        FROM sc_trx.transfer_location_dtl
+        WHERE BTRIM(docno) = BTRIM(NEW.docno);
+    END IF;
+
+    RETURN NEW;
+END;
+$BODY$;
+
+DROP TRIGGER IF EXISTS tr_trx_transfer_location_mst ON sc_trx.transfer_location_mst;
+CREATE TRIGGER tr_trx_transfer_location_mst
+AFTER UPDATE ON sc_trx.transfer_location_mst
+FOR EACH ROW
+EXECUTE FUNCTION sc_trx.tr_trx_transfer_location_mst();
+
+
+-- =====================================================================
+-- 6. VERIFIKASI
+-- =====================================================================
+DO $$
+DECLARE
+    v_tmp_col INTEGER;
+    v_trx_col INTEGER;
+BEGIN
+    SELECT COUNT(*) INTO v_tmp_col
+    FROM information_schema.columns
+    WHERE table_schema = 'sc_tmp'
+      AND table_name   = 'transfer_location_dtl'
+      AND column_name  = 'idurut_view';
+
+    SELECT COUNT(*) INTO v_trx_col
+    FROM information_schema.columns
+    WHERE table_schema = 'sc_trx'
+      AND table_name   = 'transfer_location_dtl'
+      AND column_name  = 'idurut_view';
+
+    IF v_tmp_col = 0 OR v_trx_col = 0 THEN
+        RAISE EXCEPTION 'Kolom idurut_view belum lengkap (tmp=%, trx=%)',
+            v_tmp_col, v_trx_col;
+    END IF;
+
+    RAISE NOTICE '============================================================';
+    RAISE NOTICE 'PATCH idurut_view : OK';
+    RAISE NOTICE '  sc_tmp.transfer_location_dtl.idurut_view = ADA';
+    RAISE NOTICE '  sc_trx.transfer_location_dtl.idurut_view = ADA';
+    RAISE NOTICE '  Trigger calc & sync sudah handle kolom baru';
+    RAISE NOTICE '============================================================';
+END;
+$$;
+
+COMMIT;

@@ -51,6 +51,10 @@ $pmkThemeVer = is_file($pmkThemeAbs) ? filemtime($pmkThemeAbs) : date('YmdHis');
     $isIT = isset($userinfo['rolename']) && trim($userinfo['rolename']) === 'IT';
     $disabled = $isIT ? '' : 'disabled';
 
+    /* Sesi edit/koreksi dokumen: draft sudah punya nomor jurnal sehingga
+       header hanya boleh diubah pada Keterangan dan Bagian / Cost Center. */
+    $hasDraftHeader = isset($dtldata['docno']) && trim((string) $dtldata['docno']) !== '';
+
     /* =====================================================
      * AUTOFILL INPUT AWAL CABANG / JOB
      * Cabang mengikuti session user login.
@@ -80,6 +84,15 @@ $pmkThemeVer = is_file($pmkThemeAbs) ? filemtime($pmkThemeAbs) : date('YmdHis');
                             <div class="section-header">
                                 <i class="fa fa-address-card"></i> Pemakaian Barang
                             </div>
+                            <?php if ($hasDraftHeader): ?>
+                                <div style="margin-top:-10px;margin-bottom:14px;">
+                                    <small class="text-muted">
+                                        <i class="fa fa-info-circle"></i>
+                                        Koreksi dokumen: hanya <b>Keterangan</b> dan
+                                        <b>Bagian / Cost Center</b> yang dapat diubah.
+                                    </small>
+                                </div>
+                            <?php endif; ?>
                             <div class="row">
 
                                 <!-- KOLOM 1 : IDENTITAS DOKUMEN -->

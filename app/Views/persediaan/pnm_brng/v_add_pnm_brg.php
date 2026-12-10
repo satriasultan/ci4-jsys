@@ -201,6 +201,20 @@
                         <div class="row">
                             <div class="col-md-12">
                                 <div class="pnm-grid-toolbar">
+                                    <span class="pnm-dt-move">
+                                        <button type="button"
+                                                class="pnm-dt-btn pnm-dt-btn-up"
+                                                id="btnPnmMoveUp"
+                                                title="Naikkan urutan baris terpilih (centang 1 baris)">
+                                            <i class="fa fa-arrow-up"></i>
+                                        </button>
+                                        <button type="button"
+                                                class="pnm-dt-btn pnm-dt-btn-down"
+                                                id="btnPnmMoveDown"
+                                                title="Turunkan urutan baris terpilih (centang 1 baris)">
+                                            <i class="fa fa-arrow-down"></i>
+                                        </button>
+                                    </span>
                                     <label class="mr-2 mb-0">Search:</label>
                                     <input type="text"
                                            id="pnmGridSearch"
@@ -277,13 +291,17 @@
 </div><!-- /.corp-form-container -->
 
 
-<script type="application/javascript" src="<?= base_url('assets/pagejs/persediaan/pnm_brng/pnm_brng.js') ?>"></script>
 <?php
 /* cache-busting: pastikan browser selalu memakai versi JS terbaru */
+$pnmBaseJsRel = 'assets/pagejs/persediaan/pnm_brng/pnm_brng.js';
+$pnmBaseJsAbs = (defined('FCPATH') ? FCPATH : '') . $pnmBaseJsRel;
+$pnmBaseJsVer = is_file($pnmBaseJsAbs) ? filemtime($pnmBaseJsAbs) : date('YmdHis');
+
 $pnmAddJsRel = 'assets/pagejs/persediaan/pnm_brng/pnm_brng_add.js';
 $pnmAddJsAbs = (defined('FCPATH') ? FCPATH : '') . $pnmAddJsRel;
 $pnmAddJsVer = is_file($pnmAddJsAbs) ? filemtime($pnmAddJsAbs) : date('YmdHis');
 ?>
+<script type="application/javascript" src="<?= base_url($pnmBaseJsRel) ?>?v=<?= $pnmBaseJsVer ?>"></script>
 <script type="application/javascript" src="<?= base_url($pnmAddJsRel) ?>?v=<?= $pnmAddJsVer ?>"></script>
 <script type="text/javascript">
     /* ==========================================================

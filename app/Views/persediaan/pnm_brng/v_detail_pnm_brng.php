@@ -44,7 +44,10 @@ $vPrefix      = trim($docParts[0] ?? '');
 $vInfix       = trim($docParts[1] ?? '');
 $vSuffix      = trim($docParts[2] ?? '');
 $cabangText   = $val('nmbranch') !== '' ? $val('nmbranch') : $val('cabang');
-$bagianText   = $val('nmcostcenter') !== '' ? $val('nmcostcenter') : $val('idcostcenter');
+/* Bagian Costcenter ditampilkan sebagai KODE (idcostcenter) agar sama
+   dengan halaman input Penerimaan Barang; nmcostcenter hanya dipakai
+   bila kode kosong. */
+$bagianText   = $val('idcostcenter') !== '' ? $val('idcostcenter') : $val('nmcostcenter');
 $pemohonText  = $val('nmpemohon') !== '' ? $val('nmpemohon') : $val('pemohon');
 ?>
 <link rel="stylesheet" href="<?= base_url('assets/pagejs/persediaan/pnm_brng/pnm_brng_theme.css') ?>">
@@ -396,13 +399,18 @@ $pemohonText  = $val('nmpemohon') !== '' ? $val('nmpemohon') : $val('pemohon');
 $pnmDetailJsRel = 'assets/pagejs/persediaan/pnm_brng/pnm_brng_detail.js';
 $pnmDetailJsAbs = (defined('FCPATH') ? FCPATH : '') . $pnmDetailJsRel;
 $pnmDetailJsVer = is_file($pnmDetailJsAbs) ? filemtime($pnmDetailJsAbs) : date('YmdHis');
+
+/* cache-busting JS grid detail (tampilan angka qty/harga/nilai) */
+$pnmDtlGridJsRel = 'assets/pagejs/persediaan/pnm_brng/pnm_brng_detail_grid.js';
+$pnmDtlGridJsAbs = (defined('FCPATH') ? FCPATH : '') . $pnmDtlGridJsRel;
+$pnmDtlGridJsVer = is_file($pnmDtlGridJsAbs) ? filemtime($pnmDtlGridJsAbs) : date('YmdHis');
 ?>
 <script type="application/javascript" src="<?= base_url($pnmDetailJsRel) ?>?v=<?= $pnmDetailJsVer ?>"></script>
 
 <script type="text/javascript">
     window.PNM_DTL_ROWS = <?= json_encode($rows ?? []) ?>;
 </script>
-<script type="application/javascript" src="<?= base_url('assets/pagejs/persediaan/pnm_brng/pnm_brng_detail_grid.js') ?>"></script>
+<script type="application/javascript" src="<?= base_url($pnmDtlGridJsRel) ?>?v=<?= $pnmDtlGridJsVer ?>"></script>
 
 <script type="text/javascript">
 /* =========================================================================

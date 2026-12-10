@@ -138,6 +138,15 @@
         font-weight: 600;
     }
 
+    /* Kode Bagian / Cost Center */
+    #tPmkBrg thead th.pmk-col-cc,
+    #tPmkBrg tbody td.pmk-col-cc {
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: 12px;
+        letter-spacing: .2px;
+        white-space: nowrap;
+    }
+
     /* STATUS BADGE — padding disamakan dengan pnm_barang */
     #tPmkBrg .badge {
         padding: 5px 6px;
@@ -355,9 +364,10 @@
                         <th class="pmk-col-action"><span class="visually-hidden">Aksi</span></th>
                         <th style="min-width:190px;">Kode</th>
                         <th style="min-width:95px;">Tanggal</th>
-                        <th style="min-width:220px;">Bagian</th>
+                        <th style="min-width:150px;">Cabang</th>
+                        <th style="min-width:120px;">Kode Costcenter</th>
+                        <th style="min-width:220px;">Bagian / Cost Center</th>
                         <th style="min-width:260px;">Remark</th>
-                        <th style="min-width:150px;">Costcenter</th>
                         <th style="min-width:120px;">Total</th>
                         <th style="min-width:100px;">Input By</th>
                         <th style="min-width:100px;">Input Date</th>

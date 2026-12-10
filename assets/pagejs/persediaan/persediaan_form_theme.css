@@ -1566,6 +1566,33 @@
         white-space: nowrap;
     }
 
+    /* kolom ID Barang dipersempit (kode barang ±14 karakter) */
+    .corp-form-container :is(#tmp_transferlocationdtl, #tmp_ajustmentdtl) .tl-col-idbarang {
+        width: 145px !important;
+        min-width: 145px !important;
+        max-width: 145px !important;
+    }
+
+    /* kolom Keterangan dilebarkan + teks boleh turun baris */
+    .corp-form-container :is(#tmp_transferlocationdtl, #tmp_ajustmentdtl) .tl-col-ket {
+        width: 380px !important;
+        min-width: 380px !important;
+        max-width: 380px !important;
+        white-space: normal !important;
+        word-break: break-word;
+        overflow-wrap: anywhere;
+        line-height: 1.35 !important;
+    }
+
+    /* isi kolom Keterangan tidak dipotong ellipsis seperti kolom lain */
+    .corp-form-container :is(#tmp_transferlocationdtl, #tmp_ajustmentdtl) .tl-col-ket .tl-readonly-text {
+        display: block;
+        max-width: none !important;
+        overflow: visible !important;
+        text-overflow: clip !important;
+        white-space: normal !important;
+    }
+
     /* kolom konversi disembunyikan (nilai tetap dipakai untuk hitung qty base) */
     .corp-form-container #tmp_transferlocationdtl .tl-col-conv {
         display: none !important;
@@ -1775,4 +1802,43 @@
         font-size: 13px;
         font-weight: 600;
         color: #475569;
+    }
+
+    /* Tombol urutan detail ▲ / ▼ di toolbar grid (pola PMK Brng) */
+    .corp-form-container .tl-dt-move {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        margin-right: 8px;
+        vertical-align: middle;
+    }
+
+    .corp-form-container .tl-dt-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 28px;
+        height: 28px;
+        padding: 0;
+        font-size: 12px;
+        line-height: 1;
+        color: #ffffff;
+        border: none;
+        border-radius: 4px;
+        cursor: pointer;
+        transition: background .12s ease, transform .12s ease;
+    }
+
+    .corp-form-container .tl-dt-btn:hover {
+        color: #ffffff;
+        transform: translateY(-1px);
+        box-shadow: 0 2px 5px rgba(15, 23, 42, .22);
+    }
+
+    .corp-form-container .tl-dt-btn-up {
+        background: #0284c7;
+    }
+
+    .corp-form-container .tl-dt-btn-down {
+        background: #0f766e;
     }

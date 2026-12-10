@@ -124,7 +124,7 @@ function pnmViewRow(r) {
         '  <td title="' + pnmViewEsc(r.batch) + '">' + pnmViewEsc(r.batch) + '</td>' +
         '  <td class="text-center">' + pnmViewEsc(r.unit) + '</td>' +
         '  <td class="text-end"><span class="pnm-readonly-number">' + pnmViewDec(r.qty, 2) + '</span></td>' +
-        '  <td class="text-end"><span class="pnm-readonly-number">' + pnmViewDec(r.val, 4) + '</span></td>' +
+        '  <td class="text-end"><span class="pnm-readonly-number">' + pnmViewDec(r.val, 2) + '</span></td>' +
         '  <td class="text-end"><span class="pnm-readonly-number">' + pnmViewDec(r.valsum, 2) + '</span></td>' +
         '  <td title="' + pnmViewEsc(desc) + '"><span class="pnm-readonly-text">' + pnmViewEsc(desc) + '</span></td>' +
         '</tr>';

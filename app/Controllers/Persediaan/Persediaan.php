@@ -2035,11 +2035,17 @@ $data[] = $row;
         }
 
         try {
+            $hasViewOrder = $this->_pmkBrngHasColumn('sc_trx.transfer_location_dtl', 'idurut_view');
+            $orderExpr    = $hasViewOrder
+                ? 'COALESCE(idurut_view, idurut)'
+                : 'idurut';
+
             $rows = $this->db->table('sc_trx.transfer_location_dtl')
                 ->select('idurut, iduniq, docno, idbarang, nmbarang, unit, unit_default, '
                     . 'conversion_factor, qty, qty_base, batch, lotno, description')
                 ->where('docno = ' . $this->db->escape($docno))
-                ->orderBy('idurut', 'asc')
+                ->orderBy($orderExpr, 'ASC', false)
+                ->orderBy('idurut', 'ASC')
                 ->get()
                 ->getResultArray();
 
@@ -2456,6 +2462,209 @@ $data[] = $row;
             ]);
         }
     }
+    /* ============================================================
+       URUTAN DETAIL DRAFT TRANSFER LOKASI (tombol ▲ / ▼)
+       ------------------------------------------------------------
+       Route   : moveTransferLocationDetailOrder (POST)
+       Tabel   : sc_tmp.transfer_location_dtl
+       Param   : idurut (bigint), direction (up|down)
+
+       Urutan disimpan pada dua kolom:
+         - idurut      : diurutkan ulang (dipakai laporan / posting lama)
+         - idurut_view : dinomori 1..n sesuai urutan baru (kolom patch)
+       Trigger sc_tmp.fn_tmp_transfer_location_dtl_calc hanya mengisi
+       idurut_view saat NULL, sehingga penomoran ulang harus eksplisit.
+       ============================================================ */
+    public function moveTransferLocationDetailOrder()
+    {
+        $nama = trim((string) $this->session->get('nama'));
+
+        if ($nama === '') {
+            return $this->response->setJSON([
+                'status'  => false,
+                'message' => 'Session login tidak ditemukan'
+            ]);
+        }
+
+        $idurut    = (int) $this->request->getPost('idurut');
+        $direction = strtolower(trim((string) $this->request->getPost('direction')));
+
+        if ($idurut <= 0 || ! in_array($direction, ['up', 'down'], true)) {
+            return $this->response->setJSON([
+                'status'  => false,
+                'message' => 'Parameter urutan tidak valid'
+            ]);
+        }
+
+        $rowDetail = $this->db->query(
+            "SELECT TRIM(docno) AS docno
+               FROM sc_tmp.transfer_location_dtl
+              WHERE idurut = ?
+                AND TRIM(inputby) = ?
+              LIMIT 1",
+            [$idurut, $nama]
+        )->getRowArray();
+
+        if (! $rowDetail) {
+            return $this->response->setJSON([
+                'status'  => false,
+                'message' => 'Data detail tidak ditemukan'
+            ]);
+        }
+
+        $docno = trim((string) $rowDetail['docno']);
+
+        $rowHeader = $this->db->query(
+            "SELECT TRIM(status) AS status
+               FROM sc_tmp.transfer_location_mst
+              WHERE TRIM(docno) = ?
+                AND TRIM(inputby) = ?
+              LIMIT 1",
+            [$docno, $nama]
+        )->getRowArray();
+
+        if ($rowHeader && strtoupper(trim((string) $rowHeader['status'])) === 'F') {
+            return $this->response->setJSON([
+                'status'  => false,
+                'message' => 'Dokumen sudah final, urutan tidak dapat diubah'
+            ]);
+        }
+
+        $hasViewOrder = $this->_pmkBrngHasColumn('sc_tmp.transfer_location_dtl', 'idurut_view');
+
+        $orderExpr = $hasViewOrder
+            ? 'COALESCE(idurut_view, idurut) ASC, idurut ASC'
+            : 'idurut ASC';
+
+        $orderRows = $this->db->query(
+            "SELECT idurut
+               FROM sc_tmp.transfer_location_dtl
+              WHERE TRIM(inputby) = ?
+                AND TRIM(docno) = ?
+              ORDER BY $orderExpr",
+            [$nama, $docno]
+        )->getResultArray();
+
+        $ids   = array_map('intval', array_column($orderRows, 'idurut'));
+        $index = array_search($idurut, $ids, true);
+
+        if ($index === false) {
+            return $this->response->setJSON([
+                'status'  => false,
+                'message' => 'Data detail tidak ditemukan'
+            ]);
+        }
+
+        $target = ($direction === 'up') ? $index - 1 : $index + 1;
+
+        if ($target < 0 || $target >= count($ids)) {
+            return $this->response->setJSON([
+                'status'  => true,
+                'changed' => false,
+                'message' => 'Urutan sudah berada di batas'
+            ]);
+        }
+
+        $this->db->transBegin();
+
+        try {
+            $this->_transferLocationSwapIdurut($ids[$index], $ids[$target], $hasViewOrder, $nama, $docno);
+
+            $this->db->transCommit();
+
+            return $this->response->setJSON([
+                'status'  => true,
+                'changed' => true,
+                'message' => 'Urutan detail berhasil diubah'
+            ]);
+        } catch (\Throwable $e) {
+            $this->db->transRollback();
+
+            log_message('error', 'MOVE TRANSFER LOCATION DETAIL GAGAL: ' . $e->getMessage());
+
+            return $this->response->setJSON([
+                'status'  => false,
+                'message' => 'Gagal mengubah urutan: ' . $e->getMessage()
+            ]);
+        }
+    }
+
+    /**
+     * Tukar posisi dua baris draft transfer lokasi (pola sama dengan PMK).
+     * idurut ditukar lewat nilai sementara negatif (idurut bukan bagian
+     * primary key — PK = docno + iduniq), lalu idurut_view dinomori ulang
+     * 1..n sesuai urutan idurut yang baru.
+     */
+    private function _transferLocationSwapIdurut($idA, $idB, $hasViewOrder, $nama, $docno)
+    {
+        $idA = (int) $idA;
+        $idB = (int) $idB;
+
+        if ($idA === $idB) {
+            return;
+        }
+
+        $table = 'sc_tmp.transfer_location_dtl';
+        $where = 'idurut = ? AND TRIM(inputby) = ? AND TRIM(docno) = ?';
+
+        $tempId = -1 * (max(abs($idA), abs($idB)) + 1000);
+
+        while ($this->db->query(
+            'SELECT 1 FROM ' . $table . ' WHERE idurut = ? LIMIT 1',
+            [$tempId]
+        )->getRowArray()) {
+            $tempId--;
+        }
+
+        $this->db->query(
+            "UPDATE $table SET idurut = ? WHERE $where",
+            [$tempId, $idA, $nama, $docno]
+        );
+
+        if ($this->db->affectedRows() < 1) {
+            throw new \RuntimeException('Baris pertama tidak dapat dipindah');
+        }
+
+        $this->db->query(
+            "UPDATE $table SET idurut = ? WHERE $where",
+            [$idA, $idB, $nama, $docno]
+        );
+
+        if ($this->db->affectedRows() < 1) {
+            throw new \RuntimeException('Baris kedua tidak dapat dipindah');
+        }
+
+        $this->db->query(
+            "UPDATE $table SET idurut = ? WHERE $where",
+            [$idB, $tempId, $nama, $docno]
+        );
+
+        if (! $hasViewOrder) {
+            return;
+        }
+
+        /* Samakan idurut_view dengan urutan idurut yang baru. */
+        $rows = $this->db->query(
+            "SELECT idurut
+               FROM sc_tmp.transfer_location_dtl
+              WHERE TRIM(inputby) = ?
+                AND TRIM(docno) = ?
+              ORDER BY idurut ASC",
+            [$nama, $docno]
+        )->getResultArray();
+
+        $seq = 1;
+
+        foreach ($rows as $row) {
+            $this->db->query(
+                "UPDATE $table SET idurut_view = ? WHERE $where",
+                [$seq, (int) $row['idurut'], $nama, $docno]
+            );
+
+            $seq++;
+        }
+    }
+
     /* ============================================================
        HAPUS TRANSAKSI TRANSFER LOKASI (header + detail ter-posting)
        Route : delete_trx_transfer_location
@@ -4338,9 +4547,15 @@ $data[] = $row;
             $cabangText = trim((string) $lm->nmbranch) !== '' ? trim((string) $lm->nmbranch) : trim((string) $lm->cabang);
             $bagianText = trim((string) $lm->nmcostcenter) !== '' ? trim((string) $lm->nmcostcenter) : trim((string) $lm->idcostcenter);
 
+            /* Kode Bagian / Cost Center (idcostcenter) untuk kolom
+               "Kode Costcenter" pada grid list. */
+            $ccCode = trim((string) ($lm->idcostcenter ?? ''));
+
             // =========================
-            // ROW DATA (urutan harus sama dengan <th> view)
-            // No | Action | Docno | Tanggal | Cabang | Bagian/CC | Description | Total | Status
+            // ROW DATA
+            // Kolom 0..11 dipakai <th> utama view; kolom 12 (kode cost center)
+            // ditempatkan paling akhir agar indeks lama tidak bergeser.
+            // Urutan tampilan diatur di assets/pagejs/persediaan/pmk_brng/pmk_brng.js
             // =========================
             $row[] = $no;
             $row[] = $dropdownMenu;
@@ -4354,6 +4569,10 @@ $data[] = $row;
             $row[] = !empty($lm->inputdate) ? date('d-m-Y', strtotime($lm->inputdate)) : '';
             $row[] = !empty($lm->updatedate) ? date('d-m-Y', strtotime($lm->updatedate)) : '';
             $row[] = $statusBadge;
+
+            /* Kode Bagian / Cost Center (idcostcenter) — dipakai kolom
+               "Kode Costcenter" pada DataTables (index 12). */
+            $row[] = htmlspecialchars($ccCode, ENT_QUOTES, 'UTF-8');
 
 $data[] = $row;
         }
@@ -4499,6 +4718,36 @@ $data[] = $row;
             }
 
             $reload = true;
+        } else {
+
+            /* =========================
+               UPDATE HEADER (SUDAH ADA)
+               Lanjutan draft baru / sesi revisi (F -> E).
+               Header hanya boleh berubah pada Keterangan dan Bagian /
+               Cost Center; cabang, tanggal, dan nomor jurnal tidak ditimpa.
+               ========================= */
+            $headerDesc = strtoupper(trim((string) (
+                $this->request->getPost('header_description') ?? $this->request->getPost('description')
+            )));
+
+            $updateHeader = array(
+                'description' => $headerDesc,
+                'updateby'    => $nama,
+                'updatedate'  => date('Y-m-d H:i:s'),
+            );
+
+            $headerCc = $this->_pmkBrngCostcenter($this->request->getPost('idcostcenter'));
+
+            if ($headerCc !== null) {
+                $updateHeader['idcostcenter'] = $headerCc['idcostcenter'];
+                $updateHeader['nmcostcenter'] = $headerCc['nmcostcenter'];
+            }
+
+            $db->table('sc_tmp.pmk_brng_mst')
+                ->where('docno', $docno)
+                ->where('inputby', $nama)
+                ->update($updateHeader);
+
         }
 
         // =========================
@@ -5446,6 +5695,43 @@ $data[] = $row;
     }
 
     /**
+     * Master Bagian / Cost Center (read only).
+     *
+     * Dipakai header Pemakaian Barang: nilai yang disimpan pada
+     * sc_tmp/sc_trx.pmk_brng_mst adalah idcostcenter + nmcostcenter.
+     *
+     * @param string $idcostcenter kode cost center dari input user
+     *
+     * @return array|null ['idcostcenter' => string, 'nmcostcenter' => string]
+     */
+    private function _pmkBrngCostcenter($idcostcenter)
+    {
+        $id = strtoupper(trim((string) $idcostcenter));
+
+        if ($id === '') {
+            return null;
+        }
+
+        $row = $this->db->query(
+            "SELECT TRIM(idcostcenter) AS idcostcenter,
+                    TRIM(nmcostcenter) AS nmcostcenter
+               FROM sc_mst.costcenter
+              WHERE BTRIM(idcostcenter) = BTRIM(?)
+              LIMIT 1",
+            array($id)
+        )->getRowArray();
+
+        if (empty($row)) {
+            return null;
+        }
+
+        return array(
+            'idcostcenter' => strtoupper(trim((string) $row['idcostcenter'])),
+            'nmcostcenter' => trim((string) $row['nmcostcenter']),
+        );
+    }
+
+    /**
      * STOK TERSEDIA untuk PMK (read-only).
      * Sumber on-hand: sc_trx.stkblc, harga rata-rata: sc_trx.stkblc_avgcost.
      */
@@ -5661,16 +5947,62 @@ $data[] = $row;
             }
 
             // =========================
-            // 🔥 UPDATE HEADER (KETERANGAN)
+            // 🔥 UPDATE HEADER (KETERANGAN + BAGIAN / COST CENTER)
+            // Header yang boleh berubah hanya keterangan dan cost center.
+            // Perubahan cost center WAJIB ikut ke seluruh baris detail draft
+            // karena trigger hanya menyalin sc_tmp -> sc_trx saat status E -> F
+            // dan trigger plot COA menghitung ulang idcoa / counter_idcoa per
+            // baris. Dengan begitu sc_trx.pmk_brng_mst (hd),
+            // sc_trx.pmk_brng_dtl, dan posting sc_trx.transaction_dt memakai
+            // cost center aktual sesuai inputan terakhir.
             // =========================
-            $keterangan = strtoupper(trim($this->request->getPost('keterangan')));
+            $keterangan = strtoupper(trim((string) $this->request->getPost('keterangan')));
+            $ccHeader   = $this->_pmkBrngCostcenter($this->request->getPost('idcostcenter'));
+
+            if ($ccHeader === null) {
+                /* Fallback: pakai cost center yang sudah tersimpan pada draft
+                   (mis. draft lama / pilihan belum termuat) agar Simpan Final
+                   tidak terblokir; perubahan user tetap diprioritaskan. */
+                $ccHeader = $this->_pmkBrngCostcenter($header['idcostcenter'] ?? '');
+            }
+
+            if ($ccHeader === null) {
+                throw new \Exception(
+                    'Bagian / Cost Center wajib dipilih dan harus terdaftar pada master cost center.'
+                );
+            }
 
             $db->table('sc_tmp.pmk_brng_mst')
                 ->where('docno', $docno)
                 ->where('inputby', $nama)
                 ->update([
-                    'description' => $keterangan
+                    'description'  => $keterangan,
+                    'idcostcenter' => $ccHeader['idcostcenter'],
+                    'nmcostcenter' => $ccHeader['nmcostcenter']
                 ]);
+
+            /* Sinkronisasi cost center ke seluruh baris detail draft.
+               Hanya baris yang cost center-nya berbeda yang di-update agar
+               trigger plot COA tidak dijalankan tanpa perlu. */
+            $db->query(
+                "UPDATE sc_tmp.pmk_brng_dtl
+                    SET idcostcenter = ?,
+                        nmcostcenter = ?,
+                        updateby     = ?,
+                        updatedate   = ?
+                  WHERE TRIM(docno) = ?
+                    AND TRIM(inputby) = ?
+                    AND BTRIM(COALESCE(idcostcenter, '')) <> BTRIM(?)",
+                [
+                    $ccHeader['idcostcenter'],
+                    $ccHeader['nmcostcenter'],
+                    $nama,
+                    date('Y-m-d H:i:s'),
+                    $docno,
+                    $nama,
+                    $ccHeader['idcostcenter']
+                ]
+            );
 
             // =========================
             // 🔥 FINAL (INI YANG MEMICU TRIGGER)
@@ -7800,13 +8132,38 @@ $data[] = $row;
      */
     public function list_pnm_brng_dtl_grid()
     {
-        $nama = trim($this->session->get('nama'));
+        $nama  = trim($this->session->get('nama'));
+        $docno = trim((string) $this->request->getPost('docno'));
 
         $param = " and coalesce(inputby,'') = " . $this->db->escape($nama);
-        $rows  = $this->m_persediaan->q_tmp_pnm_brng_dtl($param)->getResultArray();
-        // q_tmp_pnm_brng_dtl memakai order by idurut desc; grid input lebih
-        // mudah dibaca urut dari baris terlama ke terbaru (baris baru di bawah).
-        $rows  = array_reverse($rows);
+
+        /* Grid hanya menampilkan baris milik dokumen yang sedang dibuka.
+           Tanpa filter docno, baris dari draft lain milik user yang sama
+           ikut terbawa dan urutannya menjadi tidak sesuai input. */
+        if ($docno !== '') {
+            $param .= " and trim(docno) = " . $this->db->escape($docno);
+        }
+
+        $hasViewOrder = $this->_pnmBrngHasIdurutView();
+        $rows         = $this->m_persediaan->q_tmp_pnm_brng_dtl($param)->getResultArray();
+
+        /* Urutan input: idurut_view (bila kolom tersedia), fallback idurut.
+           q_tmp_pnm_brng_dtl mengembalikan idurut DESC, jadi diurutkan ulang
+           di sini agar baris terlama selalu berada di atas. */
+        usort($rows, function ($a, $b) use ($hasViewOrder) {
+            $aView = $hasViewOrder && isset($a['idurut_view']) && $a['idurut_view'] !== null
+                ? (int) $a['idurut_view']
+                : (int) ($a['idurut'] ?? 0);
+            $bView = $hasViewOrder && isset($b['idurut_view']) && $b['idurut_view'] !== null
+                ? (int) $b['idurut_view']
+                : (int) ($b['idurut'] ?? 0);
+
+            if ($aView === $bView) {
+                return ((int) ($a['idurut'] ?? 0)) <=> ((int) ($b['idurut'] ?? 0));
+            }
+
+            return $aView <=> $bView;
+        });
 
         $items      = array();
         $totalQty   = 0;
@@ -7841,6 +8198,226 @@ $data[] = $row;
             'total_qty'   => $totalQty,
             'total_nilai' => $totalNilai,
         ));
+    }
+
+    /**
+     * Pindah urutan satu baris draft detail Penerimaan Barang (tombol ▲ / ▼).
+     *
+     * Mengikuti pola movePmkBrngDetailOrder():
+     *  - bila sc_tmp.pnm_brng_dtl sudah memiliki kolom idurut_view, urutan
+     *    manual disimpan pada kolom tersebut;
+     *  - bila kolom belum ada (instalasi lama), urutan dipindahkan dengan
+     *    menukar nilai idurut. Cara ini tetap aman karena idurut hanya
+     *    primary key tabel draft dan trigger finalisasi menyalin idurut
+     *    apa adanya ke sc_trx.pnm_brng_dtl.
+     *
+     * Param POST: idurut (bigint baris draft), direction (up|down)
+     */
+    public function movePnmBrngDetailOrder()
+    {
+        $nama = trim((string) $this->session->get('nama'));
+
+        if ($nama === '') {
+            return $this->response->setJSON([
+                'status'  => false,
+                'message' => 'Session login tidak ditemukan'
+            ]);
+        }
+
+        $idurut    = (int) $this->request->getPost('idurut');
+        $direction = strtolower(trim((string) $this->request->getPost('direction')));
+
+        if ($idurut <= 0 || ! in_array($direction, ['up', 'down'], true)) {
+            return $this->response->setJSON([
+                'status'  => false,
+                'message' => 'Parameter urutan tidak valid'
+            ]);
+        }
+
+        $hasViewOrder = $this->_pnmBrngHasIdurutView();
+
+        $rowDetail = $this->db->query(
+            "SELECT TRIM(docno) AS docno
+               FROM sc_tmp.pnm_brng_dtl
+              WHERE idurut = ?
+                AND TRIM(inputby) = ?
+              LIMIT 1",
+            [$idurut, $nama]
+        )->getRowArray();
+
+        if (! $rowDetail) {
+            return $this->response->setJSON([
+                'status'  => false,
+                'message' => 'Data detail tidak ditemukan'
+            ]);
+        }
+
+        $docno = trim((string) $rowDetail['docno']);
+
+        $rowHeader = $this->db->query(
+            "SELECT TRIM(status) AS status
+               FROM sc_tmp.pnm_brng_mst
+              WHERE TRIM(docno) = ?
+                AND TRIM(inputby) = ?
+              LIMIT 1",
+            [$docno, $nama]
+        )->getRowArray();
+
+        if ($rowHeader && strtoupper(trim((string) $rowHeader['status'])) === 'F') {
+            return $this->response->setJSON([
+                'status'  => false,
+                'message' => 'Dokumen sudah final, urutan tidak dapat diubah'
+            ]);
+        }
+
+        $orderExpr = $hasViewOrder
+            ? 'COALESCE(idurut_view, idurut) ASC, idurut ASC'
+            : 'idurut ASC';
+
+        $orderRows = $this->db->query(
+            "SELECT idurut
+               FROM sc_tmp.pnm_brng_dtl
+              WHERE TRIM(inputby) = ?
+                AND TRIM(docno) = ?
+              ORDER BY $orderExpr",
+            [$nama, $docno]
+        )->getResultArray();
+
+        $ids   = array_map('intval', array_column($orderRows, 'idurut'));
+        $index = array_search($idurut, $ids, true);
+
+        if ($index === false) {
+            return $this->response->setJSON([
+                'status'  => false,
+                'message' => 'Data detail tidak ditemukan'
+            ]);
+        }
+
+        $target = ($direction === 'up') ? $index - 1 : $index + 1;
+
+        if ($target < 0 || $target >= count($ids)) {
+            return $this->response->setJSON([
+                'status'  => true,
+                'changed' => false,
+                'message' => 'Urutan sudah berada di batas'
+            ]);
+        }
+
+        $this->db->transBegin();
+
+        try {
+            $this->_pnmBrngSwapIdurut($nama, $docno, $ids[$index], $ids[$target], $hasViewOrder);
+
+            $this->db->transCommit();
+
+            return $this->response->setJSON([
+                'status'  => true,
+                'changed' => true,
+                'message' => 'Urutan detail berhasil diubah'
+            ]);
+        } catch (\Throwable $e) {
+            $this->db->transRollback();
+
+            log_message('error', 'MOVE PNM DETAIL GAGAL: ' . $e->getMessage());
+
+            return $this->response->setJSON([
+                'status'  => false,
+                'message' => 'Gagal mengubah urutan: ' . $e->getMessage()
+            ]);
+        }
+    }
+
+    /**
+     * Tukar posisi dua baris draft PNM tanpa mengubah struktur database.
+     * idurut ditukar lewat nilai sementara negatif agar tidak melanggar
+     * primary key saat proses update.
+     */
+    private function _pnmBrngSwapIdurut($nama, $docno, $idA, $idB, $hasViewOrder)
+    {
+        $idA = (int) $idA;
+        $idB = (int) $idB;
+
+        if ($idA === $idB) {
+            return;
+        }
+
+        $tempId = -1 * (max(abs($idA), abs($idB)) + 1000);
+
+        while ($this->db->query(
+            "SELECT 1 FROM sc_tmp.pnm_brng_dtl WHERE idurut = ? LIMIT 1",
+            [$tempId]
+        )->getRowArray()) {
+            $tempId--;
+        }
+
+        /* idurut ditukar lewat nilai sementara negatif agar tidak melanggar
+           primary key. Semua WHERE memakai TRIM() supaya tetap cocok bila
+           kolom varchar menyimpan spasi (pola query modul PNM lainnya). */
+        $this->db->query(
+            "UPDATE sc_tmp.pnm_brng_dtl
+                SET idurut = ?
+              WHERE idurut = ?
+                AND TRIM(inputby) = ?
+                AND TRIM(docno) = ?",
+            [$tempId, $idA, $nama, $docno]
+        );
+
+        $this->db->query(
+            "UPDATE sc_tmp.pnm_brng_dtl
+                SET idurut = ?
+              WHERE idurut = ?
+                AND TRIM(inputby) = ?
+                AND TRIM(docno) = ?",
+            [$idA, $idB, $nama, $docno]
+        );
+
+        $this->db->query(
+            "UPDATE sc_tmp.pnm_brng_dtl
+                SET idurut = ?
+              WHERE idurut = ?
+                AND TRIM(inputby) = ?
+                AND TRIM(docno) = ?",
+            [$idB, $tempId, $nama, $docno]
+        );
+
+        if (! $hasViewOrder) {
+            return;
+        }
+
+        /* Samakan idurut_view dengan urutan idurut yang baru. */
+        $rows = $this->db->query(
+            "SELECT idurut
+               FROM sc_tmp.pnm_brng_dtl
+              WHERE TRIM(inputby) = ?
+                AND TRIM(docno) = ?
+              ORDER BY idurut ASC",
+            [$nama, $docno]
+        )->getResultArray();
+
+        $seq = 1;
+
+        foreach ($rows as $row) {
+            $this->db->query(
+                "UPDATE sc_tmp.pnm_brng_dtl
+                    SET idurut_view = ?
+                  WHERE idurut = ?
+                    AND TRIM(inputby) = ?
+                    AND TRIM(docno) = ?",
+                [$seq, (int) $row['idurut'], $nama, $docno]
+            );
+
+            $seq++;
+        }
+    }
+
+    /**
+     * Apakah sc_tmp.pnm_brng_dtl memiliki kolom idurut_view?
+     * Pengecekan memakai helper read-only _pmkBrngHasColumn() agar query
+     * information_schema tidak diduplikasi.
+     */
+    private function _pnmBrngHasIdurutView()
+    {
+        return $this->_pmkBrngHasColumn('sc_tmp.pnm_brng_dtl', 'idurut_view');
     }
 
     /**

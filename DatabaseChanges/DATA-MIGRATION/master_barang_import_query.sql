@@ -1,3 +1,21 @@
+/*
+promp
+
+buatkan upload data master barang gunakan proses upload sc_im.mbarang_import
+data berupa data csv
+
+gunakan data template D:\GITHUB\ci4-jsys\DatabaseChanges\DATA-MIGRATION\master_barang.csv
+dan mekanisme simpan final data jika sudah memenuhi syarat validasi
+D:\GITHUB\ci4-jsys\DatabaseChanges\DATA-MIGRATION\master_barang.csv master_barang_import_query.sql ini adalah referensi untuk update data master barang
+
+coba buatkan interfacenya dengan menu ('JTS',8,'I.T.D.8','UPLOAD M.BARANG','I.T','I.T.D','P',false,'fa-building','tools/proses/upload_mbarang','LEFT','NO'),
+
+lengkapi validasi kekurangan data juga, apabila data sudah ada maka tidak perlu di masukkan tabel mbarang_import, yang di proses hanya namabarang yang berubah dari sc_mst.mbarang dan
+barang yang belum ada di sc_mst.mbarang
+
+*/
+
+
 CREATE SCHEMA IF NOT EXISTS sc_im;
 
 DROP TABLE IF EXISTS sc_im.mbarang_import CASCADE;

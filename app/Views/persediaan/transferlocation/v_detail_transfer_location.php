@@ -1,6 +1,16 @@
 <!-- v_detail_transfer_location — VIEW ONLY (tampilan disamakan dengan halaman input) -->
+<?php
+/* Cache-busting CSS + JS (samakan versi dengan halaman input) */
+$tlViewThemeRel = 'assets/pagejs/persediaan/persediaan_form_theme.css';
+$tlViewThemeAbs = (defined('ROOTPATH') ? ROOTPATH : (defined('FCPATH') ? FCPATH : '')) . $tlViewThemeRel;
+$tlViewThemeVer = is_file($tlViewThemeAbs) ? filemtime($tlViewThemeAbs) : date('YmdHis');
 
-<link rel="stylesheet" href="<?= base_url('assets/pagejs/persediaan/persediaan_form_theme.css') ?>">
+$tlViewGridJsRel = 'assets/pagejs/persediaan/transferlocation/transferlocation_detail_grid.js';
+$tlViewGridJsAbs = (defined('ROOTPATH') ? ROOTPATH : (defined('FCPATH') ? FCPATH : '')) . $tlViewGridJsRel;
+$tlViewGridJsVer = is_file($tlViewGridJsAbs) ? filemtime($tlViewGridJsAbs) : date('YmdHis');
+?>
+
+<link rel="stylesheet" href="<?= base_url($tlViewThemeRel) ?>?v=<?= $tlViewThemeVer ?>">
 
 <div class="corp-form-container">
 
@@ -185,16 +195,17 @@
                             <table id="tmp_transferlocationdtl" class="table table-bordered table-striped">
                                 <thead>
                                 <tr>
-                                    <th class="tl-sortable" data-key="idbarang" style="min-width:240px;">ID Barang</th>
+                                    <th class="tl-sortable tl-col-idbarang" data-key="idbarang">ID Barang</th>
                                     <th class="tl-sortable" data-key="nmbarang" style="min-width:200px;">Nama Barang</th>
                                     <th class="tl-sortable" data-key="batch" style="min-width:150px;">Batch / Spec</th>
                                     <th class="tl-sortable" data-key="unit" style="min-width:95px;">Satuan</th>
-                                    <th class="tl-sortable text-end" data-key="conversion_factor" style="min-width:95px;">Konversi</th>
+                                    <?php /* Kolom Konversi disembunyikan — disamakan dengan halaman input (nilai tetap tampil pada Qty Base) */ ?>
+                                    <th class="tl-sortable text-end tl-col-conv" data-key="conversion_factor">Konversi</th>
                                     <th class="tl-sortable text-end" data-key="qtystock" style="min-width:120px;">Qty Stock</th>
                                     <th class="tl-sortable text-end" data-key="qty" style="min-width:120px;">Qty Sent</th>
                                     <th class="tl-sortable" data-key="unit_default" style="min-width:110px;">Unit Default</th>
                                     <th class="tl-sortable text-end" data-key="qty_base" style="min-width:120px;">Qty Base</th>
-                                    <th class="tl-sortable" data-key="description" style="min-width:200px;">Keterangan</th>
+                                    <th class="tl-sortable tl-col-ket" data-key="description">Keterangan</th>
                                 </tr>
                                 </thead>
                                 <tbody id="tmpTransferLocationBody">
@@ -231,7 +242,7 @@
 
 </div><!-- /.corp-form-container -->
 
-<script type="application/javascript" src="<?= base_url('assets/pagejs/persediaan/transferlocation/transferlocation_detail_grid.js') ?>"></script>
+<script type="application/javascript" src="<?= base_url($tlViewGridJsRel) ?>?v=<?= $tlViewGridJsVer ?>"></script>
 
 <script type="text/javascript">
 /* ============================================================

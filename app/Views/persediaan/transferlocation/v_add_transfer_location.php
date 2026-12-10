@@ -1,6 +1,11 @@
 <!-- v_add_transfer_location -->
-
-<link rel="stylesheet" href="<?= base_url('assets/pagejs/persediaan/persediaan_form_theme.css') ?>">
+<?php
+/* Cache-busting CSS halaman input Transfer Antar Lokasi */
+$tlThemeRel = 'assets/pagejs/persediaan/persediaan_form_theme.css';
+$tlThemeAbs = (defined('ROOTPATH') ? ROOTPATH : (defined('FCPATH') ? FCPATH : '')) . $tlThemeRel;
+$tlThemeVer = is_file($tlThemeAbs) ? filemtime($tlThemeAbs) : date('YmdHis');
+?>
+<link rel="stylesheet" href="<?= base_url($tlThemeRel) ?>?v=<?= $tlThemeVer ?>">
 <div class="corp-form-container">
 
     <div class="content-header">
@@ -214,14 +219,27 @@
                                     id="btnDeleteDetail"
                                     class="btn btn-danger btn-lg action-btn"
                                     data-bs-toggle="tooltip"
-                                    title="Hapus baris terpilih (Ctrl+D)"
-                                    onclick="btnDeleteDetail()">
+                                    title="Hapus baris terpilih (Ctrl+D)">
                                 <i class="fa fa-trash"></i>
                             </button>
                         </div>
                     </div>
                     <div class="card-body">
                         <div class="tl-grid-toolbar">
+                            <span class="tl-dt-move">
+                                <button type="button"
+                                        class="tl-dt-btn tl-dt-btn-up"
+                                        id="btnTlMoveUp"
+                                        title="Naikkan urutan baris terpilih (centang 1 baris)">
+                                    <i class="fa fa-arrow-up"></i>
+                                </button>
+                                <button type="button"
+                                        class="tl-dt-btn tl-dt-btn-down"
+                                        id="btnTlMoveDown"
+                                        title="Turunkan urutan baris terpilih (centang 1 baris)">
+                                    <i class="fa fa-arrow-down"></i>
+                                </button>
+                            </span>
                             <label class="mr-2 mb-0">Search:</label>
                             <input type="text"
                                    id="tlGridSearch"
@@ -236,9 +254,9 @@
                                 <thead>
                                 <tr>
                                     <th class="tl-col-no" style="width:46px;min-width:46px;">
-                                        <input type="checkbox" id="checkAll" title="Pilih semua baris (hapus massal: Ctrl+D)">
+                                        <input type="checkbox" id="checkAll" title="Pilih semua baris (hapus massal: Ctrl+D, ubah urutan: tombol ▲ / ▼)">
                                     </th>
-                                    <th class="tl-sortable" data-key="idbarang" style="min-width:240px;">ID Barang</th>
+                                    <th class="tl-sortable tl-col-idbarang" data-key="idbarang">ID Barang</th>
                                     <th class="tl-sortable" data-key="nmbarang" style="min-width:200px;">Nama Barang</th>
                                     <th class="tl-sortable" data-key="batch" style="min-width:150px;">Batch / Spec</th>
                                     <th class="tl-sortable" data-key="unit" style="min-width:95px;">Satuan</th>
@@ -247,7 +265,7 @@
                                     <th class="tl-sortable text-end" data-key="qty" style="min-width:120px;">Qty Sent</th>
                                     <th class="tl-sortable" data-key="unit_default" style="min-width:110px;">Unit Default</th>
                                     <th class="tl-sortable text-end" data-key="qty_base" style="min-width:120px;">Qty Base</th>
-                                    <th class="tl-sortable" data-key="description" style="min-width:200px;">Keterangan</th>
+                                    <th class="tl-sortable tl-col-ket" data-key="description">Keterangan</th>
                                     <th class="tl-col-aksi">Aksi</th>
                                 </tr>
                                 </thead>
@@ -294,8 +312,18 @@
 
 
 
-<script type="application/javascript" src="<?= base_url('assets/pagejs/persediaan/transferlocation/transferlocation_grid.js') ?>"></script>
-<script type="application/javascript" src="<?= base_url('assets/pagejs/persediaan/transferlocation/stock_transfers_location.js') ?>"></script>
+<?php
+/* Cache-busting JS grid inline (khusus halaman Transfer Antar Lokasi) */
+$tlGridJsRel = 'assets/pagejs/persediaan/transferlocation/transferlocation_grid.js';
+$tlGridJsAbs = (defined('ROOTPATH') ? ROOTPATH : (defined('FCPATH') ? FCPATH : '')) . $tlGridJsRel;
+$tlGridJsVer = is_file($tlGridJsAbs) ? filemtime($tlGridJsAbs) : date('YmdHis');
+
+$tlFormJsRel = 'assets/pagejs/persediaan/transferlocation/stock_transfers_location.js';
+$tlFormJsAbs = (defined('ROOTPATH') ? ROOTPATH : (defined('FCPATH') ? FCPATH : '')) . $tlFormJsRel;
+$tlFormJsVer = is_file($tlFormJsAbs) ? filemtime($tlFormJsAbs) : date('YmdHis');
+?>
+<script type="application/javascript" src="<?= base_url($tlGridJsRel) ?>?v=<?= $tlGridJsVer ?>"></script>
+<script type="application/javascript" src="<?= base_url($tlFormJsRel) ?>?v=<?= $tlFormJsVer ?>"></script>
 <script type="text/javascript">
     /* ==========================================================
      * AUTOFILL INPUT AWAL CABANG / JOB (SESSION USER LOGIN)

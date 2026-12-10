@@ -507,6 +507,14 @@ $routes->group('/tools/proses', ["namespace" => "App\Controllers\Tools"], functi
     $routes->post('uploadSaldoAwalAR/validasi', 'SaldoAwalAR::validasiar');
     $routes->post('uploadSaldoAwalAR/proses', 'SaldoAwalAR::prosesar');
 
+    /* Upload Master Barang (CSV) - menu I.T.D.8.
+       Alur: upload CSV -> staging sc_im.mbarang_import (hanya barang baru &
+       nama berubah) -> validasi -> simpan final ke sc_mst.mbarang
+       (+ sc_mst.mbarang_unit). */
+    $routes->add('upload_mbarang', 'MbarangUpload::upload_mbarang');
+    $routes->post('upload_mbarang/validasi', 'MbarangUpload::validasimbarang');
+    $routes->post('upload_mbarang/simpan', 'MbarangUpload::simpanmbarang');
+
 });
 
 $routes->group('/tools/import', ["namespace" => "App\Controllers\Tools"], function ($routes) {
@@ -553,6 +561,13 @@ $routes->group('/tools/import', ["namespace" => "App\Controllers\Tools"], functi
     $routes->add('uploadSaldoAwalAR', 'SaldoAwalAR::uploadar');
     $routes->post('uploadSaldoAwalAR/validasi', 'SaldoAwalAR::validasiar');
     $routes->post('uploadSaldoAwalAR/proses', 'SaldoAwalAR::prosesar');
+
+    /* Upload Master Barang (menu I.T.D.8). Template CSV master_barang.csv.
+       Alur: upload -> staging sc_im.mbarang_import -> validasi ->
+             simpan final sc_mst.mbarang (+ sc_mst.mbarang_unit). */
+    $routes->add('upload_mbarang', 'MbarangUpload::upload_mbarang');
+    $routes->post('upload_mbarang/validasi', 'MbarangUpload::validasimbarang');
+    $routes->post('upload_mbarang/simpan', 'MbarangUpload::simpanmbarang');
 });
 
 
@@ -1488,6 +1503,7 @@ $routes->group('/persediaan/trans', ["namespace" => "App\Controllers\Persediaan"
     $routes->get('list_tmp_transfer_location_dtl_grid', 'Persediaan::list_tmp_transfer_location_dtl_grid');
     $routes->add('get_tmp_transfer_location_dtl(:any)', 'Persediaan::get_tmp_transfer_location_dtl$1');
     $routes->add('deleteTransferLokasiDetail', 'Persediaan::deleteTransferLokasiDetail');
+    $routes->post('moveTransferLocationDetailOrder', 'Persediaan::moveTransferLocationDetailOrder');
     $routes->add('finalTransferLocation', 'Persediaan::finalTransferLocation');
     $routes->add('list_trx_transfer_location', 'Persediaan::list_trx_transfer_location');
     $routes->add('updateTransfersLocation', 'Persediaan::updateTransfersLocation');
@@ -1585,6 +1601,8 @@ $routes->group('/persediaan/trans', ["namespace" => "App\Controllers\Persediaan"
     $routes->add('get_summary_pnm', 'Persediaan::get_summary_pnm');
     /* Endpoint grid inline halaman Input Penerimaan Barang (read-only select) */
     $routes->add('list_pnm_brng_dtl_grid', 'Persediaan::list_pnm_brng_dtl_grid');
+    // Pindah urutan detail draft PNM (tombol ▲ / ▼) memakai idurut_view
+    $routes->add('movePnmBrngDetailOrder', 'Persediaan::movePnmBrngDetailOrder');
     $routes->add('list_location_pnm_brng', 'Persediaan::list_location_pnm_brng');
     $routes->add('list_batch_pnm_brng', 'Persediaan::list_batch_pnm_brng');
     $routes->add('search_item_pnm_brng', 'Persediaan::search_item_pnm_brng');

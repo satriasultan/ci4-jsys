@@ -896,7 +896,10 @@ left outer join sc_mst.trxtype z on trim(coalesce(z.jenistrx,''))='I.Q.A.1' and 
 
     public function q_tmp_transfer_location_dtl($param)
     {
-        return $this->db->query("select * from sc_tmp.transfer_location_dtl where docno is not null $param order by idurut desc");
+        /* urutan tampil: baris pertama diinput tampil paling atas.
+           idurut_view menyimpan urutan manual (tombol ▲ / ▼),
+           fallback ke idurut bila kolom patch belum tersedia. */
+        return $this->db->query("select * from sc_tmp.transfer_location_dtl where docno is not null $param order by coalesce(idurut_view, idurut) asc, idurut asc");
     }
 
 
@@ -907,7 +910,8 @@ left outer join sc_mst.trxtype z on trim(coalesce(z.jenistrx,''))='I.Q.A.1' and 
 
     public function q_trx_transfer_location_dtl($param)
     {
-        return $this->db->query("select * from sc_trx.transfer_location_dtl where docno is not null $param order by idurut desc");
+        /* urutan tampil dokumen final mengikuti urutan input / urutan manual (idurut_view) */
+        return $this->db->query("select * from sc_trx.transfer_location_dtl where docno is not null $param order by coalesce(idurut_view, idurut) asc, idurut asc");
     }
 
 
@@ -1702,15 +1706,14 @@ left outer join sc_mst.costcenter c on trim(c.idcostcenter)=trim(a.idcostcenter)
         if(isset($_POST['order'])) // here order processing
         {
             /* urutan kolom DataTables -> kolom view.
-               Kolom No (0), Action (1) & Status (8) tidak diurutkan
-               (sama seperti LPB / PNM; kolom status pada view tidak unik). */
+               Hanya kolom yang orderable pada grid list PMK:
+               No (0), Action (1), Status (12) & kolom tersembunyi tidak diurutkan.
+               Index 5 = kolom "Kode Costcenter" (idcostcenter). */
             $orderMap = array(
                 2 => 'docno',
                 3 => 'docdate',
                 4 => 'cabang',
                 5 => 'idcostcenter',
-                6 => 'description',
-                7 => 'total',
             );
 
             $orderCol = (int) $_POST['order']['0']['column'];

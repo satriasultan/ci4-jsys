@@ -13,7 +13,14 @@ $vInfix   = trim($docParts[1] ?? '');
 $vSuffix  = trim($docParts[2] ?? '');
 
 $vCabang  = trim((string) ($nmbranch ?? ($dtldata['cabang'] ?? '')));
-$vCc      = trim((string) ($nmcostcenter ?? ($dtldata['idcostcenter'] ?? '')));
+
+/* Bagian / Cost Center ditampilkan sebagai KODE (idcostcenter) agar sama
+   dengan header halaman input; nmcostcenter hanya dipakai bila kode kosong. */
+$vCc      = trim((string) ($dtldata['idcostcenter'] ?? ''));
+if ($vCc === '') {
+    $vCc = trim((string) ($nmcostcenter ?? ''));
+}
+
 $vPemohon = trim((string) ($dtldata['pemohon'] ?? ($userlogin ?? '')));
 $vDesc    = trim((string) ($dtldata['description'] ?? ''));
 $vDate    = trim((string) ($dtldata['docdate'] ?? ''));
@@ -30,7 +37,10 @@ $vLockMsg = $vClosing !== ''
     ? 'Transaksi Pemakaian Barang ini tidak dapat diubah (edit) maupun dihapus, karena periode ' . $vClosing . ' sudah ditutup.'
     : 'Transaksi Pemakaian Barang ini tidak dapat diubah (edit) maupun dihapus, karena periodenya sudah ditutup.';
 ?>
-<link rel="stylesheet" href="<?= base_url('assets/pagejs/persediaan/pmk_brng/pmk_brng_theme.css') ?>">
+<link rel="stylesheet" href="<?= base_url('assets/pagejs/persediaan/pmk_brng/pmk_brng_theme.css') ?>?v=<?php
+    $pmkThemeRelV = 'assets/pagejs/persediaan/pmk_brng/pmk_brng_theme.css';
+    echo is_file(FCPATH . $pmkThemeRelV) ? filemtime(FCPATH . $pmkThemeRelV) : date('YmdHis');
+?>">
 
 <div class="corp-form-container">
 
@@ -161,16 +171,16 @@ $vLockMsg = $vClosing !== ''
                             <table id="pmkGrid" class="table table-bordered table-striped">
                                 <thead>
                                 <tr>
-                                    <th class="pmk-sortable" data-key="idlocation" style="min-width:170px;">Gudang</th>
-                                    <th class="pmk-sortable" data-key="idbarang" style="min-width:200px;">ID Barang</th>
-                                    <th class="pmk-sortable" data-key="nmbarang" style="min-width:200px;">Nama Barang</th>
-                                    <th class="pmk-sortable" data-key="batch" style="min-width:140px;">Batch / Spec</th>
+                                    <th class="pmk-sortable" data-key="idlocation" style="min-width:110px;">Gudang</th>
+                                    <th class="pmk-sortable" data-key="idbarang" style="min-width:150px;">ID Barang</th>
+                                    <th class="pmk-sortable" data-key="nmbarang" style="min-width:180px;">Nama Barang</th>
+                                    <th class="pmk-sortable" data-key="batch" style="min-width:150px;">Batch / Spec</th>
                                     <th class="pmk-sortable" data-key="unit" style="min-width:90px;">Satuan</th>
-                                    <th class="pmk-sortable text-end" data-key="qty" style="min-width:110px;">Qty</th>
+                                    <th class="pmk-sortable text-end" data-key="qty" style="min-width:100px;">Qty</th>
                                     <th class="pmk-sortable text-end" data-key="val" style="min-width:120px;">Harga</th>
-                                    <th class="pmk-sortable text-end" data-key="valsum" style="min-width:130px;">Nilai</th>
+                                    <th class="pmk-sortable text-end" data-key="valsum" style="min-width:140px;">Nilai</th>
                                     <th class="pmk-sortable text-end" data-key="qtystock" style="min-width:120px;">Stok Tersedia</th>
-                                    <th class="pmk-sortable" data-key="description" style="min-width:180px;">Keterangan</th>
+                                    <th class="pmk-sortable" data-key="description" style="min-width:220px;">Keterangan</th>
                                 </tr>
                                 </thead>
                                 <tbody id="pmkGridBody">
@@ -334,7 +344,10 @@ $vLockMsg = $vClosing !== ''
 
     var PMK_DETAIL_ENDPOINT = window.PMK_DETAIL_ENDPOINT;
 </script>
-<script type="application/javascript" src="<?= base_url('assets/pagejs/persediaan/pmk_brng/pmk_brng_detail_grid.js') ?>"></script>
+<script type="application/javascript" src="<?= base_url('assets/pagejs/persediaan/pmk_brng/pmk_brng_detail_grid.js') ?>?v=<?php
+    $pmkViewGridRel = 'assets/pagejs/persediaan/pmk_brng/pmk_brng_detail_grid.js';
+    echo is_file(FCPATH . $pmkViewGridRel) ? filemtime(FCPATH . $pmkViewGridRel) : date('YmdHis');
+?>"></script>
 <script type="text/javascript">
 /* ============================================================
            LAPORAN JURNAL TRANSAKSI PEMAKAIAN BARANG

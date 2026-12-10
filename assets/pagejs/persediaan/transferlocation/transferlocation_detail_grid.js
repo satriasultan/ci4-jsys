@@ -132,16 +132,16 @@ function tlViewRow(row) {
 
     return '' +
         '<tr class="tl-row-view">' +
-        '  <td title="' + tlViewEsc(row.idbarang) + '">' + tlViewEsc(row.idbarang) + '</td>' +
+        '  <td class="tl-col-idbarang" title="' + tlViewEsc(row.idbarang) + '">' + tlViewEsc(row.idbarang) + '</td>' +
         '  <td title="' + tlViewEsc(nmb) + '"><span class="tl-readonly-text">' + tlViewEsc(nmb) + '</span></td>' +
         '  <td title="' + tlViewEsc(batch) + '"><span class="tl-readonly-text">' + tlViewEsc(batch) + '</span></td>' +
         '  <td class="text-center">' + tlViewEsc(row.unit) + '</td>' +
-        '  <td class="text-end"><span class="tl-readonly-number">' + tlViewDec(row.conversion_factor, 0) + '</span></td>' +
+        '  <td class="text-end tl-col-conv"><span class="tl-readonly-number">' + tlViewDec(row.conversion_factor, 0) + '</span></td>' +
         '  <td class="text-end"><span class="tl-readonly-number">' + stockText + '</span></td>' +
         '  <td class="text-end"><span class="tl-readonly-number">' + tlViewDec(row.qty, 2) + '</span></td>' +
         '  <td class="text-center">' + tlViewEsc(row.unit_default || row.unit) + '</td>' +
         '  <td class="text-end"><span class="tl-readonly-number">' + tlViewDec(row.qty_base, 2) + '</span></td>' +
-        '  <td title="' + tlViewEsc(desc) + '"><span class="tl-readonly-text">' + tlViewEsc(desc) + '</span></td>' +
+        '  <td class="tl-col-ket" title="' + tlViewEsc(desc) + '"><span class="tl-readonly-text">' + tlViewEsc(desc) + '</span></td>' +
         '</tr>';
 }
 

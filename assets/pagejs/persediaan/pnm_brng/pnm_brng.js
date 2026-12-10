@@ -1962,7 +1962,26 @@ function formatCostcenter(repo) {
 }
 
 function formatCostcenterSelection(repo) {
-    return repo.nmcostcenter || repo.text;
+    /* Label pilihan memakai KODE cost center (idcostcenter) agar sama dengan
+       halaman Pemakaian Barang. Nama bagian tetap tampil pada daftar dropdown
+       (lihat formatCostcenter). */
+    var kode = (repo && repo.idcostcenter !== undefined && repo.idcostcenter !== null)
+        ? $.trim(String(repo.idcostcenter))
+        : '';
+
+    if (kode === '') {
+        /* opsi native hasil setSelect2()/incremental: select2 mengirim data
+           {id, text} sehingga kode ada pada properti id */
+        kode = (repo && repo.id !== undefined && repo.id !== null)
+            ? $.trim(String(repo.id))
+            : '';
+    }
+
+    if (kode !== '') {
+        return kode;
+    }
+
+    return (repo && repo.text) ? repo.text : '';
 }
 
 //var defaultInitialDivision = $("#newdept").val();

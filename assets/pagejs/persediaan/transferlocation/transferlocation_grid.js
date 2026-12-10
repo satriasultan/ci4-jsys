@@ -7,12 +7,14 @@
  *   - Esc = batalkan baris editor
  *   - Edit per baris; saat ada baris editor, tombol edit baris lain disembunyikan
  *   - Search + sort client-side (header sortable)
+ *   - Baris urut naik sesuai urutan input; tombol ▲ / ▼ ubah urutan simpan
  *   - Panah atas/bawah sorot baris, Space centang baris
  *   - Tab dari field terakhir header (#idlocation_to) = buka baris detail baru
  * Endpoint:
  *   GET  persediaan/trans/list_tmp_transfer_location_dtl_grid
  *   POST persediaan/trans/saveTransferLocationDetail
  *   POST persediaan/trans/deleteTransferLokasiDetail
+ *   POST persediaan/trans/moveTransferLocationDetailOrder
  * ========================================================================= */
 
 var tlGridState = {
@@ -302,7 +304,7 @@ function tlGridRender() {
     });
 
     if ($editor && $editor.length) {
-        $body.prepend($editor);
+        $body.append($editor);
     }
 
     tlGridUpdateSortIndicator();
@@ -325,7 +327,7 @@ function tlGridSavedRow(row) {
     return '' +
         '<tr class="tl-row-saved" data-iduniq="' + id + '" data-idurut="' + tlGridEsc(row.idurut || '') + '">' +
         '  <td class="tl-col-no"><input type="checkbox" class="row-check" value="' + id + '" title="Pilih baris (hapus massal: Ctrl+D)"></td>' +
-        '  <td title="' + tlGridEsc(row.idbarang) + '">' + tlGridEsc(row.idbarang) + '</td>' +
+        '  <td class="tl-col-idbarang" title="' + tlGridEsc(row.idbarang) + '">' + tlGridEsc(row.idbarang) + '</td>' +
         '  <td title="' + tlGridEsc(nmb) + '"><span class="tl-readonly-text">' + tlGridEsc(nmb) + '</span></td>' +
         '  <td title="' + tlGridEsc(batch) + '"><span class="tl-readonly-text">' + tlGridEsc(batch) + '</span></td>' +
         '  <td class="text-center">' + tlGridEsc(row.unit) + '</td>' +
@@ -334,7 +336,7 @@ function tlGridSavedRow(row) {
         '  <td class="text-end"><span class="tl-readonly-number">' + tlGridDec(row.qty, 2) + '</span></td>' +
         '  <td class="text-center">' + tlGridEsc(row.unit_default || row.unit) + '</td>' +
         '  <td class="text-end"><span class="tl-readonly-number">' + tlGridDec(row.qty_base, 2) + '</span></td>' +
-        '  <td title="' + tlGridEsc(desc) + '"><span class="tl-readonly-text">' + tlGridEsc(desc) + '</span></td>' +
+        '  <td class="tl-col-ket" title="' + tlGridEsc(desc) + '"><span class="tl-readonly-text">' + tlGridEsc(desc) + '</span></td>' +
         '  <td class="tl-col-aksi">' +
         '      <button type="button" class="tl-btn tl-btn-edit" data-act="edit" title="Edit baris">' +
         '          <i class="fa fa-pencil"></i></button>' +
@@ -369,7 +371,7 @@ function tlGridEditorRow(data) {
     );
 
     /* 2. ID Barang (select2) */
-    $tr.append($('<td class="tl-cell"></td>').append('<select class="form-select tl-item"></select>'));
+    $tr.append($('<td class="tl-cell tl-col-idbarang"></td>').append('<select class="form-select tl-item"></select>'));
 
     /* 3. Nama Barang (readonly) */
     $tr.append($('<td></td>').append(
@@ -408,7 +410,7 @@ function tlGridEditorRow(data) {
     ));
 
     /* 11. Keterangan */
-    $tr.append($('<td></td>').append(
+    $tr.append($('<td class="tl-col-ket"></td>').append(
         $('<input type="text" class="form-control tl-description" maxlength="200" style="text-transform:uppercase" placeholder="Keterangan">')
             .val(data.description || '')
     ));
@@ -1355,6 +1357,88 @@ function tlGridEditSelected() {
 }
 
 /* ------------------------------------------------------------------ */
+/* URUTAN DETAIL (▲ / ▼)                                              */
+/* Satu baris dicentang → naik/turun satu posisi.                     */
+/* Urutan disimpan di server (idurut / idurut_view).                   */
+/* ------------------------------------------------------------------ */
+function tlGridRowByIduniq(iduniq) {
+    var found = null;
+
+    $.each(tlGridState.rows || [], function (i, row) {
+        if (String(row.iduniq) === String(iduniq)) {
+            found = row;
+            return false;
+        }
+    });
+
+    return found;
+}
+
+function tlGridMoveDetail(direction) {
+    if (!tlGridExists() || !tlGridHeaderValid()) { return; }
+
+    if (tlGridState.saving) {
+        tlGridToast('Tunggu proses simpan selesai', 'warning');
+        return;
+    }
+
+    if (tlGridEditor().length > 0) {
+        tlGridToast('Selesaikan atau batalkan baris yang sedang diedit terlebih dahulu', 'warning');
+        return;
+    }
+
+    var ids = tlGridCheckedIds();
+
+    if (ids.length === 0) {
+        tlGridToast('Centang satu baris detail yang akan dipindah urutannya', 'warning');
+        return;
+    }
+
+    if (ids.length > 1) {
+        tlGridToast('Pemindahan urutan hanya untuk satu baris', 'warning');
+        return;
+    }
+
+    var row = tlGridRowByIduniq(ids[0]);
+
+    if (!row || !row.idurut) {
+        tlGridToast('Baris tidak ditemukan, muat ulang halaman', 'error');
+        return;
+    }
+
+    tlGridMoveDetailOrder(row.idurut, direction);
+}
+
+function tlGridMoveDetailOrder(idurut, direction) {
+    $.ajax({
+        url: HOST_URL + 'persediaan/trans/moveTransferLocationDetailOrder',
+        type: 'POST',
+        dataType: 'json',
+        data: { idurut: idurut, direction: direction }
+    }).done(function (res) {
+        if (!res || !res.status) {
+            tlGridToast((res && res.message) || 'Gagal mengubah urutan detail', 'error');
+            return;
+        }
+
+        if (res.changed === false) {
+            tlGridToast(res.message || 'Urutan sudah berada di batas', 'warning');
+            return;
+        }
+
+        /* urutan tampil kembali ke urutan simpan (bukan hasil sort kolom) */
+        tlGridState.sort.key = null;
+        tlGridState.sort.dir = 'asc';
+
+        tlGridLoadRows(false);
+        tlGridToast(res.message || 'Urutan detail berhasil diubah', 'success');
+    }).fail(function (xhr) {
+        console.error(xhr && xhr.responseText ? xhr.responseText : '');
+        tlGridToast('Gagal mengubah urutan detail', 'error');
+    });
+}
+
+/* ------------------------------------------------------------------ */
 /* HAPUS                                                              */
 /* ------------------------------------------------------------------ */
 function tlGridCheckedIds() {
@@ -1472,6 +1556,25 @@ $(function () {
     $(document).off('click.tlgridadd').on('click.tlgridadd', '#btnAddDetail', function (e) {
         e.preventDefault();
         tlGridNewDraft(true);
+    });
+
+    /* tombol hapus (sama dengan shortcut Ctrl+D) */
+    $(document).off('click.tlgriddel').on('click.tlgriddel', '#btnDeleteDetail', function (e) {
+        e.preventDefault();
+        tlGridDeleteSelected();
+    });
+
+    /* tombol urutan detail ▲ / ▼ */
+    $(document).off('click.tlgridmoveup').on('click.tlgridmoveup', '#btnTlMoveUp', function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        tlGridMoveDetail('up');
+    });
+
+    $(document).off('click.tlgridmovedown').on('click.tlgridmovedown', '#btnTlMoveDown', function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        tlGridMoveDetail('down');
     });
 
     /* search detail */

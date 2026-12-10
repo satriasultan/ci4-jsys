@@ -15,6 +15,12 @@
  *    dan otomatis menambah baris baru.
  *  - Gudang (select2), ID Barang (select2 + pencarian AJAX), Nama/Satuan/Harga
  *    terisi otomatis dari endpoint modul ini.
+ *  - Tombol ▲ / ▼ pada toolbar untuk memindahkan urutan baris detail
+ *    (pola sama dengan modul Pemakaian Barang).
+ *  - Grid hanya memuat baris milik dokumen yang sedang dibuka (docno)
+ *    sehingga urutan tampil sesuai urutan input.
+ *  - Qty / Harga / Nilai detail inline ditampilkan 2 desimal
+ *    (pnmAddDecView(); data 4 desimal lama tetap tampil apa adanya).
  * ========================================================================= */
 
 var PNM_ADD_FIELDS = ['idlocation', 'idbarang', 'batch', 'unit', 'qty', 'val', 'description'];
@@ -75,6 +81,20 @@ function pnmAddDec(value, dec) {
     return n.toLocaleString('en-US', {
         minimumFractionDigits: dec,
         maximumFractionDigits: dec
+    });
+}
+
+/* Tampilan angka detail inline: minimal 2 desimal untuk Qty / Harga / Nilai.
+   Kolom qty numeric(18,2), val & valsum numeric(18,4). Bila data lama masih
+   menyimpan pecahan > 2 desimal, pecahannya ditampilkan apa adanya (maks 4
+   desimal) supaya tidak ada pembulatan yang menyesatkan. */
+function pnmAddDecView(value) {
+    var n = pnmAddNum(value);
+    var rapi2 = Math.abs(n - Math.round(n * 100) / 100) < 0.0000001;
+
+    return n.toLocaleString('en-US', {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: rapi2 ? 2 : 4
     });
 }
 
@@ -229,6 +249,10 @@ function pnmAddLoadRowsAsync(focusDraft, withDraft) {
         url: HOST_URL + 'persediaan/trans/list_pnm_brng_dtl_grid',
         type: 'POST',
         dataType: 'json',
+        /* docno dokumen yang sedang dibuka dikirim agar grid HANYA memuat
+           baris milik dokumen ini (baris draft dokumen lain tidak ikut
+           sehingga urutan tetap sesuai urutan input). */
+        data: { docno: pnmAddDocno() },
         success: function (res) {
             pnmAddState.rows = (res && res.items) ? res.items : [];
             pnmAddState.loaded = true;
@@ -340,9 +364,9 @@ function pnmAddSavedRow(row) {
         + '      <span class="pnm-readonly-text">' + pnmAddEsc(row.nmbarang) + '</span></td>'
         + '  <td>' + pnmAddEsc(row.batch) + '</td>'
         + '  <td class="text-center">' + pnmAddEsc(row.unit) + '</td>'
-        + '  <td class="text-end"><span class="pnm-readonly-number">' + pnmAddDec(row.qty, 4) + '</span></td>'
-        + '  <td class="text-end"><span class="pnm-readonly-number">' + pnmAddDec(row.val, 4) + '</span></td>'
-        + '  <td class="text-end"><span class="pnm-readonly-number">' + pnmAddDec(row.valsum, 4) + '</span></td>'
+        + '  <td class="text-end"><span class="pnm-readonly-number">' + pnmAddDec(row.qty, 2) + '</span></td>'
+        + '  <td class="text-end"><span class="pnm-readonly-number">' + pnmAddDecView(row.val) + '</span></td>'
+        + '  <td class="text-end"><span class="pnm-readonly-number">' + pnmAddDecView(row.valsum) + '</span></td>'
         + '  <td title="' + pnmAddEsc(desc) + '">'
         + '      <span class="pnm-readonly-text">' + pnmAddEsc(desc) + '</span></td>'
         + '  <td class="pnm-col-aksi">'
@@ -399,22 +423,23 @@ function pnmAddEditorRow(data) {
             .append(new Option('-- Pilih --', ''))
     ));
 
-    /* 7. qty */
+    /* 7. qty (numeric(18,2) -> 2 desimal) */
     $tr.append($('<td class="pnm-cell"></td>').append(
-        $('<input type="text" class="pnm-cell-input text-end pnm-num pnm-input" data-field="qty" data-dec="4" placeholder="0.00">')
-            .val(data.qty !== undefined && data.qty !== null ? pnmAddDec(data.qty, 4) : '')
+        $('<input type="text" class="pnm-cell-input text-end pnm-num pnm-input" data-field="qty" data-dec="2" placeholder="0.00">')
+            .val(data.qty !== undefined && data.qty !== null ? pnmAddDec(data.qty, 2) : '')
     ));
 
-    /* 8. harga */
+    /* 8. harga (tampil 2 desimal; input tetap menerima sampai 4 desimal
+          karena kolom val numeric(18,4)) */
     $tr.append($('<td class="pnm-cell"></td>').append(
-        $('<input type="text" class="pnm-cell-input text-end pnm-num pnm-input" data-field="val" data-dec="4" placeholder="0.0000">')
-            .val(data.val !== undefined && data.val !== null ? pnmAddDec(data.val, 4) : '')
+        $('<input type="text" class="pnm-cell-input text-end pnm-num pnm-input" data-field="val" data-dec="4" placeholder="0.00">')
+            .val(data.val !== undefined && data.val !== null ? pnmAddDecView(data.val) : '')
     ));
 
     /* 9. nilai = qty x harga (readonly) */
     $tr.append($('<td class="pnm-cell"></td>').append(
         $('<input type="text" class="pnm-cell-input text-end" data-field="valsum" readonly tabindex="-1" placeholder="0.00">')
-            .val(data.valsum !== undefined && data.valsum !== null ? pnmAddDec(data.valsum, 4) : '')
+            .val(data.valsum !== undefined && data.valsum !== null ? pnmAddDecView(data.valsum) : '')
     ));
 
     /* 10. keterangan */
@@ -917,7 +942,7 @@ function pnmAddLoadItemInfo($tr, idbarang, preservePrice) {
                 var $val = $tr.find('[data-field="val"]');
 
                 if ($.trim($val.val() || '') === '' || pnmAddNum($val.val()) === 0) {
-                    $val.val(pnmAddDec(item.lastprice || 0, 4));
+                    $val.val(pnmAddDecView(item.lastprice || 0));
                 }
             }
 
@@ -953,7 +978,7 @@ function pnmAddRecalcRow($tr) {
     var d = pnmAddCollect($tr);
     var valsum = Number((d.qty * d.val).toFixed(4));
 
-    $tr.find('[data-field="valsum"]').val(valsum > 0 ? pnmAddDec(valsum, 4) : '');
+    $tr.find('[data-field="valsum"]').val(valsum > 0 ? pnmAddDecView(valsum) : '');
 
     return { qty: d.qty, val: d.val, valsum: valsum };
 }
@@ -974,8 +999,8 @@ function pnmAddRecalcTotal() {
         totalNilai += hitung.valsum;
     });
 
-    $('#totalQty').text(pnmAddDec(totalQty, 4));
-    $('#totalNilai').text(pnmAddDec(totalNilai, 4));
+    $('#totalQty').text(pnmAddDecView(totalQty));
+    $('#totalNilai').text(pnmAddDecView(totalNilai));
 }
 
 /* ------------------------------------------------------------------ */
@@ -1070,12 +1095,23 @@ function pnmAddBindRow($tr) {
         pnmAddRecalcTotal();
     }).on('blur.pnmnum', function () {
         var dec = parseInt($(this).attr('data-dec'), 10);
+        var field = $(this).attr('data-field') || '';
 
         if (isNaN(dec)) {
             dec = 4;
         }
 
         this.value = pnmAddFormatText(this.value, dec);
+
+        /* Rapikan tampilan detail inline: qty & harga minimal 2 desimal. */
+        if ($.trim(this.value) !== '') {
+            if (field === 'qty') {
+                this.value = pnmAddDec(this.value, 2);
+            } else if (field === 'val') {
+                this.value = pnmAddDecView(this.value);
+            }
+        }
+
         pnmAddRecalcRow($tr);
         pnmAddRecalcTotal();
     });
@@ -1529,6 +1565,109 @@ function pnmAddSelectionState() {
     pnmAddSyncEditingState();
 }
 
+/* ------------------------------------------------------------------ */
+/* URUTAN DETAIL (▲ / ▼)                                              */
+/* Baris harus dicentang tepat satu; urutan disimpan pada idurut_view  */
+/* (bila kolom tersedia) / idurut (fallback instalasi lama).           */
+/* ------------------------------------------------------------------ */
+function pnmAddMoveDetail(direction) {
+    if (!pnmAddExists()) {
+        return;
+    }
+
+    if (pnmAddState.saving || pnmAddState.isSaving || pnmAddState.finalizing) {
+        Swal.fire({
+            icon: 'info',
+            title: 'Tunggu',
+            text: 'Proses penyimpanan sedang berjalan. Coba lagi setelah selesai.'
+        });
+        return;
+    }
+
+    if ($('#pnmGridBody tr.pnm-row-draft').length > 0) {
+        Swal.fire({
+            icon: 'warning',
+            title: 'Masih ada baris input',
+            text: 'Selesaikan atau batalkan baris yang sedang diedit sebelum memindahkan urutan.'
+        });
+        return;
+    }
+
+    var ids = pnmAddCheckedIds();
+
+    if (ids.length === 0) {
+        Swal.fire({
+            icon: 'warning',
+            title: 'Peringatan',
+            text: 'Centang satu baris detail terlebih dahulu sebelum memindahkan urutan.'
+        });
+        return;
+    }
+
+    if (ids.length > 1) {
+        Swal.fire({
+            icon: 'warning',
+            title: 'Peringatan',
+            text: 'Pemindahan urutan hanya untuk satu baris.'
+        });
+        return;
+    }
+
+    pnmAddMoveDetailOrder(ids[0], direction);
+}
+
+function pnmAddMoveDetailOrder(idurut, direction) {
+    if (!idurut) {
+        return;
+    }
+
+    $.ajax({
+        url: HOST_URL + 'persediaan/trans/movePnmBrngDetailOrder',
+        type: 'POST',
+        dataType: 'json',
+        data: {
+            idurut: idurut,
+            direction: direction
+        },
+        success: function (res) {
+            if (!res || !res.status) {
+                Swal.fire({
+                    icon: 'warning',
+                    title: 'Urutan tidak dapat diubah',
+                    text: (res && res.message) ? res.message : 'Terjadi kesalahan pada server'
+                });
+                return;
+            }
+
+            if (res.changed === false) {
+                Swal.fire({
+                    icon: 'info',
+                    title: 'Urutan',
+                    text: res.message || 'Urutan sudah berada di batas.'
+                });
+                return;
+            }
+
+            /* tampilkan urutan manual (bukan hasil sort kolom) */
+            pnmAddGridSort.key = null;
+            pnmAddGridSort.dir = 'asc';
+
+            pnmAddLoadRows(false, false);
+            pnmAddToast(res.message || 'Urutan detail berhasil diubah', 'success');
+        },
+        error: function (xhr) {
+            console.error(xhr.responseText);
+
+            Swal.fire({
+                icon: 'error',
+                title: 'Server Error',
+                text: 'Terjadi kesalahan pada server (500)'
+            });
+        }
+    });
+}
+
+
 function pnmAddEditSelected() {
     var ids = pnmAddCheckedIds();
 
@@ -1869,6 +2008,22 @@ function pnmAddBindStatic() {
             e.preventDefault();
             e.stopPropagation();
             pnmAddDeleteChecked();
+        });
+
+    /* Tombol urutan detail ▲ / ▼ (toolbar, pola Pemakaian Barang / LPB).
+       Tombol berada di luar #pnmGrid sehingga memakai delegation document. */
+    $(document).off('click.pnmmoveup', '#btnPnmMoveUp')
+        .on('click.pnmmoveup', '#btnPnmMoveUp', function (e) {
+            e.preventDefault();
+            e.stopPropagation();
+            pnmAddMoveDetail('up');
+        });
+
+    $(document).off('click.pnmmovedown', '#btnPnmMoveDown')
+        .on('click.pnmmovedown', '#btnPnmMoveDown', function (e) {
+            e.preventDefault();
+            e.stopPropagation();
+            pnmAddMoveDetail('down');
         });
 
     /* Tombol Simpan (✓), Batal (X) dan tombol ESC ditangani oleh
