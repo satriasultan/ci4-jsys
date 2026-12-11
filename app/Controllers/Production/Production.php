@@ -6095,7 +6095,15 @@ class Production extends BaseController
 
         $docref = trim((string) $this->request->getPost('docref'));
 
-        $buildforBaru = str_replace(',', '', $this->request->getPost('buildfor'));
+        $buildforBaru = trim(str_replace(',', '', (string) $this->request->getPost('buildfor')));
+
+        /* Build For (qty) baru wajib angka dan > 0 */
+        if (!is_numeric($buildforBaru) || (float) $buildforBaru <= 0) {
+            return $this->response->setJSON([
+                'status'  => false,
+                'message' => 'Build For (qty) baru tidak valid.'
+            ]);
+        }
 
         $db->transBegin();
 
@@ -6143,65 +6151,114 @@ class Production extends BaseController
             }
 
             /*
-            update mst dulu
+            |------------------------------------------------------------------
+            | SCOPE DOKUMEN
+            | PK workingorder_bom_* = (docno, docref). docref = nomor WO, jadi
+            | wajib ikut agar BOM milik WO lain tidak ikut tersentuh.
+            |------------------------------------------------------------------
             */
+            $wonoScope       = trim((string) ($wono !== '' ? $wono : $docref));
+            $buildforLamaStr = trim((string) $mst->buildfor);
 
-            $db->table('sc_tmp.workingorder_bom_mst')
-                ->where('docno',$docno)
-                ->where('inputby',$nama)
-                ->update([
-                    'buildfor'=>$buildforBaru,
-                    'updatedate'=>date('Y-m-d H:i:s'),
-                    'updateby'=>$nama
-                ]);
+            $scopeCols = ['docno', 'inputby'];
 
-            /*
-            recalc detail
-            */
+            if ($wonoScope !== '') {
+                $scopeCols[] = 'docref';
+            }
 
-            $detail = $db->query("
-                SELECT *
-                FROM sc_tmp.workingorder_bom_dtl
-                WHERE TRIM(docno)=?
-                AND TRIM(inputby)=?
-            ",[$docno,$nama])->getResult();
+            $whereDtl = [];
+            $whereMst = [];
 
-            foreach($detail as $d){
+            foreach ($scopeCols as $col) {
+                $whereDtl[] = "BTRIM({$col}) = BTRIM(?)";
+                $whereMst[] = "BTRIM(m.{$col}) = BTRIM(?)";
+            }
 
-                $factor = $d->qty / $buildforLama;
+            $whereDtl = implode(' AND ', $whereDtl);
+            $whereMst = implode(' AND ', $whereMst);
 
-                $qtyBaru = $factor * $buildforBaru;
+            $bindScope = [$docno, $nama];
 
-                $totalCostBaru = $qtyBaru * $d->standartcost;
-
-                $db->table('sc_tmp.workingorder_bom_dtl')
-                    ->where('uniqueid',$d->uniqueid)
-                    ->update([
-                        'qty'=>$qtyBaru,
-                        'totalcost'=>$totalCostBaru,
-                        'updateby'=>$nama,
-                        'updatedate'=>date('Y-m-d H:i:s')
-                    ]);
-
+            if ($wonoScope !== '') {
+                $bindScope[] = $wonoScope;
             }
 
             /*
-            update total mst
+            |------------------------------------------------------------------
+            | 1) RECALC DETAIL (MATERIAL / COST / WIP)
+            |    qty baru       = qty lama x (buildfor baru / buildfor lama)
+            |    totalcost baru = qty baru x standartcost
+            |    Dihitung numeric (bukan float PHP) TANPA pembulatan; pembulatan
+            |    hanya untuk tampilan. Semua ekspresi SET memakai nilai qty LAMA.
+            |------------------------------------------------------------------
             */
+            /* 1a) qty baru — kolom numeric(18,4) yang menyimpan 4 desimal */
+            $db->query("
+                UPDATE sc_tmp.workingorder_bom_dtl
+                   SET qty        = COALESCE(qty, 0) * ?::numeric(18,4) / ?::numeric(18,4),
+                       updateby   = ?,
+                       updatedate = CURRENT_TIMESTAMP
+                 WHERE {$whereDtl}
+            ", array_merge(
+                [$buildforBaru, $buildforLamaStr, $nama],
+                $bindScope
+            ));
 
-            $ttl = $db->query("
-                SELECT COALESCE(SUM(totalcost),0) ttl
-                FROM sc_tmp.workingorder_bom_dtl
-                WHERE TRIM(docno)=?
-                AND TRIM(inputby)=?
-            ",[$docno,$nama])->getRow();
+            /* 1b) totalcost dihitung dari qty yang SUDAH tersimpan,
+                   agar totalcost = qty x standartcost konsisten (tanpa ROUND) */
+            $db->query("
+                UPDATE sc_tmp.workingorder_bom_dtl
+                   SET totalcost  = COALESCE(qty, 0) * COALESCE(standartcost, 0)
+                 WHERE {$whereDtl}
+            ", $bindScope);
 
-            $db->table('sc_tmp.workingorder_bom_mst')
-                ->where('docno',$docno)
-                ->where('inputby',$nama)
-                ->update([
-                    'ttlcost'=>$ttl->ttl
-                ]);
+            /*
+            |------------------------------------------------------------------
+            | 2) RECALC HEADER (kaidah BOM/WO — sama dengan modul BOM)
+            |      ttlmaterial = SUM(totalcost) doctype_detail MATERIAL
+            |      ttlcost     = SUM(totalcost) doctype_detail COST
+            |      ttlwip      = SUM(totalcost) doctype_detail WIP
+            |      ttlprice    = ttlmaterial + ttlcost + ttlwip
+            |------------------------------------------------------------------
+            */
+            $db->query("
+                UPDATE sc_tmp.workingorder_bom_mst m
+                   SET buildfor    = ?::numeric(18,4),
+                       ttlmaterial = t.ttlmaterial,
+                       ttlcost     = t.ttlcost,
+                       ttlwip      = t.ttlwip,
+                       ttlprice    = t.ttlmaterial + t.ttlcost + t.ttlwip,
+                       updateby    = ?,
+                       updatedate  = CURRENT_TIMESTAMP
+                  FROM (
+                        SELECT COALESCE(SUM(CASE WHEN BTRIM(doctype_detail) = 'MATERIAL' THEN COALESCE(totalcost, 0) ELSE 0 END), 0) AS ttlmaterial,
+                               COALESCE(SUM(CASE WHEN BTRIM(doctype_detail) = 'COST'     THEN COALESCE(totalcost, 0) ELSE 0 END), 0) AS ttlcost,
+                               COALESCE(SUM(CASE WHEN BTRIM(doctype_detail) = 'WIP'      THEN COALESCE(totalcost, 0) ELSE 0 END), 0) AS ttlwip
+                          FROM sc_tmp.workingorder_bom_dtl
+                         WHERE {$whereDtl}
+                  ) t
+                 WHERE {$whereMst}
+            ", array_merge(
+                [$buildforBaru, $nama],
+                $bindScope,
+                $bindScope
+            ));
+
+            /*
+            |------------------------------------------------------------------
+            | 3) PASTIKAN HEADER SUDAH TERUPDATE
+            |------------------------------------------------------------------
+            */
+            $cekHeader = $db->query("
+                SELECT 1 AS ok
+                  FROM sc_tmp.workingorder_bom_mst m
+                 WHERE {$whereMst}
+                 LIMIT 1
+            ", $bindScope)->getRow();
+
+            if (!$cekHeader) {
+                throw new \Exception('Gagal memperbarui header BOM (buildfor/total).');
+            }
 
             if ($docnotmp !== ''
                 && abs($buildforLama - (float) $buildforBaru) > 0.0001
@@ -6267,7 +6324,7 @@ class Production extends BaseController
                 'status'=>true
             ]);
 
-        }catch(\Exception $e){
+        }catch(\Throwable $e){
 
             $db->transRollback();
 
@@ -9790,7 +9847,7 @@ class Production extends BaseController
         // =====================================
         // UPDATE HEADER + SET STATUS FINAL
         // =====================================
-        $keterangan = trim($this->request->getPost('keterangan'));
+        $keterangan = strtoupper(trim((string) $this->request->getPost('keterangan')));
         $batchno    = strtoupper(trim($this->request->getPost('batchno')));
         $bagian     = strtoupper(trim($this->request->getPost('bagian')));
         $tabno      = strtoupper(trim($this->request->getPost('tabno')));

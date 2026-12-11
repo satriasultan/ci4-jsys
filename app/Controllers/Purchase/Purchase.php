@@ -11394,6 +11394,18 @@ class Purchase extends BaseController
          VOID PO -> po_dtl.qtyvoid (dikurangi) + status po/po_dtl dihitung ulang
          PP      -> tidak ada qty (PP adalah sumber)
 
+       Status header dikembalikan mengikuti trigger database (BUKAN ke 'F'):
+         PO      -> 'PO' bila masih ada qtypo > 0 (masih ditarik PO lain),
+                    selain itu 'P'  (sama dengan sc_trx.tr_po saat PO di-cancel)
+         VOID PP -> 'PO' bila masih ada qtypo > 0, 'VP' bila SEMUA baris void
+                    penuh, selain itu 'P'  (sama dengan sc_trx.tr_voidpp)
+         VOID PO -> 'LPB' bila masih ada qtylpb > 0, 'VP' bila SEMUA baris void
+                    penuh, selain itu 'P'  (sama dengan sc_trx.tr_voidpo)
+
+       Catatan: 'P' = CETAK/PRINT. PP yang bisa ditarik PO harus berstatus
+       P/PO (q_pp) dan PO yang bisa di-VOID harus berstatus P/LPB (q_po),
+       sehingga revert tidak boleh menurunkan status induk ke 'F'.
+
        Arsip: sc_his.<menu>_del_mst / _del_dtl
        ============================================================ */
 
@@ -11581,6 +11593,42 @@ class Purchase extends BaseController
                 throw new \RuntimeException('PO tidak dapat dihapus karena sudah diterima pada LPB atau sudah di-void.');
             }
         }
+
+        if ($menu === 'I.P.A.2' || $menu === 'I.P.A.4') {
+            /* VOID PP / VOID PO: dokumen induk tidak boleh CANCELED (cegah dokumen hidup lagi) */
+            $parentTable = $menu === 'I.P.A.2' ? 'sc_trx.pp'         : 'sc_trx.po';
+            $parentCol   = $menu === 'I.P.A.2' ? 'docnopp'           : 'docnopo';
+            $voidTable   = $menu === 'I.P.A.2' ? 'sc_trx.voidpp_dtl' : 'sc_trx.voidpo_dtl';
+
+            $parents = $this->db->query(
+                "SELECT DISTINCT BTRIM({$parentCol}) AS docno
+                   FROM {$voidTable}
+                  WHERE BTRIM(docno) = BTRIM(?)
+                    AND BTRIM(COALESCE({$parentCol}, '')) <> ''",
+                [$docno]
+            )->getResultArray();
+
+            foreach ($parents as $parent) {
+                $hdr = $this->db->query(
+                    "SELECT BTRIM(status) AS status
+                       FROM {$parentTable}
+                      WHERE BTRIM(docno) = BTRIM(?)
+                      FOR UPDATE",
+                    [$parent['docno']]
+                )->getRowArray();
+
+                /* induk sudah tidak ada -> tidak ada yang perlu direvert */
+                if (!$hdr) {
+                    continue;
+                }
+
+                if (strtoupper(trim((string) $hdr['status'])) === 'C') {
+                    throw new \RuntimeException(
+                        'Tidak dapat dihapus: dokumen induk ' . trim((string) $parent['docno']) . ' sudah CANCELED.'
+                    );
+                }
+            }
+        }
     }
 
     /**
@@ -11622,11 +11670,8 @@ class Purchase extends BaseController
                     SET status = CASE
                         WHEN EXISTS (SELECT 1 FROM sc_trx.pp_dtl d
                                       WHERE BTRIM(d.docno) = BTRIM(p.docno)
-                                        AND COALESCE(d.qtyvoid, 0) >= d.qty) THEN 'VP'
-                        WHEN EXISTS (SELECT 1 FROM sc_trx.pp_dtl d
-                                      WHERE BTRIM(d.docno) = BTRIM(p.docno)
                                         AND COALESCE(d.qtypo, 0) > 0) THEN 'PO'
-                        ELSE 'F'
+                        ELSE 'P'
                     END
                   WHERE BTRIM(p.docno) IN (
                         SELECT DISTINCT BTRIM(docnopp)
@@ -11672,11 +11717,11 @@ class Purchase extends BaseController
                     SET status = CASE
                         WHEN EXISTS (SELECT 1 FROM sc_trx.pp_dtl d
                                       WHERE BTRIM(d.docno) = BTRIM(p.docno)
-                                        AND COALESCE(d.qtyvoid, 0) >= d.qty) THEN 'VP'
-                        WHEN EXISTS (SELECT 1 FROM sc_trx.pp_dtl d
-                                      WHERE BTRIM(d.docno) = BTRIM(p.docno)
                                         AND COALESCE(d.qtypo, 0) > 0) THEN 'PO'
-                        ELSE 'F'
+                        WHEN NOT EXISTS (SELECT 1 FROM sc_trx.pp_dtl d
+                                      WHERE BTRIM(d.docno) = BTRIM(p.docno)
+                                        AND d.qty <> COALESCE(d.qtyvoid, 0)) THEN 'VP'
+                        ELSE 'P'
                     END
                   WHERE BTRIM(p.docno) IN (
                         SELECT DISTINCT BTRIM(docnopp)
@@ -11723,11 +11768,11 @@ class Purchase extends BaseController
                     SET status = CASE
                         WHEN EXISTS (SELECT 1 FROM sc_trx.po_dtl d
                                       WHERE BTRIM(d.docno) = BTRIM(p.docno)
-                                        AND COALESCE(d.qtyvoid, 0) >= d.qty) THEN 'VP'
-                        WHEN EXISTS (SELECT 1 FROM sc_trx.po_dtl d
-                                      WHERE BTRIM(d.docno) = BTRIM(p.docno)
                                         AND COALESCE(d.qtylpb, 0) > 0) THEN 'LPB'
-                        ELSE 'F'
+                        WHEN NOT EXISTS (SELECT 1 FROM sc_trx.po_dtl d
+                                      WHERE BTRIM(d.docno) = BTRIM(p.docno)
+                                        AND d.qty <> COALESCE(d.qtyvoid, 0)) THEN 'VP'
+                        ELSE 'P'
                     END
                   WHERE BTRIM(p.docno) IN (
                         SELECT DISTINCT BTRIM(docnopo)

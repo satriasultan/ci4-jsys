@@ -751,6 +751,7 @@ function tabletrxBOMMaterial() {
             "processing": true, //Feature control the processing indicator.
             "serverSide": true, //Feature control DataTables' server-side processing mode.
             "language": languageDatatable(),
+            "dom": "t", //parity add BOM: tanpa kontrol bawaan (toolbar search sendiri)
             "paging": false,
             "lengthChange": true,
             "searching": true,
@@ -855,6 +856,7 @@ function tabletrxBOMCost() {
             "processing": true, //Feature control the processing indicator.
             "serverSide": true, //Feature control DataTables' server-side processing mode.
             "language": languageDatatable(),
+            "dom": "t", //parity add BOM: tanpa kontrol bawaan (toolbar search sendiri)
             "paging": false,
             "lengthChange": true,
             "searching": true,
@@ -959,6 +961,7 @@ function tabletrxBOMWip() {
             "processing": true, //Feature control the processing indicator.
             "serverSide": true, //Feature control DataTables' server-side processing mode.
             "language": languageDatatable(),
+            "dom": "t", //parity add BOM: tanpa kontrol bawaan (toolbar search sendiri)
             "paging": false,
             "lengthChange": true,
             "searching": true,
@@ -1062,6 +1065,11 @@ function getCheckedDetailIds() {
     });
     return ids;
 }
+
+
+/* Catatan: search + indikator sort ▲▼ untuk tabel detail BOM ditangani
+   assets/pagejs/production/detail_dt_toolbar.js (mekanisme standar halaman
+   detail), sama seperti halaman detail modul lain. */
 
 
 $(document).ready(function () {

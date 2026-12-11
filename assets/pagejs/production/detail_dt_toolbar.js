@@ -54,7 +54,7 @@
         injectStyle(); 
         hideDefaultSearch($t, sel); 
 
-        var $anchor = $t.closest('.table-responsive'); 
+        var $anchor = $t.closest('.table-responsive, .bom-detail-scroll'); 
         if (!$anchor.length) { $anchor = $t; } 
  
         var inputId = sel.replace('#', '') + '_dtxSearch'; 

@@ -1376,6 +1376,198 @@
     }
 
 </style>
+<style id="bom-grid-parity">
+    /* PARITY TAMPILAN: grid detail BOM (Material/Cost/WIP) disamakan dengan
+       grid pada halaman ADD BOM. Tombol aksi tidak ada (halaman view-only). */
+
+    /* header tab (nav-tabs) tetap block agar garis tab selebar card (sama seperti add) */
+    .corp-form-container .card-header.p-0 {
+        display: block;
+    }
+
+    /* frame scroll */
+    .corp-form-container .bom-detail-scroll {
+        max-height: 560px;
+        max-height: min(620px, 68vh);
+        overflow: auto;
+        border: 1px solid var(--corp-primary, #1e3a5f);
+        border-radius: 6px;
+        background: #ffffff;
+        box-shadow: inset 0 1px 2px rgba(0, 0, 0, .06);
+        margin-bottom: 12px;
+    }
+
+    .corp-form-container .bom-detail-scroll::-webkit-scrollbar {
+        width: 12px;
+        height: 12px;
+    }
+
+    .corp-form-container .bom-detail-scroll::-webkit-scrollbar-track {
+        background: #eef2f7;
+    }
+
+    .corp-form-container .bom-detail-scroll::-webkit-scrollbar-thumb {
+        background: #19385f;
+        border: 2px solid #eef2f7;
+        border-radius: 6px;
+    }
+
+    /* toolbar search: memakai toolbar yang disuntik detail_dt_toolbar.js,
+       disamakan tampilannya dengan .bom-grid-toolbar halaman add */
+    .corp-form-container .dtx-grid-toolbar {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        margin-bottom: 8px;
+    }
+
+    .corp-form-container .dtx-grid-toolbar label {
+        font-size: 13px;
+        font-weight: 600;
+        color: #475569;
+        margin: 0 8px 0 0;
+        white-space: nowrap;
+    }
+
+    .corp-form-container .dtx-grid-toolbar input.form-control {
+        width: 240px !important;
+        height: auto !important;
+        min-height: 36px !important;
+        padding: 8px 12px !important;
+        font-size: 13px !important;
+        font-weight: 500 !important;
+        line-height: 1.4 !important;
+        color: var(--corp-text, #1a202c) !important;
+        background: #ffffff !important;
+        border: 1px solid var(--corp-border, #cbd5e1) !important;
+        border-radius: 4px !important;
+        box-shadow: none !important;
+    }
+
+    .corp-form-container .dtx-grid-toolbar input.form-control:focus {
+        border-color: var(--corp-primary, #1e3a5f) !important;
+        box-shadow: 0 0 0 3px rgba(30, 58, 95, .12) !important;
+        outline: none;
+    }
+
+    /* tabel */
+    .corp-form-container :is(#trx_bommaterialdtl, #trx_bomcostdtl, #trx_bomwipdtl) {
+        width: 100%;
+        min-width: 1100px;
+        margin-bottom: 0 !important;
+        border: none !important;
+        border-radius: 0 !important;
+        /* wajib visible: overflow hidden mematikan sticky header */
+        overflow: visible !important;
+        font-family: 'Segoe UI', 'Helvetica Neue', Arial, sans-serif !important;
+        font-size: 12.5px !important;
+        background: #ffffff;
+    }
+
+    .corp-form-container :is(#trx_bommaterialdtl, #trx_bomcostdtl, #trx_bomwipdtl) thead th {
+        position: sticky !important;
+        top: 0 !important;
+        z-index: 3 !important;
+        padding: 9px 9px !important;
+        font-size: 12px !important;
+        font-weight: 700 !important;
+        line-height: 1.25 !important;
+        letter-spacing: .3px;
+        text-transform: uppercase;
+        white-space: nowrap !important;
+        vertical-align: middle !important;
+        color: #ffffff !important;
+        background: var(--corp-primary, #1e3a5f) !important;
+        border: 1px solid var(--corp-primary, #1e3a5f) !important;
+        border-bottom: 2px solid #102a45 !important;
+    }
+
+    .corp-form-container :is(#trx_bommaterialdtl, #trx_bomcostdtl, #trx_bomwipdtl) tbody tr td {
+        padding: 4px 7px !important;
+        font-size: 12.5px !important;
+        font-weight: 600 !important;
+        line-height: 1.25 !important;
+        vertical-align: middle !important;
+        border: 1px solid #c3ccd8 !important;
+        white-space: nowrap;
+        background: #ffffff !important;
+        color: #1a202c !important;
+    }
+
+    .corp-form-container :is(#trx_bommaterialdtl, #trx_bomcostdtl, #trx_bomwipdtl) tbody tr:nth-child(even) td {
+        background: #f6f8fb !important;
+    }
+
+    .corp-form-container :is(#trx_bommaterialdtl, #trx_bomcostdtl, #trx_bomwipdtl) tbody tr:hover td {
+        background: #fff0b3 !important;
+        color: #000000 !important;
+    }
+
+    /* kolom pilih */
+    .corp-form-container :is(#trx_bommaterialdtl, #trx_bomcostdtl, #trx_bomwipdtl) .bom-col-no {
+        width: 46px !important;
+        min-width: 46px !important;
+        text-align: center;
+        padding-left: 2px !important;
+        padding-right: 2px !important;
+    }
+
+    .corp-form-container :is(#trx_bommaterialdtl, #trx_bomcostdtl, #trx_bomwipdtl) input[type="checkbox"] {
+        width: 16px !important;
+        height: 16px !important;
+        accent-color: var(--corp-primary, #1e3a5f) !important;
+        cursor: pointer;
+        vertical-align: middle;
+    }
+
+    /* angka rata kanan + tabular (sama dengan .bom-readonly-number di add) */
+    .corp-form-container :is(#trx_bommaterialdtl, #trx_bomcostdtl, #trx_bomwipdtl) td .ratakanan,
+    .corp-form-container :is(#trx_bommaterialdtl, #trx_bomcostdtl, #trx_bomwipdtl) td .bom-readonly-number {
+        display: block;
+        text-align: right;
+        font-variant-numeric: tabular-nums;
+    }
+
+    /* footer total (sticky bawah, sewarna header) */
+    .corp-form-container :is(#trx_bommaterialdtl, #trx_bomcostdtl, #trx_bomwipdtl) tfoot th,
+    .corp-form-container :is(#trx_bommaterialdtl, #trx_bomcostdtl, #trx_bomwipdtl) tfoot td {
+        position: sticky !important;
+        bottom: 0 !important;
+        z-index: 2 !important;
+        padding: 9px 9px !important;
+        font-size: 12.5px !important;
+        font-weight: 700 !important;
+        line-height: 1.25 !important;
+        letter-spacing: .3px;
+        color: #ffffff !important;
+        background: #68778b !important;
+        border: 1px solid #68778b !important;
+        border-top: 2px solid #68778b !important;
+        white-space: nowrap;
+        vertical-align: middle !important;
+    }
+
+    .corp-form-container :is(#trx_bommaterialdtl, #trx_bomcostdtl, #trx_bomwipdtl) tfoot th[colspan] {
+        text-align: right !important;
+        text-transform: uppercase;
+    }
+
+    .corp-form-container :is(#trx_bommaterialdtl, #trx_bomcostdtl, #trx_bomwipdtl) tfoot th#ttlmaterial,
+    .corp-form-container :is(#trx_bommaterialdtl, #trx_bomcostdtl, #trx_bomwipdtl) tfoot th#ttlcost,
+    .corp-form-container :is(#trx_bommaterialdtl, #trx_bomcostdtl, #trx_bomwipdtl) tfoot th#ttlwip {
+        font-size: 13.5px !important;
+        text-align: right !important;
+        font-variant-numeric: tabular-nums;
+    }
+
+    /* Indikator sort ▲▼ ditangani detail_dt_toolbar.js (th.sorting*),
+       cukup hilangkan ikon bawaan DataTables */
+    .corp-form-container :is(#trx_bommaterialdtl, #trx_bomcostdtl, #trx_bomwipdtl) thead th.sorting,
+    .corp-form-container :is(#trx_bommaterialdtl, #trx_bomcostdtl, #trx_bomwipdtl) thead th.sorting_asc,
+    .corp-form-container :is(#trx_bommaterialdtl, #trx_bomcostdtl, #trx_bomwipdtl) thead th.sorting_desc {
+        background-image: none !important;
+    }
+</style>
 <style>
     /* ===== Production: corporate (master form only) ===== */
     .corp-form-container .card-header {
@@ -1497,6 +1689,7 @@
             </div>
 
             </div><!-- /.corp-form-container -->
+            <div class="corp-form-container"><!-- tema korporat untuk grid detail (material / cost / wip) -->
 <div class="card mt-3 card-primary">
 
                 <!-- NAVIGATION TAB -->
@@ -1571,22 +1764,23 @@
 
                                 <!-- BODY -->
                                 <div class="detail-tab-body">
-                                    <div class="table-responsive">
-                                        <table id="trx_bommaterialdtl"
-                                            class="table table-bordered table-striped table-hover align-middle">
 
-                                            <thead class="bg-primary text-white">
+                                    <div class="bom-detail-scroll">
+                                        <table id="trx_bommaterialdtl"
+                                            class="table table-bordered table-striped bom-grid-table">
+
+                                            <thead>
                                                 <tr>
-                                                    <th class="text-center" width="50">
-                                                        <input type="checkbox" id="checkAll">
+                                                    <th class="bom-col-no" style="width:46px;min-width:46px;">
+                                                        <input type="checkbox" id="checkAll" title="Pilih semua baris">
                                                     </th>
-                                                    <th>ID Barang</th>
-                                                    <th>Nama Barang</th>
-                                                    <th class="text-end">Qty</th>
-                                                    <th>Satuan</th>
-                                                    <th class="text-end">Standart Cost</th>
-                                                    <th class="text-end">Total Cost</th>
-                                                    <th>Keterangan</th>
+                                                    <th style="min-width:220px;">ID Barang</th>
+                                                    <th style="min-width:200px;">Nama Barang</th>
+                                                    <th class="text-end" style="min-width:110px;">Qty</th>
+                                                    <th class="text-center" style="min-width:85px;">Satuan</th>
+                                                    <th class="text-end" style="min-width:130px;">Standart Cost</th>
+                                                    <th class="text-end" style="min-width:130px;">Total Cost</th>
+                                                    <th style="min-width:200px;">Keterangan</th>
                                                 </tr>
                                             </thead>
 
@@ -1601,6 +1795,7 @@
                                                     <th id="ttlmaterial" class="total-value">
                                                         0
                                                     </th>
+                                                    <th></th>
                                                 </tr>
                                             </tfoot>
 
@@ -1632,22 +1827,23 @@
 
                                 <!-- BODY -->
                                 <div class="detail-tab-body">
-                                    <div class="table-responsive">
-                                        <table id="trx_bomcostdtl"
-                                            class="table table-bordered table-striped table-hover align-middle">
 
-                                            <thead class="bg-primary text-white">
+                                    <div class="bom-detail-scroll">
+                                        <table id="trx_bomcostdtl"
+                                            class="table table-bordered table-striped bom-grid-table">
+
+                                            <thead>
                                                 <tr>
-                                                    <th class="text-center" width="50">
-                                                        <input type="checkbox" id="checkAllCost">
+                                                    <th class="bom-col-no" style="width:46px;min-width:46px;">
+                                                        <input type="checkbox" id="checkAllCost" title="Pilih semua baris">
                                                     </th>
-                                                    <th>ID Barang</th>
-                                                    <th>Nama Barang</th>
-                                                    <th class="text-end">Qty</th>
-                                                    <th>Satuan</th>
-                                                    <th class="text-end">Standart Cost</th>
-                                                    <th class="text-end">Total Cost</th>
-                                                    <th>Keterangan</th>
+                                                    <th style="min-width:220px;">ID Barang</th>
+                                                    <th style="min-width:200px;">Nama Barang</th>
+                                                    <th class="text-end" style="min-width:110px;">Qty</th>
+                                                    <th class="text-center" style="min-width:85px;">Satuan</th>
+                                                    <th class="text-end" style="min-width:130px;">Standart Cost</th>
+                                                    <th class="text-end" style="min-width:130px;">Total Cost</th>
+                                                    <th style="min-width:200px;">Keterangan</th>
                                                 </tr>
                                             </thead>
 
@@ -1662,6 +1858,7 @@
                                                     <th id="ttlcost" class="total-value">
                                                         0
                                                     </th>
+                                                    <th></th>
                                                 </tr>
                                             </tfoot>
 
@@ -1692,22 +1889,23 @@
 
                                 <!-- BODY -->
                                 <div class="detail-tab-body">
-                                    <div class="table-responsive">
-                                        <table id="trx_bomwipdtl"
-                                            class="table table-bordered table-striped table-hover align-middle">
 
-                                            <thead class="bg-primary text-white">
+                                    <div class="bom-detail-scroll">
+                                        <table id="trx_bomwipdtl"
+                                            class="table table-bordered table-striped bom-grid-table">
+
+                                            <thead>
                                                 <tr>
-                                                    <th class="text-center" width="50">
-                                                        <input type="checkbox" id="checkAllWip">
+                                                    <th class="bom-col-no" style="width:46px;min-width:46px;">
+                                                        <input type="checkbox" id="checkAllWip" title="Pilih semua baris">
                                                     </th>
-                                                    <th>ID Barang</th>
-                                                    <th>Nama Barang</th>
-                                                    <th class="text-end">Qty</th>
-                                                    <th>Satuan</th>
-                                                    <th class="text-end">Standart Cost</th>
-                                                    <th class="text-end">Total Cost</th>
-                                                    <th>Keterangan</th>
+                                                    <th style="min-width:220px;">ID Barang</th>
+                                                    <th style="min-width:200px;">Nama Barang</th>
+                                                    <th class="text-end" style="min-width:110px;">Qty</th>
+                                                    <th class="text-center" style="min-width:85px;">Satuan</th>
+                                                    <th class="text-end" style="min-width:130px;">Standart Cost</th>
+                                                    <th class="text-end" style="min-width:130px;">Total Cost</th>
+                                                    <th style="min-width:200px;">Keterangan</th>
                                                 </tr>
                                             </thead>
 
@@ -1722,6 +1920,7 @@
                                                     <th id="ttlwip" class="total-value">
                                                         0
                                                     </th>
+                                                    <th></th>
                                                 </tr>
                                             </tfoot>
 
@@ -1757,6 +1956,7 @@
                 </div>
 
             </div>
+            </div><!-- /.corp-form-container (grid detail) -->
         </div>
     </form>
         <!-- /.card -->
