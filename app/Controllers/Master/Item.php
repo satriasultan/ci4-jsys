@@ -648,6 +648,10 @@ class Item extends BaseController
         try {
             if ($type === 'INPUT') {
                 $payload['idbarang'] = $idbarang;
+                // Konsisten dengan hasil import (sc_tmp -> trigger tr_mbarang):
+                // item master ditandai 'F' (final). Kolom char(6) tanpa DEFAULT,
+                // jadi tanpa ini status tersimpan NULL.
+                $payload['status']   = 'F';
                 $sukses = $builder_mbarang->insert($payload);
                 $modul  = 'I.M.B.10';
             } else {

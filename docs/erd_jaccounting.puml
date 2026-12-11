@@ -1,0 +1,1987 @@
+@startuml ERP_JAccounting_ERD
+' ============================================================================
+'  J-Accounting - Entity Relationship Diagram (ringkas)
+'  Skema : sc_mst . sc_trx   (draft sc_tmp tidak digambarkan)
+'
+'  Cara membaca:
+'    1. Baris miring di bawah judul = fungsi singkat tabel
+'    2. Kunci (PK / FK) di bagian paling atas
+'    3. Kolom dikelompokkan per topik, kolom audit di paling bawah
+'
+'  Garis: tegas (--) header ke detail ; putus (..) referensi master
+' ============================================================================
+
+title
+  <size:22><b>J-Accounting - Entity Relationship Diagram</b></size>
+  <size:12><color:#888780>skema sc_mst . sc_trx - hanya tabel utama per modul</color></size>
+end title
+
+!procedure $pk($column, $datatype)
+<color:#B7791F><&key></color> <b>$column</b> : <color:#888780>$datatype</color>
+!endprocedure
+
+!procedure $fk($column, $datatype)
+<color:#185FA5><&link-intact></color> $column : <color:#888780>$datatype</color>
+!endprocedure
+
+!procedure $pkfk($column, $datatype)
+<color:#B7791F><&key></color><color:#185FA5><&link-intact></color> <b>$column</b> : <color:#888780>$datatype</color>
+!endprocedure
+!procedure $uq($column, $datatype)
+<color:#0F6E56><b>UK</b></color> <b>$column</b> : <color:#888780>$datatype</color>
+!endprocedure
+
+!procedure $col($column, $datatype)
+$column : <color:#888780>$datatype</color>
+!endprocedure
+
+!procedure $info($text)
+<i><color:#7A7A75>$text</color></i>
+!endprocedure
+
+hide circle
+hide empty members
+skinparam shadowing false
+skinparam roundcorner 8
+skinparam padding 2
+skinparam nodesep 36
+skinparam ranksep 70
+skinparam packageStyle rectangle
+skinparam linetype ortho
+skinparam defaultFontName Helvetica
+skinparam classAttributeIconSize 0
+skinparam BackgroundColor #FCFCFB
+skinparam ArrowColor #8A8A85
+skinparam ArrowThickness 1.2
+skinparam ArrowFontColor #6A6A65
+skinparam ArrowFontSize 10
+skinparam NoteBackgroundColor #FFF8E6
+skinparam NoteBorderColor #D9B45A
+skinparam NoteFontSize 10
+
+skinparam class {
+  BackgroundColor #FFFFFF
+  BorderColor #B0AFAA
+  BorderThickness 1
+  FontColor #2B2B2B
+  FontSize 13
+  FontStyle bold
+  AttributeFontColor #3A3A3A
+  AttributeFontSize 11
+  AttributeFontStyle normal
+}
+
+skinparam entity {
+  BackgroundColor<<trx>>  #F3F8FD
+  BorderColor<<trx>>      #185FA5
+  HeaderBackgroundColor<<trx>> #E6F1FB
+  BackgroundColor<<mst>>  #F2FAF7
+  BorderColor<<mst>>      #0F6E56
+  HeaderBackgroundColor<<mst>> #E1F5EE
+  BackgroundColor<<core>> #FEF6F3
+  BorderColor<<core>>     #861B08
+  HeaderBackgroundColor<<core>> #FDEDE7
+}
+
+skinparam package {
+  BackgroundColor #FAFAF8
+  BorderColor #D5D4CF
+  BorderThickness 1.5
+  FontColor #3A3A3A
+  FontSize 14
+  FontStyle bold
+}
+
+' ============================================================================
+'  ① sc_mst · Master Data
+' ============================================================================
+package "① sc_mst · Master Data" as PKG_MST {
+
+  entity "mbarang" as mbarang <<mst>> {
+    $info("Master barang / item")
+    ==
+    $pk("idbarang", "char(20)")
+    $fk("idgroup", "char(6)")
+    $fk("idgolonganbarang", "char(20)")
+    $fk("idjenisproduk", "char(20)")
+    $fk("idkelompokbarang", "char(20)")
+    $fk("idprincipal", "char(20)")
+    ..
+    $col("lastprice", "numeric(18,2)")
+    $col("kdtax", "char(50)")
+    $col("satuantax", "char(30)")
+    $col("discontinue", "char(6)")
+    $col("actualcost", "numeric(18,2)")
+    .. audit ..
+    $col("inputby", "char(20)")
+    $col("inputdate", "timestamp")
+  }
+
+  entity "mbarang_unit" as mbarang_unit <<mst>> {
+    $info("Satuan dan konversi per barang")
+    ==
+    $pkfk("idbarang", "char(20)")
+    $pkfk("idunit", "varchar(10)")
+    ..
+    $col("idunit_tax", "char(10)")
+    $col("basic_value", "numeric(18,2)")
+    $col("conv_value", "numeric(18,2)")
+    $col("cdefault", "char(5)")
+    $col("chold", "char(4)")
+    .. audit ..
+    $col("inputby", "char(20)")
+    $col("inputdate", "timestamp")
+  }
+
+  entity "batch" as batch <<mst>> {
+    $info("Master batch barang")
+    ==
+    $pk("idurut", "bigint")
+    $fk("idbarang", "varchar(50)")
+    ..
+    $col("batch", "varchar(100)")
+    $col("produksi_date", "date")
+    $col("expired_date", "date")
+    .. audit ..
+    $col("created_by", "varchar(20)")
+    $col("created_at", "timestamp")
+  }
+
+  entity "unit" as unit <<mst>> {
+    $info("Master satuan")
+    ==
+    $pk("idunit", "char(10)")
+    $pk("parentunit", "char(10)")
+    ..
+    $col("id", "integer")
+    $col("ctype", "char(10)")
+    $col("conversion_value", "numeric(18,2)")
+    $col("chold", "char(6)")
+    $col("description", "text")
+    .. audit ..
+    $col("inputby", "char(20)")
+    $col("inputdate", "timestamp")
+  }
+
+  entity "golonganbarang" as golonganbarang <<mst>> {
+    $info("Master golongan barang")
+    ==
+    $pk("idgolonganbarang", "char(10)")
+    ..
+    $col("nmgolonganbarang", "varchar(100)")
+    $col("chold", "char(4)")
+    .. audit ..
+    $col("inputby", "char(20)")
+    $col("inputdate", "timestamp")
+    $col("updateby", "varchar(20)")
+    $col("updatedate", "timestamp")
+  }
+
+  entity "kelompokbarang" as kelompokbarang <<mst>> {
+    $info("Master kelompok barang")
+    ==
+    $pk("idkelompokbarang", "char(10)")
+    ..
+    $col("nmkelompokbarang", "varchar(100)")
+    $col("chold", "char(4)")
+    .. audit ..
+    $col("inputby", "char(20)")
+    $col("inputdate", "timestamp")
+    $col("updateby", "varchar(20)")
+    $col("updatedate", "timestamp")
+  }
+
+  entity "principal" as principal <<mst>> {
+    $info("Master principal")
+    ==
+    $pk("idprincipal", "char(10)")
+    $fk("kdsupplier", "char(30)")
+    ..
+    $col("nmprincipal", "varchar(100)")
+    $col("alamat", "text")
+    $col("phone", "char(20)")
+    $col("chold", "char(4)")
+    .. audit ..
+    $col("inputby", "char(20)")
+    $col("inputdate", "timestamp")
+    $col("updateby", "varchar(20)")
+    $col("updatedate", "timestamp")
+  }
+
+  entity "customer" as customer <<mst>> {
+    $info("Master customer")
+    ==
+    $pk("id", "integer")
+    $col("kdcustomer", "char(20)")
+    ..
+    $col("nmcustomer", "char(200)")
+    $col("alamat1", "text")
+    $col("alamat2", "text")
+    $col("alamat_kantor", "text")
+    $col("alamat_pengiriman", "text")
+    $col("alamat_penagihan", "text")
+    $col("keterangan", "text")
+    $col("namanpwp", "char(50)")
+    $col("idcoretax", "char(100)")
+    .. audit ..
+    $col("updateby", "char(20)")
+    $col("updatedate", "timestamp")
+    $col("createdby", "char(20)")
+    $col("createddate", "timestamp")
+  }
+
+  entity "msupplier" as msupplier <<mst>> {
+    $info("Master supplier")
+    ==
+    $pk("nmsupplier", "char(50)")
+    $fk("idgroup", "char(6)")
+    ..
+    $col("id", "integer")
+    $col("idsupplier", "char(20)")
+    $col("addsupplier", "char(100)")
+    $col("ownsupplier", "char(50)")
+    $col("contact1", "char(50)")
+    $col("contact2", "char(50)")
+    $col("description", "text")
+    $col("chold", "char(6)")
+    $col("pkp", "char(6)")
+    .. audit ..
+    $col("inputby", "char(20)")
+    $col("inputdate", "timestamp")
+    $col("updateby", "char(20)")
+    $col("updatedate", "timestamp")
+  }
+
+  entity "mlocation" as mlocation <<mst>> {
+    $info("Master gudang / lokasi")
+    ==
+    $pk("idlocation", "char(12)")
+    ..
+    $col("id", "integer")
+    $col("nmlocation", "char(60)")
+    $col("chold", "char(5)")
+    $col("description", "text")
+    $col("idcomplex", "char(30)")
+    $col("idbarcode", "char(30)")
+    $col("idarea_default", "char(30)")
+    $col("pselisih", "char(20)")
+    $col("pbiaya", "char(20)")
+    $col("nmbranchjob", "char(50)")
+    .. audit ..
+    $col("inputby", "char(20)")
+    $col("inputdate", "timestamp")
+    $col("updateby", "char(20)")
+    $col("updatedate", "timestamp")
+  }
+
+  entity "branchjob" as branchjob <<mst>> {
+    $info("Master cabang / job")
+    ==
+    $pk("idbranch", "char(20)")
+    ..
+    $col("nmbranch", "char(250)")
+    $col("induk", "char(20)")
+    $col("level", "char(20)")
+    $col("keterangan", "text")
+    $col("penghubung", "char(100)")
+    $col("idcustomer", "char(50)")
+    $col("alamatcust", "text")
+    $col("manager", "char(50)")
+    $col("datestart", "date")
+    $col("dateend", "date")
+    .. audit ..
+    $col("updateby", "char(20)")
+    $col("updatedate", "timestamp")
+    $col("createdby", "char(20)")
+    $col("createddate", "timestamp")
+  }
+
+  entity "departmen" as departmen <<mst>> {
+    $info("Master departemen")
+    ==
+    $pk("kddept", "char(6)")
+    ..
+    $col("branch", "char(6)")
+    $col("nmdept", "varchar(40)")
+    $col("input_date", "timestamp")
+    $col("input_by", "char(20)")
+    $col("update_date", "timestamp")
+    $col("update_by", "varchar(20)")
+  }
+
+  entity "costcenter" as costcenter <<mst>> {
+    $info("Master cost center")
+    ==
+    $pk("idcostcenter", "char(10)")
+    $fk("idgroup", "char(20)")
+    ..
+    $col("nmcostcenter", "varchar(100)")
+    $col("nmgroup", "char(100)")
+    $col("chold", "char(4)")
+    $col("valuein", "numeric(18,2)")
+    $col("valueout", "numeric(18,2)")
+    $col("valuesld", "numeric(18,2)")
+    $col("pbiaya", "char(20)")
+    .. audit ..
+    $col("inputby", "char(20)")
+    $col("inputdate", "timestamp")
+    $col("updateby", "varchar(20)")
+    $col("updatedate", "timestamp")
+  }
+
+  entity "coa" as coa <<mst>> {
+    $info("Bagan akun perkiraan")
+    ==
+    $pk("idcoa", "char(20)")
+    ..
+    $col("nmcoa", "char(250)")
+    $col("nm2coa", "char(250)")
+    $col("induk", "char(20)")
+    $col("level", "char(20)")
+    $col("isdetail", "char(6)")
+    $col("groupcoa", "char(50)")
+    $col("idcur", "char(20)")
+    $col("jenis", "char(20)")
+    $col("urut", "integer")
+    .. audit ..
+    $col("updateby", "char(20)")
+    $col("updatedate", "timestamp")
+    $col("createdby", "char(20)")
+    $col("createddate", "timestamp")
+  }
+
+  entity "tax_mst" as tax_mst <<mst>> {
+    $info("Master pajak")
+    ==
+    $pk("idtax", "char(20)")
+    ..
+    $col("nmtax", "char(50)")
+    $col("chold", "char(6)")
+    $col("id", "integer")
+    .. audit ..
+    $col("createdby", "char(20)")
+    $col("createddate", "timestamp")
+  }
+
+  entity "tax_dtl" as tax_dtl <<mst>> {
+    $info("Rincian tarif pajak")
+    ==
+    $pkfk("idtax", "char(20)")
+    $pk("idgrouptax", "char(50)")
+    ..
+    $col("nmgrouptax", "char(50)")
+    $col("kodepajak", "char(20)")
+    $col("prk_masukan", "char(20)")
+    $col("prk_keluaran", "char(20)")
+    $col("prk_fpj_msk", "char(20)")
+    $col("prk_fpj_klr", "char(20)")
+    $col("prk_fpj_msk_rep", "char(20)")
+    $col("rumus_dpp_lain", "char(20)")
+    $col("rumus_pajak", "char(20)")
+    .. audit ..
+    $col("createdby", "char(20)")
+    $col("createddate", "timestamp")
+  }
+
+  entity "currency" as currency <<mst>> {
+    $info("Master mata uang")
+    ==
+    $pk("id", "integer")
+    $uq("currcode", "char(3)")
+    ..
+    $col("currname", "char(50)")
+    $col("phutang", "char(20)")
+    $col("pum", "char(20)")
+    $col("pbonus", "char(20)")
+    $col("hutangac", "char(20)")
+    $col("hutangbiaya1", "char(20)")
+    $col("hutangbiaya2", "char(20)")
+    $col("ppiutang", "char(20)")
+    $col("pdisc", "char(20)")
+    .. audit ..
+    $col("updateby", "char(20)")
+    $col("updatedate", "timestamp")
+    $col("createdby", "char(20)")
+    $col("createddate", "timestamp")
+  }
+
+  entity "konfigurasi_umum" as konfigurasi_umum <<mst>> {
+    $info("Pengaturan umum aplikasi")
+    ==
+    $pk("id", "integer")
+    $fk("idtax", "char(20)")
+    $fk("currcode", "char(10)")
+    ..
+    $col("voidpp", "char(10)")
+    $col("refundbeli", "char(10)")
+    $col("penjualannon", "char(10)")
+    $col("koreksihargajual", "char(10)")
+    $col("labakurs", "char(20)")
+    $col("rugikurs", "char(20)")
+    $col("ispajak", "char(6)")
+    $col("hargatermasukpajak", "boolean")
+    .. audit ..
+    $col("inputby", "varchar(50)")
+    $col("inputdate", "timestamp")
+    $col("updateby", "varchar(50)")
+    $col("updatedate", "timestamp")
+  }
+
+  entity "trxtype" as trxtype <<mst>> {
+    $info("Daftar status transaksi")
+    ==
+    $pk("kdtrx", "char(6)")
+    $pk("jenistrx", "varchar(20)")
+    ..
+    $col("uraian", "varchar(60)")
+  }
+
+  entity "menuprg" as menuprg <<mst>> {
+    $info("Daftar menu aplikasi")
+    ==
+    $pk("kodemenu", "char(10)")
+    ..
+    $col("branch", "char(6)")
+    $col("urut", "numeric")
+    $col("namamenu", "char(25)")
+    $col("parentmenu", "char(10)")
+    $col("parentsub", "char(10)")
+    $col("child", "char(1)")
+    $col("holdmenu", "boolean")
+    $col("iconmenu", "char(30)")
+    $col("linkmenu", "char(150)")
+    $col("menuposition", "char(6)")
+  }
+
+  entity "role" as role <<mst>> {
+    $info("Daftar role pengguna")
+    ==
+    ..
+    $col("id", "integer")
+    $col("roleid", "char(8)")
+    $col("rolename", "char(50)")
+    $col("chold", "char(4)")
+    .. audit ..
+    $col("inputby", "char(20)")
+    $col("inputdate", "timestamp")
+    $col("updateby", "char(20)")
+    $col("updatedate", "timestamp")
+  }
+
+  entity "role_permissions" as role_permissions <<mst>> {
+    $info("Hak akses role per menu")
+    ==
+    $pk("roleid", "char(8)")
+    $pk("kodemenu", "char(10)")
+    ..
+    $col("chold", "char(1)")
+    $col("a_view", "char(1)")
+    $col("a_input", "char(1)")
+    $col("a_update", "char(1)")
+    $col("a_delete", "char(1)")
+    $col("a_approve1", "char(1)")
+    $col("a_approve2", "char(1)")
+    $col("a_approve3", "char(1)")
+    $col("a_filter", "char(1)")
+  }
+
+  entity "user" as user <<mst>> {
+    $info("Data pengguna aplikasi")
+    ==
+    $pk("username", "char(25)")
+    ..
+    $col("branch", "char(6)")
+    $col("nik", "char(12)")
+    $col("passwordweb", "varchar(500)")
+    $col("level_id", "varchar(6)")
+    $col("level_akses", "varchar(6)")
+    $col("expdate", "timestamp")
+    $col("hold_id", "char(3)")
+    $col("editdate", "timestamp")
+    $col("nmlengkap", "char(100)")
+    $col("nmbranchjob", "char(100)")
+    .. audit ..
+    $col("inputby", "varchar(12)")
+    $col("inputdate", "timestamp")
+  }
+
+}
+
+' ============================================================================
+'  ② sc_trx · Pembelian
+' ============================================================================
+package "② sc_trx · Pembelian" as PKG_PURCHASE {
+
+  entity "pp" as pp <<trx>> {
+    $info("Permintaan pembelian (PP)")
+    ==
+    $pk("idurut", "integer")
+    $pkfk("docno", "char(30)")
+    $fk("cabang", "char(30)")
+    $fk("docnotmp", "char(30)")
+    ..
+    $col("docdate", "date")
+    $col("pemohon", "char(100)")
+    $col("estpakai", "date")
+    $col("keterangan", "text")
+    .. audit ..
+    $col("inputby", "varchar(50)")
+    $col("inputdate", "timestamp")
+    $col("updateby", "varchar(50)")
+    $col("updatedate", "timestamp")
+  }
+
+  entity "pp_dtl" as pp_dtl <<trx>> {
+    $info("Detail item permintaan pembelian")
+    ==
+    $pk("idurut", "integer")
+    $pkfk("docno", "char(30)")
+    $pkfk("idbarang", "char(20)")
+    $fk("docnotmp", "char(30)")
+    $pkfk("uniqueid", "text")
+    $fk("idtax", "char(20)")
+    $fk("currcode", "char(3)")
+    $pk("idurut_view", "integer")
+    ..
+    $col("qty", "numeric(18,2)")
+    $col("kurs", "numeric(18,2)")
+    $col("nilaikonversi", "numeric(18,2)")
+    $col("nilaipajak", "numeric(18,2)")
+    .. audit ..
+    $col("inputby", "varchar(50)")
+    $col("inputdate", "timestamp")
+    $col("updateby", "varchar(50)")
+    $col("updatedate", "timestamp")
+  }
+
+  entity "voidpp" as voidpp <<trx>> {
+    $info("Pembatalan permintaan pembelian")
+    ==
+    $pk("idurut", "integer")
+    $pkfk("docno", "char(30)")
+    $fk("cabang", "char(30)")
+    $fk("docnotmp", "char(30)")
+    ..
+    $col("docdate", "date")
+    $col("pemohon", "char(100)")
+    $col("keterangan", "text")
+    .. audit ..
+    $col("inputby", "varchar(50)")
+    $col("inputdate", "timestamp")
+    $col("updateby", "varchar(50)")
+    $col("updatedate", "timestamp")
+  }
+
+  entity "voidpp_dtl" as voidpp_dtl <<trx>> {
+    $info("Detail pembatalan permintaan")
+    ==
+    $pk("idurut", "integer")
+    $fk("docno", "char(30)")
+    $fk("docnopp", "char(30)")
+    $fk("idbarang", "char(20)")
+    $fk("docnotmp", "char(30)")
+    $fk("uniqueid", "varchar(64)")
+    ..
+    $col("nmbarang", "char(150)")
+    $col("unit", "char(20)")
+    $col("qty", "numeric(18,2)")
+    $col("description", "text")
+    $col("capexno", "char(30)")
+    .. audit ..
+    $col("inputby", "varchar(50)")
+    $col("inputdate", "timestamp")
+    $col("updateby", "varchar(50)")
+    $col("updatedate", "timestamp")
+  }
+
+  entity "po" as po <<trx>> {
+    $info("Purchase order (PO)")
+    ==
+    $pk("idurut", "integer")
+    $pkfk("docno", "char(30)")
+    $fk("cabang", "char(30)")
+    $fk("kdsupplier", "char(30)")
+    $fk("idtax", "char(20)")
+    $fk("currcode", "char(3)")
+    $fk("docnotmp", "char(30)")
+    ..
+    $col("docdate", "date")
+    $col("kurs", "numeric(18,6)")
+    $col("dpp", "numeric(18,4)")
+    $col("jumlahpajak", "numeric(18,4)")
+    .. audit ..
+    $col("inputby", "varchar(50)")
+    $col("inputdate", "timestamp")
+    $col("updateby", "varchar(50)")
+    $col("updatedate", "timestamp")
+  }
+
+  entity "po_dtl" as po_dtl <<trx>> {
+    $info("Detail item purchase order")
+    ==
+    $pk("idurut", "integer")
+    $pkfk("docno", "char(30)")
+    $fk("docnopp", "char(30)")
+    $pkfk("idbarang", "char(20)")
+    $fk("docnotmp", "char(30)")
+    $fk("uniqueid", "text")
+    $pk("uniqueidpo", "text")
+    $fk("idtax", "char(20)")
+    $fk("currcode", "char(3)")
+    $pk("idurut_view", "integer")
+    ..
+    $col("qty", "numeric(18,4)")
+    $col("qtybonus", "numeric(18,4)")
+    $col("harga", "numeric(18,4)")
+    $col("multidisc", "numeric(18,4)")
+    .. audit ..
+    $col("inputby", "varchar(50)")
+    $col("inputdate", "timestamp")
+    $col("updateby", "varchar(50)")
+    $col("updatedate", "timestamp")
+  }
+
+  entity "voidpo" as voidpo <<trx>> {
+    $info("Pembatalan purchase order")
+    ==
+    $pkfk("docno", "char(30)")
+    $fk("cabang", "char(30)")
+    $fk("kdsupplier", "char(30)")
+    $fk("idtax", "char(20)")
+    $fk("currcode", "char(3)")
+    $fk("docnotmp", "char(30)")
+    ..
+    $col("docdate", "date")
+    $col("nmsupplier", "char(250)")
+    $col("kurs", "numeric(18,2)")
+    $col("dpp", "numeric(18,2)")
+    $col("jumlahpajak", "numeric(18,2)")
+    .. audit ..
+    $col("inputby", "varchar(50)")
+    $col("inputdate", "timestamp")
+    $col("updateby", "varchar(50)")
+    $col("updatedate", "timestamp")
+  }
+
+  entity "voidpo_dtl" as voidpo_dtl <<trx>> {
+    $info("Detail pembatalan purchase order")
+    ==
+    $pk("idurut", "integer")
+    $fk("docno", "char(30)")
+    $fk("docnopo", "char(30)")
+    $fk("uniqueid", "varchar(64)")
+    $fk("idbarang", "char(20)")
+    $fk("docnotmp", "char(30)")
+    $fk("idtax", "char(20)")
+    $fk("currcode", "char(3)")
+    ..
+    $col("qty", "numeric(18,2)")
+    $col("harga", "numeric(18,2)")
+    $col("nilai", "numeric(18,2)")
+    $col("kurs", "numeric(18,2)")
+    .. audit ..
+    $col("inputby", "varchar(50)")
+    $col("inputdate", "timestamp")
+    $col("updateby", "varchar(50)")
+    $col("updatedate", "timestamp")
+  }
+
+  entity "umb" as umb <<trx>> {
+    $info("Uang muka pembelian")
+    ==
+    $pkfk("docno", "varchar(20)")
+    $fk("cabang", "char(30)")
+    $fk("kdsupplier", "char(30)")
+    $fk("idtax", "char(20)")
+    $fk("currcode", "char(3)")
+    $fk("docnotmp", "char(30)")
+    ..
+    $col("docdate", "char(20)")
+    $col("nmsupplier", "char(250)")
+    $col("kurs", "numeric(18,2)")
+    $col("dpp", "numeric(18,2)")
+    $col("jumlahpajak", "numeric(18,2)")
+    .. audit ..
+    $col("inputby", "varchar(50)")
+    $col("inputdate", "timestamp")
+    $col("updateby", "varchar(50)")
+    $col("updatedate", "timestamp")
+  }
+
+  entity "lpb" as lpb <<trx>> {
+    $info("Penerimaan barang (LPB)")
+    ==
+    $pkfk("docno", "char(30)")
+    $fk("cabang", "char(30)")
+    $fk("kdsupplier", "char(30)")
+    $fk("idtax", "char(20)")
+    $fk("currcode", "char(3)")
+    $fk("docnotmp", "char(30)")
+    ..
+    $col("docdate", "date")
+    $col("nmsupplier", "char(250)")
+    $col("kurs", "numeric(18,6)")
+    $col("dpp", "numeric(18,4)")
+    $col("jumlahpajak", "numeric(18,4)")
+    .. audit ..
+    $col("inputby", "varchar(50)")
+    $col("inputdate", "timestamp")
+    $col("updateby", "varchar(50)")
+    $col("updatedate", "timestamp")
+  }
+
+  entity "lpb_dtl" as lpb_dtl <<trx>> {
+    $info("Detail penerimaan barang")
+    ==
+    $pk("idurut", "integer")
+    $fk("docno", "char(30)")
+    $fk("docnopo", "char(30)")
+    $fk("uniqueid", "varchar(64)")
+    $fk("idbarang", "char(20)")
+    $fk("idprincipal", "char(20)")
+    $fk("docnotmp", "char(30)")
+    $fk("idtax", "char(20)")
+    $fk("currcode", "char(3)")
+    ..
+    $col("qty", "numeric(18,4)")
+    $col("qtybonus", "numeric(18,4)")
+    $col("harga", "numeric(18,4)")
+    $col("multidisc", "numeric(18,4)")
+    .. audit ..
+    $col("inputby", "varchar(50)")
+    $col("inputdate", "timestamp")
+    $col("updateby", "varchar(50)")
+    $col("updatedate", "timestamp")
+  }
+
+  entity "returbeli" as returbeli <<trx>> {
+    $info("Retur pembelian")
+    ==
+    $pkfk("docno", "char(30)")
+    $fk("cabang", "char(30)")
+    $fk("kdsupplier", "char(30)")
+    $fk("idtax", "char(20)")
+    $fk("currcode", "char(3)")
+    $fk("docnotmp", "char(30)")
+    ..
+    $col("docdate", "date")
+    $col("nmsupplier", "char(250)")
+    $col("kurs", "numeric(18,6)")
+    $col("dpp", "numeric(18,6)")
+    $col("jumlahpajak", "numeric(18,6)")
+    .. audit ..
+    $col("inputby", "varchar(50)")
+    $col("inputdate", "timestamp")
+    $col("updateby", "varchar(50)")
+    $col("updatedate", "timestamp")
+  }
+
+  entity "returbeli_dtl" as returbeli_dtl <<trx>> {
+    $info("Detail retur pembelian")
+    ==
+    $pk("idurut", "integer")
+    $fk("docno", "char(30)")
+    $fk("docnolpb", "char(30)")
+    $fk("uniqueid", "varchar(64)")
+    $fk("idbarang", "char(20)")
+    $fk("docnotmp", "char(30)")
+    $fk("idtax", "char(20)")
+    $fk("currcode", "char(3)")
+    ..
+    $col("qty", "numeric(18,6)")
+    $col("harga", "numeric(18,6)")
+    $col("multidisc", "numeric(18,6)")
+    $col("nilai", "numeric(18,6)")
+    .. audit ..
+    $col("inputby", "varchar(50)")
+    $col("inputdate", "timestamp")
+    $col("updateby", "varchar(50)")
+    $col("updatedate", "timestamp")
+  }
+
+}
+
+' ============================================================================
+'  ③ sc_trx · Persediaan
+' ============================================================================
+package "③ sc_trx · Persediaan" as PKG_PERSEDIAAN {
+
+  entity "transfer_location_mst" as transfer_location_mst <<trx>> {
+    $info("Transfer antar lokasi")
+    ==
+    $pkfk("docno", "varchar(30)")
+    $fk("docref", "varchar(30)")
+    $fk("cabang", "varchar(30)")
+    $fk("cabang_sent", "varchar(30)")
+    $fk("idlocation_from", "varchar(30)")
+    $fk("idlocation_to", "varchar(30)")
+    $fk("idlocation_transit", "varchar(30)")
+    $fk("docnotmp", "varchar(30)")
+    ..
+    $col("doctype", "varchar(20)")
+    $col("docdate", "varchar(20)")
+    $col("pemohon", "varchar(100)")
+    $col("description", "text")
+    .. audit ..
+    $col("inputby", "varchar(50)")
+    $col("inputdate", "timestamp")
+    $col("updateby", "varchar(50)")
+    $col("updatedate", "timestamp")
+  }
+
+  entity "transfer_location_dtl" as transfer_location_dtl <<trx>> {
+    $info("Detail transfer antar lokasi")
+    ==
+    $pkfk("docno", "varchar(30)")
+    $pk("iduniq", "text")
+    $fk("docref", "varchar(30)")
+    $fk("idbarang", "varchar(20)")
+    $fk("docnotmp", "varchar(30)")
+    ..
+    $col("nmbarang", "varchar(150)")
+    $col("qty", "numeric(18,2)")
+    $col("qty_base", "numeric(18,2)")
+    $col("qtystock", "numeric(18,2)")
+    $col("lotno", "varchar(100)")
+    $col("description", "text")
+    .. audit ..
+    $col("inputby", "varchar(50)")
+    $col("inputdate", "timestamp")
+    $col("updateby", "varchar(50)")
+    $col("updatedate", "timestamp")
+  }
+
+  entity "ajustment_stock_mst" as ajustment_stock_mst <<trx>> {
+    $info("Penyesuaian stok")
+    ==
+    $pkfk("docno", "varchar(30)")
+    $fk("docref", "varchar(30)")
+    $fk("cabang", "varchar(30)")
+    $fk("cabang_sent", "varchar(30)")
+    $fk("idlocation_from", "varchar(30)")
+    $fk("idlocation_to", "varchar(30)")
+    $fk("idlocation_transit", "varchar(30)")
+    $fk("idtax", "varchar(20)")
+    $fk("docnotmp", "varchar(30)")
+    ..
+    $col("doctype", "varchar(20)")
+    $col("docdate", "varchar(20)")
+    $col("description", "text")
+    $col("kurs", "numeric(18,6)")
+    .. audit ..
+    $col("inputby", "varchar(50)")
+    $col("inputdate", "timestamp")
+    $col("updateby", "varchar(50)")
+    $col("updatedate", "timestamp")
+  }
+
+  entity "ajustment_stock_dtl" as ajustment_stock_dtl <<trx>> {
+    $info("Detail penyesuaian stok")
+    ==
+    $fk("docno", "varchar(30)")
+    $fk("docref", "varchar(30)")
+    $fk("idbarang", "varchar(20)")
+    $fk("idlocation", "varchar(30)")
+    $fk("idtax", "varchar(20)")
+    $fk("docnotmp", "varchar(30)")
+    $fk("idcoa", "varchar(20)")
+    ..
+    $col("nmbarang", "varchar(150)")
+    $col("qtystock", "numeric(18,2)")
+    $col("qty", "numeric(18,2)")
+    $col("valqty", "numeric(18,2)")
+    .. audit ..
+    $col("inputby", "varchar(50)")
+    $col("inputdate", "timestamp")
+    $col("updateby", "varchar(50)")
+    $col("updatedate", "timestamp")
+  }
+
+  entity "pmk_brng_mst" as pmk_brng_mst <<trx>> {
+    $info("Pemakaian barang")
+    ==
+    $pkfk("docno", "char(30)")
+    $fk("docref", "char(30)")
+    $fk("cabang", "char(30)")
+    $fk("cabang_sent", "char(30)")
+    $fk("idlocation_from", "char(30)")
+    $fk("idlocation_to", "char(30)")
+    $fk("idlocation_transit", "char(30)")
+    $fk("docnotmp", "char(30)")
+    ..
+    $col("docdate", "char(20)")
+    $col("description", "text")
+    $col("idcostcenter", "char(10)")
+    $col("nmcostcenter", "char(100)")
+    .. audit ..
+    $col("inputby", "varchar(50)")
+    $col("inputdate", "timestamp")
+    $col("updateby", "varchar(50)")
+    $col("updatedate", "timestamp")
+  }
+
+  entity "pmk_brng_dtl" as pmk_brng_dtl <<trx>> {
+    $info("Detail pemakaian barang")
+    ==
+    $fk("docno", "char(30)")
+    $fk("docref", "char(30)")
+    $fk("idbarang", "char(20)")
+    $fk("docnotmp", "char(30)")
+    $fk("idlocation", "char(10)")
+    $fk("idcoa", "char(20)")
+    ..
+    $col("qtystock", "numeric(18,2)")
+    $col("qty", "numeric(18,2)")
+    $col("idcostcenter", "char(10)")
+    $col("nmcostcenter", "char(100)")
+    $col("qty_base", "numeric(18,6)")
+    .. audit ..
+    $col("inputby", "char(50)")
+    $col("inputdate", "timestamp")
+    $col("updateby", "char(50)")
+    $col("updatedate", "timestamp")
+  }
+
+  entity "pnm_brng_mst" as pnm_brng_mst <<trx>> {
+    $info("Penerimaan barang non-pembelian")
+    ==
+    $pkfk("docno", "varchar(30)")
+    $fk("docref", "varchar(30)")
+    $fk("cabang", "varchar(30)")
+    $fk("cabang_sent", "varchar(30)")
+    $fk("idlocation_from", "varchar(30)")
+    $fk("idlocation_to", "varchar(30)")
+    $fk("idlocation_transit", "varchar(30)")
+    $fk("docnotmp", "varchar(30)")
+    ..
+    $col("idurut", "bigint")
+    $col("docdate", "varchar(20)")
+    $col("description", "text")
+    $col("idcostcenter", "varchar(10)")
+    .. audit ..
+    $col("inputby", "varchar(50)")
+    $col("inputdate", "timestamp")
+    $col("updateby", "varchar(50)")
+    $col("updatedate", "timestamp")
+  }
+
+  entity "pnm_brng_dtl" as pnm_brng_dtl <<trx>> {
+    $info("Detail penerimaan barang")
+    ==
+    $fk("docno", "varchar(30)")
+    $fk("docref", "varchar(30)")
+    $fk("idbarang", "varchar(20)")
+    $fk("docnotmp", "varchar(30)")
+    $fk("idlocation", "varchar(10)")
+    $fk("idcoa", "varchar(20)")
+    ..
+    $col("nmbarang", "varchar(150)")
+    $col("qtystock", "numeric(18,2)")
+    $col("qty", "numeric(18,2)")
+    $col("description", "text")
+    $col("idcostcenter", "varchar(10)")
+    .. audit ..
+    $col("inputby", "varchar(50)")
+    $col("inputdate", "timestamp")
+    $col("updateby", "varchar(50)")
+    $col("updatedate", "timestamp")
+  }
+
+}
+
+' ============================================================================
+'  ④ sc_mst · Standar Biaya Produksi
+' ============================================================================
+package "④ sc_mst · Standar Biaya Produksi" as PKG_STDCOST {
+
+  entity "standart_cost_mst" as standart_cost_mst <<mst>> {
+    $info("Standar biaya produk")
+    ==
+    $pkfk("docno", "char(30)")
+    $fk("cabang", "char(30)")
+    $fk("docref", "char(30)")
+    $fk("docnotmp", "char(30)")
+    ..
+    $col("doctype", "char(20)")
+    $col("pemohon", "char(100)")
+    $col("docdate", "date")
+    $col("activedate", "date")
+    $col("description", "text")
+    $col("penyesuaian_a", "char(30)")
+    $col("penyesuaian_b", "char(30)")
+    .. audit ..
+    $col("inputby", "varchar(50)")
+    $col("inputdate", "timestamp")
+    $col("updateby", "varchar(50)")
+    $col("updatedate", "timestamp")
+  }
+
+  entity "standart_cost_dtl" as standart_cost_dtl <<mst>> {
+    $info("Detail standar biaya produk")
+    ==
+    $pkfk("docno", "char(30)")
+    $fk("cabang", "char(30)")
+    $fk("idbarang", "char(50)")
+    $fk("currcode", "char(3)")
+    $fk("docnotmp", "char(30)")
+    $pk("idurut", "integer")
+    $pkfk("uniqueid", "text")
+    ..
+    $col("docdate", "date")
+    $col("actualcost", "numeric(18,4)")
+    $col("lastcost", "numeric(18,4)")
+    $col("newcost", "numeric(18,4)")
+    .. audit ..
+    $col("inputby", "char(50)")
+    $col("inputdate", "timestamp")
+    $col("updateby", "char(50)")
+    $col("updatedate", "timestamp")
+  }
+
+  entity "biaya_standart_mst" as biaya_standart_mst <<mst>> {
+    $info("Biaya standar cost")
+    ==
+    $pkfk("docno", "char(30)")
+    $fk("cabang", "char(30)")
+    $fk("docref", "char(30)")
+    $fk("docnotmp", "char(30)")
+    ..
+    $col("doctype", "char(20)")
+    $col("pemohon", "char(100)")
+    $col("docdate", "date")
+    $col("activedate", "date")
+    $col("description", "text")
+    $col("penyesuaian_a", "char(30)")
+    $col("penyesuaian_b", "char(30)")
+    .. audit ..
+    $col("inputby", "varchar(50)")
+    $col("inputdate", "timestamp")
+    $col("updateby", "varchar(50)")
+    $col("updatedate", "timestamp")
+  }
+
+  entity "biaya_standart_dtl" as biaya_standart_dtl <<mst>> {
+    $info("Detail biaya standar cost")
+    ==
+    $pkfk("docno", "char(30)")
+    $fk("cabang", "char(30)")
+    $fk("idbarang", "char(50)")
+    $fk("currcode", "char(3)")
+    $fk("docnotmp", "char(30)")
+    $pk("idurut", "integer")
+    $pkfk("uniqueid", "text")
+    ..
+    $col("docdate", "date")
+    $col("actualcost", "numeric(18,4)")
+    $col("lastcost", "numeric(18,4)")
+    $col("newcost", "numeric(18,4)")
+    .. audit ..
+    $col("inputby", "char(50)")
+    $col("inputdate", "timestamp")
+    $col("updateby", "char(50)")
+    $col("updatedate", "timestamp")
+  }
+
+}
+
+' ============================================================================
+'  ⑤ sc_trx · Produksi
+' ============================================================================
+package "⑤ sc_trx · Produksi" as PKG_PRODUCTION {
+
+  entity "bom_mst" as bom_mst <<trx>> {
+    $info("Bill of material")
+    ==
+    $pkfk("docno", "char(30)")
+    $fk("cabang", "char(30)")
+    $fk("docref", "char(30)")
+    $fk("docnotmp", "char(30)")
+    ..
+    $col("idurut", "bigint")
+    $col("docdate", "date")
+    $col("nmbarang_jadi", "text")
+    $col("keterangan", "text")
+    $col("ttlcost", "numeric(18,4)")
+    $col("ttlprice", "numeric(18,4)")
+    $col("minimumqty", "numeric(18,4)")
+    .. audit ..
+    $col("inputby", "varchar(50)")
+    $col("inputdate", "timestamp")
+    $col("updateby", "varchar(50)")
+    $col("updatedate", "timestamp")
+  }
+
+  entity "bom_dtl" as bom_dtl <<trx>> {
+    $info("Detail bill of material")
+    ==
+    $pkfk("docno", "char(30)")
+    $fk("cabang", "char(30)")
+    $fk("idbarang", "char(50)")
+    $fk("currcode", "char(3)")
+    $fk("docnotmp", "char(30)")
+    $pk("idurut", "integer")
+    $pkfk("uniqueid", "text")
+    ..
+    $col("qty", "numeric(18,4)")
+    $col("standartcost", "numeric(18,4)")
+    $col("totalcost", "numeric(18,4)")
+    $col("newcost", "numeric(18,4)")
+    .. audit ..
+    $col("inputby", "char(50)")
+    $col("inputdate", "timestamp")
+    $col("updateby", "varchar(50)")
+    $col("updatedate", "timestamp")
+  }
+
+  entity "workingorder_mst" as workingorder_mst <<trx>> {
+    $info("Work order produksi")
+    ==
+    $pkfk("docno", "char(30)")
+    $fk("cabang", "char(30)")
+    $fk("kdcustomer", "char(30)")
+    $fk("docref", "char(30)")
+    $fk("docnotmp", "char(30)")
+    ..
+    $col("docdate", "date")
+    $col("docdatefinish", "date")
+    $col("nmcustomer", "char(250)")
+    $col("alamatcustomer", "text")
+    $col("keterangan", "text")
+    $col("noso", "char(30)")
+    .. audit ..
+    $col("inputby", "varchar(50)")
+    $col("inputdate", "timestamp")
+    $col("updateby", "varchar(50)")
+    $col("updatedate", "timestamp")
+  }
+
+  entity "workingorder_bom_mst" as workingorder_bom_mst <<trx>> {
+    $info("Komponen work order - header")
+    ==
+    $pkfk("docno", "char(30)")
+    $fk("cabang", "char(30)")
+    $pkfk("docref", "char(30)")
+    $fk("docnotmp", "char(30)")
+    ..
+    $col("doctype", "char(20)")
+    $col("docdate", "date")
+    $col("nmbarang_jadi", "text")
+    $col("ttlcost", "numeric(18,4)")
+    $col("ttlprice", "numeric(18,4)")
+    $col("minimumqty", "numeric(18,4)")
+    $col("desc_bom", "text")
+    .. audit ..
+    $col("inputby", "varchar(50)")
+    $col("inputdate", "timestamp")
+    $col("updateby", "varchar(50)")
+    $col("updatedate", "timestamp")
+  }
+
+  entity "workingorder_bom_dtl" as workingorder_bom_dtl <<trx>> {
+    $info("Komponen work order - detail")
+    ==
+    $pkfk("docno", "char(30)")
+    $fk("cabang", "char(30)")
+    $pkfk("docref", "char(30)")
+    $fk("idbarang", "char(50)")
+    $fk("currcode", "char(3)")
+    $fk("docnotmp", "char(30)")
+    $pk("idurut", "integer")
+    $pkfk("uniqueid", "text")
+    ..
+    $col("qty", "numeric(18,4)")
+    $col("standartcost", "numeric(18,4)")
+    $col("totalcost", "numeric(18,4)")
+    $col("newcost", "numeric(18,4)")
+    .. audit ..
+    $col("inputby", "char(50)")
+    $col("inputdate", "timestamp")
+    $col("updateby", "varchar(50)")
+    $col("updatedate", "timestamp")
+  }
+
+  entity "woe" as woe <<trx>> {
+    $info("Work order execution")
+    ==
+    $pkfk("docno", "char(30)")
+    $fk("cabang", "char(30)")
+    $fk("docnotmp", "char(30)")
+    ..
+    $col("idurut", "integer")
+    $col("docdate", "char(20)")
+    $col("wono", "char(30)")
+    $col("bomno", "char(30)")
+    $col("desc_bom", "text")
+    $col("nmbarang_jadi", "text")
+    $col("batchno", "char(50)")
+    $col("keterangan", "text")
+    .. audit ..
+    $col("inputby", "varchar(50)")
+    $col("inputdate", "timestamp")
+    $col("updateby", "varchar(50)")
+    $col("updatedate", "timestamp")
+  }
+
+  entity "materialrelease_mst" as materialrelease_mst <<trx>> {
+    $info("Pengeluaran bahan produksi")
+    ==
+    $pkfk("docno", "char(30)")
+    $fk("cabang", "char(30)")
+    $fk("idlocation", "char(12)")
+    $fk("docref", "char(30)")
+    $fk("docnotmp", "char(30)")
+    ..
+    $col("docdate", "date")
+    $col("nmlocation", "char(50)")
+    $col("tabno", "char(50)")
+    $col("woeno", "char(30)")
+    $col("wono", "char(30)")
+    $col("bomno", "char(30)")
+    .. audit ..
+    $col("inputby", "varchar(50)")
+    $col("inputdate", "timestamp")
+    $col("updateby", "varchar(50)")
+    $col("updatedate", "timestamp")
+  }
+
+  entity "materialrelease_dtl" as materialrelease_dtl <<trx>> {
+    $info("Detail pengeluaran bahan")
+    ==
+    $pkfk("docno", "char(30)")
+    $fk("cabang", "char(30)")
+    $fk("docref", "char(30)")
+    $fk("idbarang", "char(50)")
+    $fk("docnotmp", "char(30)")
+    $pk("idurut", "integer")
+    $pkfk("uniqueid", "text")
+    ..
+    $col("docdate", "date")
+    $col("nmbarang", "text")
+    $col("nmbarang_bom", "text")
+    $col("qty", "numeric(18,4)")
+    .. audit ..
+    $col("inputby", "char(50)")
+    $col("inputdate", "timestamp")
+    $col("updateby", "varchar(50)")
+    $col("updatedate", "timestamp")
+  }
+
+  entity "penerimaanbp_mst" as penerimaanbp_mst <<trx>> {
+    $info("Penerimaan hasil produksi")
+    ==
+    $pkfk("docno", "char(30)")
+    $fk("cabang", "char(30)")
+    $fk("idlocation", "char(12)")
+    $fk("docref", "char(30)")
+    $fk("docnotmp", "char(30)")
+    ..
+    $col("docdate", "date")
+    $col("nmlocation", "char(50)")
+    $col("tabno", "char(50)")
+    $col("woeno", "char(30)")
+    $col("wono", "char(30)")
+    $col("ttlprice", "numeric(18,4)")
+    .. audit ..
+    $col("inputby", "varchar(50)")
+    $col("inputdate", "timestamp")
+    $col("updateby", "varchar(50)")
+    $col("updatedate", "timestamp")
+  }
+
+  entity "penerimaanbp_dtl" as penerimaanbp_dtl <<trx>> {
+    $info("Detail penerimaan hasil produksi")
+    ==
+    $pkfk("docno", "char(30)")
+    $pk("idurut", "bigint")
+    $fk("cabang", "char(30)")
+    $fk("docref", "char(30)")
+    $fk("idbarang", "char(50)")
+    $fk("docnotmp", "char(30)")
+    $pkfk("uniqueid", "text")
+    ..
+    $col("docdate", "date")
+    $col("qty", "numeric(18,4)")
+    $col("nilai", "numeric(18,4)")
+    $col("harga", "numeric(18,4)")
+    .. audit ..
+    $col("inputby", "char(50)")
+    $col("inputdate", "timestamp")
+    $col("updateby", "varchar(50)")
+    $col("updatedate", "timestamp")
+  }
+
+  entity "bpnm_mst" as bpnm_mst <<trx>> {
+    $info("Biaya produksi non material")
+    ==
+    $pkfk("docno", "char(30)")
+    $fk("cabang", "char(30)")
+    $fk("idlocation", "char(12)")
+    $fk("docref", "char(30)")
+    $fk("docnotmp", "char(30)")
+    ..
+    $col("docdate", "date")
+    $col("nmlocation", "char(50)")
+    $col("tabno", "char(50)")
+    $col("woeno", "char(30)")
+    $col("wono", "char(30)")
+    $col("ttlprice", "numeric(18,4)")
+    .. audit ..
+    $col("inputby", "varchar(50)")
+    $col("inputdate", "timestamp")
+    $col("updateby", "varchar(50)")
+    $col("updatedate", "timestamp")
+  }
+
+  entity "bpnm_dtl" as bpnm_dtl <<trx>> {
+    $info("Detail biaya produksi non material")
+    ==
+    $pkfk("docno", "char(30)")
+    $fk("cabang", "char(30)")
+    $fk("docref", "char(30)")
+    $fk("idbarang", "char(50)")
+    $fk("docnotmp", "char(30)")
+    $pk("idurut", "bigint")
+    $pkfk("uniqueid", "text")
+    ..
+    $col("docdate", "date")
+    $col("qty", "numeric(18,4)")
+    $col("nilai", "numeric(18,4)")
+    $col("harga", "numeric(18,4)")
+    .. audit ..
+    $col("inputby", "char(50)")
+    $col("inputdate", "timestamp")
+    $col("updateby", "varchar(50)")
+    $col("updatedate", "timestamp")
+  }
+
+}
+
+' ============================================================================
+'  ⑥ sc_trx · Penjualan
+' ============================================================================
+package "⑥ sc_trx · Penjualan" as PKG_SALES {
+
+  entity "proforma" as proforma <<trx>> {
+    $info("Proforma invoice dan invoice")
+    ==
+    $pkfk("docno", "char(30)")
+    $fk("docnopjo", "char(30)")
+    $fk("docnodo", "char(30)")
+    $fk("docnoso", "char(30)")
+    $fk("kdcustomer", "char(30)")
+    $fk("kdcustomerdeliv", "char(30)")
+    $fk("cabang", "char(30)")
+    $fk("idtax", "char(20)")
+    $fk("currcode", "char(3)")
+    $fk("docnotmp", "char(30)")
+    ..
+    $col("isopenprice", "char(6)")
+    $col("kurs", "numeric(18,4)")
+    $col("taxbasis", "numeric(18,4)")
+    $col("dpp", "numeric(18,4)")
+    .. audit ..
+    $col("inputby", "varchar(50)")
+    $col("inputdate", "timestamp")
+    $col("updateby", "varchar(50)")
+    $col("updatedate", "timestamp")
+  }
+
+  entity "proformadtl" as proformadtl <<trx>> {
+    $info("Detail proforma / invoice")
+    ==
+    $pk("idurut", "integer")
+    $fk("docno", "char(30)")
+    $fk("docnopjo", "char(30)")
+    $fk("uniqueid", "varchar(64)")
+    $fk("docnoso", "char(30)")
+    $fk("docnodo", "char(30)")
+    $fk("idbarang", "char(20)")
+    $fk("idprincipal", "char(20)")
+    $fk("idtax", "char(20)")
+    $fk("currcode", "char(3)")
+    $fk("docnotmp", "char(30)")
+    ..
+    $col("qtyref", "numeric(18,4)")
+    $col("hargasatuanref", "numeric(18,4)")
+    $col("qty", "numeric(18,4)")
+    $col("harga", "numeric(18,4)")
+    .. audit ..
+    $col("inputby", "varchar(50)")
+    $col("inputdate", "timestamp")
+    $col("updateby", "varchar(50)")
+    $col("updatedate", "timestamp")
+  }
+
+  entity "salesorder" as salesorder <<trx>> {
+    $info("Sales order")
+    ==
+    $pk("idurut", "integer")
+    $fk("docno", "varchar(30)")
+    $fk("cabang", "varchar(10)")
+    $fk("kdcustomer", "varchar(20)")
+    $fk("idtax", "varchar(20)")
+    $fk("currcode", "varchar(10)")
+    $fk("docnotmp", "varchar(30)")
+    ..
+    $col("isopenprice", "boolean")
+    $col("kurs", "numeric(18,4)")
+    $col("dpp", "numeric(18,4)")
+    $col("jumlahpajak", "numeric(18,4)")
+    .. audit ..
+    $col("inputby", "varchar(50)")
+    $col("inputdate", "timestamp")
+    $col("updateby", "varchar(50)")
+    $col("updatedate", "timestamp")
+  }
+
+  entity "salesorder_dtl" as salesorder_dtl <<trx>> {
+    $info("Detail sales order")
+    ==
+    $pk("idurut", "integer")
+    $fk("docno", "varchar(30)")
+    $fk("idbarang", "varchar(30)")
+    $fk("uniqueid", "varchar(50)")
+    $fk("idprincipal", "varchar(20)")
+    $fk("idtax", "varchar(20)")
+    $fk("currcode", "varchar(10)")
+    $fk("docnotmp", "varchar(30)")
+    ..
+    $col("qty", "numeric(18,4)")
+    $col("harga", "numeric(18,4)")
+    $col("nilai", "numeric(18,4)")
+    $col("nilaikonversi", "numeric(18,4)")
+    .. audit ..
+    $col("inputby", "varchar(50)")
+    $col("inputdate", "timestamp")
+    $col("updateby", "varchar(50)")
+    $col("updatedate", "timestamp")
+  }
+
+  entity "deliveryorder" as deliveryorder <<trx>> {
+    $info("Delivery order")
+    ==
+    $pkfk("docno", "char(30)")
+    $fk("docnoso", "char(30)")
+    $fk("cabang", "char(30)")
+    $fk("kdcustomer", "char(30)")
+    $fk("kdcustomerdeliv", "char(30)")
+    $fk("idtax", "char(20)")
+    $fk("currcode", "char(3)")
+    $fk("docnotmp", "char(30)")
+    ..
+    $col("isopenprice", "char(6)")
+    $col("kurs", "numeric(18,2)")
+    $col("dpp", "numeric(18,2)")
+    $col("jumlahpajak", "numeric(18,2)")
+    .. audit ..
+    $col("inputby", "varchar(50)")
+    $col("inputdate", "timestamp")
+    $col("updateby", "varchar(50)")
+    $col("updatedate", "timestamp")
+  }
+
+  entity "deliveryorder_dtl" as deliveryorder_dtl <<trx>> {
+    $info("Detail delivery order")
+    ==
+    $pk("idurut", "integer")
+    $fk("docno", "char(30)")
+    $fk("docnoso", "char(30)")
+    $fk("uniqueid", "varchar(64)")
+    $fk("idbarang", "char(20)")
+    $fk("idprincipal", "char(20)")
+    $fk("idtax", "char(20)")
+    $fk("currcode", "char(3)")
+    $fk("docnotmp", "char(30)")
+    ..
+    $col("qty", "numeric(18,2)")
+    $col("qtyso", "numeric(18,2)")
+    $col("harga", "numeric(18,2)")
+    $col("hargasatuan", "numeric(18,2)")
+    .. audit ..
+    $col("inputby", "varchar(50)")
+    $col("inputdate", "timestamp")
+    $col("updateby", "varchar(50)")
+    $col("updatedate", "timestamp")
+  }
+
+  entity "penjualan" as penjualan <<trx>> {
+    $info("Transaksi penjualan")
+    ==
+    $pkfk("docno", "char(30)")
+    $fk("docnoso", "char(30)")
+    $fk("docnodo", "char(30)")
+    $fk("cabang", "char(30)")
+    $fk("kdcustomer", "char(30)")
+    $fk("kdcustomerdeliv", "char(30)")
+    $fk("idtax", "char(20)")
+    $fk("currcode", "char(3)")
+    $fk("docnotmp", "char(30)")
+    ..
+    $col("isopenprice", "char(6)")
+    $col("kurs", "numeric(18,4)")
+    $col("dpp", "numeric(18,4)")
+    $col("jumlahpajak", "numeric(18,4)")
+    .. audit ..
+    $col("inputby", "varchar(50)")
+    $col("inputdate", "timestamp")
+    $col("updateby", "varchar(50)")
+    $col("updatedate", "timestamp")
+  }
+
+  entity "penjualan_dtl" as penjualan_dtl <<trx>> {
+    $info("Detail transaksi penjualan")
+    ==
+    $pk("idurut", "integer")
+    $fk("docno", "char(30)")
+    $fk("docnoso", "char(30)")
+    $fk("docnodo", "char(30)")
+    $fk("uniqueid", "varchar(64)")
+    $fk("idbarang", "char(20)")
+    $fk("idprincipal", "char(20)")
+    $fk("idtax", "char(20)")
+    $fk("currcode", "char(3)")
+    $fk("docnotmp", "char(30)")
+    ..
+    $col("qtyref", "numeric(18,4)")
+    $col("hargasatuanref", "numeric(18,4)")
+    $col("qty", "numeric(18,4)")
+    $col("harga", "numeric(18,4)")
+    .. audit ..
+    $col("inputby", "varchar(50)")
+    $col("inputdate", "timestamp")
+    $col("updateby", "varchar(50)")
+    $col("updatedate", "timestamp")
+  }
+
+}
+
+' ============================================================================
+'  ⑦ sc_trx · AR/AP & Keuangan
+' ============================================================================
+package "⑦ sc_trx · AR/AP & Keuangan" as PKG_FINANCE {
+
+  entity "ndk" as ndk <<trx>> {
+    $info("Nota debit / kredit")
+    ==
+    $pkfk("docno", "varchar(20)")
+    $fk("cabang", "char(30)")
+    $fk("kdsupplier", "char(30)")
+    $fk("idtax", "char(20)")
+    $fk("currcode", "char(3)")
+    $fk("docnotmp", "char(30)")
+    ..
+    $col("docdate", "date")
+    $col("kurs", "numeric(18,2)")
+    $col("nilai", "numeric(18,2)")
+    $col("dpp", "numeric(18,2)")
+    $col("jumlahpajak", "numeric(18,2)")
+    .. audit ..
+    $col("inputby", "varchar(50)")
+    $col("inputdate", "timestamp")
+    $col("updateby", "varchar(50)")
+    $col("updatedate", "timestamp")
+  }
+
+  entity "tterima_hd" as tterima_hd <<trx>> {
+    $info("Tanda terima dokumen tagihan")
+    ==
+    $pk("idurut", "integer")
+    $pkfk("docno", "char(30)")
+    $fk("cabang", "char(30)")
+    $fk("kdsupplier", "char(30)")
+    $fk("currcode", "char(3)")
+    $fk("idtax", "char(20)")
+    $fk("docnotmp", "char(30)")
+    ..
+    $col("nofakturpajak", "char(100)")
+    $col("kurs", "numeric(18,6)")
+    $col("dpp", "numeric(18,2)")
+    $col("jumlahpajak", "numeric(18,2)")
+    .. audit ..
+    $col("inputby", "varchar(50)")
+    $col("inputdate", "timestamp")
+    $col("updateby", "varchar(50)")
+    $col("updatedate", "timestamp")
+  }
+
+  entity "tterima_dt" as tterima_dt <<trx>> {
+    $info("Detail tanda terima")
+    ==
+    $pk("idurut", "integer")
+    $pkfk("docno", "char(30)")
+    $fk("docref", "char(100)")
+    $fk("docnotmp", "char(30)")
+    ..
+    $col("nobukti", "char(30)")
+    $col("noperkiraan", "char(20)")
+    $col("namaperkiraan", "char(250)")
+    $col("keterangan", "text")
+    $col("costprofitcenter", "char(30)")
+    $col("nilai", "numeric(18,2)")
+    $col("nilai_ref", "numeric(18,2)")
+    .. audit ..
+    $col("inputby", "varchar(50)")
+    $col("inputdate", "timestamp")
+    $col("updateby", "varchar(50)")
+    $col("updatedate", "timestamp")
+  }
+
+  entity "jurnal_hd" as jurnal_hd <<trx>> {
+    $info("Jurnal umum - header")
+    ==
+    $pk("id", "bigint")
+    $fk("docno", "varchar(20)")
+    $fk("cabang", "char(30)")
+    $fk("currcode", "char(3)")
+    $fk("uniqueid", "text")
+    ..
+    $col("trxdate", "date")
+    $col("total_debet", "numeric(18,4)")
+    $col("total_kredit", "numeric(18,4)")
+    $col("ref_docno", "varchar(50)")
+    $col("ref_doctype", "varchar(20)")
+    $col("kurs", "numeric(18,6)")
+    .. audit ..
+    $col("createdby", "varchar(20)")
+    $col("createddate", "timestamp")
+  }
+
+  entity "jurnal_dt" as jurnal_dt <<trx>> {
+    $info("Jurnal umum - detail")
+    ==
+    $pk("id", "bigint")
+    $fk("idcoa", "varchar(20)")
+    $fk("currcode", "char(3)")
+    ..
+    $col("source_line_no", "integer")
+    $col("debet", "numeric(18,4)")
+    $col("kredit", "numeric(18,4)")
+    $col("ref_docno", "varchar(50)")
+    $col("ref_doctype", "varchar(20)")
+    $col("keterangan", "text")
+    $col("source_description", "text")
+    $col("kurs", "numeric(18,6)")
+    .. audit ..
+    $col("createdby", "varchar(50)")
+    $col("createddate", "timestamp")
+  }
+
+  entity "penerimaankb" as penerimaankb <<trx>> {
+    $info("Penerimaan kas / bank")
+    ==
+    $pk("idurut", "integer")
+    $pkfk("docno", "varchar(20)")
+    $fk("cabang", "char(30)")
+    $fk("kdcustomer", "char(30)")
+    $fk("currcode", "char(3)")
+    $fk("docnotmp", "char(30)")
+    ..
+    $col("docdate", "char(20)")
+    $col("nmcustomer", "char(250)")
+    $col("kurs", "numeric(18,6)")
+    $col("dpp", "numeric(18,2)")
+    $col("jumlahpajak", "numeric(18,2)")
+    .. audit ..
+    $col("inputby", "varchar(50)")
+    $col("inputdate", "timestamp")
+    $col("updateby", "varchar(50)")
+    $col("updatedate", "timestamp")
+  }
+
+  entity "penerimaankb_dtl" as penerimaankb_dtl <<trx>> {
+    $info("Detail penerimaan kas / bank")
+    ==
+    $pk("idurut", "integer")
+    $fk("docno", "varchar(20)")
+    $fk("idcoa", "char(20)")
+    $fk("cabang", "char(30)")
+    $fk("uniqueid", "text")
+    $fk("docnotmp", "char(30)")
+    $fk("currcode", "char(3)")
+    ..
+    $col("nilai", "numeric(18,2)")
+    $col("nilaiakhir", "numeric(18,2)")
+    $col("kurs", "numeric(18,6)")
+    $col("nilai_ref", "numeric(18,2)")
+    .. audit ..
+    $col("inputby", "varchar(50)")
+    $col("inputdate", "timestamp")
+    $col("updateby", "varchar(50)")
+    $col("updatedate", "timestamp")
+  }
+
+  entity "pengeluarankb" as pengeluarankb <<trx>> {
+    $info("Pengeluaran kas / bank")
+    ==
+    $pk("idurut", "integer")
+    $pkfk("docno", "char(30)")
+    $fk("cabang", "char(30)")
+    $fk("kdsupplier", "char(30)")
+    $fk("currcode", "char(3)")
+    $fk("docnotmp", "char(30)")
+    ..
+    $col("docdate", "char(20)")
+    $col("nmsupplier", "char(250)")
+    $col("kurs", "numeric(18,2)")
+    $col("dpp", "numeric(18,2)")
+    $col("jumlahpajak", "numeric(18,2)")
+    .. audit ..
+    $col("inputby", "varchar(50)")
+    $col("inputdate", "timestamp")
+    $col("updateby", "varchar(50)")
+    $col("updatedate", "timestamp")
+  }
+
+  entity "pengeluarankb_dtl" as pengeluarankb_dtl <<trx>> {
+    $info("Detail pengeluaran kas / bank")
+    ==
+    $pk("idurut", "integer")
+    $fk("docno", "char(30)")
+    $fk("idcoa", "char(20)")
+    $fk("cabang", "char(30)")
+    $fk("uniqueid", "varchar(64)")
+    $fk("docnotmp", "char(30)")
+    $fk("currcode", "char(3)")
+    ..
+    $col("nilai", "numeric(18,6)")
+    $col("nilai_ref", "numeric(18,2)")
+    $col("nilaiakhir", "numeric(18,2)")
+    $col("kurs", "numeric(18,6)")
+    .. audit ..
+    $col("inputby", "varchar(50)")
+    $col("inputdate", "timestamp")
+    $col("updateby", "varchar(50)")
+    $col("updatedate", "timestamp")
+  }
+
+  entity "umt" as umt <<trx>> {
+    $info("Uang muka titipan")
+    ==
+    $pkfk("docno", "char(30)")
+    $fk("cabang", "char(30)")
+    $fk("kdsupplier", "char(30)")
+    $fk("kdcustomer", "char(30)")
+    $fk("idtax", "char(20)")
+    $fk("currcode", "char(3)")
+    $fk("docnotmp", "char(30)")
+    ..
+    $col("docdate", "date")
+    $col("kurs", "numeric(18,6)")
+    $col("dpp", "numeric(18,6)")
+    $col("jumlahpajak", "numeric(18,6)")
+    .. audit ..
+    $col("inputby", "varchar(50)")
+    $col("inputdate", "timestamp")
+    $col("updateby", "varchar(50)")
+    $col("updatedate", "timestamp")
+  }
+
+}
+
+' ============================================================================
+'  ⑧ sc_trx · Inti Persediaan & Pembukuan
+' ============================================================================
+package "⑧ sc_trx · Inti Persediaan & Pembukuan" as PKG_CORE {
+
+  entity "transaction_hd" as transaction_hd <<core>> {
+    $info("Jurnal transaksi operasional - header")
+    ==
+    $pk("id", "bigint")
+    $fk("docno", "varchar(20)")
+    $fk("cabang", "char(30)")
+    ..
+    $col("total_qty", "numeric(18,4)")
+    $col("total_qty_in", "numeric(18,4)")
+    $col("total_qty_out", "numeric(18,4)")
+    $col("total_discount", "numeric(18,4)")
+    $col("total_nilai", "numeric(18,4)")
+    $col("total_dpp", "numeric(18,4)")
+    $col("total_pajak", "numeric(18,4)")
+    $col("total_debet", "numeric(18,4)")
+    .. audit ..
+    $col("createdby", "varchar(50)")
+    $col("createddate", "timestamp")
+  }
+
+  entity "transaction_dt" as transaction_dt <<core>> {
+    $info("Jurnal transaksi operasional - detail")
+    ==
+    $pk("id", "bigint")
+    $fk("uniqueid", "text")
+    $fk("docno", "varchar(20)")
+    $fk("cabang", "char(30)")
+    $fk("kdcustomer", "char(30)")
+    $fk("kdsupplier", "char(30)")
+    $fk("idbarang", "char(20)")
+    $fk("idunit", "varchar(10)")
+    $fk("idtax", "char(20)")
+    $fk("currcode", "char(3)")
+    $fk("idcoa", "varchar(20)")
+    ..
+    $col("qty", "numeric(18,4)")
+    $col("harga", "numeric(18,4)")
+    $col("discount", "numeric(18,4)")
+    $col("nilai", "numeric(18,4)")
+    .. audit ..
+    $col("createdby", "varchar(50)")
+    $col("createddate", "timestamp")
+  }
+
+  entity "stkblc" as stkblc <<core>> {
+    $info("Kartu saldo persediaan")
+    ==
+    $pkfk("idlocation", "varchar(12)")
+    $pk("idarea", "varchar(30)")
+    $pk("batch", "varchar(100)")
+    $pkfk("idbarang", "varchar(20)")
+    $pk("trxdate", "timestamp")
+    $pk("doctype", "varchar(20)")
+    $pkfk("docno", "varchar(20)")
+    $pkfk("docref", "varchar(20)")
+    $pk("hist", "varchar(50)")
+    $pk("ctype", "varchar(50)")
+    $fk("currcode", "char(3)")
+    $fk("idgroup", "varchar(6)")
+    $pkfk("uniqueid", "text")
+    $fk("idtax", "varchar(50)")
+    $fk("idcoa", "varchar(20)")
+    $fk("cabang", "char(30)")
+    $fk("idunit", "varchar(10)")
+    ..
+    $col("qty_in", "numeric(18,4)")
+    $col("qty_out", "numeric(18,4)")
+    $col("qty_sld", "numeric(18,2)")
+    $col("pricelst_in", "numeric(18,4)")
+    .. audit ..
+    $col("createdby", "varchar(50)")
+    $col("createddate", "timestamp")
+  }
+
+  entity "closeperiod" as closeperiod <<core>> {
+    $info("Penutupan periode pembukuan")
+    ==
+    $pk("idurut", "integer")
+    $fk("docnotmp", "char(30)")
+    ..
+    $col("periode", "char(20)")
+    $col("flagproses", "char(6)")
+    $col("keterangan", "text")
+    $col("tanggal_mulai", "date")
+    $col("tanggal_akhir", "date")
+    $col("status_closing", "varchar(20)")
+    $col("closed_by", "varchar(50)")
+    $col("closing_debet", "numeric(18,2)")
+    $col("closing_kredit", "numeric(18,2)")
+    .. audit ..
+    $col("inputby", "varchar(50)")
+    $col("inputdate", "timestamp")
+    $col("updateby", "varchar(50)")
+    $col("updatedate", "timestamp")
+  }
+
+}
+
+' ============================================================================
+'  RELASI    ||--o{  header ke detail      ||..o{  referensi master / dokumen
+' ============================================================================
+
+pp ||--o{ pp_dtl : docno
+voidpp ||--o{ voidpp_dtl : docno
+pp ||..o{ voidpp_dtl : docnopp
+po ||--o{ po_dtl : docno
+pp ||..o{ po_dtl : docnopp
+voidpo ||--o{ voidpo_dtl : docno
+po ||..o{ voidpo_dtl : docnopo
+lpb ||--o{ lpb_dtl : docno
+po ||..o{ lpb_dtl : docnopo
+returbeli ||--o{ returbeli_dtl : docno
+lpb ||..o{ returbeli_dtl : docnolpb
+transfer_location_mst ||--o{ transfer_location_dtl : docno
+ajustment_stock_mst ||--o{ ajustment_stock_dtl : docno
+pmk_brng_mst ||--o{ pmk_brng_dtl : docno
+pnm_brng_mst ||--o{ pnm_brng_dtl : docno
+standart_cost_mst ||--o{ standart_cost_dtl : docno
+biaya_standart_mst ||--o{ biaya_standart_dtl : docno
+bom_mst ||--o{ bom_dtl : docno
+workingorder_bom_mst ||--o{ workingorder_bom_dtl : docno
+workingorder_mst ||..o{ workingorder_bom_mst : docref
+materialrelease_mst ||--o{ materialrelease_dtl : docno
+penerimaanbp_mst ||--o{ penerimaanbp_dtl : docno
+bpnm_mst ||--o{ bpnm_dtl : docno
+proforma ||--o{ proformadtl : docno
+salesorder ||--o{ salesorder_dtl : docno
+deliveryorder ||--o{ deliveryorder_dtl : docno
+penjualan ||--o{ penjualan_dtl : docno
+salesorder ||..o{ deliveryorder : docnoso
+salesorder ||..o{ penjualan_dtl : docnoso
+deliveryorder ||..o{ penjualan_dtl : docnodo
+tterima_hd ||--o{ tterima_dt : docno
+jurnal_hd ||--o{ jurnal_dt : jurnal_id
+penerimaankb ||--o{ penerimaankb_dtl : docno
+pengeluarankb ||--o{ pengeluarankb_dtl : docno
+transaction_hd ||--o{ transaction_dt : docno
+transaction_dt ||..o{ stkblc : uniqueid
+mbarang ||--o{ mbarang_unit : idbarang
+mbarang ||..o{ pp_dtl : idbarang
+mbarang ||..o{ po_dtl : idbarang
+mbarang ||..o{ lpb_dtl : idbarang
+mbarang ||..o{ transfer_location_dtl : idbarang
+mbarang ||..o{ ajustment_stock_dtl : idbarang
+mbarang ||..o{ pmk_brng_dtl : idbarang
+mbarang ||..o{ pnm_brng_dtl : idbarang
+mbarang ||..o{ bom_dtl : idbarang
+mbarang ||..o{ materialrelease_dtl : idbarang
+mbarang ||..o{ penerimaanbp_dtl : idbarang
+mbarang ||..o{ standart_cost_dtl : idbarang
+mbarang ||..o{ biaya_standart_dtl : idbarang
+mbarang ||..o{ salesorder_dtl : idbarang
+mbarang ||..o{ stkblc : idbarang
+mlocation ||..o{ transfer_location_mst : idlocation_from
+mlocation ||..o{ transfer_location_mst : idlocation_to
+mlocation ||..o{ pmk_brng_dtl : idlocation
+mlocation ||..o{ pnm_brng_dtl : idlocation
+mlocation ||..o{ stkblc : idlocation
+msupplier ||..o{ po : kdsupplier
+msupplier ||..o{ lpb : kdsupplier
+msupplier ||..o{ returbeli : kdsupplier
+customer ||..o{ proforma : kdcustomer
+customer ||..o{ salesorder : kdcustomer
+customer ||..o{ penjualan : kdcustomer
+coa ||..o{ jurnal_dt : idcoa
+tax_mst ||..o{ po : idtax
+tax_mst ||..o{ lpb : idtax
+currency ||..o{ po : currcode
+currency ||..o{ lpb : currcode
+role ||--o{ role_permissions : roleid
+menuprg ||--o{ role_permissions : kodemenu
+menuprg ||..o{ menuprg : parentmenu
+branchjob ||..o{ user : idbranchjob
+departmen ||..o{ user : kddept
+unit ||..o{ mbarang_unit : idunit
+golonganbarang ||..o{ mbarang : idgolonganbarang
+kelompokbarang ||..o{ mbarang : idkelompokbarang
+principal ||..o{ mbarang : idprincipal
+tax_mst ||--o{ tax_dtl : idtax
+role ||..o{ user : roleid
+mbarang ||..o{ workingorder_bom_dtl : idbarang
+mbarang ||..o{ bom_mst : idbarang_jadi
+mbarang ||..o{ workingorder_bom_mst : idbarang_jadi
+mbarang ||..o{ proformadtl : idbarang
+mbarang ||..o{ penjualan_dtl : idbarang
+
+legend top right
+  <b>Keterangan</b>
+  |= Simbol |= Arti |
+  | <color:#B7791F><&key></color> | Primary Key |
+  | <color:#185FA5><&link-intact></color> | Foreign Key |
+  | <color:#B7791F><&key></color><color:#185FA5><&link-intact></color> | Primary Key sekaligus Foreign Key |
+  | <color:#0F6E56><b>UK</b></color> | Unique Key / kunci bisnis |
+  | <back:#E1F5EE>        </back> | sc_mst - tabel master |
+  | <back:#E6F1FB>        </back> | sc_trx - tabel transaksi |
+  | <back:#FDEDE7>        </back> | sc_trx - inti persediaan dan pembukuan |
+  | <b>--</b> garis tegas | header ke detail |
+  | <b>..</b> garis putus | referensi master / antar dokumen |
+  | <i>Draft</i> | disimpan di <b>sc_tmp</b> (struktur sama), dipindah ke <b>sc_trx</b> saat final |
+endlegend
+
+@enduml

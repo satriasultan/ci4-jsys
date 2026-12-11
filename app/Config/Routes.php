@@ -722,6 +722,12 @@ $routes->group('/purchase/trans', ["namespace" => "App\Controllers\Purchase"], f
     $routes->add("get_voidpo_detail(:any)", "Purchase::get_voidpo_detail$1");
     $routes->add("delete_voidpo_detail", "Purchase::delete_voidpo_detail");
 
+    /* HAPUS DOKUMEN (HARD DELETE) — butuh a_delete + status F + inputby = login */
+    $routes->post('delete_document_pp', 'Purchase::delete_document_pp');
+    $routes->post('delete_document_voidpp', 'Purchase::delete_document_voidpp');
+    $routes->post('delete_document_po', 'Purchase::delete_document_po');
+    $routes->post('delete_document_voidpo', 'Purchase::delete_document_voidpo');
+
 
     $routes->get('historyHargaPO(:any)','Purchase::historyHargaPO$1');
 
@@ -1516,6 +1522,7 @@ $routes->group('/persediaan/trans', ["namespace" => "App\Controllers\Persediaan"
     $routes->add('showing_transfer_mst_trx', 'Persediaan::showing_transfer_mst_trx');
     $routes->add('getBranchInfoStockTransfers', 'Persediaan::getBranchInfoStockTransfers');
     $routes->add('getNextSuffixStockTransfers', 'Persediaan::getNextSuffixStockTransfers');
+    $routes->post('deleteTransfersLocation', 'Persediaan::deleteTransfersLocation');
 
 
     /* ajustment stock */

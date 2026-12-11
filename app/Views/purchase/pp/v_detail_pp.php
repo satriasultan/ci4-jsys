@@ -219,6 +219,14 @@ $statusClass = $statusMap[$statusCode] ?? 'badge-secondary';
                                class="btn btn-default float-left">
                                 <i class="fa fa-arrow-left"></i> Back
                             </a>
+
+                            <button type="button"
+                                    id="btnDeletePP"
+                                    class="btn btn-danger float-right"
+                                    data-docno="<?= esc($docnoParam ?? '') ?>"
+                                    <?= !empty($canDelete) ? '' : 'disabled title="Hanya dokumen status FINAL USER (F) milik Anda yang dapat dihapus"' ?>>
+                                <i class="fa fa-trash"></i> Hapus PP
+                            </button>
                         </div>
                     </div>
 

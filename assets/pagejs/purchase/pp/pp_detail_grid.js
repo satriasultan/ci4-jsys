@@ -184,3 +184,58 @@ $(function () {
     ppViewRender();
 });
 
+/* ------------------------------------------------------------------ */
+/* HAPUS DOKUMEN PP (HARD DELETE) — a_delete + status F + inputby     */
+/* ------------------------------------------------------------------ */
+$(document).on('click', '#btnDeletePP', function () {
+    var $btn = $(this);
+    if ($btn.prop('disabled')) { return; }
+
+    var docno = $.trim($btn.data('docno') || '');
+    if (!docno) { alert('Nomor dokumen tidak ditemukan.'); return; }
+
+    var run = function () {
+        $btn.prop('disabled', true);
+        $.ajax({
+            url: HOST_URL + 'purchase/trans/delete_document_pp',
+            method: 'POST',
+            dataType: 'json',
+            data: { docno: docno },
+            success: function (res) {
+                if (res && res.success) {
+                    var done = function () { window.location.href = HOST_URL + 'purchase/trans/pp'; };
+                    if (typeof Swal !== 'undefined') {
+                        Swal.fire({ icon: 'success', title: 'Berhasil', text: res.message || 'Dokumen dihapus.' }).then(done);
+                    } else { alert(res.message || 'Dokumen dihapus.'); done(); }
+                    return;
+                }
+                $btn.prop('disabled', false);
+                var msg = (res && res.message) ? res.message : 'Gagal menghapus dokumen.';
+                if (typeof Swal !== 'undefined') { Swal.fire({ icon: 'error', title: 'Gagal', text: msg }); } else { alert(msg); }
+            },
+            error: function (xhr) {
+                $btn.prop('disabled', false);
+                var msg = 'Gagal menghapus dokumen.';
+                try { if (xhr.responseJSON && xhr.responseJSON.message) { msg = xhr.responseJSON.message; } } catch (e) { }
+                if (typeof Swal !== 'undefined') { Swal.fire({ icon: 'error', title: 'Gagal', text: msg }); } else { alert(msg); }
+            }
+        });
+    };
+
+    if (typeof Swal === 'undefined') {
+        if (confirm('Hapus dokumen ' + docno + '? Data dihapus permanen dan tidak dapat dikembalikan.')) { run(); }
+        return;
+    }
+
+    Swal.fire({
+        icon: 'warning',
+        title: 'Hapus Dokumen PP?',
+        html: 'Dokumen <b>' + docno + '</b> akan dihapus permanen.<br>Data tidak dapat dikembalikan.',
+        showCancelButton: true,
+        confirmButtonText: 'Ya, Hapus',
+        cancelButtonText: 'Batal',
+        confirmButtonColor: '#d33'
+    }).then(function (r) { if (r.isConfirmed) { run(); } });
+});
+
+

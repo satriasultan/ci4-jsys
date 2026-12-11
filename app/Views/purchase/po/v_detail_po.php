@@ -493,6 +493,14 @@
                         <i class="fa fa-arrow-left mr-2"></i>
                         Kembali
                     </a>
+
+                    <button type="button"
+                            id="btnDeletePO"
+                            class="btn btn-danger btn-lg float-right"
+                            data-docno="<?= esc($docnoParam ?? '') ?>"
+                            <?= !empty($canDelete) ? '' : 'disabled title="Hanya dokumen status FINAL USER (F) milik Anda yang dapat dihapus"' ?>>
+                        <i class="fa fa-trash"></i> Hapus PO
+                    </button>
                 </div>
                 
             </div>

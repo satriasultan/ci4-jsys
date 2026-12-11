@@ -136,6 +136,13 @@ class Purchase extends BaseController
         $data['docnoParam'] = $decoded_docno;
         $data['dtldata'] = $this->m_purchase->q_pp_master($param)->getRowArray();
 
+        /* ===== AKSES HAPUS: a_delete + status F + inputby = login ===== */
+        $aksesHapus = $this->m_role->detail_user_akses(trim((string) $this->session->get('roleid')), 'I.P.A.1')->getRowArray();
+        $data['canDelete'] = !empty($aksesHapus)
+            && trim((string) ($aksesHapus['a_delete'] ?? '')) === 't'
+            && strtoupper(trim((string) ($data['dtldata']['status'] ?? ''))) === 'F'
+            && trim((string) ($data['dtldata']['inputby'] ?? '')) === $nama;
+
         /* ====== NAMA CABANG & LABEL STATUS (read only, untuk tampilan detail) ====== */
         $cabangId = isset($data['dtldata']['cabang']) ? trim((string) $data['dtldata']['cabang']) : '';
 
@@ -2223,6 +2230,13 @@ class Purchase extends BaseController
         $data['docnoParam'] = $decoded_docno;
         $data['dtldata'] = $this->m_purchase->q_voidpp_master($param)->getRowArray();
 
+        /* ===== AKSES HAPUS: a_delete + status F + inputby = login ===== */
+        $aksesHapus = $this->m_role->detail_user_akses(trim((string) $this->session->get('roleid')), 'I.P.A.2')->getRowArray();
+        $data['canDelete'] = !empty($aksesHapus)
+            && trim((string) ($aksesHapus['a_delete'] ?? '')) === 't'
+            && strtoupper(trim((string) ($data['dtldata']['status'] ?? ''))) === 'F'
+            && trim((string) ($data['dtldata']['inputby'] ?? '')) === $nama;
+
         /* ====== NAMA CABANG & LABEL STATUS (read only, untuk tampilan detail) ====== */
         $cabangId = isset($data['dtldata']['cabang']) ? trim((string) $data['dtldata']['cabang']) : '';
 
@@ -3507,6 +3521,13 @@ class Purchase extends BaseController
         $data['userlogin'] = $nama;
         $data['docnoParam'] = $decoded_docno;
         $data['dtldata'] = $this->m_purchase->q_po_master($param)->getRowArray();
+
+        /* ===== AKSES HAPUS: a_delete + status F + inputby = login ===== */
+        $aksesHapus = $this->m_role->detail_user_akses(trim((string) $this->session->get('roleid')), 'I.P.A.3')->getRowArray();
+        $data['canDelete'] = !empty($aksesHapus)
+            && trim((string) ($aksesHapus['a_delete'] ?? '')) === 't'
+            && strtoupper(trim((string) ($data['dtldata']['status'] ?? ''))) === 'F'
+            && trim((string) ($data['dtldata']['inputby'] ?? '')) === $nama;
 
         /* ====== NAMA CABANG & STATUS (read only) ====== */
         $cabangId = isset($data['dtldata']['cabang']) ? trim((string) $data['dtldata']['cabang']) : '';
@@ -6723,6 +6744,13 @@ class Purchase extends BaseController
         $data['userlogin'] = $nama;
         $data['docnoParam'] = $decoded_docno;
         $data['dtldata'] = $this->m_purchase->q_voidpo_master($param)->getRowArray();
+
+        /* ===== AKSES HAPUS: a_delete + status F + inputby = login ===== */
+        $aksesHapus = $this->m_role->detail_user_akses(trim((string) $this->session->get('roleid')), 'I.P.A.4')->getRowArray();
+        $data['canDelete'] = !empty($aksesHapus)
+            && trim((string) ($aksesHapus['a_delete'] ?? '')) === 't'
+            && strtoupper(trim((string) ($data['dtldata']['status'] ?? ''))) === 'F'
+            && trim((string) ($data['dtldata']['inputby'] ?? '')) === $nama;
 
         /* ====== NAMA CABANG & STATUS (read only) ====== */
         $cabangId = isset($data['dtldata']['cabang']) ? trim((string) $data['dtldata']['cabang']) : '';
@@ -11352,6 +11380,409 @@ class Purchase extends BaseController
         }
 
     }
+
+    /* ============================================================
+       HAPUS DOKUMEN PEMBELIAN (HARD DELETE + REVERT QTY)
+       ------------------------------------------------------------
+       Rule tombol (canDelete):
+         PP (I.P.A.1) / VOID PP (I.P.A.2) / PO (I.P.A.3) / VOID PO (I.P.A.4)
+         => a_delete = 't'  AND  status dokumen = 'F'  AND  inputby = login
+
+       Revert qty (kebalikan trigger finalize):
+         PO      -> pp_dtl.qtypo   (dikurangi) + status pp/pp_dtl dihitung ulang
+         VOID PP -> pp_dtl.qtyvoid (dikurangi) + status pp/pp_dtl dihitung ulang
+         VOID PO -> po_dtl.qtyvoid (dikurangi) + status po/po_dtl dihitung ulang
+         PP      -> tidak ada qty (PP adalah sumber)
+
+       Arsip: sc_his.<menu>_del_mst / _del_dtl
+       ============================================================ */
+
+    public function delete_document_pp()
+    {
+        return $this->deletePurchaseDocProcess('I.P.A.1', 'sc_trx.pp', 'sc_trx.pp_dtl', 'sc_his.pp_del_mst', 'sc_his.pp_del_dtl');
+    }
+
+    public function delete_document_voidpp()
+    {
+        return $this->deletePurchaseDocProcess('I.P.A.2', 'sc_trx.voidpp', 'sc_trx.voidpp_dtl', 'sc_his.voidpp_del_mst', 'sc_his.voidpp_del_dtl');
+    }
+
+    public function delete_document_po()
+    {
+        return $this->deletePurchaseDocProcess('I.P.A.3', 'sc_trx.po', 'sc_trx.po_dtl', 'sc_his.po_del_mst', 'sc_his.po_del_dtl');
+    }
+
+    public function delete_document_voidpo()
+    {
+        return $this->deletePurchaseDocProcess('I.P.A.4', 'sc_trx.voidpo', 'sc_trx.voidpo_dtl', 'sc_his.voidpo_del_mst', 'sc_his.voidpo_del_dtl');
+    }
+
+    /**
+     * Proses hapus dokumen pembelian (dipakai 4 menu di atas).
+     */
+    private function deletePurchaseDocProcess(string $menu, string $hdrTable, string $dtlTable, string $archHdr, string $archDtl)
+    {
+        $nama = trim((string) $this->session->get('nama'));
+
+        if ($nama === '') {
+            return $this->response->setJSON(['success' => false, 'message' => 'User login tidak ditemukan.']);
+        }
+
+        /* docno boleh plain atau hex (mengikuti tautan) */
+        $raw = trim((string) ($this->request->getPost('docno') ?? ''));
+
+        if ($raw === '') {
+            $raw = trim((string) $this->request->getPost('id'));
+        }
+
+        $raw   = trim(urldecode($raw), " \t\n\r\0\x0B\"'");
+        $docno = $raw;
+
+        if ($raw !== '' && strpos($raw, '/') === false && ctype_xdigit($raw) && (strlen($raw) % 2 === 0)) {
+            $decoded = @hex2bin($raw);
+
+            if ($decoded !== false && trim($decoded) !== '') {
+                $docno = trim($decoded);
+            }
+        }
+
+        if ($docno === '') {
+            return $this->response->setJSON(['success' => false, 'message' => 'Nomor dokumen wajib dikirim.']);
+        }
+
+        /* IZIN */
+        $akses = $this->m_role->detail_user_akses(trim((string) $this->session->get('roleid')), $menu)->getRowArray();
+
+        if (empty($akses) || trim((string) ($akses['a_delete'] ?? '')) !== 't') {
+            return $this->response->setJSON(['success' => false, 'message' => 'Anda tidak memiliki hak hapus untuk menu ini.']);
+        }
+
+        /* TABEL ARSIP WAJIB ADA (fail-safe) */
+        $cek = $this->db->query(
+            'SELECT to_regclass(?) AS t1, to_regclass(?) AS t2',
+            [$archHdr, $archDtl]
+        )->getRowArray();
+
+        if (empty($cek['t1']) || empty($cek['t2'])) {
+            return $this->response->setJSON(['success' => false, 'message' => 'Tabel arsip hapus belum tersedia. Hubungi admin.']);
+        }
+
+        $db = $this->db;
+        $db->transBegin();
+
+        try {
+            /* HEADER (LOCK) */
+            $hdr = $db->query(
+                "SELECT * FROM {$hdrTable} WHERE BTRIM(docno) = BTRIM(?) FOR UPDATE",
+                [$docno]
+            )->getRowArray();
+
+            if (!$hdr) {
+                throw new \RuntimeException('Dokumen tidak ditemukan.');
+            }
+
+            if (trim((string) $hdr['inputby']) !== $nama) {
+                throw new \RuntimeException('Dokumen ini bukan milik Anda (input by: ' . trim((string) $hdr['inputby']) . ').');
+            }
+
+            $status = strtoupper(trim((string) $hdr['status']));
+
+            if ($status !== 'F') {
+                throw new \RuntimeException('Hanya dokumen berstatus FINAL USER (F) yang dapat dihapus. Status saat ini: ' . ($status !== '' ? $status : '-') . '.');
+            }
+
+            /* GUARD PERIODE TUTUP (berdasarkan docdate dokumen) */
+            $logindate = trim((string) $this->session->get('logindate'));
+            $docdate   = trim((string) ($hdr['docdate'] ?? ''));
+            $tsDoc     = $docdate !== '' ? strtotime($docdate) : false;
+            $periode   = date('ym', $tsDoc !== false ? $tsDoc : (strtotime($logindate) ?: time()));
+
+            $dtlPeriode = $this->m_purchase->q_cek_periode($periode)->getRowArray();
+
+            if ($dtlPeriode && strtoupper(trim((string) $dtlPeriode['flagproses'])) === 'TUTUP') {
+                throw new \RuntimeException('Periode ' . $periode . ' sudah TUTUP. Dokumen tidak dapat dihapus.');
+            }
+
+            /* DETAIL WAJIB ADA */
+            $jmlDtl = (int) ($db->query(
+                "SELECT COUNT(*) AS n FROM {$dtlTable} WHERE BTRIM(docno) = BTRIM(?)",
+                [$docno]
+            )->getRowArray()['n'] ?? 0);
+
+            if ($jmlDtl === 0) {
+                throw new \RuntimeException('Detail dokumen kosong, tidak ada yang bisa dihapus.');
+            }
+
+            /* VALIDASI DEPENDENSI (per menu) */
+            $this->purchaseDeleteGuard($menu, $docno);
+
+            /* REVERT QTY (per menu) */
+            $this->purchaseDeleteRevert($menu, $docno);
+
+            /* ARSIP (header + detail) */
+            $this->archivePurchaseDoc($hdrTable, $archHdr, $docno, $nama);
+            $this->archivePurchaseDoc($dtlTable, $archDtl, $docno, $nama);
+
+            /* HARD DELETE — selalu memakai kunci docno (tidak pernah per-idurut) */
+            $db->query("DELETE FROM {$dtlTable} WHERE BTRIM(docno) = BTRIM(?)", [$docno]);
+            $db->query("DELETE FROM {$hdrTable} WHERE BTRIM(docno) = BTRIM(?)", [$docno]);
+
+            /* LOG */
+            $this->m_global->insertlogtrans($docno, 'D', 'I.P', $menu);
+
+            $db->transCommit();
+
+            return $this->response->setJSON([
+                'success'      => true,
+                'message'      => 'Dokumen ' . $docno . ' berhasil dihapus.',
+                'docno'        => $docno,
+                'total_detail' => $jmlDtl,
+            ]);
+        } catch (\Throwable $e) {
+            $db->transRollback();
+            log_message('error', 'deletePurchaseDocProcess [' . $menu . '][' . $docno . '] : ' . $e->getMessage());
+
+            return $this->response->setJSON(['success' => false, 'message' => $e->getMessage()]);
+        }
+    }
+
+
+    /**
+     * Validasi dependensi sebelum dokumen pembelian dihapus.
+     */
+    private function purchaseDeleteGuard(string $menu, string $docno): void
+    {
+        if ($menu === 'I.P.A.1') {
+            /* PP: belum ditarik ke PO dan belum di-void */
+            $row = $this->db->query(
+                "SELECT COUNT(*) AS n FROM sc_trx.pp_dtl
+                  WHERE BTRIM(docno) = BTRIM(?)
+                    AND (COALESCE(qtypo, 0) <> 0 OR COALESCE(qtyvoid, 0) <> 0)",
+                [$docno]
+            )->getRowArray();
+
+            if ((int) ($row['n'] ?? 0) > 0) {
+                throw new \RuntimeException('PP tidak dapat dihapus karena sudah ditarik ke PO atau sudah di-void.');
+            }
+
+            return;
+        }
+
+        if ($menu === 'I.P.A.3') {
+            /* PO: belum diterima pada LPB dan belum di-void */
+            $row = $this->db->query(
+                "SELECT COUNT(*) AS n FROM sc_trx.po_dtl
+                  WHERE BTRIM(docno) = BTRIM(?)
+                    AND (COALESCE(qtylpb, 0) <> 0 OR COALESCE(qtyvoid, 0) <> 0)",
+                [$docno]
+            )->getRowArray();
+
+            if ((int) ($row['n'] ?? 0) > 0) {
+                throw new \RuntimeException('PO tidak dapat dihapus karena sudah diterima pada LPB atau sudah di-void.');
+            }
+        }
+    }
+
+    /**
+     * Revert qty (kebalikan trigger finalize) sebelum dokumen dihapus.
+     */
+    private function purchaseDeleteRevert(string $menu, string $docno): void
+    {
+        $db = $this->db;
+
+        if ($menu === 'I.P.A.3') {
+            /* PO -> pp_dtl.qtypo dikurangi (trigger tr_po_finalize menambah) */
+            $db->query(
+                "UPDATE sc_trx.pp_dtl d
+                    SET qtypo  = GREATEST(0, COALESCE(d.qtypo, 0) - x.qty_used),
+                        status = CASE
+                                    WHEN d.qty = GREATEST(0, COALESCE(d.qtypo, 0) - x.qty_used) THEN 'PO'
+                                    ELSE 'F'
+                                 END
+                   FROM (
+                        SELECT uniqueid, SUM(COALESCE(qty, 0)) AS qty_used
+                          FROM sc_trx.po_dtl
+                         WHERE BTRIM(docno) = BTRIM(?)
+                           AND uniqueid IS NOT NULL
+                           AND BTRIM(uniqueid) <> ''
+                         GROUP BY uniqueid
+                        ) x
+                  WHERE d.uniqueid = x.uniqueid
+                    AND BTRIM(d.docno) IN (
+                        SELECT DISTINCT BTRIM(docnopp)
+                          FROM sc_trx.po_dtl
+                         WHERE BTRIM(docno) = BTRIM(?)
+                           AND BTRIM(COALESCE(docnopp, '')) <> ''
+                    )",
+                [$docno, $docno]
+            );
+
+            $db->query(
+                "UPDATE sc_trx.pp p
+                    SET status = CASE
+                        WHEN EXISTS (SELECT 1 FROM sc_trx.pp_dtl d
+                                      WHERE BTRIM(d.docno) = BTRIM(p.docno)
+                                        AND COALESCE(d.qtyvoid, 0) >= d.qty) THEN 'VP'
+                        WHEN EXISTS (SELECT 1 FROM sc_trx.pp_dtl d
+                                      WHERE BTRIM(d.docno) = BTRIM(p.docno)
+                                        AND COALESCE(d.qtypo, 0) > 0) THEN 'PO'
+                        ELSE 'F'
+                    END
+                  WHERE BTRIM(p.docno) IN (
+                        SELECT DISTINCT BTRIM(docnopp)
+                          FROM sc_trx.po_dtl
+                         WHERE BTRIM(docno) = BTRIM(?)
+                           AND BTRIM(COALESCE(docnopp, '')) <> ''
+                    )",
+                [$docno]
+            );
+
+            return;
+        }
+
+        if ($menu === 'I.P.A.2') {
+            /* VOID PP -> pp_dtl.qtyvoid dikurangi (trigger tr_voidpp_finalize menambah) */
+            $db->query(
+                "UPDATE sc_trx.pp_dtl d
+                    SET qtyvoid = GREATEST(0, COALESCE(d.qtyvoid, 0) - x.qty_used),
+                        status  = CASE
+                                     WHEN d.qty = GREATEST(0, COALESCE(d.qtyvoid, 0) - x.qty_used) THEN 'VP'
+                                     ELSE 'F'
+                                  END
+                   FROM (
+                        SELECT uniqueid, SUM(COALESCE(qty, 0)) AS qty_used
+                          FROM sc_trx.voidpp_dtl
+                         WHERE BTRIM(docno) = BTRIM(?)
+                           AND uniqueid IS NOT NULL
+                           AND BTRIM(uniqueid) <> ''
+                         GROUP BY uniqueid
+                        ) x
+                  WHERE d.uniqueid = x.uniqueid
+                    AND BTRIM(d.docno) IN (
+                        SELECT DISTINCT BTRIM(docnopp)
+                          FROM sc_trx.voidpp_dtl
+                         WHERE BTRIM(docno) = BTRIM(?)
+                           AND BTRIM(COALESCE(docnopp, '')) <> ''
+                    )",
+                [$docno, $docno]
+            );
+
+            $db->query(
+                "UPDATE sc_trx.pp p
+                    SET status = CASE
+                        WHEN EXISTS (SELECT 1 FROM sc_trx.pp_dtl d
+                                      WHERE BTRIM(d.docno) = BTRIM(p.docno)
+                                        AND COALESCE(d.qtyvoid, 0) >= d.qty) THEN 'VP'
+                        WHEN EXISTS (SELECT 1 FROM sc_trx.pp_dtl d
+                                      WHERE BTRIM(d.docno) = BTRIM(p.docno)
+                                        AND COALESCE(d.qtypo, 0) > 0) THEN 'PO'
+                        ELSE 'F'
+                    END
+                  WHERE BTRIM(p.docno) IN (
+                        SELECT DISTINCT BTRIM(docnopp)
+                          FROM sc_trx.voidpp_dtl
+                         WHERE BTRIM(docno) = BTRIM(?)
+                           AND BTRIM(COALESCE(docnopp, '')) <> ''
+                    )",
+                [$docno]
+            );
+
+            return;
+        }
+
+        if ($menu === 'I.P.A.4') {
+            /* VOID PO -> po_dtl.qtyvoid dikurangi (trigger tr_voidpo_finalize menambah) */
+            $db->query(
+                "UPDATE sc_trx.po_dtl d
+                    SET qtyvoid = GREATEST(0, COALESCE(d.qtyvoid, 0) - x.qty_used),
+                        status  = CASE
+                                     WHEN d.qty = GREATEST(0, COALESCE(d.qtyvoid, 0) - x.qty_used) THEN 'VP'
+                                     WHEN COALESCE(d.qtylpb, 0) >= d.qty THEN 'LPB'
+                                     ELSE 'F'
+                                  END
+                   FROM (
+                        SELECT uniqueid, SUM(COALESCE(qty, 0)) AS qty_used
+                          FROM sc_trx.voidpo_dtl
+                         WHERE BTRIM(docno) = BTRIM(?)
+                           AND uniqueid IS NOT NULL
+                           AND BTRIM(uniqueid) <> ''
+                         GROUP BY uniqueid
+                        ) x
+                  WHERE d.uniqueid = x.uniqueid
+                    AND BTRIM(d.docno) IN (
+                        SELECT DISTINCT BTRIM(docnopo)
+                          FROM sc_trx.voidpo_dtl
+                         WHERE BTRIM(docno) = BTRIM(?)
+                           AND BTRIM(COALESCE(docnopo, '')) <> ''
+                    )",
+                [$docno, $docno]
+            );
+
+            $db->query(
+                "UPDATE sc_trx.po p
+                    SET status = CASE
+                        WHEN EXISTS (SELECT 1 FROM sc_trx.po_dtl d
+                                      WHERE BTRIM(d.docno) = BTRIM(p.docno)
+                                        AND COALESCE(d.qtyvoid, 0) >= d.qty) THEN 'VP'
+                        WHEN EXISTS (SELECT 1 FROM sc_trx.po_dtl d
+                                      WHERE BTRIM(d.docno) = BTRIM(p.docno)
+                                        AND COALESCE(d.qtylpb, 0) > 0) THEN 'LPB'
+                        ELSE 'F'
+                    END
+                  WHERE BTRIM(p.docno) IN (
+                        SELECT DISTINCT BTRIM(docnopo)
+                          FROM sc_trx.voidpo_dtl
+                         WHERE BTRIM(docno) = BTRIM(?)
+                           AND BTRIM(COALESCE(docnopo, '')) <> ''
+                    )",
+                [$docno]
+            );
+        }
+    }
+
+
+    /**
+     * Salin dokumen ke tabel arsip.
+     * Kolom arsip identik dengan tabel sumber (dibuat dengan LIKE), sehingga
+     * daftar kolom diambil langsung dari information_schema agar tidak salah.
+     *
+     * @return int jumlah baris yang diarsipkan
+     */
+    private function archivePurchaseDoc(string $srcTable, string $archTable, string $docno, string $nama): int
+    {
+        [$schema, $table] = array_pad(explode('.', $srcTable, 2), 2, '');
+
+        $cols = [];
+
+        $rows = $this->db->query(
+            "SELECT column_name
+               FROM information_schema.columns
+              WHERE table_schema = ? AND table_name = ?
+              ORDER BY ordinal_position",
+            [$schema, $table]
+        )->getResultArray();
+
+        foreach ($rows as $r) {
+            $cols[] = '"' . str_replace('"', '""', $r['column_name']) . '"';
+        }
+
+        if (count($cols) === 0) {
+            throw new \RuntimeException('Struktur tabel ' . $srcTable . ' tidak ditemukan.');
+        }
+
+        $colList = implode(', ', $cols);
+
+        $this->db->query(
+            "INSERT INTO {$archTable} ({$colList}, deletedby, deleteddate)
+             SELECT {$colList}, ?, CURRENT_TIMESTAMP
+               FROM {$srcTable}
+              WHERE BTRIM(docno) = BTRIM(?)",
+            [$nama, $docno]
+        );
+
+        return (int) $this->db->affectedRows();
+    }
+
 
     public function delete_lpb_detail()
     {
