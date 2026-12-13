@@ -12430,6 +12430,1383 @@ class Purchase extends BaseController
     }
 
 
+    // =================================== IMPORT LPB ===========================================
+    //
+    // Alur: unggah Excel -> validasi baris -> staging (sc_im.lpb_mst_imp / sc_im.lpb_dtl_imp)
+    //       -> kroscek -> simpan final: tulis sc_tmp.lpb / sc_tmp.lpb_dtl (status 'E'),
+    //       lalu status diubah 'F' sehingga trigger sc_tmp.tr_lpb_finalize() memposting ke
+    //       sc_trx.lpb / sc_trx.lpb_dtl, menambah sc_trx.po_dtl.qtylpb dan membersihkan sc_tmp.
+
+    /**
+     * Halaman import penerimaan pembelian (LPB).
+     * Data hasil unggah hanya masuk staging, belum menjadi transaksi.
+     */
+    public function importdataLPB()
+    {
+        $data['title'] = 'Import Penerimaan Pembelian';
+        $nama = trim((string) $this->session->get('nama'));
+
+        $kodemenu = 'I.P.A.6';
+        $versirelease = 'I.P.A.6/01';
+        $releasedate = date('2025-04-12 00:00:00');
+
+        $versidb = $this->fiky_version->version($kodemenu, $versirelease, $releasedate, $nama);
+        $x = $this->fiky_menu->menus($kodemenu, $versirelease, $releasedate);
+        $data['x'] = $x['rows'];
+        $data['y'] = $x['res'];
+        $data['t'] = $x['xn'];
+        $data['kodemenu'] = $kodemenu;
+        $data['version'] = $versidb;
+
+        $role = trim((string) $this->session->get('roleid'));
+        $data['dtl_akses'] = $this->m_role->detail_user_akses($role, $kodemenu)->getRowArray();
+
+        if (!isset($data['dtl_akses']['a_input']) || trim((string) $data['dtl_akses']['a_input']) !== 't') {
+            return redirect()->to(base_url('purchase/trans/lpb'))
+                ->with('error', 'Anda tidak memiliki hak akses input Penerimaan Pembelian.');
+        }
+
+        $message = '';
+        $success = $this->session->getFlashdata('success');
+        $error = $this->session->getFlashdata('error');
+        if (!empty($success)) {
+            $message .= "<div class='alert alert-success'>" . $success . "</div>";
+        }
+        if (!empty($error)) {
+            $message .= "<div class='alert alert-danger'>" . $error . "</div>";
+        }
+        $data['message'] = $message;
+
+        $staging = $this->lpbImportLoadStaging($nama);
+        $crosscheck = $this->lpbImportBuildDocs(
+            $this->lpbImportStagingSources($staging['headers'], $staging['details']),
+            $nama
+        );
+
+        $flashErrors = $this->session->getFlashdata('lpb_import_errors');
+
+        $data['docs'] = $crosscheck['docs'];
+        $data['importErrors'] = is_array($flashErrors) && !empty($flashErrors) ? $flashErrors : $crosscheck['errors'];
+        $data['canSave'] = ($crosscheck['ok'] && !empty($crosscheck['docs']));
+
+        $totalNilai = 0.0;
+        $totalDetail = 0;
+        foreach ($crosscheck['docs'] as $doc) {
+            $totalNilai += (float) ($doc['total'] ?? 0);
+            $totalDetail += count($doc['details'] ?? []);
+        }
+        $data['totalNilai'] = $totalNilai;
+        $data['totalDetail'] = $totalDetail;
+
+        return $this->template->render('purchase/lpb/v_import_lpb', $data);
+    }
+
+    /**
+     * Unduh template import LPB. Template dibuat ulang setiap kali diunduh agar
+     * urutan kolom selalu sama dengan kontrak lpbImportColumnMap().
+     */
+    public function templateImportLPB()
+    {
+        $redirect = base_url('purchase/trans/importdataLPB');
+        $fileName = 'template_import_lpb.xlsx';
+        $folder = WRITEPATH . 'uploads/import_lpb/';
+
+        if (!is_dir($folder) && !mkdir($folder, 0775, true) && !is_dir($folder)) {
+            return redirect()->to($redirect)->with('error', 'Folder upload tidak dapat dibuat pada server.');
+        }
+
+        if (!class_exists('\\PhpOffice\\PhpSpreadsheet\\Spreadsheet')) {
+            return redirect()->to($redirect)->with('error', 'Library Excel (PhpSpreadsheet) tidak tersedia pada server.');
+        }
+
+        $path = $folder . $fileName;
+
+        try {
+            $kolom = array_keys($this->lpbImportColumnMap());
+
+            $spreadsheet = new \PhpOffice\PhpSpreadsheet\Spreadsheet();
+            $sheet = $spreadsheet->getActiveSheet();
+            $sheet->setTitle('Import LPB');
+            $sheet->fromArray($kolom, null, 'A1');
+            $sheet->fromArray([
+                'POB/0000/PB0000',
+                'LPB/0000/PA0000',
+                date('d/m/Y'),
+                '0000000000000000',
+                1,
+                '00000000000000000000000000000000',
+                'CONTOH NAMA SUPPLIER',
+                'CONTOH NAMA BARANG',
+                'CONTOH URAIAN PENERIMAAN',
+                date('d/m/Y'),
+            ], null, 'A2');
+
+            foreach ($kolom as $i => $label) {
+                $sheet->getColumnDimension(chr(65 + $i))->setWidth(26);
+            }
+            $sheet->getStyle('A1:' . chr(64 + count($kolom)) . '1')->getFont()->setBold(true);
+
+            $writer = new \PhpOffice\PhpSpreadsheet\Writer\Xlsx($spreadsheet);
+            $writer->save($path);
+            $spreadsheet->disconnectWorksheets();
+        } catch (\Throwable $e) {
+            log_message('error', 'templateImportLPB gagal membuat template: {pesan}', ['pesan' => $e->getMessage()]);
+
+            return redirect()->to($redirect)->with('error', 'Template import tidak dapat dibuat: ' . $e->getMessage());
+        }
+
+        return $this->response->download($path, null, true)->setFileName($fileName);
+    }
+
+    /** Kontrak kolom template import LPB (baris header pada file Excel). */
+    private function lpbImportColumnMap(): array
+    {
+        return [
+            'OBL'           => 'docnopo',
+            'JURNAL'        => 'docno',
+            'DATE_'         => 'docdate',
+            'BRG'           => 'idbarang',
+            'LNS'           => 'lns',
+            'UNIQUEIDOBD'   => 'uniqueid',
+            'NAMA_SUPPLIER' => 'namasupplier',
+            'NAMA_BARANG'   => 'namabarang',
+            'REMPD'         => 'description',
+            'TGLKIRIM'      => 'tglkirim',
+        ];
+    }
+
+    /** Daftar JURNAL (docno LPB) hasil unggahan terakhir milik user. */
+    private function lpbImportSessionDocnos(): array
+    {
+        $list = $this->session->get('lpb_import_docnos');
+        if (!is_array($list)) {
+            return [];
+        }
+
+        $out = [];
+        foreach ($list as $docno) {
+            $docno = trim((string) $docno);
+            if ($docno !== '') {
+                $out[$docno] = true;
+            }
+        }
+
+        return $out;
+    }
+
+    private function lpbImportSetSessionDocnos(array $docnos): void
+    {
+        $clean = [];
+        foreach ($docnos as $docno) {
+            $docno = trim((string) $docno);
+            if ($docno !== '') {
+                $clean[$docno] = $docno;
+            }
+        }
+
+        $this->session->set('lpb_import_docnos', array_values($clean));
+    }
+
+    /**
+     * Baca file import LPB. Sheet yang dipakai adalah sheet yang memuat baris
+     * header template (JURNAL + UNIQUEIDOBD), karena file lama bisa memiliki
+     * beberapa sheet.
+     */
+    private function lpbImportReadRows(string $path): array
+    {
+        if (!class_exists('\\PhpOffice\\PhpSpreadsheet\\IOFactory')) {
+            throw new \RuntimeException('Library pembaca Excel (PhpSpreadsheet) tidak tersedia.');
+        }
+
+        $reader = \PhpOffice\PhpSpreadsheet\IOFactory::createReaderForFile($path);
+        $reader->setReadDataOnly(true);
+        $spreadsheet = $reader->load($path);
+
+        $fallback = [];
+        $hasil = null;
+
+        foreach ($spreadsheet->getAllSheets() as $index => $sheet) {
+            $rows = $sheet->toArray(null, false, true, false);
+            if ($index === 0) {
+                $fallback = $rows;
+            }
+
+            foreach (array_slice($rows, 0, 10) as $row) {
+                $cells = array_map(static fn($v) => strtoupper(trim((string) $v)), (array) $row);
+                if (in_array('JURNAL', $cells, true) && in_array('UNIQUEIDOBD', $cells, true)) {
+                    $hasil = $rows;
+                    break 2;
+                }
+            }
+        }
+
+        $spreadsheet->disconnectWorksheets();
+
+        return $hasil ?? $fallback;
+    }
+
+    /**
+     * Tanggal import divalidasi ketat: hanya format yang didukung dan tanggal
+     * harus benar-benar ada pada kalender (31/02 ditolak).
+     */
+    private function lpbImportParseDate(string $value): ?string
+    {
+        $value = trim($value);
+        if ($value === '') {
+            return null;
+        }
+
+        if (is_numeric($value) && (float) $value > 0 && (float) $value < 100000
+            && class_exists('\\PhpOffice\\PhpSpreadsheet\\Shared\\Date')) {
+            try {
+                return \PhpOffice\PhpSpreadsheet\Shared\Date::excelToDateTimeObject((float) $value)->format('Y-m-d');
+            } catch (\Throwable $e) {
+                return null;
+            }
+        }
+
+        if (preg_match('/^(\d{1,2})[-\/. ](\d{1,2})[-\/. ](\d{2,4})$/', $value, $m)) {
+            $tahun = (int) $m[3];
+            if ($tahun < 100) {
+                $tahun += 2000;
+            }
+
+            return checkdate((int) $m[2], (int) $m[1], $tahun)
+                ? sprintf('%04d-%02d-%02d', $tahun, (int) $m[2], (int) $m[1])
+                : null;
+        }
+
+        if (preg_match('/^(\d{4})[-\/. ](\d{1,2})[-\/. ](\d{1,2})$/', $value, $m)) {
+            return checkdate((int) $m[2], (int) $m[3], (int) $m[1])
+                ? sprintf('%04d-%02d-%02d', (int) $m[1], (int) $m[2], (int) $m[3])
+                : null;
+        }
+
+        return null;
+    }
+
+    /**
+     * Baca baris file import LPB menjadi dokumen (JURNAL / OBL) beserta daftar
+     * UNIQUEIDOBD, sekaligus memvalidasi kolom wajib, format tanggal, penomoran
+     * dokumen dan baris ganda di dalam file.
+     */
+    private function lpbImportParseRows(array $rows): array
+    {
+        $errors = [];
+        $docs = [];
+
+        if (empty($rows)) {
+            return ['docs' => [], 'errors' => [['row' => 0, 'docno' => '', 'message' => 'File kosong, tidak ada baris yang dapat dibaca.']]];
+        }
+
+        $headerIndex = null;
+        foreach (array_slice($rows, 0, 10, true) as $idx => $row) {
+            $cells = array_map(static fn($v) => strtoupper(trim((string) $v)), (array) $row);
+            if (in_array('JURNAL', $cells, true) && in_array('UNIQUEIDOBD', $cells, true)) {
+                $headerIndex = $idx;
+                break;
+            }
+        }
+        if ($headerIndex === null) {
+            return ['docs' => [], 'errors' => [['row' => 1, 'docno' => '', 'message' => 'Baris header template (JURNAL dan UNIQUEIDOBD) tidak ditemukan. Gunakan template import LPB.']]];
+        }
+
+        $columnMap = $this->lpbImportColumnMap();
+        $headerCells = array_map(static fn($v) => strtoupper(trim((string) $v)), (array) $rows[$headerIndex]);
+
+        $index = [];
+        foreach ($headerCells as $i => $label) {
+            if (isset($columnMap[$label])) {
+                $index[$columnMap[$label]] = $i;
+            }
+        }
+
+        $wajib = ['docnopo' => 'OBL', 'docno' => 'JURNAL', 'idbarang' => 'BRG', 'uniqueid' => 'UNIQUEIDOBD'];
+        $missing = [];
+        foreach ($wajib as $key => $label) {
+            if (!array_key_exists($key, $index)) {
+                $missing[] = $label;
+            }
+        }
+        if (!empty($missing)) {
+            return ['docs' => [], 'errors' => [['row' => $headerIndex + 1, 'docno' => '', 'message' => 'Kolom template belum lengkap: ' . implode(', ', $missing) . '.']]];
+        }
+
+        $today = date('Y-m-d');
+        $seen = [];
+
+        foreach (array_slice($rows, $headerIndex + 1, null, true) as $offset => $row) {
+            $excelRow = $headerIndex + 2 + $offset;
+            $row = (array) $row;
+
+            $isEmpty = true;
+            foreach ($index as $col) {
+                if (trim((string) ($row[$col] ?? '')) !== '') {
+                    $isEmpty = false;
+                    break;
+                }
+            }
+            if ($isEmpty) {
+                continue;
+            }
+
+            $cell = static fn(string $key) => isset($index[$key]) ? trim((string) ($row[$index[$key]] ?? '')) : '';
+
+            $docno = strtoupper($cell('docno'));
+            $docnopo = strtoupper($cell('docnopo'));
+            $idbarang = strtoupper($cell('idbarang'));
+            $uniqueid = strtoupper($cell('uniqueid'));
+
+            $rowErrors = [];
+
+            if ($docno === '') {
+                $rowErrors[] = 'JURNAL wajib diisi.';
+            } elseif (strlen($docno) > 30) {
+                $rowErrors[] = 'JURNAL maksimal 30 karakter.';
+            } elseif (strpos($docno, 'LPB/') !== 0) {
+                $rowErrors[] = 'JURNAL harus berawalan LPB/ (import ini hanya untuk penerimaan, bukan retur).';
+            }
+
+            if ($docnopo === '') {
+                $rowErrors[] = 'OBL (nomor PO) wajib diisi.';
+            } elseif (strlen($docnopo) > 30) {
+                $rowErrors[] = 'OBL maksimal 30 karakter.';
+            }
+
+            if ($idbarang === '') {
+                $rowErrors[] = 'BRG (kode barang) wajib diisi.';
+            } elseif (strlen($idbarang) > 20) {
+                $rowErrors[] = 'BRG maksimal 20 karakter.';
+            }
+
+            if ($uniqueid === '') {
+                $rowErrors[] = 'UNIQUEIDOBD wajib diisi.';
+            } elseif (!preg_match('/^[0-9A-F]{32,64}$/', $uniqueid)) {
+                $rowErrors[] = 'UNIQUEIDOBD harus berupa kode hex 32 sampai 64 karakter.';
+            } elseif ($docno !== '' && isset($seen[$docno][$uniqueid])) {
+                $rowErrors[] = 'Baris ganda: UNIQUEIDOBD ini sudah dipakai pada baris ' . $seen[$docno][$uniqueid] . ' untuk JURNAL ' . $docno . '.';
+            }
+
+            $dateRaw = $cell('docdate');
+            $docdate = $dateRaw === '' ? $today : $this->lpbImportParseDate($dateRaw);
+            if ($docdate === null) {
+                $rowErrors[] = 'DATE_ tidak valid, gunakan format DD/MM/YYYY dan tanggal harus ada pada kalender.';
+            }
+
+            if (!empty($rowErrors)) {
+                $errors[] = ['row' => $excelRow, 'docno' => $docno, 'message' => implode(' ', $rowErrors)];
+                continue;
+            }
+
+            $seen[$docno][$uniqueid] = $excelRow;
+
+            if (!isset($docs[$docno])) {
+                $docs[$docno] = [
+                    'docno'       => $docno,
+                    'docnopo'     => $docnopo,
+                    'docdate'     => $docdate,
+                    'description' => $cell('description'),
+                    'items'       => [],
+                ];
+            }
+
+            if ($docs[$docno]['docnopo'] !== $docnopo) {
+                $errors[] = [
+                    'row'     => $excelRow,
+                    'docno'   => $docno,
+                    'message' => 'Satu JURNAL hanya boleh berisi satu nomor PO (OBL). Baris ini memakai PO ' . $docnopo
+                        . ', sedangkan dokumen sudah memakai PO ' . $docs[$docno]['docnopo'] . '.',
+                ];
+                continue;
+            }
+
+            $docs[$docno]['items'][] = [
+                'uniqueid'  => $uniqueid,
+                'idbarang'  => $idbarang,
+                'excel_row' => $excelRow,
+            ];
+        }
+
+        if (empty($docs) && empty($errors)) {
+            $errors[] = ['row' => 0, 'docno' => '', 'message' => 'File tidak berisi baris data yang dapat diimport.'];
+        }
+
+        return ['docs' => array_values($docs), 'errors' => $errors];
+    }
+
+    /**
+     * Ambil data staging LPB milik user yang login untuk JURNAL hasil unggahan
+     * terakhir (session lpb_import_docnos), supaya draft manual tidak tercampur.
+     */
+    private function lpbImportLoadStaging(string $nama): array
+    {
+        $docnos = array_keys($this->lpbImportSessionDocnos());
+        if (empty($docnos)) {
+            return ['headers' => [], 'details' => []];
+        }
+
+        $in = implode(',', array_fill(0, count($docnos), '?'));
+
+        $sqlDetail = "SELECT d.idurut, BTRIM(d.docno::text) AS docno, BTRIM(d.docnopo::text) AS docnopo,
+                             d.uniqueid, d.idbarang, d.nmbarang, d.unit, d.qty, d.harga, d.nilai,
+                             d.batch, d.etd, d.etdnotes, d.idgudang, d.idtax, d.currcode, d.kurs,
+                             d.nilaikonversi, d.nilaipajak, d.uniqueidpo, d.capexno,
+                             d.descriptionpo, d.descriptionpp, d.idprincipal, d.qtybonus,
+                             d.multidisc, d.volitem, d.biaya, d.biaya2
+                        FROM sc_im.lpb_dtl_imp d
+                       WHERE BTRIM(COALESCE(d.inputby::text, '')) = ?
+                         AND d.docno IN (" . $in . ")
+                       ORDER BY d.docno, d.idurut";
+
+        $binds = array_merge([$nama], $docnos);
+        $details = $this->db->query($sqlDetail, $binds)->getResultArray();
+
+        $sqlHeader = "SELECT BTRIM(docno::text) AS docno, docdate, pemohon, keterangan, status, total_item
+                        FROM sc_im.lpb_mst_imp
+                       WHERE BTRIM(COALESCE(cabang::text, '')) = ''
+                         AND docno IN (" . $in . ")";
+
+        $headers = [];
+        foreach ($this->db->query($sqlHeader, $docnos)->getResultArray() as $row) {
+            $headers[trim((string) $row['docno'])] = $row;
+        }
+
+        return ['headers' => $headers, 'details' => $details];
+    }
+
+    /**
+     * Susun data staging menjadi kumpulan dokumen sumber (docno, docnopo, item)
+     * yang bentuknya sama dengan hasil pembacaan file Excel supaya validasi
+     * staging dan validasi file memakai jalur yang sama.
+     */
+    private function lpbImportStagingSources(array $headers, array $details): array
+    {
+        $grouped = [];
+
+        foreach ($details as $row) {
+            $docno = trim((string) ($row['docno'] ?? ''));
+            if ($docno === '') {
+                continue;
+            }
+
+            if (!isset($grouped[$docno])) {
+                $header = $headers[$docno] ?? [];
+                $docdate = trim((string) ($header['docdate'] ?? ''));
+
+                $grouped[$docno] = [
+                    'docno'       => $docno,
+                    'docnopo'     => trim((string) ($row['docnopo'] ?? '')),
+                    'docdate'     => $docdate !== '' ? $docdate : date('Y-m-d'),
+                    'description' => '',
+                    'items'       => [],
+                ];
+            }
+
+            $grouped[$docno]['items'][] = [
+                'uniqueid'  => trim((string) ($row['uniqueid'] ?? '')),
+                'idbarang'  => trim((string) ($row['idbarang'] ?? '')),
+                'excel_row' => (int) ($row['idurut'] ?? 0),
+            ];
+        }
+
+        return array_values($grouped);
+    }
+
+    /**
+     * Validasi dokumen sumber (hasil baca file maupun staging) terhadap data
+     * transaksi dan hitung ulang qty/nilai dari sisa qty PO.
+     *
+     * Aturan: qty yang diterima = sisa qty PO (qty - qtylpb - qtyvoid), jadi
+     * template import tidak memuat kolom qty. Dipakai bersama oleh proses
+     * upload dan halaman staging agar aturannya identik.
+     */
+    private function lpbImportBuildDocs(array $sources, string $nama): array
+    {
+        $docs = [];
+        $errors = [];
+
+        if (empty($sources)) {
+            return ['docs' => [], 'errors' => [], 'ok' => false];
+        }
+
+        $docnos = [];
+        $poDocnos = [];
+        $uniqueids = [];
+        foreach ($sources as $src) {
+            $docnos[] = trim((string) $src['docno']);
+            $poDocnos[trim((string) $src['docnopo'])] = trim((string) $src['docnopo']);
+            foreach ($src['items'] as $item) {
+                $uid = strtoupper(trim((string) ($item['uniqueid'] ?? '')));
+                if ($uid !== '') {
+                    $uniqueids[$uid] = $uid;
+                }
+            }
+        }
+
+        $poLines = $this->lpbImportFetchPoLines(array_values($uniqueids));
+        $usedUids = $this->lpbImportFetchUsedUniqueids(array_values($uniqueids));
+        $existing = $this->lpbImportFetchExistingLpb($docnos);
+        $poHeaders = $this->lpbImportFetchPoHeaders(array_values($poDocnos));
+
+        $branchId = trim((string) $this->session->get('idbranchjob'));
+        $canChooseBranch = $this->ppCanChooseAnyBranch();
+
+        foreach ($sources as $src) {
+            $docno = trim((string) $src['docno']);
+            $docnopo = trim((string) $src['docnopo']);
+            if ($docno === '') {
+                continue;
+            }
+
+            $poHeader = $poHeaders[$docnopo] ?? null;
+
+            $docErrors = [];
+            $details = [];
+            $total = 0.0;
+            $totalPajak = 0.0;
+            $seen = [];
+
+            if (isset($existing[$docno])) {
+                $docErrors[] = 'JURNAL ' . $docno . ' sudah ada pada transaksi LPB.';
+            }
+
+            if (!$poHeader) {
+                $docErrors[] = 'PO ' . $docnopo . ' tidak ditemukan pada transaksi PO.';
+            } else {
+                $poBranch = trim((string) ($poHeader['cabang'] ?? ''));
+                if (!$canChooseBranch && $branchId !== '' && $poBranch !== '' && $poBranch !== $branchId) {
+                    $docErrors[] = 'PO ' . $docnopo . ' milik cabang ' . $poBranch
+                        . ', sedangkan cabang login Anda ' . $branchId . '.';
+                }
+            }
+
+            $lineNo = 0;
+            foreach ($src['items'] as $item) {
+                $lineNo++;
+                $uid = strtoupper(trim((string) ($item['uniqueid'] ?? '')));
+                $idbarang = strtoupper(trim((string) ($item['idbarang'] ?? '')));
+                $ref = ((int) ($item['excel_row'] ?? 0)) > 0 ? 'Baris ' . $item['excel_row'] : 'Baris ' . $lineNo;
+
+                $rowErrors = [];
+                if ($uid === '') {
+                    $rowErrors[] = 'UNIQUEIDOBD kosong.';
+                } elseif (isset($seen[$uid])) {
+                    $rowErrors[] = 'UNIQUEIDOBD ganda di dalam dokumen ini.';
+                }
+                $seen[$uid] = true;
+
+                $poLine = $uid !== '' ? ($poLines[$uid] ?? null) : null;
+                $sisa = 0.0;
+
+                if ($uid !== '' && !$poLine) {
+                    $rowErrors[] = 'UNIQUEIDOBD tidak ditemukan pada data PO.';
+                }
+
+                if ($poLine) {
+                    if (strtoupper(trim((string) $poLine['docno'])) !== strtoupper($docnopo)) {
+                        $rowErrors[] = 'UNIQUEIDOBD milik PO ' . trim((string) $poLine['docno']) . '.';
+                    }
+                    if ($idbarang !== '' && strtoupper(trim((string) $poLine['idbarang'])) !== $idbarang) {
+                        $rowErrors[] = 'BRG tidak sesuai barang pada PO (' . trim((string) $poLine['idbarang']) . ').';
+                    }
+                    if (strlen(trim((string) $poLine['uniqueid'])) > 64) {
+                        $rowErrors[] = 'UNIQUEIDOBD pada PO lebih dari 64 karakter sehingga tidak dapat diproses.';
+                    }
+                    if (isset($usedUids[$uid])) {
+                        $rowErrors[] = 'Barang sudah diterima pada LPB ' . $usedUids[$uid] . '.';
+                    }
+
+                    $sisa = (float) $poLine['qty']
+                        - (float) ($poLine['qtylpb'] ?? 0)
+                        - (float) ($poLine['qtyvoid'] ?? 0);
+
+                    if ($sisa <= 0.00001) {
+                        $rowErrors[] = 'Sisa qty PO sudah 0 (qty ' . $this->formatLpbNumber((float) $poLine['qty'])
+                            . ', sudah diterima ' . $this->formatLpbNumber((float) ($poLine['qtylpb'] ?? 0))
+                            . ', void ' . $this->formatLpbNumber((float) ($poLine['qtyvoid'] ?? 0)) . ').';
+                    }
+                }
+
+                $headerTax = trim((string) ($poHeader['idtax'] ?? ''));
+                $lineTax = trim((string) ($poLine['idtax'] ?? ''));
+                $lineCurr = trim((string) ($poLine['currcode'] ?? ''));
+                $headerCurr = trim((string) ($poHeader['currcode'] ?? 'IDR'));
+                $kurs = (float) ($poLine['kurs'] ?? 0);
+                if ($kurs <= 0) {
+                    $kurs = 1;
+                }
+
+                $detail = [
+                    'line'          => $lineNo,
+                    'source_row'    => (int) ($item['excel_row'] ?? 0),
+                    'docno'         => $docno,
+                    'docnopo'       => $docnopo,
+                    'uniqueid'      => $poLine ? trim((string) $poLine['uniqueid']) : $uid,
+                    'uniqueidpo'    => trim((string) ($poLine['uniqueidpo'] ?? '')),
+                    'idbarang'      => $poLine ? trim((string) $poLine['idbarang']) : $idbarang,
+                    'nmbarang'      => trim((string) ($poLine['nmbarang'] ?? '')),
+                    'idprincipal'   => '',
+                    'idgudang'      => trim((string) ($poLine['deflocation'] ?? '')),
+                    'unit'          => trim((string) ($poLine['unit'] ?? '')),
+                    'qty'           => 0.0,
+                    'qtybonus'      => (float) ($poLine['qtybonus'] ?? 0),
+                    'harga'         => (float) ($poLine['harga'] ?? 0),
+                    'multidisc'     => (float) ($poLine['multidisc'] ?? 0),
+                    'nilai'         => 0.0,
+                    'descriptionpo' => trim((string) ($poLine['descriptionpo'] ?? '')),
+                    'descriptionpp' => trim((string) ($poLine['descriptionpp'] ?? '')),
+                    'capexno'       => trim((string) ($poLine['capexno'] ?? '')),
+                    'batch'         => trim((string) ($poLine['batch'] ?? '')),
+                    'etd'           => trim((string) ($poLine['etd'] ?? '')),
+                    'etdnotes'      => trim((string) ($poLine['etdnotes'] ?? '')),
+                    'idtax'         => $lineTax !== '' ? $lineTax : $headerTax,
+                    'currcode'      => $lineCurr !== '' ? $lineCurr : $headerCurr,
+                    'kurs'          => $kurs,
+                    'nilaikonversi' => 0.0,
+                    'nilaipajak'    => 0.0,
+                    'sisa_qty'      => round(max(0, $sisa), 4),
+                    'row_status'    => 'OK',
+                    'row_error'     => '',
+                ];
+
+                if (empty($rowErrors) && $poLine) {
+                    $harga = (float) $detail['harga'];
+                    $nilaiAwal = $sisa * $harga;
+                    $nilai = $nilaiAwal - ($nilaiAwal * ((float) $detail['multidisc'] / 100));
+
+                    $detail['qty'] = round($sisa, 4);
+                    $detail['nilai'] = round($nilai, 2);
+                    $detail['nilaikonversi'] = round($nilai * (float) $detail['kurs'], 2);
+                    $detail['nilaipajak'] = round($nilai * ($this->lpbImportTaxPercent($detail['idtax']) / 100), 2);
+
+                    $total += $detail['nilai'];
+                    $totalPajak += $detail['nilaipajak'];
+                } else {
+                    $detail['row_status'] = 'ERROR';
+                    $detail['row_error'] = implode(' ', $rowErrors);
+                    $docErrors[] = $ref . ' (' . $uid . '): ' . $detail['row_error'];
+                }
+
+                $details[] = $detail;
+            }
+
+            $poIsinclusive = strtoupper(trim((string) ($poHeader['isinclusive'] ?? 'NO')));
+            $poPayment = strtoupper(trim((string) ($poHeader['paymenttype'] ?? '')));
+            $poPolokal = strtoupper(trim((string) ($poHeader['polokal'] ?? '')));
+
+            $docDate = trim((string) ($src['docdate'] ?? ''));
+            $keterangan = trim((string) ($src['description'] ?? ''));
+            if ($keterangan === '' && $poHeader) {
+                $keterangan = trim((string) ($poHeader['keterangan'] ?? ''));
+            }
+
+            $docStatus = empty($docErrors) ? 'VALID' : 'ERROR';
+            foreach ($docErrors as $pesan) {
+                $errors[] = ['row' => '', 'docno' => $docno, 'message' => $pesan];
+            }
+
+            $docs[] = [
+                'docno'          => $docno,
+                'docnopo'        => $docnopo,
+                'docdate'        => $docDate !== '' ? $docDate : date('Y-m-d'),
+                'keterangan'     => $keterangan,
+                'pemohon'        => strtoupper($nama),
+                'kdsupplier'     => trim((string) ($poHeader['kdsupplier'] ?? '')),
+                'nmsupplier'     => trim((string) ($poHeader['nmsupplier'] ?? '')),
+                'alamatsupplier' => trim((string) ($poHeader['alamatsupplier'] ?? '')),
+                'cabang'         => trim((string) ($poHeader['cabang'] ?? '')),
+                'jthtempo'       => (float) ($poHeader['jthtempo'] ?? 0),
+                'idtax'          => trim((string) ($poHeader['idtax'] ?? '')),
+                'isinclusive'    => $poIsinclusive === 'YES' ? 'YES' : 'NO',
+                'currcode'       => trim((string) ($poHeader['currcode'] ?? 'IDR')),
+                'kurs'           => max(1, (float) ($poHeader['kurs'] ?? 1)),
+                'paymenttype'    => in_array($poPayment, ['LC', 'TT', 'CASH', 'GIRO'], true) ? $poPayment : '',
+                'polokal'        => in_array($poPolokal, ['LOKAL', 'IMPORT'], true) ? $poPolokal : '',
+                'details'        => $details,
+                'total'          => round($total, 2),
+                'total_pajak'    => round($totalPajak, 2),
+                'status'         => $docStatus,
+                'errors'         => $docErrors,
+            ];
+        }
+
+        $ok = empty($errors);
+        foreach ($docs as $doc) {
+            if (($doc['status'] ?? '') !== 'VALID') {
+                $ok = false;
+                break;
+            }
+        }
+
+        return ['docs' => $docs, 'errors' => $errors, 'ok' => $ok];
+    }
+
+    /**
+     * Ambil baris PO (sc_trx.po_dtl) berdasarkan daftar UNIQUEIDOBD.
+     * Key hasil: UNIQUEIDOBD huruf besar tanpa spasi.
+     */
+    private function lpbImportFetchPoLines(array $uniqueids): array
+    {
+        $out = [];
+        $ids = [];
+        foreach ($uniqueids as $uid) {
+            $uid = strtoupper(trim((string) $uid));
+            if ($uid !== '') {
+                $ids[$uid] = $uid;
+            }
+        }
+        if (empty($ids)) {
+            return $out;
+        }
+
+        foreach (array_chunk(array_values($ids), 400) as $chunk) {
+            $in = implode(',', array_fill(0, count($chunk), '?'));
+
+            $sql = "SELECT BTRIM(p.docno::text) AS docno, p.uniqueid, p.uniqueidpo, p.idbarang, p.nmbarang,
+                           p.unit, p.qty, p.qtybonus, p.harga, p.multidisc, p.idtax, p.currcode, p.kurs,
+                           p.qtylpb, p.qtyvoid, p.batch, p.etd, p.etdnotes, p.capexno,
+                           p.descriptionpo, p.descriptionpp
+                      FROM sc_trx.po_dtl p
+                     WHERE LOWER(BTRIM(p.uniqueid::text)) IN (" . $in . ")";
+
+            $binds = array_map(static fn($v) => strtolower($v), $chunk);
+            foreach ($this->db->query($sql, $binds)->getResultArray() as $row) {
+                $key = strtoupper(trim((string) $row['uniqueid']));
+                $row['idbarang'] = trim((string) ($row['idbarang'] ?? ''));
+                $out[$key] = $row;
+            }
+        }
+
+        if (!empty($out)) {
+            $lokasi = $this->lpbImportFetchDefLocations(array_column($out, 'idbarang'));
+            foreach ($out as $key => $row) {
+                $out[$key]['deflocation'] = $lokasi[strtoupper(trim((string) $row['idbarang']))] ?? '';
+            }
+        }
+
+        return $out;
+    }
+
+    /** Lokasi gudang default barang (sc_mst.mbarang.deflocation). */
+    private function lpbImportFetchDefLocations(array $idbarangs): array
+    {
+        $out = [];
+        $ids = [];
+        foreach ($idbarangs as $id) {
+            $id = strtoupper(trim((string) $id));
+            if ($id !== '') {
+                $ids[$id] = $id;
+            }
+        }
+        if (empty($ids)) {
+            return $out;
+        }
+
+        foreach (array_chunk(array_values($ids), 400) as $chunk) {
+            $in = implode(',', array_fill(0, count($chunk), '?'));
+            $sql = "SELECT UPPER(BTRIM(idbarang::text)) AS idbarang,
+                           MAX(BTRIM(COALESCE(deflocation::text, ''))) AS deflocation
+                      FROM sc_mst.mbarang
+                     WHERE UPPER(BTRIM(idbarang::text)) IN (" . $in . ")
+                     GROUP BY 1";
+
+            foreach ($this->db->query($sql, $chunk)->getResultArray() as $row) {
+                $out[strtoupper(trim((string) $row['idbarang']))] = trim((string) ($row['deflocation'] ?? ''));
+            }
+        }
+
+        return $out;
+    }
+
+    /** UNIQUEIDOBD yang sudah pernah dipakai pada LPB final (sc_trx.lpb_dtl). */
+    private function lpbImportFetchUsedUniqueids(array $uniqueids): array
+    {
+        $out = [];
+        $ids = [];
+        foreach ($uniqueids as $uid) {
+            $uid = strtoupper(trim((string) $uid));
+            if ($uid !== '') {
+                $ids[$uid] = $uid;
+            }
+        }
+        if (empty($ids)) {
+            return $out;
+        }
+
+        foreach (array_chunk(array_values($ids), 400) as $chunk) {
+            $in = implode(',', array_fill(0, count($chunk), '?'));
+            $sql = "SELECT LOWER(BTRIM(uniqueid::text)) AS uid, MIN(BTRIM(docno::text)) AS docno
+                      FROM sc_trx.lpb_dtl
+                     WHERE LOWER(BTRIM(COALESCE(uniqueid::text, ''))) IN (" . $in . ")
+                     GROUP BY 1";
+
+            $binds = array_map(static fn($v) => strtolower($v), $chunk);
+            foreach ($this->db->query($sql, $binds)->getResultArray() as $row) {
+                $out[strtoupper(trim((string) $row['uid']))] = trim((string) ($row['docno'] ?? ''));
+            }
+        }
+
+        return $out;
+    }
+
+    /** JURNAL (docno LPB) yang sudah ada pada transaksi final. */
+    private function lpbImportFetchExistingLpb(array $docnos): array
+    {
+        $out = [];
+        $list = [];
+        foreach ($docnos as $docno) {
+            $docno = trim((string) $docno);
+            if ($docno !== '') {
+                $list[$docno] = $docno;
+            }
+        }
+        if (empty($list)) {
+            return $out;
+        }
+
+        foreach (array_chunk(array_values($list), 400) as $chunk) {
+            $in = implode(',', array_fill(0, count($chunk), '?'));
+            $sql = "SELECT DISTINCT BTRIM(docno::text) AS docno FROM sc_trx.lpb WHERE docno IN (" . $in . ")";
+
+            foreach ($this->db->query($sql, $chunk)->getResultArray() as $row) {
+                $out[trim((string) $row['docno'])] = true;
+            }
+        }
+
+        return $out;
+    }
+
+    /** Header PO (sc_trx.po) untuk supplier, pajak, kurs dan tipe pembayaran LPB. */
+    private function lpbImportFetchPoHeaders(array $docnos): array
+    {
+        $out = [];
+        $list = [];
+        foreach ($docnos as $docno) {
+            $docno = trim((string) $docno);
+            if ($docno !== '') {
+                $list[$docno] = $docno;
+            }
+        }
+        if (empty($list)) {
+            return $out;
+        }
+
+        foreach (array_chunk(array_values($list), 400) as $chunk) {
+            $in = implode(',', array_fill(0, count($chunk), '?'));
+            $sql = "SELECT BTRIM(docno::text) AS docno, BTRIM(COALESCE(cabang::text, '')) AS cabang,
+                           kdsupplier, nmsupplier, alamatsupplier, jthtempo, idtax, isinclusive,
+                           currcode, kurs, keterangan, paymenttype, polokal, status
+                      FROM sc_trx.po
+                     WHERE docno IN (" . $in . ")";
+
+            foreach ($this->db->query($sql, $chunk)->getResultArray() as $row) {
+                $out[trim((string) $row['docno'])] = $row;
+            }
+        }
+
+        return $out;
+    }
+
+    /** Total persen pajak untuk satu kode pajak (sc_mst.tax_dtl). */
+    private function lpbImportTaxPercent(string $idtax): float
+    {
+        static $cache = [];
+
+        $idtax = strtoupper(trim($idtax));
+        if ($idtax === '' || $idtax === 'NON') {
+            return 0.0;
+        }
+
+        if (!array_key_exists($idtax, $cache)) {
+            $rows = $this->db->table('sc_mst.tax_dtl')
+                ->select('percentation')
+                ->where('idtax', $idtax)
+                ->get()
+                ->getResultArray();
+
+            $cache[$idtax] = array_sum(array_map(
+                static fn($row) => (float) ($row['percentation'] ?? 0),
+                $rows
+            ));
+        }
+
+        return (float) $cache[$idtax];
+    }
+
+    /** Hapus staging LPB milik user untuk JURNAL tertentu. */
+    private function lpbImportDeleteStaging(string $nama, array $docnos): void
+    {
+        $list = [];
+        foreach ($docnos as $docno) {
+            $docno = trim((string) $docno);
+            if ($docno !== '') {
+                $list[$docno] = $docno;
+            }
+        }
+        if (empty($list)) {
+            return;
+        }
+
+        $db = $this->db;
+
+        $db->table('sc_im.lpb_dtl_imp')
+            ->where('inputby', $nama)
+            ->whereIn('docno', array_values($list))
+            ->delete();
+
+        $db->table('sc_im.lpb_mst_imp')
+            ->whereIn('docno', array_values($list))
+            ->where("BTRIM(COALESCE(cabang::text, '')) = ''", null, false)
+            ->delete();
+    }
+
+    /**
+     * Upload file import LPB: baca file, validasi, lalu tulis ke staging
+     * (sc_im.lpb_mst_imp / sc_im.lpb_dtl_imp) milik user. Belum menyentuh transaksi.
+     */
+    public function prosesImportLPB()
+    {
+        set_time_limit(300);
+        $nama = trim((string) $this->session->get('nama'));
+        $redirect = base_url('purchase/trans/importdataLPB');
+
+        if ($nama === '') {
+            return redirect()->to($redirect)->with('error', 'Sesi pengguna tidak dikenali. Silakan login ulang.');
+        }
+
+        $file = $this->request->getFile('file_import');
+        if (!$file || !$file->isValid()) {
+            return redirect()->to($redirect)->with('error', 'File tidak valid atau tidak ditemukan.');
+        }
+
+        $ext = strtolower($file->getExtension());
+        if (!in_array($ext, ['xlsx', 'xls', 'csv'], true)) {
+            return redirect()->to($redirect)->with('error', 'Format file harus XLSX, XLS, atau CSV.');
+        }
+        if ($file->getSize() > 15 * 1024 * 1024) {
+            return redirect()->to($redirect)->with('error', 'Ukuran file maksimal 15 MB.');
+        }
+
+        $uploadPath = WRITEPATH . 'uploads/import_lpb/';
+        if (!is_dir($uploadPath) && !mkdir($uploadPath, 0775, true) && !is_dir($uploadPath)) {
+            return redirect()->to($redirect)->with('error', 'Folder upload tidak dapat dibuat.');
+        }
+
+        $safeUser = preg_replace('/[^A-Za-z0-9_-]/', '_', $nama);
+        $newName = $safeUser . '_' . date('YmdHis') . '_' . bin2hex(random_bytes(3)) . '.' . $ext;
+
+        try {
+            $file->move($uploadPath, $newName);
+        } catch (\Throwable $e) {
+            log_message('error', 'prosesImportLPB gagal memindahkan file: {pesan}', ['pesan' => $e->getMessage()]);
+
+            return redirect()->to($redirect)->with('error', 'File gagal diunggah: ' . $e->getMessage());
+        }
+
+        $path = $uploadPath . $newName;
+
+        try {
+            $rows = $this->lpbImportReadRows($path);
+        } catch (\Throwable $e) {
+            @unlink($path);
+            log_message('error', 'prosesImportLPB gagal membaca file: {pesan}', ['pesan' => $e->getMessage()]);
+
+            return redirect()->to($redirect)->with('error', 'File tidak dapat dibaca: ' . $e->getMessage());
+        }
+        @unlink($path);
+
+        $parsed = $this->lpbImportParseRows($rows);
+        if (!empty($parsed['errors'])) {
+            return redirect()->to($redirect)
+                ->with('error', 'Upload dibatalkan: ' . count($parsed['errors']) . ' baris belum valid. Perbaiki file lalu unggah ulang.')
+                ->with('lpb_import_errors', $this->lpbImportLimitErrors($parsed['errors']));
+        }
+
+        $resolved = $this->lpbImportBuildDocs($parsed['docs'], $nama);
+        if (!$resolved['ok'] || empty($resolved['docs'])) {
+            return redirect()->to($redirect)
+                ->with('error', 'Upload dibatalkan: data PO belum dapat diproses. Periksa daftar temuan lalu perbaiki file.')
+                ->with('lpb_import_errors', $this->lpbImportLimitErrors($resolved['errors']));
+        }
+
+        $docs = $resolved['docs'];
+        $docnos = [];
+        foreach ($docs as $doc) {
+            $docnos[] = $doc['docno'];
+        }
+
+        $db = $this->db;
+        $now = date('Y-m-d H:i:s');
+        $lama = array_keys($this->lpbImportSessionDocnos());
+
+        $db->transBegin();
+        $jumlahDetail = 0;
+
+        try {
+            if (!empty($lama)) {
+                $this->lpbImportDeleteStaging($nama, $lama);
+            }
+            $this->lpbImportDeleteStaging($nama, $docnos);
+
+            foreach ($docs as $doc) {
+                $db->table('sc_im.lpb_mst_imp')->insert([
+                    'docno'       => $doc['docno'],
+                    'docdate'     => $doc['docdate'],
+                    'cabang'      => '',
+                    'pemohon'     => $doc['pemohon'],
+                    'idtax'       => $doc['idtax'],
+                    'isinclusive' => $doc['isinclusive'],
+                    'currcode'    => $doc['currcode'],
+                    'kurs'        => $doc['kurs'],
+                    'keterangan'  => strtoupper((string) $doc['keterangan']),
+                    'status'      => 'E',
+                    'inputby'     => $nama,
+                    'inputdate'   => $now,
+                    'doctype'     => 'GR',
+                    'total_item'  => count($doc['details']),
+                ]);
+
+                $rowsDtl = [];
+                foreach ($doc['details'] as $dtl) {
+                    $rowsDtl[] = $this->lpbImportStagingRow($dtl, $nama, $now);
+                    $jumlahDetail++;
+                }
+
+                foreach (array_chunk($rowsDtl, 200) as $chunk) {
+                    $db->table('sc_im.lpb_dtl_imp')->insertBatch($chunk);
+                }
+            }
+
+            if ($db->transStatus() === false) {
+                throw new \RuntimeException('Data staging gagal disimpan.');
+            }
+
+            $db->transCommit();
+        } catch (\Throwable $e) {
+            $db->transRollback();
+            log_message('error', 'prosesImportLPB gagal menyimpan staging: {pesan}', ['pesan' => $e->getMessage()]);
+
+            return redirect()->to($redirect)->with('error', 'Data staging gagal disimpan: ' . $e->getMessage());
+        }
+
+        $this->lpbImportSetSessionDocnos($docnos);
+
+        return redirect()->to($redirect)->with(
+            'success',
+            'Upload berhasil: ' . count($docnos) . ' dokumen / ' . $jumlahDetail
+                . ' baris detail masuk ke staging. Periksa hasil kroscek sebelum simpan final.'
+        );
+    }
+
+    /** Susun satu baris staging sc_im.lpb_dtl_imp dari detail tervalidasi. */
+    private function lpbImportStagingRow(array $dtl, string $nama, string $now): array
+    {
+        $etd = trim((string) ($dtl['etd'] ?? ''));
+        if ($etd === '' || strpos($etd, '0000-00-00') === 0) {
+            $etd = null;
+        }
+
+        return [
+            'docno'         => $dtl['docno'],
+            'docnopo'       => $dtl['docnopo'],
+            'uniqueid'      => $dtl['uniqueid'],
+            'uniqueidpo'    => $dtl['uniqueidpo'],
+            'idbarang'      => mb_substr((string) $dtl['idbarang'], 0, 20),
+            'nmbarang'      => mb_substr((string) $dtl['nmbarang'], 0, 150),
+            'idprincipal'   => mb_substr((string) $dtl['idprincipal'], 0, 20),
+            'idgudang'      => mb_substr((string) $dtl['idgudang'], 0, 30),
+            'unit'          => mb_substr((string) $dtl['unit'], 0, 20),
+            'qty'           => $dtl['qty'],
+            'qtybonus'      => $dtl['qtybonus'],
+            'harga'         => $dtl['harga'],
+            'multidisc'     => $dtl['multidisc'],
+            'nilai'         => $dtl['nilai'],
+            'descriptionpo' => $dtl['descriptionpo'],
+            'descriptionpp' => $dtl['descriptionpp'],
+            'capexno'       => mb_substr((string) $dtl['capexno'], 0, 30),
+            'batch'         => mb_substr((string) $dtl['batch'], 0, 100),
+            'etd'           => $etd,
+            'etdnotes'      => mb_substr((string) $dtl['etdnotes'], 0, 100),
+            'idtax'         => mb_substr((string) $dtl['idtax'], 0, 20),
+            'currcode'      => mb_substr((string) $dtl['currcode'], 0, 3),
+            'kurs'          => $dtl['kurs'],
+            'nilaikonversi' => $dtl['nilaikonversi'],
+            'nilaipajak'    => $dtl['nilaipajak'],
+            'status'        => 'E',
+            'inputby'       => $nama,
+            'inputdate'     => $now,
+            'doctype'       => 'GR',
+        ];
+    }
+
+    /** Batasi jumlah temuan yang disimpan pada flashdata agar tidak membengkak. */
+    private function lpbImportLimitErrors(array $errors): array
+    {
+        $max = 200;
+        if (count($errors) <= $max) {
+            return $errors;
+        }
+
+        $potong = array_slice($errors, 0, $max);
+        $potong[] = [
+            'row'     => '',
+            'docno'   => '',
+            'message' => 'Masih ada ' . (count($errors) - $max) . ' temuan lain yang tidak ditampilkan. Perbaiki file lalu unggah ulang.',
+        ];
+
+        return $potong;
+    }
+
+    /**
+     * Simpan final: kroscek ulang staging, tulis ke sc_tmp.lpb / sc_tmp.lpb_dtl
+     * lalu ubah status E -> F sehingga trigger sc_tmp.tr_lpb_finalize()
+     * memposting ke sc_trx.lpb / sc_trx.lpb_dtl sekaligus menambah qtylpb PO.
+     * Staging import dibersihkan setelah semua dokumen berhasil.
+     */
+    public function simpanFinalImportLPB()
+    {
+        set_time_limit(300);
+        $nama = trim((string) $this->session->get('nama'));
+        $redirect = base_url('purchase/trans/importdataLPB');
+
+        if ($nama === '') {
+            return redirect()->to($redirect)->with('error', 'Sesi pengguna tidak dikenali. Silakan login ulang.');
+        }
+
+        $staging = $this->lpbImportLoadStaging($nama);
+        if (empty($staging['details'])) {
+            return redirect()->to($redirect)->with('error', 'Tidak ada data staging yang dapat disimpan.');
+        }
+
+        $crosscheck = $this->lpbImportBuildDocs(
+            $this->lpbImportStagingSources($staging['headers'], $staging['details']),
+            $nama
+        );
+
+        if (!$crosscheck['ok'] || empty($crosscheck['docs'])) {
+            return redirect()->to($redirect)
+                ->with('error', 'Simpan final dibatalkan karena masih ada temuan pada data staging.')
+                ->with('lpb_import_errors', $this->lpbImportLimitErrors($crosscheck['errors']));
+        }
+
+        $docs = $crosscheck['docs'];
+        $docnos = [];
+        foreach ($docs as $doc) {
+            $docnos[] = $doc['docno'];
+        }
+
+        $db = $this->db;
+        $now = date('Y-m-d H:i:s');
+        $sessionBranch = trim((string) $this->session->get('idbranchjob'));
+        $canChooseBranch = $this->ppCanChooseAnyBranch();
+
+        $db->transBegin();
+
+        try {
+            // 1. Pastikan belum ada dokumen final dengan JURNAL yang sama.
+            $duplikat = $this->lpbImportFetchExistingLpb($docnos);
+            if (!empty($duplikat)) {
+                throw new \RuntimeException(
+                    'JURNAL berikut sudah ada pada transaksi final: ' . implode(', ', array_keys($duplikat)) . '.'
+                );
+            }
+
+            // 2. Pastikan JURNAL ini belum dipakai pada draft LPB (sc_tmp.lpb).
+            $in = implode(',', array_fill(0, count($docnos), '?'));
+            $tmpDraft = $db->query(
+                "SELECT BTRIM(docno::text) AS docno, BTRIM(COALESCE(inputby::text, '')) AS inputby
+                   FROM sc_tmp.lpb
+                  WHERE docno IN (" . $in . ")
+                  LIMIT 1",
+                $docnos
+            )->getRowArray();
+
+            if ($tmpDraft) {
+                $pemilik = trim((string) ($tmpDraft['inputby'] ?? ''));
+                $pesan = strcasecmp($pemilik, $nama) === 0
+                    ? 'JURNAL ' . trim((string) $tmpDraft['docno']) . ' masih ada pada draft LPB Anda. Selesaikan atau batalkan draft tersebut dahulu.'
+                    : 'JURNAL ' . trim((string) $tmpDraft['docno']) . ' sedang dipakai pada draft LPB pengguna lain (' . $pemilik . ').';
+
+                throw new \RuntimeException($pesan);
+            }
+
+            // 3. Bersihkan sisa draft sc_tmp untuk JURNAL ini agar tidak dobel.
+            $db->table('sc_tmp.lpb_dtl')->whereIn('docno', $docnos)->delete();
+            $db->table('sc_tmp.lpb')->whereIn('docno', $docnos)->delete();
+
+            foreach ($docs as $doc) {
+                $cabang = $doc['cabang'];
+                if ($canChooseBranch || $sessionBranch === '') {
+                    $cabang = $doc['cabang'] !== '' ? $doc['cabang'] : $sessionBranch;
+                } else {
+                    $cabang = $sessionBranch;
+                }
+
+                $dpp = (float) $doc['total'];
+                $jumlahPajak = (float) $doc['total_pajak'];
+
+                $db->table('sc_tmp.lpb')->insert([
+                    'docno'          => $doc['docno'],
+                    'docdate'        => $doc['docdate'],
+                    'cabang'         => $cabang,
+                    'pemohon'        => $doc['pemohon'],
+                    'kdsupplier'     => mb_substr(strtoupper((string) $doc['kdsupplier']), 0, 30),
+                    'nmsupplier'     => mb_substr(strtoupper((string) $doc['nmsupplier']), 0, 250),
+                    'alamatsupplier' => strtoupper((string) $doc['alamatsupplier']),
+                    'jthtempo'       => $doc['jthtempo'],
+                    'biayavol'       => 0,
+                    'biayavol2'      => 0,
+                    'nosj'           => '',
+                    'nofaktur'       => '',
+                    'idtax'          => mb_substr((string) $doc['idtax'], 0, 20),
+                    'isinclusive'    => $doc['isinclusive'],
+                    'currcode'       => mb_substr((string) $doc['currcode'], 0, 3),
+                    'kurs'           => $doc['kurs'],
+                    'dpp'            => number_format($dpp, 2, '.', ''),
+                    'jumlahpajak'    => number_format($jumlahPajak, 2, '.', ''),
+                    'total'          => number_format($dpp + $jumlahPajak, 2, '.', ''),
+                    'keterangan'     => strtoupper((string) $doc['keterangan']),
+                    'status'         => 'E',
+                    'inputby'        => $nama,
+                    'inputdate'      => $now,
+                    'paymenttype'    => $doc['paymenttype'] !== '' ? $doc['paymenttype'] : null,
+                    'polokal'        => $doc['polokal'] !== '' ? $doc['polokal'] : null,
+                ]);
+
+                $rowsDtl = [];
+                $viewOrder = 1;
+                foreach ($doc['details'] as $dtl) {
+                    $etd = trim((string) $dtl['etd']);
+                    if ($etd === '' || strpos($etd, '0000-00-00') === 0) {
+                        $etd = null;
+                    }
+
+                    $rowsDtl[] = [
+                        'docno'         => $doc['docno'],
+                        'docnopo'       => $dtl['docnopo'],
+                        'uniqueid'      => $dtl['uniqueid'],
+                        'uniqueidpo'    => $dtl['uniqueidpo'],
+                        'idbarang'      => mb_substr((string) $dtl['idbarang'], 0, 20),
+                        'nmbarang'      => mb_substr((string) $dtl['nmbarang'], 0, 150),
+                        'idprincipal'   => mb_substr((string) $dtl['idprincipal'], 0, 20),
+                        'idgudang'      => mb_substr((string) $dtl['idgudang'], 0, 30),
+                        'unit'          => mb_substr((string) $dtl['unit'], 0, 20),
+                        'qty'           => $dtl['qty'],
+                        'qtybonus'      => $dtl['qtybonus'],
+                        'harga'         => $dtl['harga'],
+                        'multidisc'     => $dtl['multidisc'],
+                        'nilai'         => $dtl['nilai'],
+                        'descriptionpo' => $dtl['descriptionpo'],
+                        'descriptionpp' => $dtl['descriptionpp'],
+                        'capexno'       => mb_substr((string) $dtl['capexno'], 0, 30),
+                        'batch'         => mb_substr((string) $dtl['batch'], 0, 100),
+                        'etd'           => $etd,
+                        'etdnotes'      => mb_substr((string) $dtl['etdnotes'], 0, 100),
+                        'idtax'         => mb_substr((string) $dtl['idtax'], 0, 20),
+                        'currcode'      => mb_substr((string) $dtl['currcode'], 0, 3),
+                        'kurs'          => $dtl['kurs'],
+                        'nilaikonversi' => $dtl['nilaikonversi'],
+                        'nilaipajak'    => $dtl['nilaipajak'],
+                        'qtyretur'      => 0,
+                        'inputby'       => $nama,
+                        'inputdate'     => $now,
+                        'doctype'       => 'GR',
+                        'idurut_view'   => $viewOrder,
+                    ];
+                    $viewOrder++;
+                }
+
+                foreach (array_chunk($rowsDtl, 200) as $chunk) {
+                    $db->table('sc_tmp.lpb_dtl')->insertBatch($chunk);
+                }
+
+                // 4. Status E -> F memicu trigger sc_tmp.tr_lpb_finalize().
+                //    Update SATU dokumen per statement karena trigger juga
+                //    membersihkan baris sc_tmp dokumen tersebut.
+                $db->table('sc_tmp.lpb')
+                    ->where('docno', $doc['docno'])
+                    ->where('inputby', $nama)
+                    ->where('status', 'E')
+                    ->update([
+                        'status'     => 'F',
+                        'updateby'   => $nama,
+                        'updatedate' => $now,
+                    ]);
+
+                if ($db->transStatus() === false) {
+                    throw new \RuntimeException('Dokumen ' . $doc['docno'] . ' gagal difinalisasi pada database.');
+                }
+
+                $header = $db->query(
+                    "SELECT BTRIM(docno::text) AS docno FROM sc_trx.lpb WHERE BTRIM(docno::text) = ? LIMIT 1",
+                    [$doc['docno']]
+                )->getRowArray();
+
+                if (!$header) {
+                    throw new \RuntimeException(
+                        'Dokumen ' . $doc['docno'] . ' tidak terbentuk pada transaksi LPB. '
+                            . 'Kemungkinan nomor dokumen sudah dipakai sehingga sistem membuat nomor baru.'
+                    );
+                }
+
+                $jumlahDetail = count($doc['details']);
+                $cekDetail = $db->query(
+                    "SELECT COUNT(*) AS jml FROM sc_trx.lpb_dtl WHERE BTRIM(docno::text) = ?",
+                    [$doc['docno']]
+                )->getRowArray();
+
+                if ((int) ($cekDetail['jml'] ?? 0) !== $jumlahDetail) {
+                    throw new \RuntimeException(
+                        'Jumlah detail dokumen ' . $doc['docno'] . ' pada transaksi LPB tidak sesuai (seharusnya '
+                            . $jumlahDetail . ' baris).'
+                    );
+                }
+            }
+
+            // Bersihkan staging import milik user setelah semua dokumen terposting.
+            $this->lpbImportDeleteStaging($nama, $docnos);
+
+            $db->transCommit();
+        } catch (\Throwable $e) {
+            $db->transRollback();
+            log_message('error', 'simpanFinalImportLPB gagal: {pesan}', ['pesan' => $e->getMessage()]);
+
+            return redirect()->to($redirect)->with('error', 'Simpan final gagal: ' . $e->getMessage());
+        }
+
+        $this->lpbImportSetSessionDocnos([]);
+
+        return redirect()->to($redirect)->with(
+            'success',
+            'Simpan final berhasil: ' . count($docnos) . ' dokumen LPB telah diposting dan staging dibersihkan.'
+        );
+    }
+
+    /** Batalkan import: hapus staging hasil unggahan milik user. */
+    public function cancelImportLPB()
+    {
+        $nama = trim((string) $this->session->get('nama'));
+        $redirect = base_url('purchase/trans/importdataLPB');
+
+        if ($nama === '') {
+            return redirect()->to($redirect)->with('error', 'Sesi pengguna tidak dikenali. Silakan login ulang.');
+        }
+
+        $docnos = array_keys($this->lpbImportSessionDocnos());
+
+        try {
+            $this->lpbImportDeleteStaging($nama, $docnos);
+        } catch (\Throwable $e) {
+            log_message('error', 'cancelImportLPB gagal: {pesan}', ['pesan' => $e->getMessage()]);
+
+            return redirect()->to($redirect)->with('error', 'Gagal membersihkan staging: ' . $e->getMessage());
+        }
+
+        $this->lpbImportSetSessionDocnos([]);
+
+        return redirect()->to($redirect)->with('success', 'Data import dibatalkan dan staging dibersihkan.');
+    }
+
     function show_lpb(){
         $module = 'I.P';
         $menu = 'I.P.A.6';

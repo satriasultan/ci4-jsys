@@ -8424,23 +8424,102 @@ ORDER BY p.docno;
     }
 
 
-    /*
-     * PATCH untuk App\Controllers\Ka\Finance (sesuaikan namespace sesuai controller).
-     * Ganti method importPengeluaranKB(), downloadTemplatePengeluaranKB(),
-     * generateTemplateCSV(), prosesImportPengeluaranKB() dan helper readCSV/readExcel/parseDate
-     * yang lama dengan blok ini. Method ini hanya menulis staging sc_im; tidak menulis sc_tmp/sc_trx.
-     */
+    /* =====================================================================
+     * IMPORT PENGELUARAN KAS / BANK
+     * ---------------------------------------------------------------------
+     * Alur: unggah Excel -> staging sc_im.pengeluarankb_mst_imp /
+     *       pengeluarankb_dtl_imp -> kroscek -> simpan final.
+     * Simpan final menulis draft sc_tmp.pengeluarankb (status E -> F)
+     * sehingga trigger sc_tmp.pengeluarankb_finalize() menulis
+     * sc_trx.pengeluarankb(_dtl), sc_trx.jurnal_hd_penggunaan, dan
+     * sc_trx.transaction_dt (BANKOT). Staging sc_im dibersihkan setelah
+     * seluruh dokumen terverifikasi.
+     * ===================================================================== */
 
+    /** Nama file template import Pengeluaran Kas/Bank. */
+    private function pkgImportTemplateFile(): string
+    {
+        return 'template_import_pengeluaran_kasbank.xlsx';
+    }
+
+    /** Hak input pada menu Pengeluaran Kas/Bank (I.K.B.3). */
+    private function pkgImportCanInput(): bool
+    {
+        $role = trim((string) $this->session->get('roleid'));
+        $row  = $this->m_role->detail_user_akses($role, 'I.K.B.3')->getRowArray();
+
+        return isset($row['a_input']) && trim((string) $row['a_input']) === 't';
+    }
+
+    /** Normalisasi label kolom template: hanya huruf/angka, uppercase. */
+    private function pkgImportLabel(string $label): string
+    {
+        return preg_replace('/[^A-Z0-9]/', '', strtoupper(trim($label)));
+    }
+
+    /**
+     * Kontrak kolom template import Pengeluaran Kas/Bank (18 kolom).
+     * Label kembar (NOBUKTI dan NILAI) dibedakan berdasarkan urutan
+     * kemunculan: kolom blok header dipetakan lebih dulu, sisanya detail.
+     */
+    private function pkgImportColumnRules(): array
+    {
+        return [
+            ['CABANG', 'cabang'],
+            ['NOBUKTI', 'nobukti'],
+            ['TGL', 'tanggal'],
+            ['PPREFERENSI', 'pp'],
+            ['SUPPID', 'kdsupplier'],
+            ['NAMA', 'nmsupplier_header'],
+            ['CURRCODE', 'currcode'],
+            ['CURIDR', 'kurs'],
+            ['PRKKASBANK', 'prkkas'],
+            ['NILAI', 'nilai_header'],
+            ['KETERANGANHEADER', 'keterangan_header'],
+            ['NOBUKTI', 'nobukti_dtl'],
+            ['KODEPERK', 'kode_perk'],
+            ['KETERANGAN', 'keterangan_detail'],
+            ['DK', 'dk'],
+            ['COSTPROFITCENTER', 'cabang_dtl'],
+            ['JOB', 'job'],
+            ['NILAI', 'nilai'],
+        ];
+    }
+
+    /** Kolom wajib pada file import (selain kolom pelengkap). */
+    private function pkgImportRequiredKeys(): array
+    {
+        return [
+            'cabang' => 'CABANG',
+            'nobukti' => 'NOBUKTI',
+            'tanggal' => 'TGL',
+            'kdsupplier' => 'SUPP ID',
+            'prkkas' => 'PRK KAS/BANK',
+            'nilai_header' => 'NILAI (header)',
+            'nobukti_dtl' => 'No.Bukti',
+            'kode_perk' => 'Kode Perk.',
+            'dk' => 'DK',
+            'nilai' => 'Nilai (detail)',
+        ];
+    }
+
+    /**
+     * Halaman import Pengeluaran Kas/Bank.
+     * Menampilkan hasil staging (sc_im) + kroscek live sebelum simpan final.
+     */
     public function importPengeluaranKB()
     {
         $data['title'] = 'Import Pengeluaran Kas/Bank';
-        $qBranch = $this->m_global->q_branch();
-        $dtlbranch = $qBranch ? $qBranch->getRowArray() : null;
         $nama = trim((string) $this->session->get('nama'));
+
+        if ($nama === '') {
+            return redirect()->to(base_url('login'))->with('error', 'Sesi pengguna tidak dikenali. Silakan login ulang.');
+        }
+
+        /* CODE UNTUK VERSI */
         $kodemenu = 'I.K.B.3';
         $versirelease = 'I.K.B.3/01';
         $releasedate = date('2025-04-12 00:00:00');
-
         $versidb = $this->fiky_version->version($kodemenu, $versirelease, $releasedate, $nama);
         $x = $this->fiky_menu->menus($kodemenu, $versirelease, $releasedate);
         $data['x'] = $x['rows'];
@@ -8448,268 +8527,1273 @@ ORDER BY p.docno;
         $data['t'] = $x['xn'];
         $data['kodemenu'] = $kodemenu;
         $data['version'] = $versidb;
-        $data['message'] = '';
+        /* END CODE UNTUK VERSI */
 
-        $db = $this->db;
-        $data['recent'] = $db->table('sc_im.pengeluarankb_import_batch')
-            ->orderBy('id', 'DESC')->limit(15)->get()->getResultArray();
-        $data['previewBatch'] = null;
-        $data['previewHeaders'] = [];
-        $data['previewDetails'] = [];
-        $data['previewSummary'] = null;
-        $previewToken = trim((string) session()->getFlashdata('preview_batch_token'));
-        if ($previewToken !== '') {
-            $batch = $db->table('sc_im.pengeluarankb_import_batch')->where('batch_token', $previewToken)->where('created_by', $nama)->get()->getRowArray();
-            if ($batch) {
-                $data['previewBatch'] = $batch;
-                $data['previewHeaders'] = $db->table('sc_im.pengeluarankb_import_hd')->where('batch_id', $batch['id'])->orderBy('nomor_baris', 'ASC')->get()->getResultArray();
-                $data['previewDetails'] = $db->table('sc_im.pengeluarankb_import_dtl')->where('batch_id', $batch['id'])->orderBy('header_id', 'ASC')->orderBy('slot_no', 'ASC')->get()->getResultArray();
-                $data['previewSummary'] = ['jumlah_baris'=>(int)$batch['jumlah_baris'], 'jumlah_valid'=>(int)$batch['jumlah_valid'], 'jumlah_gagal'=>(int)$batch['jumlah_gagal']];
-            }
-        }
-
-        $kmenu = 'I.K.B.3';
         $role = trim((string) $this->session->get('roleid'));
-        $qAkses = $this->m_role->detail_user_akses($role, $kmenu);
-        $data['dtl_akses'] = $qAkses ? $qAkses->getRowArray() : null;
+        $data['dtl_akses'] = $this->m_role->detail_user_akses($role, $kodemenu)->getRowArray();
+
+        $data['message'] = '';
+        $data['templateFile'] = $this->pkgImportTemplateFile();
+        $data['stagingInstalled'] = $this->m_finance->pkgImportStagingInstalled();
+
+        $crosscheck = $data['stagingInstalled']
+            ? $this->pkgImportCrosscheckAll($nama)
+            : ['docs' => [], 'errors' => [], 'warnings' => [], 'ok' => true];
+
+        $flashErrors = $this->session->getFlashdata('pkg_import_errors');
+        $flashWarnings = $this->session->getFlashdata('pkg_import_warnings');
+
+        $data['docs'] = $crosscheck['docs'];
+        $data['importErrors'] = is_array($flashErrors) && !empty($flashErrors) ? $flashErrors : $crosscheck['errors'];
+        $data['importWarnings'] = is_array($flashWarnings) && !empty($flashWarnings) ? $flashWarnings : $crosscheck['warnings'];
+        $data['crosscheckOk'] = $crosscheck['ok'];
+        $data['crosscheckPassed'] = $this->pkgImportCrosscheckIsFresh($nama);
+        $data['canInput'] = $this->pkgImportCanInput();
+        $data['canSave'] = $crosscheck['ok'] && !empty($crosscheck['docs'])
+            && $data['crosscheckPassed'] && $data['canInput'];
+
+        $totalDebit = 0;
+        $totalKredit = 0;
+        $totalDetail = 0;
+        $totalNilai = 0;
+        foreach ($crosscheck['docs'] as $doc) {
+            $totalDebit += (float) ($doc['total_debit'] ?? 0);
+            $totalKredit += (float) ($doc['total_kredit'] ?? 0);
+            $totalNilai += (float) ($doc['nilai_header'] ?? 0);
+            $totalDetail += count($doc['details'] ?? []);
+        }
+        $data['totalDebit'] = $totalDebit;
+        $data['totalKredit'] = $totalKredit;
+        $data['totalNilai'] = $totalNilai;
+        $data['totalDetail'] = $totalDetail;
 
         return $this->template->render('finance/finance/v_import_pengeluarankb', $data);
     }
 
+    /**
+     * Unduh template import Pengeluaran Kas/Bank.
+     * File statis: assets/files/template_import_jaccounting/
+     *              template_import_pengeluaran_kasbank.xlsx
+     */
+    public function downloadTemplatePengeluaranKB()
+    {
+        $fileName = $this->pkgImportTemplateFile();
+        $path = FCPATH . 'assets/files/template_import_jaccounting/' . $fileName;
+
+        if (!is_file($path)) {
+            log_message('error', 'Template import Pengeluaran Kas/Bank tidak ditemukan: {path}', ['path' => $path]);
+            return redirect()->to(base_url('ka/finance/importPengeluaranKB'))
+                ->with('error', 'File template import tidak ditemukan pada server. Hubungi administrator.');
+        }
+
+        return $this->response->download($path, null, true)->setFileName($fileName);
+    }
 
 
-    /** Upload hanya membentuk preview di sc_im. Tidak mengubah tabel transaksi. */
+
+    /** Baca file import: pilih sheet yang memuat baris header template. */
+    private function pkgImportReadRows(string $path): array
+    {
+        if (!class_exists('\\PhpOffice\\PhpSpreadsheet\\IOFactory')) {
+            return $this->readExcel($path);
+        }
+
+        $spreadsheet = \PhpOffice\PhpSpreadsheet\IOFactory::load($path);
+        $fallback = [];
+
+        foreach ($spreadsheet->getAllSheets() as $index => $sheet) {
+            $rows = $sheet->toArray(null, true, true, false);
+            if ($index === 0) {
+                $fallback = $rows;
+            }
+
+            foreach (array_slice($rows, 0, 10) as $row) {
+                $cells = array_map(fn($v) => $this->pkgImportLabel((string) $v), (array) $row);
+                if (in_array('NOBUKTI', $cells, true) && in_array('KODEPERK', $cells, true)) {
+                    return $rows;
+                }
+            }
+        }
+
+        return $fallback;
+    }
+
+    /** Petakan baris header template menjadi indeks kolom per kunci data. */
+    private function pkgImportHeaderIndex(array $headerCells): array
+    {
+        $index = [];
+        $rules = $this->pkgImportColumnRules();
+
+        foreach ($headerCells as $i => $label) {
+            $loose = $this->pkgImportLabel((string) $label);
+            if ($loose === '') {
+                continue;
+            }
+
+            foreach ($rules as $rule) {
+                [$pattern, $key] = $rule;
+                if (array_key_exists($key, $index)) {
+                    continue;
+                }
+                if ($loose === $pattern || str_starts_with($loose, $pattern)) {
+                    $index[$key] = $i;
+                    break;
+                }
+            }
+        }
+
+        return $index;
+    }
+
+    /**
+     * Baca baris file import menjadi dokumen Pengeluaran Kas/Bank (header +
+     * detail) sekaligus memvalidasi kolom wajib, master cabang/supplier/
+     * perkiraan, tanggal, DK, mata uang dan keseimbangan NILAI.
+     */
+    private function pkgImportParseRows(array $rows): array
+    {
+        $errors = [];
+        $warnings = [];
+        $docs = [];
+
+        if (empty($rows)) {
+            return ['docs' => [], 'errors' => [['row' => 0, 'docno' => '', 'message' => 'File kosong, tidak ada baris yang dapat dibaca.']], 'warnings' => []];
+        }
+
+        $headerIndex = null;
+        foreach (array_slice($rows, 0, 10, true) as $idx => $row) {
+            $cells = array_map(fn($v) => $this->pkgImportLabel((string) $v), (array) $row);
+            if (in_array('NOBUKTI', $cells, true) && in_array('KODEPERK', $cells, true)) {
+                $headerIndex = $idx;
+                break;
+            }
+        }
+
+        if ($headerIndex === null) {
+            return ['docs' => [], 'errors' => [['row' => 1, 'docno' => '', 'message' => 'Baris header template (NOBUKTI + Kode Perk.) tidak ditemukan. Gunakan template import Pengeluaran Kas/Bank.']], 'warnings' => []];
+        }
+
+        $headerCells = array_map(static fn($v) => (string) $v, (array) $rows[$headerIndex]);
+        $index = $this->pkgImportHeaderIndex($headerCells);
+
+        $missing = [];
+        foreach ($this->pkgImportRequiredKeys() as $key => $label) {
+            if (!array_key_exists($key, $index)) {
+                $missing[] = $label;
+            }
+        }
+        if (!empty($missing)) {
+            return ['docs' => [], 'errors' => [['row' => $headerIndex + 1, 'docno' => '', 'message' => 'Kolom template belum lengkap: ' . implode(', ', $missing) . '.']], 'warnings' => []];
+        }
+
+        $coaMap = $this->jupImportCoaMap();
+        $branchMap = $this->jupImportBranchMap();
+        $supplierMap = $this->m_finance->pkgImportSupplierMap();
+        $sessionBranch = trim((string) $this->session->get('idbranchjob'));
+
+        foreach (array_slice($rows, $headerIndex + 1) as $offset => $row) {
+            $excelRow = $headerIndex + 2 + $offset;
+            $row = (array) $row;
+
+            $isEmpty = true;
+            foreach ($index as $col) {
+                if (trim((string) ($row[$col] ?? '')) !== '') {
+                    $isEmpty = false;
+                    break;
+                }
+            }
+            if ($isEmpty) {
+                continue;
+            }
+
+            $cell = static fn(string $key) => isset($index[$key]) ? trim((string) ($row[$index[$key]] ?? '')) : '';
+
+            $docno = strtoupper($cell('nobukti'));
+            $rowErrors = [];
+
+            if ($docno === '') {
+                $rowErrors[] = 'NOBUKTI wajib diisi.';
+            } elseif (strlen($docno) > 30) {
+                $rowErrors[] = 'NOBUKTI maksimal 30 karakter.';
+            } elseif (!preg_match('/\d$/', $docno)) {
+                $rowErrors[] = 'NOBUKTI harus diakhiri angka (aturan penomoran dokumen).';
+            }
+
+            [$cabang, $cabangError] = $this->jupImportResolveBranch($cell('cabang'), $branchMap, $sessionBranch);
+            if ($cabangError !== '') {
+                $rowErrors[] = $cabangError;
+            }
+
+            $tanggalRaw = $cell('tanggal');
+            $docdate = $tanggalRaw === '' ? date('Y-m-d') : $this->jupImportParseDate($tanggalRaw);
+            if ($docdate === null) {
+                $rowErrors[] = 'TGL tidak valid, gunakan format DD-MM-YYYY dan tanggal harus ada pada kalender.';
+            }
+
+            $nilaiHeader = $this->jupImportParseAmount($cell('nilai_header'));
+            if ($cell('nilai_header') === '') {
+                $rowErrors[] = 'NILAI header wajib diisi.';
+            } elseif ($nilaiHeader <= 0) {
+                $rowErrors[] = 'NILAI header harus lebih besar dari 0.';
+            }
+
+            $pp = strtoupper(substr($cell('pp'), 0, 20));
+
+            $kdsupplier = strtoupper($cell('kdsupplier'));
+            if ($kdsupplier === '') {
+                $rowErrors[] = 'SUPP ID wajib diisi.';
+            }
+
+            $prkkas = strtoupper($cell('prkkas'));
+            if ($prkkas === '') {
+                $rowErrors[] = 'PRK KAS/BANK wajib diisi.';
+            } elseif (!isset($coaMap[$prkkas])) {
+                $rowErrors[] = 'PRK KAS/BANK ' . $prkkas . ' tidak terdaftar pada master perkiraan.';
+            }
+
+            $currcode = strtoupper($cell('currcode'));
+            if ($currcode === '') {
+                $currcode = 'IDR';
+            } elseif (strlen($currcode) > 3) {
+                $rowErrors[] = 'CURRCODE maksimal 3 karakter.';
+            }
+
+            $kurs = $this->jupImportParseAmount($cell('kurs'));
+            if ($currcode === 'IDR') {
+                $kurs = 1;
+            } elseif ($kurs <= 0) {
+                $rowErrors[] = 'CUR/IDR wajib diisi (lebih besar dari 0) untuk mata uang selain IDR.';
+            }
+
+            $keteranganHeader = $cell('keterangan_header');
+
+            $nobuktiDtl = strtoupper(substr($cell('nobukti_dtl'), 0, 30));
+            if ($nobuktiDtl === '') {
+                $rowErrors[] = 'No.Bukti (detail) wajib diisi.';
+            }
+
+            $kodePerk = strtoupper($cell('kode_perk'));
+            if ($kodePerk === '') {
+                $rowErrors[] = 'Kode Perk. wajib diisi.';
+            } elseif (!isset($coaMap[$kodePerk])) {
+                $rowErrors[] = 'Kode Perk. ' . $kodePerk . ' tidak terdaftar pada master perkiraan.';
+            }
+
+            $dkRaw = strtoupper($cell('dk'));
+            if (in_array($dkRaw, ['D', 'DEBIT', 'DEBET', 'DR'], true)) {
+                $dk = 'D';
+            } elseif (in_array($dkRaw, ['K', 'KREDIT', 'CREDIT', 'CR'], true)) {
+                $dk = 'K';
+            } else {
+                $dk = '';
+                $rowErrors[] = 'DK harus D atau K.';
+            }
+
+            $nilai = $this->jupImportParseAmount($cell('nilai'));
+            if ($cell('nilai') === '') {
+                $rowErrors[] = 'Nilai detail wajib diisi.';
+            } elseif ($nilai <= 0) {
+                $rowErrors[] = 'Nilai detail harus lebih besar dari 0.';
+            }
+
+            $remarks = $cell('keterangan_detail');
+            if ($remarks === '') {
+                $rowErrors[] = 'Keterangan detail wajib diisi.';
+            }
+
+            $cabangDtlRaw = $cell('cabang_dtl');
+            if ($cabangDtlRaw === '') {
+                $cabangDtl = $cabang;
+                $cabangDtlError = '';
+            } else {
+                [$cabangDtl, $cabangDtlError] = $this->jupImportResolveBranch($cabangDtlRaw, $branchMap, $cabang);
+            }
+            if ($cabangDtlError !== '') {
+                $rowErrors[] = 'Cost/Profit Center: ' . $cabangDtlError;
+            }
+
+            if (!empty($rowErrors)) {
+                foreach ($rowErrors as $msg) {
+                    $errors[] = ['row' => $excelRow, 'docno' => $docno, 'message' => $msg];
+                }
+                continue;
+            }
+
+            $headerKey = [
+                'cabang' => $cabang,
+                'docdate' => $docdate,
+                'pp' => $pp,
+                'kdsupplier' => $kdsupplier,
+                'currcode' => $currcode,
+                'kurs' => round($kurs, 6),
+                'prkkas' => $prkkas,
+                'nilai_header' => round($nilaiHeader, 2),
+                'keterangan' => $keteranganHeader,
+            ];
+
+            if (!isset($docs[$docno])) {
+                $master = $supplierMap[$kdsupplier] ?? null;
+                if ($master === null) {
+                    $errors[] = ['row' => $excelRow, 'docno' => $docno, 'message' => 'SUPP ID ' . $kdsupplier . ' tidak terdaftar pada master supplier.'];
+                    continue;
+                }
+
+                $docs[$docno] = array_merge($headerKey, [
+                    'docno' => $docno,
+                    'nmsupplier' => strtoupper((string) $master['nmsupplier']),
+                    'alamatsupplier' => strtoupper((string) $master['alamat']),
+                    'jthtempo' => (float) $master['jthtempo'],
+                    'nmprkkas' => strtoupper((string) ($coaMap[$prkkas] ?? '')),
+                    'row_no' => $excelRow,
+                    'details' => [],
+                ]);
+
+                $nmFile = $cell('nmsupplier_header');
+                if ($nmFile !== '' && strtoupper($nmFile) !== strtoupper((string) $master['nmsupplier'])) {
+                    $warnings[] = [
+                        'row' => $excelRow,
+                        'docno' => $docno,
+                        'message' => 'NAMA SUPP pada file (' . $nmFile . ') berbeda dengan master (' . $master['nmsupplier'] . '); yang dipakai adalah master.',
+                    ];
+                }
+            } else {
+                $labels = [
+                    'cabang' => 'CABANG',
+                    'docdate' => 'TGL',
+                    'pp' => 'PP/REFERENSI',
+                    'kdsupplier' => 'SUPP ID',
+                    'prkkas' => 'PRK KAS/BANK',
+                    'currcode' => 'CURRCODE',
+                    'kurs' => 'CUR/IDR',
+                    'nilai_header' => 'NILAI (header)',
+                    'keterangan' => 'KETERANGAN HEADER',
+                ];
+
+                $mismatch = [];
+                foreach ($labels as $key => $label) {
+                    $same = in_array($key, ['kurs', 'nilai_header'], true)
+                        ? abs((float) $docs[$docno][$key] - (float) $headerKey[$key]) <= 0.005
+                        : $docs[$docno][$key] === $headerKey[$key];
+
+                    if (!$same) {
+                        $mismatch[] = $label;
+                    }
+                }
+
+                if (!empty($mismatch)) {
+                    $errors[] = ['row' => $excelRow, 'docno' => $docno, 'message' => implode(', ', $mismatch) . ' berbeda dengan baris sebelumnya untuk NOBUKTI yang sama.'];
+                    continue;
+                }
+            }
+
+            $line = count($docs[$docno]['details']) + 1;
+
+            $docs[$docno]['details'][] = [
+                'row_no' => $excelRow,
+                'nobukti' => $nobuktiDtl,
+                'idcoa' => $kodePerk,
+                'nmcoa' => strtoupper((string) ($coaMap[$kodePerk] ?? '')),
+                'remarks' => $remarks,
+                'dk' => $dk,
+                'cabang' => $cabangDtl,
+                'nilai' => round($nilai, 2),
+                'nilaiakhir' => round($nilai * $kurs, 2),
+                'currcode' => $currcode,
+                'kurs' => round($kurs, 6),
+                'job' => strtoupper(substr($cell('job'), 0, 30)),
+                'uniqueid' => hash('sha256', 'PKGIMPORT|' . $docno . '|' . $line . '|' . $kodePerk . '|' . $nilai . '|' . $dk . '|' . $remarks),
+            ];
+        }
+
+        foreach ($docs as $docno => $doc) {
+            if (empty($doc['details'])) {
+                $errors[] = ['row' => $doc['row_no'], 'docno' => $docno, 'message' => 'NOBUKTI ' . $docno . ' tidak memiliki baris detail.'];
+                continue;
+            }
+
+            $debit = 0;
+            $kredit = 0;
+            foreach ($doc['details'] as $dtl) {
+                if ($dtl['dk'] === 'D') {
+                    $debit += (float) $dtl['nilai'];
+                } else {
+                    $kredit += (float) $dtl['nilai'];
+                }
+            }
+
+            // Pengeluaran Kas/Bank: NILAI header = DEBIT - KREDIT.
+            $selisih = round((float) $doc['nilai_header'] - ($debit - $kredit), 2);
+            if (abs($selisih) > 0.05) {
+                $errors[] = [
+                    'row' => $doc['row_no'],
+                    'docno' => $docno,
+                    'message' => 'NILAI header (' . number_format((float) $doc['nilai_header'], 2)
+                        . ') tidak sama dengan DEBIT - KREDIT (' . number_format($debit - $kredit, 2)
+                        . '), selisih ' . number_format($selisih, 2) . '.',
+                ];
+            }
+        }
+
+        if (empty($docs) && empty($errors)) {
+            $errors[] = ['row' => $headerIndex + 2, 'docno' => '', 'message' => 'Tidak ada baris data pada file.'];
+        }
+
+        return ['docs' => $docs, 'errors' => $errors, 'warnings' => $warnings];
+    }
+
+    /**
+     * Unggah file import Pengeluaran Kas/Bank: baca, validasi, lalu tulis ke
+     * staging sc_im.pengeluarankb_mst_imp / pengeluarankb_dtl_imp milik user.
+     * Belum menyentuh transaksi final.
+     */
     public function prosesImportPengeluaranKB()
     {
-        set_time_limit(300); // File export BK bisa berisi ribuan dokumen.
-        $nama = trim((string) $this->session->get('nama'));
-        $file = $this->request->getFile('file_import');
+        set_time_limit(300);
+
+        $nama     = trim((string) $this->session->get('nama'));
         $redirect = base_url('ka/finance/importPengeluaranKB');
 
-        if (!$file || !$file->isValid()) return redirect()->to($redirect)->with('error', 'File tidak valid atau tidak ditemukan.');
-        $ext = strtolower($file->getExtension());
-        if (!in_array($ext, ['xlsx','xls','csv'], true)) return redirect()->to($redirect)->with('error', 'Format file harus XLSX, XLS, atau CSV.');
-        if ($file->getSize() > 10 * 1024 * 1024) return redirect()->to($redirect)->with('error', 'Ukuran file maksimal 10 MB.');
+        if ($nama === '') {
+            return redirect()->to(base_url('login'))->with('error', 'Sesi pengguna tidak dikenali. Silakan login ulang.');
+        }
 
-        $uploadPath = WRITEPATH . 'uploads/import_bk/';
+        if (!$this->pkgImportCanInput()) {
+            return redirect()->to($redirect)->with('error', 'Anda tidak memiliki hak input pada menu Pengeluaran Kas/Bank.');
+        }
+
+        if (!$this->m_finance->pkgImportStagingInstalled()) {
+            return redirect()->to($redirect)->with('error', 'Fasilitas staging import belum tersedia. Hubungi administrator sistem.');
+        }
+
+        $file = $this->request->getFile('file_import');
+        if (!$file || !$file->isValid()) {
+            return redirect()->to($redirect)->with('error', 'File tidak valid atau tidak ditemukan.');
+        }
+
+        $ext = strtolower($file->getExtension());
+        if (!in_array($ext, ['xlsx', 'xls', 'csv'], true)) {
+            return redirect()->to($redirect)->with('error', 'Format file harus XLSX, XLS, atau CSV.');
+        }
+        if ($file->getSize() > 10 * 1024 * 1024) {
+            return redirect()->to($redirect)->with('error', 'Ukuran file maksimal 10 MB.');
+        }
+
+        $uploadPath = WRITEPATH . 'uploads/import_pengeluarankb/';
         if (!is_dir($uploadPath) && !mkdir($uploadPath, 0775, true) && !is_dir($uploadPath)) {
             return redirect()->to($redirect)->with('error', 'Folder upload tidak dapat dibuat.');
         }
-        $safeUser = preg_replace('/[^A-Za-z0-9_-]/', '_', $nama ?: 'user');
-        $newName = $safeUser . '_' . date('YmdHis') . '_' . bin2hex(random_bytes(3)) . '.' . $ext;
+
+        $safeUser = preg_replace('/[^A-Za-z0-9_-]/', '_', $nama !== '' ? $nama : 'user');
+        $newName  = $safeUser . '_' . date('YmdHis') . '_' . bin2hex(random_bytes(3)) . '.' . $ext;
+
         try {
             $file->move($uploadPath, $newName);
-            $path = $uploadPath . $newName;
-            $rows = $ext === 'csv' ? $this->readCSV($path) : $this->readExcel($path);
         } catch (\Throwable $e) {
-            log_message('error', 'Import PengeluaranKB preview: ' . $e->getMessage());
-            return redirect()->to($redirect)->with('error', 'Gagal membaca file. Periksa format file dan coba kembali.');
+            log_message('error', 'prosesImportPengeluaranKB gagal memindahkan file: {pesan}', ['pesan' => $e->getMessage()]);
+            return redirect()->to($redirect)->with('error', 'File gagal diunggah: ' . $e->getMessage());
         }
 
-        if (empty($rows)) return redirect()->to($redirect)->with('error', 'File kosong.');
+        $path = $uploadPath . $newName;
 
-        // Temukan baris header; export BK yang diberikan memiliki baris pertama HEADER/CONTENT,
-        // dan nama kolom berada di baris kedua. Tetap mendukung template satu baris header.
-        $headerIndex = null;
-        foreach (array_slice($rows, 0, 10, true) as $idx => $row) {
-            $cells = array_map(fn($v) => strtoupper(trim((string) $v)), $row);
-            if (in_array('NOMOR BK', $cells, true) && in_array('TANGGAL BK', $cells, true)) { $headerIndex = $idx; break; }
+        try {
+            $rows = $this->pkgImportReadRows($path);
+        } catch (\Throwable $e) {
+            @unlink($path);
+            log_message('error', 'prosesImportPengeluaranKB gagal membaca file: {pesan}', ['pesan' => $e->getMessage()]);
+            return redirect()->to($redirect)->with('error', 'File tidak dapat dibaca: ' . $e->getMessage());
         }
-        if ($headerIndex === null) return redirect()->to($redirect)->with('error', 'Header NOMOR BK dan TANGGAL BK tidak ditemukan. Gunakan template import.');
+        @unlink($path);
 
-        $headers = array_map(fn($v) => strtoupper(trim((string) $v)), $rows[$headerIndex]);
-        $dataRows = array_slice($rows, $headerIndex + 1);
-        $headerMap = [];
-        foreach ($headers as $idx => $h) if ($h !== '') $headerMap[$h] = $idx;
-
-        $batchToken = bin2hex(random_bytes(24));
-        $now = date('Y-m-d H:i:s');
-        $db = $this->db;
-        $countValid = 0;
-        $countError = 0;
-        $qBranch = $this->m_global->q_branch();
-        $branchRow = $qBranch ? $qBranch->getRowArray() : null;
-        $branch = trim((string) ($branchRow['branch'] ?? ''));
-
-        // Bangun baris RAW (teks persis seperti di Excel); parsing & validasi dilakukan
-        // di database oleh sc_im.sp_build_pengeluarankb_import().
-        $colMap = [
-            'NOMOR BK'=>'nomor_bk', 'TANGGAL BK'=>'tanggal_bk', 'KODE SUPPLIER'=>'kode_supplier',
-            'SUPPLIER'=>'supplier', 'DIBAYAR KEPADA'=>'dibayar_kepada', 'ALAMAT SUPPLIER'=>'alamat_supplier',
-            'KODE BANK'=>'kode_bank', 'KETERANGAN'=>'keterangan',
-            'TOTAL PEMBAYARAN'=>'total_pembayaran', 'CURRENCY'=>'currency',
-        ];
-        $rawRows = [];
-        $lineNo = $headerIndex + 1;
-        foreach ($dataRows as $row) {
-            $lineNo++;
-            $row = is_array($row) ? $row : [];
-            if (!array_filter($row, fn($v) => trim((string) $v) !== '')) continue;
-            $raw = [];
-            foreach ($headerMap as $h => $idx) $raw[$h] = trim((string) ($row[$idx] ?? ''));
-            $rec = ['nomor_baris'=>$lineNo];
-            foreach ($colMap as $h => $col) $rec[$col] = $raw[$h] ?? '';
-            for ($i = 1; $i <= 25; $i++) {
-                $rec['coa_'.$i]   = $raw['COA '.$i] ?? '';
-                $rec['ket_'.$i]   = $raw['KET '.$i] ?? '';
-                $rec['reff_'.$i]  = $raw['REFF '.$i] ?? '';
-                $rec['dk_'.$i]    = $raw['DK '.$i] ?? '';
-                $rec['nilai_'.$i] = $raw['NILAI '.$i] ?? '';
-            }
-            $rawRows[] = $rec;
+        $parsed = $this->pkgImportParseRows($rows);
+        if (!empty($parsed['errors'])) {
+            return redirect()->to($redirect)
+                ->with('error', 'Upload dibatalkan: ' . count($parsed['errors']) . ' baris belum valid. Perbaiki file lalu unggah ulang.')
+                ->with('pkg_import_errors', $parsed['errors'])
+                ->with('pkg_import_warnings', $parsed['warnings'] ?? []);
         }
-        if (empty($rawRows)) return redirect()->to($redirect)->with('error', 'Tidak ada baris data yang dapat dipreview.');
+
+        $docs = array_values($parsed['docs']);
+        if (empty($docs)) {
+            return redirect()->to($redirect)->with('error', 'Tidak ada dokumen yang dapat diimport dari file tersebut.');
+        }
+
+        $db      = $this->db;
+        $now     = date('Y-m-d H:i:s');
+        $nDetail = 0;
 
         $db->transBegin();
+
         try {
-            $db->table('sc_im.pengeluarankb_import_batch')->insert([
-                'batch_token'=>$batchToken, 'nama_file'=>basename($file->getName()),
-                'status'=>'PREVIEW', 'created_by'=>$nama, 'created_at'=>$now,
-                'keterangan'=>'Preview import; belum diposting ke transaksi.'
-            ]);
-            $batchId = (int) $db->insertID();
+            // Staging upload sebelumnya milik user ini dibersihkan agar tidak menumpuk.
+            $this->m_finance->pkgImportClearStaging($nama);
 
-            foreach (array_chunk($rawRows, 200) as $chunk) {
-                foreach ($chunk as &$rec) $rec['batch_id'] = $batchId;
-                unset($rec);
-                $db->table('sc_im.pengeluarankb_import_raw')->insertBatch($chunk);
-            }
+            foreach ($docs as $doc) {
+                $db->table('sc_im.pengeluarankb_mst_imp')->insert([
+                    'docno'          => $doc['docno'],
+                    'docdate'        => $doc['docdate'],
+                    'cabang'         => $doc['cabang'],
+                    'pemohon'        => strtoupper($nama),
+                    'kdsupplier'     => $doc['kdsupplier'],
+                    'nmsupplier'     => $doc['nmsupplier'],
+                    'alamatsupplier' => $doc['alamatsupplier'],
+                    'prkkas'         => $doc['prkkas'],
+                    'nmprkkas'       => $doc['nmprkkas'],
+                    'np'             => '',
+                    'jthtempo'       => $doc['jthtempo'],
+                    'isinclusive'    => 'N',
+                    'currcode'       => $doc['currcode'],
+                    'kurs'           => $doc['kurs'],
+                    'dpp'            => $doc['nilai_header'],
+                    'jumlahpajak'    => 0,
+                    'total'          => $doc['nilai_header'],
+                    'status'         => 'E',
+                    'keterangan'     => $doc['keterangan'],
+                    'balance'        => 0,
+                    'inputby'        => $nama,
+                    'inputdate'      => $now,
+                    'total_item'     => count($doc['details']),
+                ]);
 
-            // Transform RAW -> header/detail + seluruh validasi kolom di sisi database.
-            $db->query('CALL sc_im.sp_build_pengeluarankb_import(?)', [$batchId]);
-
-            // TUTUP PERIODE / CLOSING: dokumen yang tanggalnya berada pada periode yang sudah
-            // ditutup (sc_trx.closeperiod.flagproses = 'TUTUP') ditandai ERROR (merah) sehingga
-            // batch tidak dapat dikonfirmasi/diposting ke transaksi.
-            $db->query(
-                "UPDATE sc_im.pengeluarankb_import_hd h
-                    SET status = 'ERROR',
-                        error_message = CONCAT_WS('; ', NULLIF(h.error_message, ''),
-                            'Periode ' || TO_CHAR(h.docdate, 'YYMM') || ' sudah TUTUP (closing). Dokumen tidak dapat diproses.')
-                   FROM sc_trx.closeperiod cp
-                  WHERE h.batch_id = ?
-                    AND h.docdate IS NOT NULL
-                    AND BTRIM(cp.periode::TEXT) = TO_CHAR(h.docdate, 'YYMM')
-                    AND UPPER(BTRIM(cp.flagproses)) = 'TUTUP'",
-                [$batchId]
-            );
-            $countClosing = (int) ($db->query(
-                "SELECT COUNT(*)::INT AS c
-                   FROM sc_im.pengeluarankb_import_hd
-                  WHERE batch_id = ? AND error_message LIKE '%sudah TUTUP (closing)%'",
-                [$batchId]
-            )->getRowArray()['c'] ?? 0);
-
-            // REPLACE: docno yang sudah ada di transaksi/draft atau staging batch aktif lain
-            // ditandai is_replace=1; staging lama dengan docno sama dihapus (tidak ditumpuk).
-            $batchDocnos = array_column($db->table('sc_im.pengeluarankb_import_hd')->select('docno')->where('batch_id', $batchId)->get()->getResultArray(), 'docno');
-            $replaceSet = [];
-            $oldHeaderIds = [];
-            foreach (array_chunk($batchDocnos, 500) as $chunk) {
-                foreach ($db->table('sc_trx.pengeluarankb')->select('docno')->whereIn('docno', $chunk)->get()->getResultArray() as $r) $replaceSet[$r['docno']] = true;
-                foreach ($db->table('sc_tmp.pengeluarankb')->select('docno')->whereIn('docno', $chunk)->get()->getResultArray() as $r) $replaceSet[$r['docno']] = true;
-                $oldRows = $db->table('sc_im.pengeluarankb_import_hd h')
-                    ->select('h.id, h.docno')
-                    ->join('sc_im.pengeluarankb_import_batch b', 'b.id = h.batch_id')
-                    ->whereIn('h.docno', $chunk)
-                    ->whereIn('b.status', ['PREVIEW', 'CONFIRMED'])
-                    ->where('b.id <>', $batchId)
-                    ->get()->getResultArray();
-                foreach ($oldRows as $r) { $oldHeaderIds[] = (int) $r['id']; $replaceSet[$r['docno']] = true; }
-            }
-            if ($oldHeaderIds) {
-                foreach (array_chunk($oldHeaderIds, 500) as $chunk) {
-                    $db->table('sc_im.pengeluarankb_import_dtl')->whereIn('header_id', $chunk)->delete();
+                $detailRows = [];
+                foreach ($doc['details'] as $dtl) {
+                    $detailRows[] = [
+                        'docno'          => $doc['docno'],
+                        'nobukti'        => $dtl['nobukti'],
+                        'idcoa'          => $dtl['idcoa'],
+                        'nmcoa'          => $dtl['nmcoa'],
+                        'remarks'        => $dtl['remarks'],
+                        'dk'             => $dtl['dk'],
+                        'cabang'         => $dtl['cabang'],
+                        'nilai'          => $dtl['nilai'],
+                        'nilaiakhir'     => $dtl['nilaiakhir'],
+                        'currcode'       => $doc['currcode'],
+                        'kurs'           => $doc['kurs'],
+                        'currcode_trans' => $doc['currcode'],
+                        'kurs_trans'     => $doc['kurs'],
+                        'nilai_trans'    => $dtl['nilai'],
+                        'uniqueid'       => $dtl['uniqueid'],
+                        'status'         => 'E',
+                        'inputby'        => $nama,
+                        'inputdate'      => $now,
+                        'jurnalref'      => 'YES',
+                        'nilai_ref'      => $dtl['nilai'],
+                    ];
                 }
-                $db->table('sc_im.pengeluarankb_import_hd')->whereIn('id', $oldHeaderIds)->delete();
-            }
-            if ($replaceSet) {
-                foreach (array_chunk(array_keys($replaceSet), 500) as $chunk) {
-                    $db->table('sc_im.pengeluarankb_import_hd')->set('is_replace', 1)->where('batch_id', $batchId)->whereIn('docno', $chunk)->update();
+
+                foreach (array_chunk($detailRows, 200) as $chunk) {
+                    $db->table('sc_im.pengeluarankb_dtl_imp')->insertBatch($chunk);
                 }
+
+                $nDetail += count($detailRows);
             }
-            $countReplace = (int) $db->table('sc_im.pengeluarankb_import_hd')->where('batch_id', $batchId)->where('is_replace', 1)->countAllResults();
 
-            // Jumlah valid/error dihitung ulang dari staging agar perubahan akibat penandaan
-            // TUTUP PERIODE (closing) di atas ikut terhitung.
-            $countRow = $db->query(
-                "SELECT COUNT(*)::INT AS jumlah_baris,
-                        COUNT(*) FILTER (WHERE status = 'VALID')::INT AS jumlah_valid,
-                        COUNT(*) FILTER (WHERE status = 'ERROR')::INT AS jumlah_gagal
-                   FROM sc_im.pengeluarankb_import_hd
-                  WHERE batch_id = ?",
-                [$batchId]
-            )->getRowArray();
-            $countValid = (int) ($countRow['jumlah_valid'] ?? 0);
-            $countError = (int) ($countRow['jumlah_gagal'] ?? 0);
+            if ($db->transStatus() === false) {
+                throw new \RuntimeException('Data staging gagal disimpan.');
+            }
 
-            $totalRows = (int) ($countRow['jumlah_baris'] ?? 0);
-            if ($totalRows === 0) throw new \RuntimeException('Tidak ada baris data yang dapat dipreview.');
-            $db->table('sc_im.pengeluarankb_import_batch')->where('id', $batchId)->update([
-                'jumlah_baris'=>$totalRows, 'jumlah_valid'=>$countValid, 'jumlah_gagal'=>$countError
-            ]);
-            if ($db->transStatus() === false) throw new \RuntimeException('Database gagal menyimpan preview.');
             $db->transCommit();
         } catch (\Throwable $e) {
             $db->transRollback();
-            log_message('error', 'Import PengeluaranKB stage failed: '.$e->getMessage());
-            return redirect()->to($redirect)->with('error', 'Preview gagal disimpan: '.$e->getMessage());
+            log_message('error', 'prosesImportPengeluaranKB gagal menyimpan staging: {pesan}', ['pesan' => $e->getMessage()]);
+            return redirect()->to($redirect)->with('error', 'Data staging gagal disimpan: ' . $e->getMessage());
         }
 
-        if (!empty($countClosing)) {
-            return redirect()->to($redirect)->with('preview_batch_token', $batchToken)
-                ->with('warning', 'Preview selesai. Valid: '.$countValid.', error: '.$countError.'. '.$countClosing.' dokumen berada pada periode TUTUP (closing) sehingga ditandai INVALID (merah) dan tidak dapat diproses.');
-        }
+        // Staging berubah: tanda kroscek lama tidak berlaku lagi.
+        $this->pkgImportClearCrosscheckPassed();
 
-        return redirect()->to($redirect)->with('preview_batch_token', $batchToken)
-            ->with('success', 'Preview selesai. Valid: '.$countValid.', error: '.$countError.', replace: '.$countReplace.'. Belum ada transaksi yang diubah.');
+        return redirect()->to($redirect)
+            ->with('success', 'Upload berhasil: ' . count($docs) . ' dokumen / ' . $nDetail . ' baris detail masuk ke staging. Periksa hasil kroscek lalu lakukan simpan final.')
+            ->with('pkg_import_warnings', $parsed['warnings'] ?? []);
     }
 
-    /** Konfirmasi batch: posting staging ke sc_trx.pengeluarankb(_dtl) + jurnal transaction_dt (BANKOT). */
-    public function simpanImportPengeluaranKB()
+    /** Muat staging user lalu kroscek terhadap transaksi final. */
+    private function pkgImportCrosscheckAll(string $nama): array
     {
-        $nama = trim((string) $this->session->get('nama'));
-        $token = trim((string) $this->request->getPost('batch_token'));
-        if ($token === '') return redirect()->to(base_url('ka/finance/importPengeluaranKB'))->with('error', 'Token batch tidak ditemukan.');
-        $db = $this->db;
-        $batch = $db->table('sc_im.pengeluarankb_import_batch')->where('batch_token', $token)->where('created_by', $nama)->get()->getRowArray();
-        if (!$batch || $batch['status'] !== 'PREVIEW') return redirect()->to(base_url('ka/finance/importPengeluaranKB'))->with('error', 'Batch tidak ditemukan atau sudah diproses.');
-        if ((int)$batch['jumlah_gagal'] > 0) return redirect()->to(base_url('ka/finance/importPengeluaranKB'))->with('error', 'Batch masih memiliki baris ERROR. Perbaiki file lalu upload ulang; batch tidak dikonfirmasi.');
-        // Guard periode: dokumen pada periode yang sudah TUTUP (closing) tidak boleh diposting.
-        $closedRow = $db->query(
-            "SELECT COUNT(*)::INT AS c
-               FROM sc_im.pengeluarankb_import_hd h
-               JOIN sc_trx.closeperiod cp
-                 ON BTRIM(cp.periode::TEXT) = TO_CHAR(h.docdate, 'YYMM')
-              WHERE h.batch_id = ?
-                AND h.docdate IS NOT NULL
-                AND UPPER(BTRIM(cp.flagproses)) = 'TUTUP'",
-            [$batch['id']]
-        )->getRowArray();
-        if ((int)($closedRow['c'] ?? 0) > 0) return redirect()->to(base_url('ka/finance/importPengeluaranKB'))->with('error', 'Batch memuat dokumen pada periode yang sudah TUTUP (closing). Konfirmasi dibatalkan.');
-        // SP validasi ulang + insert header/detail + jurnal, lalu set batch CONFIRMED. Gagal = rollback semua.
+        if (!$this->m_finance->pkgImportStagingInstalled()) {
+            return ['docs' => [], 'errors' => [], 'warnings' => [], 'ok' => true];
+        }
+
+        $headers = $this->m_finance->pkgImportStagingHeaders($nama);
+        $details = $this->m_finance->pkgImportStagingDetails($nama);
+
+        return $this->pkgImportCrosscheck($headers, $details);
+    }
+
+    /**
+     * Sidik staging: dipakai agar kroscek yang disetujui benar-benar milik
+     * data yang sedang ditampilkan (bukan staging lama).
+     */
+    private function pkgImportStagingSignature(string $nama, array $headers, array $details): string
+    {
+        $parts = ['U|' . $nama];
+
+        foreach ($headers as $row) {
+            $parts[] = 'H|' . (string) ($row['idurut'] ?? '')
+                . '|' . trim((string) ($row['docno'] ?? ''))
+                . '|' . trim((string) ($row['docdate'] ?? ''))
+                . '|' . (string) ($row['total'] ?? '');
+        }
+
+        foreach ($details as $row) {
+            $parts[] = 'D|' . (string) ($row['idurut'] ?? '')
+                . '|' . trim((string) ($row['docno'] ?? ''))
+                . '|' . trim((string) ($row['nobukti'] ?? ''))
+                . '|' . (string) ($row['nilai'] ?? '')
+                . '|' . trim((string) ($row['dk'] ?? ''));
+        }
+
+        return hash('sha256', implode("\n", $parts));
+    }
+
+    /** Tandai bahwa kroscek untuk staging saat ini sudah disetujui user. */
+    private function pkgImportSetCrosscheckPassed(string $nama): void
+    {
+        $headers = $this->m_finance->pkgImportStagingHeaders($nama);
+        $details = $this->m_finance->pkgImportStagingDetails($nama);
+
+        $this->session->set('pkg_import_crosscheck', $this->pkgImportStagingSignature($nama, $headers, $details));
+        $this->session->set('pkg_import_crosscheck_time', time());
+    }
+
+    /** Hapus tanda kroscek (setelah upload baru, batal, atau simpan final). */
+    private function pkgImportClearCrosscheckPassed(): void
+    {
+        $this->session->remove('pkg_import_crosscheck');
+        $this->session->remove('pkg_import_crosscheck_time');
+    }
+
+    /** Apakah kroscek yang disetujui masih berlaku untuk staging saat ini. */
+    private function pkgImportCrosscheckIsFresh(string $nama): bool
+    {
+        $saved = trim((string) $this->session->get('pkg_import_crosscheck'));
+        if ($saved === '' || !$this->m_finance->pkgImportStagingInstalled()) {
+            return false;
+        }
+
+        $headers = $this->m_finance->pkgImportStagingHeaders($nama);
+        if (empty($headers)) {
+            return false;
+        }
+
+        $details = $this->m_finance->pkgImportStagingDetails($nama);
+        $signature = $this->pkgImportStagingSignature($nama, $headers, $details);
+
+        if (!hash_equals($saved, $signature)) {
+            return false;
+        }
+
+        $stamp = (int) $this->session->get('pkg_import_crosscheck_time');
+
+        return $stamp > 0 && (time() - $stamp) <= 1800;
+    }
+
+    /**
+     * Kroscek staging import Pengeluaran Kas/Bank terhadap transaksi final.
+     * Diperiksa: duplikasi NOBUKTI di staging, keberadaan NOBUKTI pada
+     * transaksi final, kelengkapan detail, keseimbangan NILAI header terhadap
+     * (DEBIT - KREDIT), master perkiraan, No.Bukti detail pada menu NDK/LPB,
+     * serta periode akuntansi yang tutup.
+     */
+    private function pkgImportCrosscheck(array $headers, array $details): array
+    {
+        $errors   = [];
+        $warnings = [];
+
+        if (empty($headers)) {
+            return ['docs' => [], 'errors' => [], 'warnings' => [], 'ok' => false];
+        }
+
+        $closedPeriods = $this->m_finance->jupImportClosedPeriods();
+        $coaMap        = $this->jupImportCoaMap();
+
+        $docnos = [];
+        foreach ($headers as $header) {
+            $docno = trim((string) ($header['docno'] ?? ''));
+            if ($docno !== '') {
+                $docnos[$docno] = true;
+            }
+        }
+        $docnos = array_keys($docnos);
+
+        $existingMap = array_fill_keys($this->m_finance->pkgImportExistingDocnos($docnos), true);
+
+        // No.Bukti detail wajib berasal dari dokumen NDK / LPB yang aktif.
+        $nobuktiList = [];
+        foreach ($details as $detail) {
+            $nobukti = strtoupper(trim((string) ($detail['nobukti'] ?? '')));
+            if ($nobukti !== '') {
+                $nobuktiList[$nobukti] = true;
+            }
+        }
+        $validNobukti = $this->m_finance->pkgImportValidNobuktiMap(array_keys($nobuktiList));
+
+        $detailsByDoc = [];
+        foreach ($details as $detail) {
+            $docno = trim((string) ($detail['docno'] ?? ''));
+            if ($docno === '') {
+                continue;
+            }
+
+            $nobukti = strtoupper(trim((string) ($detail['nobukti'] ?? '')));
+
+            $detailsByDoc[$docno][] = [
+                'idurut'        => (int) ($detail['idurut'] ?? 0),
+                'row_no'        => (int) ($detail['idurut'] ?? 0),
+                'nobukti'       => $nobukti,
+                'nobukti_valid' => $nobukti !== '' && isset($validNobukti[$nobukti]),
+                'idcoa'         => strtoupper(trim((string) ($detail['idcoa'] ?? ''))),
+                'nmcoa'         => trim((string) ($detail['nmcoa'] ?? '')),
+                'remarks'       => (string) ($detail['remarks'] ?? ''),
+                'dk'            => strtoupper(trim((string) ($detail['dk'] ?? ''))),
+                'cabang'        => trim((string) ($detail['cabang'] ?? '')),
+                'nilai'         => (float) ($detail['nilai'] ?? 0),
+                'nilaiakhir'    => (float) ($detail['nilaiakhir'] ?? 0),
+                'currcode'      => trim((string) ($detail['currcode'] ?? 'IDR')),
+                'kurs'          => (float) ($detail['kurs'] ?? 1),
+                'job'           => '',
+            ];
+        }
+
+        $docs = [];
+        $seen = [];
+
+        foreach ($headers as $header) {
+            $docno = trim((string) ($header['docno'] ?? ''));
+            if ($docno === '') {
+                continue;
+            }
+
+            if (isset($seen[$docno])) {
+                $errors[] = [
+                    'row'     => (int) ($header['idurut'] ?? 0),
+                    'docno'   => $docno,
+                    'message' => 'NOBUKTI ' . $docno . ' muncul lebih dari satu kali pada staging import.',
+                ];
+                continue;
+            }
+            $seen[$docno] = true;
+
+            $rows        = $detailsByDoc[$docno] ?? [];
+            $totalDebit  = 0.0;
+            $totalKredit = 0.0;
+
+            foreach ($rows as $row) {
+                $nilai = (float) $row['nilai'];
+                if (in_array($row['dk'], ['D', 'DEBIT', 'DEBET', 'DR'], true)) {
+                    $totalDebit += $nilai;
+                } else {
+                    $totalKredit += $nilai;
+                }
+            }
+
+            $totalDebit  = round($totalDebit, 2);
+            $totalKredit = round($totalKredit, 2);
+            $nilaiHeader = round((float) ($header['total'] ?? 0), 2);
+            $selisih     = round($totalDebit - $totalKredit - $nilaiHeader, 2);
+
+            $docdate  = trim((string) ($header['docdate'] ?? ''));
+            $currcode = strtoupper(trim((string) ($header['currcode'] ?? 'IDR')));
+            $kurs     = (float) ($header['kurs'] ?? 0);
+
+            $docs[] = [
+                'docno'          => $docno,
+                'docdate'        => $docdate,
+                'cabang'         => trim((string) ($header['cabang'] ?? '')),
+                'pp'             => trim((string) ($header['pp'] ?? '')),
+                'kdsupplier'     => strtoupper(trim((string) ($header['kdsupplier'] ?? ''))),
+                'nmsupplier'     => trim((string) ($header['nmsupplier'] ?? '')),
+                'alamatsupplier' => trim((string) ($header['alamatsupplier'] ?? '')),
+                'jthtempo'       => (float) ($header['jthtempo'] ?? 0),
+                'currcode'       => $currcode,
+                'kurs'           => $kurs,
+                'prkkas'         => strtoupper(trim((string) ($header['prkkas'] ?? ''))),
+                'nmprkkas'       => trim((string) ($header['nmprkkas'] ?? '')),
+                'nilai_header'   => $nilaiHeader,
+                'keterangan'     => trim((string) ($header['keterangan'] ?? '')),
+                'row_no'         => (int) ($header['idurut'] ?? 0),
+                'total_debit'    => $totalDebit,
+                'total_kredit'   => $totalKredit,
+                'selisih'        => $selisih,
+                'detail_count'   => count($rows),
+                'exists'         => isset($existingMap[$docno]),
+                'closed'         => false,
+                'details'        => $rows,
+            ];
+
+            $last = count($docs) - 1;
+
+            $this->pkgImportCrosscheckRules($docs[$last], $coaMap, $closedPeriods, $errors);
+        }
+
+        return [
+            'docs'     => $docs,
+            'errors'   => $errors,
+            'warnings' => $warnings,
+            'ok'       => empty($errors),
+        ];
+    }
+
+    /**
+     * Aturan kroscek per dokumen staging (dipisah agar mudah dibaca).
+     * Dipanggil dengan referensi agar status periode tutup dapat disimpan.
+     */
+    private function pkgImportCrosscheckRules(array &$doc, array $coaMap, array $closedPeriods, array &$errors): void
+    {
+        $docno = $doc['docno'];
+
+        if ($doc['detail_count'] === 0) {
+            $errors[] = ['row' => $doc['row_no'], 'docno' => $docno, 'message' => 'NOBUKTI ' . $docno . ' tidak memiliki baris detail.'];
+        }
+
+        if ($doc['detail_count'] > 0 && abs((float) $doc['selisih']) > 0.05) {
+            $errors[] = [
+                'row'     => $doc['row_no'],
+                'docno'   => $docno,
+                'message' => 'NOBUKTI ' . $docno . ': NILAI header (' . number_format((float) $doc['nilai_header'], 2)
+                    . ') tidak sama dengan DEBIT - KREDIT (' . number_format((float) $doc['total_debit'] - (float) $doc['total_kredit'], 2)
+                    . '), selisih ' . number_format((float) $doc['selisih'], 2) . '.',
+            ];
+        }
+
+        if ($doc['kdsupplier'] === '') {
+            $errors[] = ['row' => $doc['row_no'], 'docno' => $docno, 'message' => 'NOBUKTI ' . $docno . ' belum memiliki SUPP ID.'];
+        }
+
+        if ($doc['prkkas'] === '' || !isset($coaMap[$doc['prkkas']])) {
+            $errors[] = ['row' => $doc['row_no'], 'docno' => $docno, 'message' => 'PRK KAS/BANK ' . $doc['prkkas'] . ' pada NOBUKTI ' . $docno . ' tidak terdaftar pada master perkiraan.'];
+        }
+
+        if ($doc['currcode'] !== '' && $doc['currcode'] !== 'IDR' && (float) $doc['kurs'] <= 0) {
+            $errors[] = ['row' => $doc['row_no'], 'docno' => $docno, 'message' => 'CUR/IDR NOBUKTI ' . $docno . ' harus lebih besar dari 0 karena CURRCODE ' . $doc['currcode'] . '.'];
+        }
+
+        foreach ($doc['details'] as $i => $row) {
+            $idcoa = strtoupper(trim((string) ($row['idcoa'] ?? '')));
+            if ($idcoa === '' || !isset($coaMap[$idcoa])) {
+                $errors[] = [
+                    'row'     => (int) ($row['row_no'] ?? $doc['row_no']),
+                    'docno'   => $docno,
+                    'message' => 'Kode Perk. ' . ($idcoa === '' ? '(kosong)' : $idcoa) . ' pada NOBUKTI ' . $docno
+                        . ' baris detail ke-' . ($i + 1) . ' tidak terdaftar pada master perkiraan.',
+                ];
+            }
+
+            if (abs((float) ($row['nilai'] ?? 0)) < 0.005) {
+                $errors[] = [
+                    'row'     => (int) ($row['row_no'] ?? $doc['row_no']),
+                    'docno'   => $docno,
+                    'message' => 'NOBUKTI ' . $docno . ' memiliki baris detail NILAI 0 pada urutan ' . ($i + 1)
+                        . ' sehingga tidak dapat diposting. Batalkan import lalu unggah ulang file tanpa baris NILAI 0.',
+                ];
+            }
+
+            // No.Bukti detail wajib ada pada menu NDK / LPB yang belum dibatalkan.
+            $nobukti = strtoupper(trim((string) ($row['nobukti'] ?? '')));
+            if ($nobukti === '') {
+                $errors[] = [
+                    'row'     => (int) ($row['row_no'] ?? $doc['row_no']),
+                    'docno'   => $docno,
+                    'message' => 'NOBUKTI ' . $docno . ' baris detail ke-' . ($i + 1) . ' belum memiliki No.Bukti.',
+                ];
+            } elseif (empty($row['nobukti_valid'])) {
+                $errors[] = [
+                    'row'     => (int) ($row['row_no'] ?? $doc['row_no']),
+                    'docno'   => $docno,
+                    'message' => 'No.Bukti ' . $nobukti . ' pada NOBUKTI ' . $docno . ' baris detail ke-' . ($i + 1)
+                        . ' tidak ditemukan pada dokumen NDK/LPB yang aktif. Pastikan dokumen tersebut sudah diinput dan belum dibatalkan.',
+                ];
+            }
+        }
+
+        if (!empty($doc['exists'])) {
+            $errors[] = ['row' => $doc['row_no'], 'docno' => $docno, 'message' => 'NOBUKTI ' . $docno . ' sudah terdaftar pada transaksi Pengeluaran Kas/Bank.'];
+        }
+
+        $docdate = trim((string) $doc['docdate']);
+        $period  = preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $docdate, $m) ? substr($m[1], 2, 2) . $m[2] : '';
+
+        if ($period !== '' && in_array($period, $closedPeriods, true)) {
+            $doc['closed'] = true;
+            $errors[] = ['row' => $doc['row_no'], 'docno' => $docno, 'message' => 'NOBUKTI ' . $docno . ' berada pada periode ' . $period . ' yang sudah TUTUP (closing).'];
+        }
+    }
+
+    /**
+     * Kroscek data staging import Pengeluaran Kas/Bank milik user yang login.
+     * Bila seluruh dokumen valid, tanda kroscek disimpan pada session sehingga
+     * tombol Simpan Final dapat dipakai.
+     */
+    public function kroscekImportPengeluaranKB()
+    {
+        $nama     = trim((string) $this->session->get('nama'));
+        $redirect = base_url('ka/finance/importPengeluaranKB');
+
+        if ($nama === '') {
+            return redirect()->to(base_url('login'))->with('error', 'Sesi pengguna tidak dikenali. Silakan login ulang.');
+        }
+
+        if (!$this->pkgImportCanInput()) {
+            return redirect()->to($redirect)->with('error', 'Anda tidak memiliki hak input pada menu Pengeluaran Kas/Bank.');
+        }
+
+        if (!$this->m_finance->pkgImportStagingInstalled()) {
+            return redirect()->to($redirect)->with('error', 'Fasilitas staging import belum tersedia. Hubungi administrator sistem.');
+        }
+
+        $headers = $this->m_finance->pkgImportStagingHeaders($nama);
+        if (empty($headers)) {
+            $this->pkgImportClearCrosscheckPassed();
+            return redirect()->to($redirect)->with('error', 'Belum ada data staging. Unggah file import terlebih dahulu.');
+        }
+
+        $details    = $this->m_finance->pkgImportStagingDetails($nama);
+        $crosscheck = $this->pkgImportCrosscheck($headers, $details);
+
+        if (!$crosscheck['ok']) {
+            $this->pkgImportClearCrosscheckPassed();
+            return redirect()->to($redirect)
+                ->with('error', 'Kroscek gagal: ' . count($crosscheck['errors']) . ' masalah ditemukan. Perbaiki file lalu unggah ulang.')
+                ->with('pkg_import_errors', $crosscheck['errors'])
+                ->with('pkg_import_warnings', $crosscheck['warnings']);
+        }
+
+        $this->pkgImportSetCrosscheckPassed($nama);
+
+        $totalDetail = 0;
+        foreach ($crosscheck['docs'] as $doc) {
+            $totalDetail += (int) $doc['detail_count'];
+        }
+
+        return redirect()->to($redirect)
+            ->with('success', 'Kroscek berhasil: ' . count($crosscheck['docs']) . ' dokumen / ' . $totalDetail
+                . ' baris detail valid dan siap disimpan final.')
+            ->with('pkg_import_warnings', $crosscheck['warnings']);
+    }
+
+    /**
+     * Simpan final: staging sc_im diposting ke transaksi resmi melalui
+     * sc_tmp.pengeluarankb (status E -> F) sehingga trigger
+     * sc_tmp.pengeluarankb_finalize() menulis sc_trx.pengeluarankb(_dtl),
+     * jurnal_hd_penggunaan, dan trigger BANKOT membentuk transaction_dt.
+     * Staging sc_im baru dihapus setelah seluruh dokumen terverifikasi.
+     */
+    public function simpanFinalImportPengeluaranKB()
+    {
+        set_time_limit(300);
+
+        $nama     = trim((string) $this->session->get('nama'));
+        $redirect = base_url('ka/finance/importPengeluaranKB');
+
+        if ($nama === '') {
+            return redirect()->to(base_url('login'))->with('error', 'Sesi pengguna tidak dikenali. Silakan login ulang.');
+        }
+
+        if (!$this->pkgImportCanInput()) {
+            return redirect()->to($redirect)->with('error', 'Anda tidak memiliki hak input pada menu Pengeluaran Kas/Bank.');
+        }
+
+        if (!$this->m_finance->pkgImportStagingInstalled()) {
+            return redirect()->to($redirect)->with('error', 'Fasilitas staging import belum tersedia. Hubungi administrator sistem.');
+        }
+
+        $headers = $this->m_finance->pkgImportStagingHeaders($nama);
+        if (empty($headers)) {
+            $this->pkgImportClearCrosscheckPassed();
+            return redirect()->to($redirect)->with('error', 'Tidak ada data import yang siap disimpan. Silakan unggah file terlebih dahulu.');
+        }
+
+        if (!$this->pkgImportCrosscheckIsFresh($nama)) {
+            return redirect()->to($redirect)->with('error', 'Lakukan kroscek ulang sebelum menyimpan final. Kroscek sebelumnya sudah kedaluwarsa atau data staging berubah.');
+        }
+
+        $details    = $this->m_finance->pkgImportStagingDetails($nama);
+        $crosscheck = $this->pkgImportCrosscheck($headers, $details);
+
+        if (!$crosscheck['ok']) {
+            $this->pkgImportClearCrosscheckPassed();
+            return redirect()->to($redirect)
+                ->with('error', 'Simpan final dibatalkan karena masih ada data yang belum valid.')
+                ->with('pkg_import_errors', $crosscheck['errors']);
+        }
+
+        $docs   = $crosscheck['docs'];
+        $docnos = [];
+        foreach ($docs as $doc) {
+            $docnos[] = $doc['docno'];
+        }
+
+        $db  = $this->db;
+        $now = date('Y-m-d H:i:s');
+
         $db->transBegin();
+
         try {
-            $db->query('CALL sc_im.sp_confirm_pengeluarankb_import(?, ?)', [$batch['id'], $nama]);
-            if ($db->transStatus() === false) throw new \RuntimeException('Database gagal memposting batch.');
+            // 1. Pastikan belum ada dokumen final dengan NOBUKTI yang sama.
+            $duplikat = $this->m_finance->pkgImportExistingDocnos($docnos);
+            if (!empty($duplikat)) {
+                throw new \RuntimeException('NOBUKTI berikut sudah ada pada transaksi Pengeluaran Kas/Bank: ' . implode(', ', $duplikat) . '.');
+            }
+
+            // 2. Bersihkan draft sc_tmp milik user untuk NOBUKTI ini agar tidak dobel.
+            $db->table('sc_tmp.pengeluarankb_dtl')->where('inputby', $nama)->whereIn('docno', $docnos)->delete();
+            $db->table('sc_tmp.pengeluarankb')->where('inputby', $nama)->whereIn('docno', $docnos)->delete();
+
+            // 3. Tulis draft sc_tmp dari hasil kroscek.
+            $detailRows   = [];
+            $idurutMap    = [];
+            $postedDocnos = [];
+
+            foreach ($docs as $doc) {
+                $nilaiHeader = round((float) $doc['nilai_header'], 2);
+                $selisih     = round($nilaiHeader - ((float) $doc['total_debit'] - (float) $doc['total_kredit']), 2);
+
+                if (abs($selisih) > 0.05) {
+                    throw new \RuntimeException('Dokumen ' . $doc['docno'] . ' tidak balance (selisih ' . number_format($selisih, 2) . ').');
+                }
+
+                $kurs     = (float) $doc['kurs'] > 0 ? (float) $doc['kurs'] : 1;
+                $currcode = $doc['currcode'] !== '' ? $doc['currcode'] : 'IDR';
+
+                $db->table('sc_tmp.pengeluarankb')->insert([
+                    'docno'          => $doc['docno'],
+                    'docdate'        => $this->penerimaanKBDateDisplay($doc['docdate']),
+                    'cabang'         => strtoupper((string) $doc['cabang']),
+                    'pemohon'        => strtoupper($nama),
+                    'kdsupplier'     => $doc['kdsupplier'],
+                    'nmsupplier'     => strtoupper((string) $doc['nmsupplier']),
+                    'alamatsupplier' => strtoupper((string) $doc['alamatsupplier']),
+                    'prkkas'         => $doc['prkkas'],
+                    'nmprkkas'       => strtoupper((string) $doc['nmprkkas']),
+                    'np'             => '',
+                    'jthtempo'       => (float) $doc['jthtempo'],
+                    'isinclusive'    => 'N',
+                    'currcode'       => $currcode,
+                    'kurs'           => $kurs,
+                    'dpp'            => $nilaiHeader,
+                    'jumlahpajak'    => 0,
+                    'total'          => $nilaiHeader,
+                    'status'         => 'E',
+                    'keterangan'     => strtoupper((string) $doc['keterangan']),
+                    'balance'        => 0,
+                    'inputby'        => $nama,
+                    'inputdate'      => $now,
+                ]);
+
+                // idurut draft dipakai memetakan dokumen final, karena trigger
+                // finalize dapat menomori ulang docno yang sudah terpakai.
+                $draft = $db->table('sc_tmp.pengeluarankb')
+                    ->select('idurut')
+                    ->where('inputby', $nama)
+                    ->where('docno', $doc['docno'])
+                    ->where('status', 'E')
+                    ->orderBy('idurut', 'DESC')
+                    ->get()
+                    ->getRowArray();
+
+                $idurut = (int) ($draft['idurut'] ?? 0);
+                if ($idurut <= 0) {
+                    throw new \RuntimeException('Draft sc_tmp untuk dokumen ' . $doc['docno'] . ' tidak terbentuk.');
+                }
+
+                $idurutMap[$doc['docno']] = $idurut;
+
+                $line = 0;
+                foreach ($doc['details'] as $dtl) {
+                    $line++;
+                    $nilai      = round((float) $dtl['nilai'], 2);
+                    $nilaiAkhir = round((float) ($dtl['nilaiakhir'] ?? 0), 2);
+                    if (abs($nilaiAkhir) < 0.005) {
+                        $nilaiAkhir = $nilai;
+                    }
+
+                    $detailRows[] = [
+                        'docno'          => $doc['docno'],
+                        'nobukti'        => (string) $dtl['nobukti'],
+                        'idcoa'          => strtoupper(trim((string) $dtl['idcoa'])),
+                        'nmcoa'          => (string) $dtl['nmcoa'],
+                        'remarks'        => (string) $dtl['remarks'],
+                        'dk'             => strtoupper(trim((string) $dtl['dk'])),
+                        'cabang'         => (string) $dtl['cabang'],
+                        'nilai'          => $nilai,
+                        'nilaiakhir'     => $nilaiAkhir,
+                        'uniqueid'       => hash('sha256', 'PKGIMPORT|' . $doc['docno'] . '|' . $line . '|' . $nama . '|' . $now),
+                        'status'         => 'E',
+                        'inputby'        => $nama,
+                        'inputdate'      => $now,
+                        'jurnalref'      => 'YES',
+                        'nilai_ref'      => $nilai,
+                        'currcode'       => $currcode,
+                        'kurs'           => $kurs,
+                        'currcode_trans' => $currcode,
+                        'kurs_trans'     => $kurs,
+                        'nilai_trans'    => $nilai,
+                    ];
+                }
+            }
+
+            foreach (array_chunk($detailRows, 200) as $chunk) {
+                $db->table('sc_tmp.pengeluarankb_dtl')->insertBatch($chunk);
+            }
+
+            if ($db->transStatus() === false) {
+                throw new \RuntimeException('Draft sc_tmp gagal disimpan.');
+            }
+
+            // 4. Status E -> F per dokumen memicu trigger sc_tmp.pengeluarankb_finalize().
+            foreach ($docs as $doc) {
+                $db->table('sc_tmp.pengeluarankb')
+                    ->where('inputby', $nama)
+                    ->where('docno', $doc['docno'])
+                    ->where('status', 'E')
+                    ->update([
+                        'status'     => 'F',
+                        'updateby'   => $nama,
+                        'updatedate' => $now,
+                    ]);
+
+                if ($db->transStatus() === false) {
+                    throw new \RuntimeException('Posting final dokumen ' . $doc['docno'] . ' gagal pada database.');
+                }
+
+                // 5. Verifikasi hasil posting dokumen + jurnal (BANKOT & jurnal penggunaan).
+                $idurut     = (int) ($idurutMap[$doc['docno']] ?? 0);
+                $finalDraft = $db->table('sc_trx.pengeluarankb')
+                    ->select('docno')
+                    ->where('idurut', $idurut)
+                    ->where('inputby', $nama)
+                    ->get()
+                    ->getRowArray();
+
+                $finalDocno = trim((string) ($finalDraft['docno'] ?? ''));
+                if ($finalDocno === '') {
+                    throw new \RuntimeException('Dokumen ' . $doc['docno'] . ' tidak terbentuk pada transaksi final.');
+                }
+
+                $final = $this->m_finance->pkgImportFinalHeader($finalDocno);
+                if (!$final) {
+                    throw new \RuntimeException('Dokumen ' . $finalDocno . ' tidak ditemukan pada transaksi final.');
+                }
+
+                if (strtoupper(trim((string) ($final['status'] ?? ''))) !== 'F') {
+                    throw new \RuntimeException('Dokumen ' . $finalDocno . ' tersimpan dengan status ' . trim((string) $final['status']) . ', bukan F.');
+                }
+
+                if (abs((float) ($final['balance'] ?? 0)) > 0.05) {
+                    throw new \RuntimeException('Dokumen ' . $finalDocno . ' memiliki balance ' . trim((string) $final['balance']) . ' setelah posting.');
+                }
+
+                $jumlahDetail = count($doc['details']);
+
+                if ($this->m_finance->pkgImportFinalDetailCount($finalDocno) !== $jumlahDetail) {
+                    throw new \RuntimeException('Jumlah detail dokumen ' . $finalDocno . ' pada transaksi tidak sesuai (seharusnya ' . $jumlahDetail . ' baris).');
+                }
+
+                if ($this->m_finance->pkgImportTransactionCount($finalDocno) !== $jumlahDetail) {
+                    throw new \RuntimeException('Jurnal BANKOT dokumen ' . $finalDocno . ' tidak terbentuk lengkap (seharusnya ' . $jumlahDetail . ' baris).');
+                }
+
+                if ($this->m_finance->pkgImportJurnalPenggunaanCount($finalDocno) !== $jumlahDetail) {
+                    throw new \RuntimeException('Jurnal penggunaan dokumen ' . $finalDocno . ' tidak terbentuk lengkap (seharusnya ' . $jumlahDetail . ' baris).');
+                }
+
+                $postedDocnos[$finalDocno] = $finalDocno;
+            }
+
             $db->transCommit();
         } catch (\Throwable $e) {
             $db->transRollback();
-            log_message('error', 'Import PengeluaranKB confirm failed: '.$e->getMessage());
-            return redirect()->to(base_url('ka/finance/importPengeluaranKB'))->with('error', 'Konfirmasi gagal, tidak ada data disimpan: '.$e->getMessage());
+            log_message('error', 'simpanFinalImportPengeluaranKB gagal: {pesan}', ['pesan' => $e->getMessage()]);
+
+            return redirect()->to($redirect)->with('error', 'Simpan final gagal: ' . $this->pkgImportFinalErrorMessage($e));
         }
-        return redirect()->to(base_url('ka/finance/importPengeluaranKB'))->with('success', 'Batch dikonfirmasi dan diposting ke Pengeluaran Kas/Bank serta jurnal BANKOT.');
+
+        // Staging hanya dihapus setelah seluruh dokumen terverifikasi.
+        try {
+            $this->m_finance->pkgImportClearStaging($nama);
+        } catch (\Throwable $e) {
+            log_message('error', 'simpanFinalImportPengeluaranKB gagal membersihkan staging: {pesan}', ['pesan' => $e->getMessage()]);
+        }
+
+        $this->pkgImportClearCrosscheckPassed();
+
+        $renamed = array_values(array_diff(array_keys($postedDocnos), $docnos));
+        $pesan   = 'Simpan final berhasil: ' . count($postedDocnos) . ' dokumen Pengeluaran Kas/Bank telah diposting ke transaksi final dan staging dibersihkan.';
+
+        if (!empty($renamed)) {
+            $pesan .= ' Sistem menomori ulang dokumen berikut karena nomornya sudah dipakai: ' . implode(', ', $renamed) . '.';
+        }
+
+        return redirect()->to($redirect)->with('success', $pesan);
     }
 
+    /** Terjemahkan error database posting Pengeluaran Kas/Bank jadi pesan ringkas. */
+    private function pkgImportFinalErrorMessage(\Throwable $e): string
+    {
+        $raw = trim(preg_replace('/\s+/', ' ', (string) $e->getMessage()));
+
+        if (preg_match('/COA (detail|bank) .*tidak ditemukan|COA bank \(prkkas\) kosong|COA perkiraan detail kosong/i', $raw)) {
+            return 'Perkiraan (COA) pada file tidak terdaftar di master COA. ' . $raw;
+        }
+
+        if (stripos($raw, 'nilaiakhir wajib diisi') !== false) {
+            return 'Nilai detail wajib diisi. Periksa kolom Nilai pada file import.';
+        }
+
+        if (stripos($raw, 'Nilai detail tidak boleh negatif') !== false) {
+            return 'Nilai detail tidak boleh negatif. Periksa kembali nominal pada file import.';
+        }
+
+        if (stripos($raw, 'Format docdate tidak dikenali') !== false) {
+            return 'Format tanggal (TGL) tidak dikenali. Gunakan format dd-mm-yyyy atau yyyy-mm-dd.';
+        }
+
+        if (stripos($raw, 'harus diakhiri angka') !== false) {
+            return 'NOBUKTI harus diakhiri angka agar dapat dinomori otomatis oleh sistem.';
+        }
+
+        if (stripos($raw, 'Nomor dokumen melebihi 30 karakter') !== false) {
+            return 'Nomor bukti hasil penomoran otomatis melebihi 30 karakter. Pendekkan NOBUKTI pada file import.';
+        }
+
+        if (stripos($raw, 'pk_trx_pengeluarankb') !== false || stripos($raw, 'pengeluarankb_dtl_pkey') !== false) {
+            return 'Terjadi bentrok data saat posting (kunci transaksi sudah dipakai). Ulangi import dengan NOBUKTI lain.';
+        }
+
+        if (stripos($raw, 'uniqueid') !== false && stripos($raw, 'transaction_dt') !== false) {
+            return 'Jurnal transaksi bentrok (uniqueid sudah dipakai). Ulangi simpan final beberapa saat lagi.';
+        }
+
+        if (function_exists('mb_substr')) {
+            return 'Simpan final gagal diproses oleh database: ' . mb_substr($raw, 0, 300);
+        }
+
+        return 'Simpan final gagal diproses oleh database: ' . substr($raw, 0, 300);
+    }
+
+    /** Batalkan import: bersihkan staging sc_im milik user. */
     public function cancelImportPengeluaranKB()
     {
-        $nama = trim((string) $this->session->get('nama'));
-        $token = trim((string) $this->request->getPost('batch_token'));
-        $db = $this->db;
-        $db->table('sc_im.pengeluarankb_import_batch')->where('batch_token', $token)->where('created_by', $nama)->where('status', 'PREVIEW')->update([
-            'status'=>'CANCELLED', 'cancelled_by'=>$nama, 'cancelled_at'=>date('Y-m-d H:i:s'), 'keterangan'=>'Preview dibatalkan oleh user.'
-        ]);
-        return redirect()->to(base_url('ka/finance/importPengeluaranKB'))->with('success', 'Preview dibatalkan. Data staging tetap tersedia untuk audit.');
+        $nama     = trim((string) $this->session->get('nama'));
+        $redirect = base_url('ka/finance/importPengeluaranKB');
+
+        if ($nama === '') {
+            return redirect()->to(base_url('login'))->with('error', 'Sesi pengguna tidak dikenali. Silakan login ulang.');
+        }
+
+        if (!$this->pkgImportCanInput()) {
+            return redirect()->to($redirect)->with('error', 'Anda tidak memiliki hak input pada menu Pengeluaran Kas/Bank.');
+        }
+
+        try {
+            $this->m_finance->pkgImportClearStaging($nama);
+        } catch (\Throwable $e) {
+            log_message('error', 'cancelImportPengeluaranKB gagal: {pesan}', ['pesan' => $e->getMessage()]);
+            return redirect()->to($redirect)->with('error', 'Gagal membersihkan staging: ' . $e->getMessage());
+        }
+
+        $this->pkgImportClearCrosscheckPassed();
+
+        return redirect()->to($redirect)->with('success', 'Data import dibatalkan dan staging dibersihkan.');
     }
 
     private function readCSV($filepath): array
@@ -8783,5 +9867,2215 @@ ORDER BY p.docno;
         $number = is_numeric($v) ? (float) $v : 0.0;
         return $negative ? -$number : $number;
     }
+
+    /* =========================================================
+     * IMPORT JURNAL UMUM PERKIRAAN (JUP)
+     * Alur: upload file -> staging per user -> kroscek -> simpan final.
+     * Simpan final menulis header/detail jurnal ke transaksi, membentuk
+     * transaksi jurnal (transaction_dt / transaction_hd) melalui trigger
+     * yang sudah ada, lalu membersihkan staging user tersebut.
+     * ========================================================= */
+
+    public function importdataJup()
+    {
+        $data['title'] = 'Import Jurnal Umum Perkiraan';
+        $nama = trim((string) $this->session->get('nama'));
+
+        $kodemenu = 'I.K.A.1';
+        $versirelease = 'I.K.A.1/01';
+        $releasedate = date('2025-04-12 00:00:00');
+
+        $versidb = $this->fiky_version->version($kodemenu, $versirelease, $releasedate, $nama);
+        $x = $this->fiky_menu->menus($kodemenu, $versirelease, $releasedate);
+        $data['x'] = $x['rows'];
+        $data['y'] = $x['res'];
+        $data['t'] = $x['xn'];
+        $data['kodemenu'] = $kodemenu;
+        $data['version'] = $versidb;
+        $data['nama'] = $nama;
+
+        $role = trim((string) $this->session->get('roleid'));
+        $data['dtl_akses'] = $this->m_role->detail_user_akses($role, $kodemenu)->getRowArray();
+
+        $staging = $this->jupImportLoadStaging($nama);
+        $crosscheck = $this->jupImportCrosscheck($staging['headers'], $staging['details']);
+
+        $message = '';
+        $success = $this->session->getFlashdata('success');
+        $error = $this->session->getFlashdata('error');
+        if (!empty($success)) $message .= "<div class='alert alert-success'>" . $success . "</div>";
+        if (!empty($error)) $message .= "<div class='alert alert-danger'>" . $error . "</div>";
+
+        $flashErrors = $this->session->getFlashdata('jup_import_errors');
+        $flashSkipped = $this->session->getFlashdata('jup_import_skipped');
+        $data['message'] = $message;
+        $data['docs'] = $crosscheck['docs'];
+        $data['importErrors'] = is_array($flashErrors) && !empty($flashErrors) ? $flashErrors : $crosscheck['errors'];
+        $data['importSkipped'] = is_array($flashSkipped) ? $flashSkipped : [];
+        $data['canSave'] = ($crosscheck['ok'] && !empty($crosscheck['docs']));
+
+        $totalDebit = 0;
+        $totalKredit = 0;
+        $totalDetail = 0;
+        foreach ($crosscheck['docs'] as $doc) {
+            $totalDebit += (float) ($doc['total_debit'] ?? 0);
+            $totalKredit += (float) ($doc['total_kredit'] ?? 0);
+            $totalDetail += count($doc['details'] ?? []);
+        }
+        $data['totalDebit'] = $totalDebit;
+        $data['totalKredit'] = $totalKredit;
+        $data['totalDetail'] = $totalDetail;
+
+        return $this->template->render('finance/accounting/v_import_jup', $data);
+    }
+
+    /**
+     * Unduh template import JUP.
+     * File template statis diambil dari
+     * assets/files/template_import_jaccounting/template_import_juk.xlsx.
+     */
+    public function templateImportJup()
+    {
+        $fileName = 'template_import_juk.xlsx';
+        $path     = FCPATH . 'assets/files/template_import_jaccounting/' . $fileName;
+
+        if (!is_file($path)) {
+            log_message('error', 'Template import JUP tidak ditemukan: {path}', ['path' => $path]);
+            return redirect()->to(base_url('ka/accounting/importdataJup'))
+                ->with('error', 'File template import tidak ditemukan pada server. Hubungi administrator.');
+        }
+
+        return $this->response->download($path, null, true)->setFileName($fileName);
+    }
+
+    /** Kontrak kolom template import JUP (baris header pada file Excel). */
+    private function jupImportColumnMap(): array
+    {
+        return [
+            'CABANG' => 'cabang',
+            'NOBUKTI' => 'nobukti',
+            'TANGGAL' => 'tanggal',
+            'KETERANGAN HEADER' => 'keterangan_header',
+            'KODE PERK' => 'kode_perk',
+            'NAMA PERKIRAAN' => 'nama_perkiraan',
+            'KETERANGAN DETAIL' => 'keterangan_detail',
+            'DK' => 'dk',
+            'NILAI' => 'nilai',
+        ];
+    }
+
+    /** Peta cabang / cost center (kode => nama, nama => kode). */
+    private function jupImportBranchMap(): array
+    {
+        $rows = $this->db->query(
+            "SELECT btrim(idbranch) AS idbranch, btrim(nmbranch) AS nmbranch
+               FROM sc_mst.branchjob
+              WHERE btrim(coalesce(idbranch, '')) <> ''
+              ORDER BY btrim(idbranch)"
+        )->getResultArray();
+
+        $byId = [];
+        $byName = [];
+        foreach ($rows as $row) {
+            $id = trim((string) $row['idbranch']);
+            $nm = trim((string) $row['nmbranch']);
+            if ($id === '') continue;
+            $byId[$id] = $nm !== '' ? $nm : $id;
+            if ($nm !== '') $byName[strtoupper($nm)] = $id;
+        }
+
+        return ['by_id' => $byId, 'by_name' => $byName];
+    }
+
+    /** Peta perkiraan (kode => nama) untuk validasi kolom KODE PERK. */
+    private function jupImportCoaMap(): array
+    {
+        $rows = $this->db->query(
+            "SELECT btrim(idcoa) AS idcoa, btrim(nmcoa) AS nmcoa
+               FROM sc_mst.coa
+              WHERE btrim(coalesce(idcoa, '')) <> ''"
+        )->getResultArray();
+
+        $map = [];
+        foreach ($rows as $row) {
+            $map[trim((string) $row['idcoa'])] = trim((string) $row['nmcoa']);
+        }
+
+        return $map;
+    }
+
+    /**
+     * Terjemahkan isi kolom CABANG menjadi kode cabang.
+     * Urutan: kode persis -> nama persis -> awalan nama (mis. "PLANT") ->
+     * cabang default user yang login.
+     */
+    private function jupImportResolveBranch(string $raw, array $branchMap, string $sessionBranch): array
+    {
+        $raw = strtoupper(trim($raw));
+        $sessionBranch = trim($sessionBranch);
+
+        if ($raw === '') {
+            return $sessionBranch !== '' ? [$sessionBranch, ''] : ['', 'CABANG wajib diisi.'];
+        }
+        if (isset($branchMap['by_id'][$raw])) return [$raw, ''];
+        if (isset($branchMap['by_name'][$raw])) return [$branchMap['by_name'][$raw], ''];
+
+        // Toleransi penulisan kode bertingkat tanpa nol depan: "1.02" = "01.02",
+        // "PLANT" tetap diselesaikan lewat pencocokan awalan nama di bawah.
+        $normalId = static function (string $value): string {
+            $parts = explode('.', $value);
+            foreach ($parts as $i => $segment) {
+                if ($segment !== '' && ctype_digit($segment)) {
+                    $parts[$i] = (string) ((int) $segment);
+                }
+            }
+
+            return implode('.', $parts);
+        };
+
+        $rawNorm = $normalId($raw);
+        foreach ($branchMap['by_id'] as $id => $nama) {
+            if ($normalId((string) $id) === $rawNorm) return [(string) $id, ''];
+        }
+
+        $candidates = [];
+        foreach ($branchMap['by_name'] as $name => $id) {
+            if ($name !== '' && str_starts_with($name, $raw)) $candidates[$id] = $id;
+        }
+        if (count($candidates) === 1) return [reset($candidates), ''];
+        if (count($candidates) > 1) {
+            if ($sessionBranch !== '' && isset($candidates[$sessionBranch])) return [$sessionBranch, ''];
+            return [reset($candidates), ''];
+        }
+
+        return ['', 'CABANG "' . $raw . '" tidak terdaftar pada master cabang.'];
+    }
+
+    /**
+     * Parser NILAI khusus JUP: template memakai titik sebagai desimal
+     * (contoh 661226435.45718), sehingga heuristik ribuan tidak dipakai
+     * untuk satu titik.
+     */
+    private function jupImportParseAmount($value): float
+    {
+        if (is_int($value) || is_float($value)) return (float) $value;
+
+        $v = trim((string) $value);
+        if ($v === '') return 0.0;
+        $v = str_replace(["\xc2\xa0", ' '], '', $v);
+        $v = preg_replace('/[^0-9,.\-]/', '', $v);
+        if ($v === '' || $v === '-' || $v === '.') return 0.0;
+
+        $commas = substr_count($v, ',');
+        $dots = substr_count($v, '.');
+
+        if ($commas > 0 && $dots > 0) {
+            if (strrpos($v, ',') > strrpos($v, '.')) $v = str_replace(',', '.', str_replace('.', '', $v));
+            else $v = str_replace(',', '', $v);
+        } elseif ($commas > 0) {
+            if ($commas > 1) {
+                $v = str_replace(',', '', $v);
+            } else {
+                [$left, $right] = explode(',', $v);
+                $v = strlen($right) === 3 ? $left . $right : $left . '.' . $right;
+            }
+        } elseif ($dots > 1) {
+            $v = str_replace('.', '', $v);
+        }
+
+        return is_numeric($v) ? (float) $v : 0.0;
+    }
+
+    /**
+     * Baca file import JUP: pilih sheet yang memuat baris header template
+     * (NOBUKTI + KODE PERK). File template resmi memiliki sheet petunjuk,
+     * sehingga sheet aktif belum tentu berisi data.
+     */
+    private function jupImportReadRows(string $path): array
+    {
+        if (!class_exists('\\PhpOffice\\PhpSpreadsheet\\IOFactory')) {
+            return $this->readExcel($path);
+        }
+
+        $spreadsheet = \PhpOffice\PhpSpreadsheet\IOFactory::load($path);
+        $fallback = [];
+
+        foreach ($spreadsheet->getAllSheets() as $index => $sheet) {
+            $rows = $sheet->toArray(null, true, true, false);
+            if ($index === 0) $fallback = $rows;
+
+            foreach (array_slice($rows, 0, 10) as $row) {
+                $cells = array_map(static fn($v) => strtoupper(trim((string) $v)), (array) $row);
+                if (in_array('NOBUKTI', $cells, true) && in_array('KODE PERK', $cells, true)) {
+                    return $rows;
+                }
+            }
+        }
+
+        return $fallback;
+    }
+
+    /**
+     * Tanggal import JUP divalidasi ketat: hanya format yang didukung dan
+     * tanggal harus benar-benar ada pada kalender (31-02 ditolak).
+     */
+    private function jupImportParseDate(string $value): ?string
+    {
+        $value = trim($value);
+        if ($value === '') return null;
+
+        if (is_numeric($value) && (float) $value > 0 && (float) $value < 100000
+            && class_exists('\\PhpOffice\\PhpSpreadsheet\\Shared\\Date')) {
+            try {
+                return \PhpOffice\PhpSpreadsheet\Shared\Date::excelToDateTimeObject((float) $value)->format('Y-m-d');
+            } catch (\Throwable $e) {
+                return null;
+            }
+        }
+
+        if (preg_match('/^(\d{1,2})[-\/.](\d{1,2})[-\/.](\d{4})$/', $value, $m)) {
+            return checkdate((int) $m[2], (int) $m[1], (int) $m[3])
+                ? sprintf('%04d-%02d-%02d', (int) $m[3], (int) $m[2], (int) $m[1])
+                : null;
+        }
+
+        if (preg_match('/^(\d{4})[-\/.](\d{1,2})[-\/.](\d{1,2})$/', $value, $m)) {
+            return checkdate((int) $m[2], (int) $m[3], (int) $m[1])
+                ? sprintf('%04d-%02d-%02d', (int) $m[1], (int) $m[2], (int) $m[3])
+                : null;
+        }
+
+        return null;
+    }
+
+    /**
+     * Baca baris file import menjadi dokumen JUP (header + detail) sekaligus
+     * memvalidasi kolom wajib, master cabang/perkiraan, tanggal dan DK.
+     */
+    private function jupImportParseRows(array $rows): array
+    {
+        $errors = [];
+        $docs = [];
+        $skipped = [];
+
+        if (empty($rows)) {
+            return ['docs' => [], 'errors' => [['row' => 0, 'docno' => '', 'message' => 'File kosong, tidak ada baris yang dapat dibaca.']]];
+        }
+
+        $headerIndex = null;
+        foreach (array_slice($rows, 0, 10, true) as $idx => $row) {
+            $cells = array_map(static fn($v) => strtoupper(trim((string) $v)), (array) $row);
+            if (in_array('NOBUKTI', $cells, true) && in_array('KODE PERK', $cells, true)) {
+                $headerIndex = $idx;
+                break;
+            }
+        }
+        if ($headerIndex === null) {
+            return ['docs' => [], 'errors' => [['row' => 1, 'docno' => '', 'message' => 'Baris header template (NOBUKTI dan KODE PERK) tidak ditemukan. Gunakan template import JUP.']]];
+        }
+
+        $columnMap = $this->jupImportColumnMap();
+        $headerCells = array_map(static fn($v) => strtoupper(trim((string) $v)), (array) $rows[$headerIndex]);
+
+        $index = [];
+        foreach ($headerCells as $i => $label) {
+            foreach ($columnMap as $templateLabel => $key) {
+                if ($label === $templateLabel) $index[$key] = $i;
+            }
+        }
+
+        $missing = [];
+        foreach ($columnMap as $templateLabel => $key) {
+            if (!array_key_exists($key, $index)) $missing[] = $templateLabel;
+        }
+        if (!empty($missing)) {
+            return ['docs' => [], 'errors' => [['row' => $headerIndex + 1, 'docno' => '', 'message' => 'Kolom template belum lengkap: ' . implode(', ', $missing) . '.']]];
+        }
+
+        $coaMap = $this->jupImportCoaMap();
+        $branchMap = $this->jupImportBranchMap();
+        $sessionBranch = trim((string) $this->session->get('idbranchjob'));
+        $today = date('Y-m-d');
+
+        foreach (array_slice($rows, $headerIndex + 1) as $offset => $row) {
+            $excelRow = $headerIndex + 2 + $offset;
+            $row = (array) $row;
+
+            $isEmpty = true;
+            foreach ($index as $col) {
+                if (trim((string) ($row[$col] ?? '')) !== '') { $isEmpty = false; break; }
+            }
+            if ($isEmpty) continue;
+
+            $cell = static fn(string $key) => trim((string) ($row[$index[$key]] ?? ''));
+
+            $docno = strtoupper($cell('nobukti'));
+            $rowErrors = [];
+            if ($docno === '') $rowErrors[] = 'NOBUKTI wajib diisi.';
+            elseif (strlen($docno) > 20) $rowErrors[] = 'NOBUKTI maksimal 20 karakter.';
+
+            [$cabang, $cabangError] = $this->jupImportResolveBranch($cell('cabang'), $branchMap, $sessionBranch);
+            if ($cabangError !== '') $rowErrors[] = $cabangError;
+
+            $tanggalRaw = $cell('tanggal');
+            $docdate = $tanggalRaw === '' ? $today : $this->jupImportParseDate($tanggalRaw);
+            if ($docdate === null) $rowErrors[] = 'TANGGAL tidak valid, gunakan format DD-MM-YYYY dan tanggal harus ada pada kalender.';
+
+            $kodePerk = strtoupper($cell('kode_perk'));
+            if ($kodePerk === '') $rowErrors[] = 'KODE PERK wajib diisi.';
+            elseif (!isset($coaMap[$kodePerk])) $rowErrors[] = 'KODE PERK ' . $kodePerk . ' tidak terdaftar pada master perkiraan.';
+
+            $keteranganDetail = $cell('keterangan_detail');
+            if ($keteranganDetail === '') $rowErrors[] = 'KETERANGAN DETAIL wajib diisi.';
+
+            $dkRaw = strtoupper($cell('dk'));
+            if (in_array($dkRaw, ['D', 'DEBIT', 'DEBET'], true)) $dk = 'D';
+            elseif (in_array($dkRaw, ['K', 'KREDIT', 'CREDIT'], true)) $dk = 'K';
+            else { $dk = ''; $rowErrors[] = 'DK harus D atau K.'; }
+
+            $nilaiRaw = $cell('nilai');
+            if ($nilaiRaw === '') $rowErrors[] = 'NILAI wajib diisi.';
+            $nilai = $this->jupImportParseAmount($nilaiRaw);
+            if ($nilai < 0) $rowErrors[] = 'NILAI tidak boleh negatif.';
+
+            if (!empty($rowErrors)) {
+                foreach ($rowErrors as $msg) $errors[] = ['row' => $excelRow, 'docno' => $docno, 'message' => $msg];
+                continue;
+            }
+
+            // Baris NILAI 0 tidak dapat diposting: fungsi JVGENL
+            // (sc_trx.fn_post_jvgenl_document) menolak nilai <= 0 sehingga
+            // transaksi gagal saat simpan final. Baris seperti ini dilewati
+            // dan dilaporkan terpisah pada halaman import.
+            if (abs($nilai) < 0.005) {
+                $skipped[] = [
+                    'row'     => $excelRow,
+                    'docno'   => $docno,
+                    'message' => 'Baris dilewati: NILAI 0 pada KODE PERK ' . $kodePerk . ' tidak dapat diposting.',
+                ];
+                continue;
+            }
+
+            $keteranganHeader = $cell('keterangan_header');
+            if (!isset($docs[$docno])) {
+                $docs[$docno] = [
+                    'docno' => $docno,
+                    'docdate' => $docdate,
+                    'cabang' => $cabang,
+                    'keterangan' => $keteranganHeader,
+                    'details' => [],
+                ];
+            } elseif ($docs[$docno]['cabang'] !== $cabang) {
+                $errors[] = ['row' => $excelRow, 'docno' => $docno, 'message' => 'CABANG berbeda dengan baris sebelumnya untuk NOBUKTI yang sama.'];
+                continue;
+            } elseif ($docs[$docno]['docdate'] !== $docdate) {
+                $errors[] = ['row' => $excelRow, 'docno' => $docno, 'message' => 'TANGGAL berbeda dengan baris sebelumnya untuk NOBUKTI yang sama.'];
+                continue;
+            } elseif ($docs[$docno]['keterangan'] !== $keteranganHeader) {
+                $errors[] = ['row' => $excelRow, 'docno' => $docno, 'message' => 'KETERANGAN HEADER berbeda dengan baris sebelumnya untuk NOBUKTI yang sama.'];
+                continue;
+            }
+
+            $docs[$docno]['details'][] = [
+                'idcoa' => $kodePerk,
+                'nmcoa' => $coaMap[$kodePerk],
+                'remarks' => $keteranganDetail,
+                'dk' => $dk,
+                'nilai' => round($nilai, 2),
+                'errors' => [],
+            ];
+        }
+
+        if (empty($docs) && empty($errors)) {
+            $errors[] = $skipped === []
+                ? ['row' => $headerIndex + 2, 'docno' => '', 'message' => 'Tidak ada baris data pada file.']
+                : ['row' => $headerIndex + 2, 'docno' => '', 'message' => 'Seluruh baris memiliki NILAI 0 sehingga tidak ada data yang dapat diposting.'];
+        }
+
+        return ['docs' => $docs, 'errors' => $errors, 'skipped' => $skipped];
+    }
+
+    /**
+     * Kroscek staging terhadap transaksi final dan hitung saldo per dokumen.
+     * Mengembalikan daftar dokumen siap simpan beserta daftar kesalahan.
+     */
+    private function jupImportCrosscheck(array $headers, array $details): array
+    {
+        $errors = [];
+        if (empty($headers)) {
+            return ['docs' => [], 'errors' => [], 'ok' => false];
+        }
+
+        // Periode yang sudah ditutup (closing) tidak boleh diposting.
+        $closedPeriods = $this->m_finance->jupImportClosedPeriods();
+
+        $docnos = [];
+        foreach ($headers as $header) {
+            $docno = trim((string) ($header['docno'] ?? ''));
+            if ($docno !== '') $docnos[$docno] = true;
+        }
+        $docnos = array_keys($docnos);
+
+        $existing = [];
+        if (!empty($docnos)) {
+            $existing = $this->m_finance->jupImportExistingDocnos($docnos);
+            $existingMap = array_fill_keys($existing, true);
+        } else {
+            $existingMap = [];
+        }
+
+        $detailsByDoc = [];
+        foreach ($details as $detail) {
+            $docno = trim((string) ($detail['docno'] ?? ''));
+            if ($docno === '') continue;
+            $detailsByDoc[$docno][] = $detail;
+        }
+
+        $docs = [];
+        foreach ($headers as $header) {
+            $docno = trim((string) ($header['docno'] ?? ''));
+            if ($docno === '') continue;
+
+            $rows = $detailsByDoc[$docno] ?? [];
+            $totalDebit = 0;
+            $totalKredit = 0;
+            foreach ($rows as $row) {
+                $nilai = (float) ($row['nilai'] ?? 0);
+                if (strtoupper(trim((string) ($row['dk'] ?? ''))) === 'D') $totalDebit += $nilai;
+                else $totalKredit += $nilai;
+            }
+
+            $doc = [
+                'docno' => $docno,
+                'docdate' => (string) ($header['docdate'] ?? ''),
+                'cabang' => trim((string) ($header['cabang'] ?? '')),
+                'keterangan' => (string) ($header['keterangan'] ?? ''),
+                'total_debit' => round($totalDebit, 2),
+                'total_kredit' => round($totalKredit, 2),
+                'selisih' => round($totalDebit - $totalKredit, 2),
+                'detail_count' => count($rows),
+                'exists' => isset($existingMap[$docno]),
+                'closed' => false,
+                'details' => $rows,
+            ];
+
+            // Staging lama bisa saja masih menyimpan baris NILAI 0 (mis. sisa
+            // upload sebelum validasi ini ada). Baris tersebut harus dibersihkan
+            // karena akan ditolak oleh trigger JVGENL saat simpan final.
+            $barisNol = [];
+            foreach ($rows as $i => $row) {
+                if (abs((float) ($row['nilai'] ?? 0)) < 0.005) {
+                    $barisNol[] = ($i + 1) . ' (' . trim((string) ($row['idcoa'] ?? '')) . ')';
+                }
+            }
+            if (!empty($barisNol)) {
+                $errors[] = [
+                    'row'    => '',
+                    'docno'  => $docno,
+                    'message' => 'NOBUKTI ' . $docno . ' memiliki baris dengan NILAI 0 pada urutan ' . implode(', ', $barisNol)
+                        . ' sehingga tidak dapat diposting. Batalkan import lalu unggah ulang file tanpa baris NILAI 0.',
+                ];
+            }
+
+            if ($doc['exists']) {
+                $doc['message'] = 'NOBUKTI sudah ada pada transaksi.';
+                $errors[] = ['row' => '', 'docno' => $docno, 'message' => 'NOBUKTI ' . $docno . ' sudah terdaftar pada transaksi jurnal.'];
+            }
+
+            $period = preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $doc['docdate'], $m)
+                ? substr($m[1], 2, 2) . $m[2]
+                : '';
+            if ($period !== '' && in_array($period, $closedPeriods, true)) {
+                $doc['closed'] = true;
+                $errors[] = ['row' => '', 'docno' => $docno, 'message' => 'NOBUKTI ' . $docno . ' berada pada periode ' . $period . ' yang sudah TUTUP (closing).'];
+            }
+            if ($doc['detail_count'] === 0) {
+                $errors[] = ['row' => '', 'docno' => $docno, 'message' => 'NOBUKTI ' . $docno . ' tidak memiliki baris detail.'];
+            }
+            if ($doc['detail_count'] > 0 && abs($doc['selisih']) > 0.00001) {
+                $errors[] = ['row' => '', 'docno' => $docno, 'message' => 'NOBUKTI ' . $docno . ' tidak balance (debit ' . number_format($doc['total_debit'], 2) . ' / kredit ' . number_format($doc['total_kredit'], 2) . ').'];
+            }
+
+            $docs[] = $doc;
+        }
+
+        return ['docs' => $docs, 'errors' => $errors, 'ok' => empty($errors)];
+    }
+
+    /** Ambil data staging JUP milik user yang login (dibatasi NOBUKTI hasil upload). */
+    private function jupImportLoadStaging(string $nama): array
+    {
+        $docnos = array_keys($this->jupImportSessionDocnos());
+        if (empty($docnos)) {
+            return ['headers' => [], 'details' => []];
+        }
+
+        return [
+            'headers' => $this->m_finance->jupImportStagingHeaders($nama, $docnos),
+            'details' => $this->m_finance->jupImportStagingDetails($nama, $docnos),
+        ];
+    }
+
+    /**
+     * Daftar NOBUKTI hasil upload terakhir milik user (disimpan di session) agar
+     * data staging import tidak tercampur dengan draft JUP yang diinput manual.
+     */
+    private function jupImportSessionDocnos(): array
+    {
+        $list = $this->session->get('jup_import_docnos');
+        if (!is_array($list)) {
+            return [];
+        }
+
+        $out = [];
+        foreach ($list as $docno) {
+            $docno = trim((string) $docno);
+            if ($docno !== '') {
+                $out[$docno] = true;
+            }
+        }
+
+        return $out;
+    }
+
+    private function jupImportSetSessionDocnos(array $docnos): void
+    {
+        $clean = [];
+        foreach ($docnos as $docno) {
+            $docno = trim((string) $docno);
+            if ($docno !== '') {
+                $clean[$docno] = $docno;
+            }
+        }
+        $this->session->set('jup_import_docnos', array_values($clean));
+    }
+
+    /**
+     * Upload file import JUP: baca file, validasi, lalu tulis ke staging
+     * (sc_tmp.jup / sc_tmp.jup_dtl) milik user. Belum menyentuh transaksi.
+     */
+    public function prosesImportJup()
+    {
+        set_time_limit(300);
+        $nama = trim((string) $this->session->get('nama'));
+        $redirect = base_url('ka/accounting/importdataJup');
+
+        if ($nama === '') {
+            return redirect()->to($redirect)->with('error', 'Sesi pengguna tidak dikenali. Silakan login ulang.');
+        }
+
+        $file = $this->request->getFile('file_import');
+        if (!$file || !$file->isValid()) {
+            return redirect()->to($redirect)->with('error', 'File tidak valid atau tidak ditemukan.');
+        }
+
+        $ext = strtolower($file->getExtension());
+        if (!in_array($ext, ['xlsx', 'xls', 'csv'], true)) {
+            return redirect()->to($redirect)->with('error', 'Format file harus XLSX, XLS, atau CSV.');
+        }
+        if ($file->getSize() > 10 * 1024 * 1024) {
+            return redirect()->to($redirect)->with('error', 'Ukuran file maksimal 10 MB.');
+        }
+
+        $uploadPath = WRITEPATH . 'uploads/import_jup/';
+        if (!is_dir($uploadPath) && !mkdir($uploadPath, 0775, true) && !is_dir($uploadPath)) {
+            return redirect()->to($redirect)->with('error', 'Folder upload tidak dapat dibuat.');
+        }
+
+        $safeUser = preg_replace('/[^A-Za-z0-9_-]/', '_', $nama !== '' ? $nama : 'user');
+        $newName  = $safeUser . '_' . date('YmdHis') . '_' . bin2hex(random_bytes(3)) . '.' . $ext;
+
+        try {
+            $file->move($uploadPath, $newName);
+        } catch (\Throwable $e) {
+            log_message('error', 'prosesImportJup gagal memindahkan file: {pesan}', ['pesan' => $e->getMessage()]);
+            return redirect()->to($redirect)->with('error', 'File gagal diunggah: ' . $e->getMessage());
+        }
+
+        $path = $uploadPath . $newName;
+
+        try {
+            $rows = $this->jupImportReadRows($path);
+        } catch (\Throwable $e) {
+            @unlink($path);
+            log_message('error', 'prosesImportJup gagal membaca file: {pesan}', ['pesan' => $e->getMessage()]);
+            return redirect()->to($redirect)->with('error', 'File tidak dapat dibaca: ' . $e->getMessage());
+        }
+        @unlink($path);
+
+        $parsed = $this->jupImportParseRows($rows);
+        $skipped = $parsed['skipped'] ?? [];
+        if (!empty($parsed['errors'])) {
+            return redirect()->to($redirect)
+                ->with('error', 'Upload dibatalkan: ' . count($parsed['errors']) . ' baris belum valid. Perbaiki file lalu unggah ulang.')
+                ->with('jup_import_errors', $parsed['errors']);
+        }
+
+        $docs   = array_values($parsed['docs']);
+        $docnos = [];
+        foreach ($docs as $doc) {
+            $docnos[] = $doc['docno'];
+        }
+
+        $db   = $this->db;
+        $now  = date('Y-m-d H:i:s');
+        $lama = array_keys($this->jupImportSessionDocnos());
+
+        $db->transBegin();
+
+        $detailRows = [];
+        try {
+            // Bersihkan staging import sebelumnya (hasil upload lama) agar tidak menumpuk.
+            if (!empty($lama)) {
+                $db->table('sc_tmp.jup_dtl')->where('inputby', $nama)->whereIn('docno', $lama)->delete();
+                $db->table('sc_tmp.jup')->where('inputby', $nama)->whereIn('docno', $lama)->delete();
+            }
+
+            // Bersihkan sisa data untuk NOBUKTI yang akan ditulis ulang.
+            $db->table('sc_tmp.jup_dtl')->where('inputby', $nama)->whereIn('docno', $docnos)->delete();
+            $db->table('sc_tmp.jup')->where('inputby', $nama)->whereIn('docno', $docnos)->delete();
+
+            foreach ($docs as $doc) {
+                $totalDebit = 0.0;
+                foreach ($doc['details'] as $dtl) {
+                    if ($dtl['dk'] === 'D') {
+                        $totalDebit += (float) $dtl['nilai'];
+                    }
+                }
+
+                $db->table('sc_tmp.jup')->insert([
+                    'docno'      => $doc['docno'],
+                    'docdate'    => $doc['docdate'],
+                    'cabang'     => $doc['cabang'],
+                    'pemohon'    => strtoupper($nama),
+                    'keterangan' => $doc['keterangan'],
+                    'balance'    => 0,
+                    'total'      => $totalDebit,
+                    'status'     => 'E',
+                    'inputby'    => $nama,
+                    'inputdate'  => $now,
+                ]);
+
+                $line = 0;
+                foreach ($doc['details'] as $dtl) {
+                    $line++;
+                    $detailRows[] = [
+                        'docno'     => $doc['docno'],
+                        'idcoa'     => $dtl['idcoa'],
+                        'nmcoa'     => $dtl['nmcoa'],
+                        'dk'        => $dtl['dk'],
+                        'cabang'    => $doc['cabang'],
+                        'remarks'   => $dtl['remarks'],
+                        'nilai'     => $dtl['nilai'],
+                        'status'    => 'F',
+                        'inputby'   => $nama,
+                        'inputdate' => $now,
+                        'uniqueid'  => hash('sha256', 'JUPIMPORT|' . $doc['docno'] . '|' . $line . '|' . $nama . '|' . $now),
+                    ];
+                }
+            }
+
+            foreach (array_chunk($detailRows, 200) as $chunk) {
+                $db->table('sc_tmp.jup_dtl')->insertBatch($chunk);
+            }
+
+            if ($db->transStatus() === false) {
+                throw new \RuntimeException('Data staging gagal disimpan.');
+            }
+
+            $db->transCommit();
+        } catch (\Throwable $e) {
+            $db->transRollback();
+            log_message('error', 'prosesImportJup gagal menyimpan staging: {pesan}', ['pesan' => $e->getMessage()]);
+            return redirect()->to($redirect)->with('error', 'Data staging gagal disimpan: ' . $e->getMessage());
+        }
+
+        $this->jupImportSetSessionDocnos($docnos);
+
+        $pesan = 'Upload berhasil: ' . count($docnos) . ' dokumen / ' . count($detailRows) . ' baris detail masuk ke staging.'
+            . ' Periksa hasil kroscek sebelum simpan final.';
+        if (!empty($skipped)) {
+            $pesan .= ' ' . count($skipped) . ' baris NILAI 0 dilewati dan tidak diposting.';
+        }
+
+        return redirect()->to($redirect)
+            ->with('success', $pesan)
+            ->with('jup_import_skipped', $skipped);
+    }
+
+    /**
+     * Simpan final: kroscek ulang staging, posting ke transaksi JUP melalui
+     * alur status E -> F (trigger database), lalu staging dibersihkan.
+     */
+    public function simpanFinalImportJup()
+    {
+        set_time_limit(300);
+        $nama = trim((string) $this->session->get('nama'));
+        $redirect = base_url('ka/accounting/importdataJup');
+
+        if ($nama === '') {
+            return redirect()->to($redirect)->with('error', 'Sesi pengguna tidak dikenali. Silakan login ulang.');
+        }
+
+        $staging = $this->jupImportLoadStaging($nama);
+        if (empty($staging['headers'])) {
+            return redirect()->to($redirect)->with('error', 'Tidak ada data import yang siap disimpan. Silakan unggah file terlebih dahulu.');
+        }
+
+        $crosscheck = $this->jupImportCrosscheck($staging['headers'], $staging['details']);
+        if (!$crosscheck['ok']) {
+            return redirect()->to($redirect)
+                ->with('error', 'Simpan final dibatalkan karena masih ada baris yang belum valid.')
+                ->with('jup_import_errors', $crosscheck['errors']);
+        }
+
+        $docs   = $crosscheck['docs'];
+        $docnos = [];
+        foreach ($docs as $doc) {
+            $docnos[] = $doc['docno'];
+        }
+
+        $db  = $this->db;
+        $now = date('Y-m-d H:i:s');
+        $db->transBegin();
+
+        try {
+            // 1. Pastikan belum ada dokumen final dengan NOBUKTI yang sama.
+            $duplikat = $this->m_finance->jupImportExistingDocnos($docnos);
+            if (!empty($duplikat)) {
+                throw new \RuntimeException('NOBUKTI berikut sudah ada pada transaksi final: ' . implode(', ', $duplikat) . '.');
+            }
+
+            // 2. Bersihkan sisa staging untuk NOBUKTI ini agar tidak dobel.
+            $db->table('sc_tmp.jup_dtl')->where('inputby', $nama)->whereIn('docno', $docnos)->delete();
+            $db->table('sc_tmp.jup')->where('inputby', $nama)->whereIn('docno', $docnos)->delete();
+
+            // 3. Tulis ulang staging dari hasil kroscek.
+            $detailRows = [];
+            foreach ($docs as $doc) {
+                $db->table('sc_tmp.jup')->insert([
+                    'docno'      => $doc['docno'],
+                    'docdate'    => $doc['docdate'],
+                    'cabang'     => $doc['cabang'],
+                    'pemohon'    => strtoupper($nama),
+                    'keterangan' => $doc['keterangan'],
+                    'balance'    => 0,
+                    'total'      => $doc['total_debit'],
+                    'status'     => 'E',
+                    'inputby'    => $nama,
+                    'inputdate'  => $now,
+                ]);
+
+                $line = 0;
+                foreach ($doc['details'] as $dtl) {
+                    $line++;
+                    $detailRows[] = [
+                        'docno'     => $doc['docno'],
+                        'idcoa'     => trim((string) $dtl['idcoa']),
+                        'nmcoa'     => trim((string) $dtl['nmcoa']),
+                        'dk'        => trim((string) $dtl['dk']),
+                        'cabang'    => $doc['cabang'],
+                        'remarks'   => (string) $dtl['remarks'],
+                        'nilai'     => (float) $dtl['nilai'],
+                        'status'    => 'F',
+                        'inputby'   => $nama,
+                        'inputdate' => $now,
+                        'uniqueid'  => hash('sha256', 'JUPIMPORT|' . $doc['docno'] . '|' . $line . '|' . $nama . '|' . $now),
+                    ];
+                }
+            }
+
+            foreach (array_chunk($detailRows, 200) as $chunk) {
+                $db->table('sc_tmp.jup_dtl')->insertBatch($chunk);
+            }
+
+            // 4. Status E -> F memicu trigger sc_tmp.tr_jup_finalize() yang
+            //    memposting header/detail ke sc_trx.jup / sc_trx.jup_dtl dan
+            //    mentrigger pembentukan transaction_dt (JVGENL).
+            //    Update dilakukan SATU dokumen per statement: trigger juga
+            //    menghapus baris staging dokumen tersebut, sehingga update massal
+            //    berisiko melewatkan dokumen lain pada statement yang sama.
+            foreach ($docs as $doc) {
+                $db->table('sc_tmp.jup')
+                    ->where('inputby', $nama)
+                    ->where('docno', $doc['docno'])
+                    ->where('status', 'E')
+                    ->update([
+                        'status'     => 'F',
+                        'updateby'   => $nama,
+                        'updatedate' => $now,
+                    ]);
+
+                if ($db->transStatus() === false) {
+                    throw new \RuntimeException('Penyimpanan final dokumen ' . $doc['docno'] . ' gagal pada database.');
+                }
+
+                // 5. Verifikasi hasil posting per dokumen.
+                $header = $db->table('sc_trx.jup')
+                    ->select('docno, status')
+                    ->where('docno', $doc['docno'])
+                    ->get()
+                    ->getRowArray();
+
+                if (!$header) {
+                    throw new \RuntimeException('Dokumen ' . $doc['docno'] . ' tidak terbentuk pada transaksi final. '
+                        . 'Kemungkinan nomor bukti sudah dipakai sehingga sistem membuat nomor baru.');
+                }
+
+                $jumlahDetail = count($doc['details']);
+                if ($this->m_finance->jupImportFinalDetailCount($doc['docno']) !== $jumlahDetail) {
+                    throw new \RuntimeException('Jumlah detail dokumen ' . $doc['docno'] . ' pada transaksi tidak sesuai (seharusnya ' . $jumlahDetail . ' baris).');
+                }
+
+                if ($this->m_finance->jupImportTransactionCount($doc['docno']) !== $jumlahDetail) {
+                    throw new \RuntimeException('Transaksi jurnal dokumen ' . $doc['docno'] . ' tidak terbentuk lengkap (seharusnya ' . $jumlahDetail . ' baris).');
+                }
+            }
+
+            $db->transCommit();
+        } catch (\Throwable $e) {
+            $db->transRollback();
+            log_message('error', 'simpanFinalImportJup gagal: {pesan}', ['pesan' => $e->getMessage()]);
+
+            return redirect()->to($redirect)->with('error', 'Simpan final gagal: ' . $this->buildJUPFinalErrorMessage($e));
+        }
+
+
+        $this->jupImportSetSessionDocnos([]);
+
+        return redirect()->to($redirect)->with(
+            'success',
+            'Simpan final berhasil: ' . count($docnos) . ' dokumen JUP telah diposting dan staging dibersihkan.'
+        );
+    }
+
+    /** Batalkan import: hapus staging hasil upload milik user. */
+    public function cancelImportJup()
+    {
+        $nama = trim((string) $this->session->get('nama'));
+        $redirect = base_url('ka/accounting/importdataJup');
+
+        if ($nama === '') {
+            return redirect()->to($redirect)->with('error', 'Sesi pengguna tidak dikenali. Silakan login ulang.');
+        }
+
+        $docnos = array_keys($this->jupImportSessionDocnos());
+
+        try {
+            if (!empty($docnos)) {
+                $this->db->table('sc_tmp.jup_dtl')->where('inputby', $nama)->whereIn('docno', $docnos)->delete();
+                $this->db->table('sc_tmp.jup')->where('inputby', $nama)->whereIn('docno', $docnos)->delete();
+            }
+        } catch (\Throwable $e) {
+            log_message('error', 'cancelImportJup gagal: {pesan}', ['pesan' => $e->getMessage()]);
+            return redirect()->to($redirect)->with('error', 'Gagal membersihkan staging: ' . $e->getMessage());
+        }
+
+        $this->jupImportSetSessionDocnos([]);
+
+        return redirect()->to($redirect)->with('success', 'Data import dibatalkan dan staging dibersihkan.');
+    }
+
+    /* =====================================================================
+     * IMPORT PENERIMAAN KAS / BANK
+     * ---------------------------------------------------------------------
+     * Alur: unggah Excel -> staging sc_im.penerimaankb_mst_imp / _dtl_imp
+     *       -> kroscek -> simpan final ke sc_trx (lewat sc_tmp + trigger).
+     * Tidak ada penulisan ke sc_tmp/sc_trx sebelum simpan final.
+     * ===================================================================== */
+
+    /** Nama file template import Penerimaan Kas/Bank. */
+    private function pkbImportTemplateFile(): string
+    {
+        return 'template_import_penerimaan_kasbank.xlsx';
+    }
+
+    /** Hak input pada menu Penerimaan Kas/Bank (I.K.B.2). */
+    private function pkbImportCanInput(): bool
+    {
+        $role = trim((string) $this->session->get('roleid'));
+        $row  = $this->m_role->detail_user_akses($role, 'I.K.B.2')->getRowArray();
+
+        return isset($row['a_input']) && trim((string) $row['a_input']) === 't';
+    }
+
+    /** Normalisasi label kolom template: hanya huruf/angka, uppercase. */
+    private function pkbImportLabel(string $label): string
+    {
+        return preg_replace('/[^A-Z0-9]/', '', strtoupper(trim($label)));
+    }
+
+    /**
+     * Kontrak kolom template import Penerimaan Kas/Bank (18 kolom, berurutan).
+     * Label kembar (NOBUKTI dan NILAI) dibedakan berdasarkan urutan kemunculan:
+     * kolom blok header dipetakan lebih dulu, sisanya ke blok detail.
+     */
+    private function pkbImportColumnRules(): array
+    {
+        return [
+            ['CABANG', 'cabang'],
+            ['NOBUKTI', 'nobukti'],
+            ['TGL', 'tanggal'],
+            ['PPREFERENSI', 'pp'],
+            ['CODECUSTOMER', 'kdcustomer'],
+            ['NAMACUSTOMER', 'nmcustomer_header'],
+            ['CURRCODE', 'currcode'],
+            ['CURIDRISI1JIKAIDR', 'kurs'],
+            ['CURIDR', 'kurs'],
+            ['PRKKASBANK', 'prkkas'],
+            ['PRKKAS', 'prkkas'],
+            ['NILAI', 'nilai_header'],
+            ['KETERANGANHEADER', 'keterangan_header'],
+            ['NOBUKTI', 'nobukti_dtl'],
+            ['KODEPERK', 'kode_perk'],
+            ['KETERANGAN', 'keterangan_detail'],
+            ['DK', 'dk'],
+            ['COSTPROFITCENTER', 'cabang_dtl'],
+            ['JOB', 'job'],
+            ['NILAI', 'nilai'],
+        ];
+    }
+
+    /** Kolom wajib pada file import (selain kolom pelengkap). */
+    private function pkbImportRequiredKeys(): array
+    {
+        return [
+            'cabang' => 'CABANG',
+            'nobukti' => 'NOBUKTI',
+            'tanggal' => 'TGL',
+            'kdcustomer' => 'CODE CUSTOMER',
+            'prkkas' => 'PRK KAS/BANK',
+            'nilai_header' => 'NILAI (header)',
+            'kode_perk' => 'KODE PERK.',
+            'dk' => 'DK',
+            'nilai' => 'NILAI (detail)',
+        ];
+    }
+
+    /**
+     * Halaman import Penerimaan Kas/Bank.
+     * Menampilkan hasil staging (sc_im) + kroscek live sebelum simpan final.
+     */
+    public function importPenerimaanKB()
+    {
+        $data['title'] = 'Import Penerimaan Kas/Bank';
+        $nama = trim((string) $this->session->get('nama'));
+
+        if ($nama === '') {
+            return redirect()->to(base_url('login'))->with('error', 'Sesi pengguna tidak dikenali. Silakan login ulang.');
+        }
+
+        /* CODE UNTUK VERSI */
+        $kodemenu = 'I.K.B.2';
+        $versirelease = 'I.K.B.2/01';
+        $releasedate = date('2025-04-12 00:00:00');
+        $versidb = $this->fiky_version->version($kodemenu, $versirelease, $releasedate, $nama);
+        $x = $this->fiky_menu->menus($kodemenu, $versirelease, $releasedate);
+        $data['x'] = $x['rows'];
+        $data['y'] = $x['res'];
+        $data['t'] = $x['xn'];
+        $data['kodemenu'] = $kodemenu;
+        $data['version'] = $versidb;
+        /* END CODE UNTUK VERSI */
+
+        $role = trim((string) $this->session->get('roleid'));
+        $data['dtl_akses'] = $this->m_role->detail_user_akses($role, $kodemenu)->getRowArray();
+
+        $data['message'] = '';
+        $data['templateFile'] = $this->pkbImportTemplateFile();
+        $data['stagingInstalled'] = $this->m_finance->pkbImportStagingInstalled();
+
+        $crosscheck = $data['stagingInstalled']
+            ? $this->pkbImportCrosscheckAll($nama)
+            : ['docs' => [], 'errors' => [], 'warnings' => [], 'ok' => true];
+
+        $flashErrors = $this->session->getFlashdata('pkb_import_errors');
+        $flashWarnings = $this->session->getFlashdata('pkb_import_warnings');
+
+        $data['docs'] = $crosscheck['docs'];
+        $data['importErrors'] = is_array($flashErrors) && !empty($flashErrors) ? $flashErrors : $crosscheck['errors'];
+        $data['importWarnings'] = is_array($flashWarnings) && !empty($flashWarnings) ? $flashWarnings : $crosscheck['warnings'];
+        $data['crosscheckOk'] = $crosscheck['ok'];
+        $data['crosscheckPassed'] = $this->pkbImportCrosscheckIsFresh($nama);
+        $data['canInput'] = $this->pkbImportCanInput();
+        $data['canSave'] = $crosscheck['ok'] && !empty($crosscheck['docs'])
+            && $data['crosscheckPassed'] && $data['canInput'];
+
+        $totalDebit = 0;
+        $totalKredit = 0;
+        $totalDetail = 0;
+        $totalNilai = 0;
+        foreach ($crosscheck['docs'] as $doc) {
+            $totalDebit += (float) ($doc['total_debit'] ?? 0);
+            $totalKredit += (float) ($doc['total_kredit'] ?? 0);
+            $totalNilai += (float) ($doc['nilai_header'] ?? 0);
+            $totalDetail += count($doc['details'] ?? []);
+        }
+        $data['totalDebit'] = $totalDebit;
+        $data['totalKredit'] = $totalKredit;
+        $data['totalNilai'] = $totalNilai;
+        $data['totalDetail'] = $totalDetail;
+
+        return $this->template->render('finance/finance/v_import_penerimaankb', $data);
+    }
+
+    /**
+     * Unduh template import Penerimaan Kas/Bank.
+     * File statis: assets/files/template_import_jaccounting/
+     *              template_import_penerimaan_kasbank.xlsx
+     */
+    public function templateImportPenerimaanKB()
+    {
+        $fileName = $this->pkbImportTemplateFile();
+        $path = FCPATH . 'assets/files/template_import_jaccounting/' . $fileName;
+
+        if (!is_file($path)) {
+            log_message('error', 'Template import Penerimaan Kas/Bank tidak ditemukan: {path}', ['path' => $path]);
+            return redirect()->to(base_url('ka/finance/importPenerimaanKB'))
+                ->with('error', 'File template import tidak ditemukan pada server. Hubungi administrator.');
+        }
+
+        return $this->response->download($path, null, true)->setFileName($fileName);
+    }
+
+    /**
+     * Baca file import Penerimaan Kas/Bank: pilih sheet yang memuat baris
+     * header template (NOBUKTI + KODE PERK). Sheet petunjuk pada template
+     * resmi membuat sheet aktif belum tentu berisi data.
+     */
+    private function pkbImportReadRows(string $path): array
+    {
+        if (!class_exists('\\PhpOffice\\PhpSpreadsheet\\IOFactory')) {
+            return $this->readExcel($path);
+        }
+
+        $spreadsheet = \PhpOffice\PhpSpreadsheet\IOFactory::load($path);
+        $fallback = [];
+
+        foreach ($spreadsheet->getAllSheets() as $index => $sheet) {
+            $rows = $sheet->toArray(null, true, true, false);
+            if ($index === 0) $fallback = $rows;
+
+            foreach (array_slice($rows, 0, 10) as $row) {
+                $cells = array_map(fn($v) => $this->pkbImportLabel((string) $v), (array) $row);
+                if (in_array('NOBUKTI', $cells, true) && in_array('KODEPERK', $cells, true)) {
+                    return $rows;
+                }
+            }
+        }
+
+        return $fallback;
+    }
+
+    /** Petakan baris header template menjadi indeks kolom per kunci data. */
+    private function pkbImportHeaderIndex(array $headerCells): array
+    {
+        $index = [];
+        $rules = $this->pkbImportColumnRules();
+
+        foreach ($headerCells as $i => $label) {
+            $loose = $this->pkbImportLabel((string) $label);
+            if ($loose === '') {
+                continue;
+            }
+
+            foreach ($rules as $rule) {
+                [$pattern, $key] = $rule;
+                if ($loose === $pattern && !array_key_exists($key, $index)) {
+                    $index[$key] = $i;
+                    break;
+                }
+            }
+        }
+
+        return $index;
+    }
+
+    /**
+     * Baca baris file import menjadi dokumen Penerimaan Kas/Bank (header +
+     * detail) sekaligus memvalidasi kolom wajib, master cabang/perkiraan/
+     * customer, tanggal, DK, mata uang dan keseimbangan NILAI.
+     */
+    private function pkbImportParseRows(array $rows): array
+    {
+        $errors = [];
+        $warnings = [];
+        $docs = [];
+
+        if (empty($rows)) {
+            return ['docs' => [], 'errors' => [['row' => 0, 'docno' => '', 'message' => 'File kosong, tidak ada baris yang dapat dibaca.']], 'warnings' => []];
+        }
+
+        $headerIndex = null;
+        foreach (array_slice($rows, 0, 10, true) as $idx => $row) {
+            $cells = array_map(fn($v) => $this->pkbImportLabel((string) $v), (array) $row);
+            if (in_array('NOBUKTI', $cells, true) && in_array('KODEPERK', $cells, true)) {
+                $headerIndex = $idx;
+                break;
+            }
+        }
+
+        if ($headerIndex === null) {
+            return ['docs' => [], 'errors' => [['row' => 1, 'docno' => '', 'message' => 'Baris header template (NOBUKTI + KODE PERK.) tidak ditemukan. Gunakan template import Penerimaan Kas/Bank.']], 'warnings' => []];
+        }
+
+        $headerCells = array_map(static fn($v) => (string) $v, (array) $rows[$headerIndex]);
+        $index = $this->pkbImportHeaderIndex($headerCells);
+
+        $missing = [];
+        foreach ($this->pkbImportRequiredKeys() as $key => $label) {
+            if (!array_key_exists($key, $index)) {
+                $missing[] = $label;
+            }
+        }
+        if (!empty($missing)) {
+            return ['docs' => [], 'errors' => [['row' => $headerIndex + 1, 'docno' => '', 'message' => 'Kolom template belum lengkap: ' . implode(', ', $missing) . '.']], 'warnings' => []];
+        }
+
+        $coaMap = $this->jupImportCoaMap();
+        $branchMap = $this->jupImportBranchMap();
+        $customerMap = $this->m_finance->pkbImportCustomerMap();
+        $sessionBranch = trim((string) $this->session->get('idbranchjob'));
+
+        foreach (array_slice($rows, $headerIndex + 1) as $offset => $row) {
+            $excelRow = $headerIndex + 2 + $offset;
+            $row = (array) $row;
+
+            $isEmpty = true;
+            foreach ($index as $col) {
+                if (trim((string) ($row[$col] ?? '')) !== '') {
+                    $isEmpty = false;
+                    break;
+                }
+            }
+            if ($isEmpty) {
+                continue;
+            }
+
+            $cell = static fn(string $key) => isset($index[$key]) ? trim((string) ($row[$index[$key]] ?? '')) : '';
+
+            $docno = strtoupper($cell('nobukti'));
+            $rowErrors = [];
+
+            if ($docno === '') {
+                $rowErrors[] = 'NOBUKTI wajib diisi.';
+            } elseif (strlen($docno) > 20) {
+                $rowErrors[] = 'NOBUKTI maksimal 20 karakter.';
+            } elseif (!preg_match('/\d$/', $docno)) {
+                $rowErrors[] = 'NOBUKTI harus diakhiri angka.';
+            }
+
+            [$cabang, $cabangError] = $this->jupImportResolveBranch($cell('cabang'), $branchMap, $sessionBranch);
+            if ($cabangError !== '') {
+                $rowErrors[] = $cabangError;
+            }
+
+            $tanggalRaw = $cell('tanggal');
+            $docdate = $tanggalRaw === '' ? date('Y-m-d') : $this->jupImportParseDate($tanggalRaw);
+            if ($docdate === null) {
+                $rowErrors[] = 'TGL tidak valid, gunakan format DD-MM-YYYY dan tanggal harus ada pada kalender.';
+            }
+
+            $nilaiHeader = $this->jupImportParseAmount($cell('nilai_header'));
+            if ($cell('nilai_header') === '') {
+                $rowErrors[] = 'NILAI header wajib diisi.';
+            } elseif ($nilaiHeader <= 0) {
+                $rowErrors[] = 'NILAI header harus lebih besar dari 0.';
+            }
+
+            $pp = strtoupper(substr($cell('pp'), 0, 20));
+
+            $kdcustomer = strtoupper($cell('kdcustomer'));
+            if ($kdcustomer === '') {
+                $rowErrors[] = 'CODE CUSTOMER wajib diisi.';
+            }
+
+            $prkkas = strtoupper($cell('prkkas'));
+            if ($prkkas === '') {
+                $rowErrors[] = 'PRK KAS/BANK wajib diisi.';
+            } elseif (!isset($coaMap[$prkkas])) {
+                $rowErrors[] = 'PRK KAS/BANK ' . $prkkas . ' tidak terdaftar pada master perkiraan.';
+            }
+
+            $currcode = strtoupper($cell('currcode'));
+            if ($currcode === '') {
+                $currcode = 'IDR';
+            } elseif (strlen($currcode) > 3) {
+                $rowErrors[] = 'CURRCODE maksimal 3 karakter.';
+            }
+
+            $kurs = $this->jupImportParseAmount($cell('kurs'));
+            if ($currcode === 'IDR') {
+                $kurs = 1;
+            } elseif ($kurs <= 0) {
+                $rowErrors[] = 'KURS wajib diisi (lebih besar dari 0) untuk mata uang selain IDR.';
+            }
+
+            $keteranganHeader = $cell('keterangan_header');
+
+            /* ------------------------- blok detail ------------------------- */
+            $kodePerk = strtoupper($cell('kode_perk'));
+            if ($kodePerk === '') {
+                $rowErrors[] = 'KODE PERK. wajib diisi.';
+            } elseif (!isset($coaMap[$kodePerk])) {
+                $rowErrors[] = 'KODE PERK. ' . $kodePerk . ' tidak terdaftar pada master perkiraan.';
+            }
+
+            $dkRaw = strtoupper($cell('dk'));
+            if (in_array($dkRaw, ['D', 'DEBIT', 'DEBET', 'DR'], true)) {
+                $dk = 'D';
+            } elseif (in_array($dkRaw, ['K', 'KREDIT', 'CREDIT', 'CR'], true)) {
+                $dk = 'K';
+            } else {
+                $dk = '';
+                $rowErrors[] = 'DK harus D atau K.';
+            }
+
+            $nilai = $this->jupImportParseAmount($cell('nilai'));
+            if ($cell('nilai') === '') {
+                $rowErrors[] = 'NILAI detail wajib diisi.';
+            } elseif ($nilai <= 0) {
+                $rowErrors[] = 'NILAI detail harus lebih besar dari 0.';
+            }
+
+            $remarks = $cell('keterangan_detail');
+            if ($remarks === '') {
+                $rowErrors[] = 'KETERANGAN detail wajib diisi.';
+            }
+
+            $cabangDtlRaw = $cell('cabang_dtl');
+            if ($cabangDtlRaw === '') {
+                $cabangDtl = $cabang;
+                $cabangDtlError = '';
+            } else {
+                [$cabangDtl, $cabangDtlError] = $this->jupImportResolveBranch($cabangDtlRaw, $branchMap, $cabang);
+            }
+            if ($cabangDtlError !== '') {
+                $rowErrors[] = 'COST/PROFIT CENTER: ' . $cabangDtlError;
+            }
+
+            $nobuktiDtl = strtoupper(substr($cell('nobukti_dtl'), 0, 30));
+
+            if (!empty($rowErrors)) {
+                foreach ($rowErrors as $msg) {
+                    $errors[] = ['row' => $excelRow, 'docno' => $docno, 'message' => $msg];
+                }
+                continue;
+            }
+
+            $headerKey = [
+                'cabang' => $cabang,
+                'docdate' => $docdate,
+                'pp' => $pp,
+                'kdcustomer' => $kdcustomer,
+                'currcode' => $currcode,
+                'kurs' => round($kurs, 6),
+                'prkkas' => $prkkas,
+                'nilai_header' => round($nilaiHeader, 2),
+                'keterangan' => $keteranganHeader,
+            ];
+
+            if (!isset($docs[$docno])) {
+                $master = $customerMap[$kdcustomer] ?? null;
+                if ($master === null) {
+                    $errors[] = ['row' => $excelRow, 'docno' => $docno, 'message' => 'CODE CUSTOMER ' . $kdcustomer . ' tidak terdaftar pada master customer.'];
+                    continue;
+                }
+
+                $docs[$docno] = array_merge($headerKey, [
+                    'docno' => $docno,
+                    'nmcustomer' => strtoupper((string) $master['nmcustomer']),
+                    'alamatcustomer' => strtoupper((string) $master['alamat1']),
+                    'jthtempo' => (float) $master['jthtempo'],
+                    'nmprkkas' => strtoupper((string) ($coaMap[$prkkas] ?? '')),
+                    'row_no' => $excelRow,
+                    'details' => [],
+                ]);
+
+                $nmFile = $cell('nmcustomer_header');
+                if ($nmFile !== '' && strtoupper($nmFile) !== strtoupper((string) $master['nmcustomer'])) {
+                    $warnings[] = [
+                        'row' => $excelRow,
+                        'docno' => $docno,
+                        'message' => 'NAMA CUSTOMER pada file (' . $nmFile . ') berbeda dengan master (' . $master['nmcustomer'] . '); yang dipakai adalah master.',
+                    ];
+                }
+            } else {
+                $labels = [
+                    'cabang' => 'CABANG',
+                    'docdate' => 'TGL',
+                    'pp' => 'PP/REFERENSI',
+                    'kdcustomer' => 'CODE CUSTOMER',
+                    'prkkas' => 'PRK KAS/BANK',
+                    'currcode' => 'CURRCODE',
+                    'kurs' => 'CUR/IDR',
+                    'nilai_header' => 'NILAI (header)',
+                    'keterangan' => 'KETERANGAN HEADER',
+                ];
+
+                $mismatch = [];
+                foreach ($labels as $key => $label) {
+                    $same = in_array($key, ['kurs', 'nilai_header'], true)
+                        ? abs((float) $docs[$docno][$key] - (float) $headerKey[$key]) <= 0.005
+                        : $docs[$docno][$key] === $headerKey[$key];
+
+                    if (!$same) {
+                        $mismatch[] = $label;
+                    }
+                }
+
+                if (!empty($mismatch)) {
+                    $errors[] = ['row' => $excelRow, 'docno' => $docno, 'message' => implode(', ', $mismatch) . ' berbeda dengan baris sebelumnya untuk NOBUKTI yang sama.'];
+                    continue;
+                }
+            }
+
+            $line = count($docs[$docno]['details']) + 1;
+
+            $docs[$docno]['details'][] = [
+                'row_no' => $excelRow,
+                'nobukti' => $nobuktiDtl,
+                'idcoa' => $kodePerk,
+                'nmcoa' => strtoupper((string) ($coaMap[$kodePerk] ?? '')),
+                'remarks' => $remarks,
+                'dk' => $dk,
+                'cabang' => $cabangDtl,
+                'nilai' => round($nilai, 2),
+                'nilaiakhir' => round($nilai * $kurs, 2),
+                'job' => strtoupper(substr($cell('job'), 0, 30)),
+                'uniqueid' => hash('sha256', 'PKBIMPORT|' . $docno . '|' . $line . '|' . $kodePerk . '|' . $nilai . '|' . $dk),
+            ];
+        }
+
+        foreach ($docs as $docno => $doc) {
+            if (empty($doc['details'])) {
+                $errors[] = ['row' => $doc['row_no'], 'docno' => $docno, 'message' => 'NOBUKTI ' . $docno . ' tidak memiliki baris detail.'];
+                continue;
+            }
+
+            $debit = 0;
+            $kredit = 0;
+            foreach ($doc['details'] as $dtl) {
+                if ($dtl['dk'] === 'D') {
+                    $debit += (float) $dtl['nilai'];
+                } else {
+                    $kredit += (float) $dtl['nilai'];
+                }
+            }
+
+            $selisih = round((float) $doc['nilai_header'] - ($kredit - $debit), 2);
+            if (abs($selisih) > 0.05) {
+                $errors[] = [
+                    'row' => $doc['row_no'],
+                    'docno' => $docno,
+                    'message' => 'NILAI header (' . number_format((float) $doc['nilai_header'], 2)
+                        . ') tidak sama dengan KREDIT - DEBIT (' . number_format($kredit - $debit, 2)
+                        . '), selisih ' . number_format($selisih, 2) . '.',
+                ];
+            }
+        }
+
+        if (empty($docs) && empty($errors)) {
+            $errors[] = ['row' => $headerIndex + 2, 'docno' => '', 'message' => 'Tidak ada baris data pada file.'];
+        }
+
+        return ['docs' => $docs, 'errors' => $errors, 'warnings' => $warnings];
+    }
+
+    /** Muat staging user lalu kroscek terhadap transaksi final. */
+    private function pkbImportCrosscheckAll(string $nama): array
+    {
+        if (!$this->m_finance->pkbImportStagingInstalled()) {
+            return ['docs' => [], 'errors' => [], 'warnings' => [], 'ok' => true];
+        }
+
+        $headers = $this->m_finance->pkbImportStagingHeaders($nama);
+        $details = $this->m_finance->pkbImportStagingDetails($nama);
+
+        return $this->pkbImportCrosscheck($headers, $details);
+    }
+
+    /**
+     * Sidik staging: dipakai agar kroscek yang disetujui benar-benar milik
+     * data yang sedang ditampilkan (bukan staging lama).
+     */
+    private function pkbImportStagingSignature(string $nama, array $headers, array $details): string
+    {
+        $parts = ['U|' . $nama];
+
+        foreach ($headers as $row) {
+            $parts[] = 'H|' . trim((string) ($row['docno'] ?? ''))
+                . '|' . (string) ($row['nilai_header'] ?? '')
+                . '|' . trim((string) ($row['currcode'] ?? ''))
+                . '|' . (string) ($row['kurs'] ?? '');
+        }
+
+        foreach ($details as $row) {
+            $parts[] = 'D|' . trim((string) ($row['docno'] ?? ''))
+                . '|' . (string) ($row['id'] ?? '')
+                . '|' . (string) ($row['nilai'] ?? '')
+                . '|' . trim((string) ($row['dk'] ?? ''));
+        }
+
+        return hash('sha256', implode("\n", $parts));
+    }
+
+    /** Tandai bahwa kroscek untuk staging saat ini sudah disetujui user. */
+    private function pkbImportSetCrosscheckPassed(string $nama): void
+    {
+        $headers = $this->m_finance->pkbImportStagingHeaders($nama);
+        $details = $this->m_finance->pkbImportStagingDetails($nama);
+
+        $this->session->set('pkb_import_crosscheck', $this->pkbImportStagingSignature($nama, $headers, $details));
+        $this->session->set('pkb_import_crosscheck_time', time());
+    }
+
+    /** Hapus tanda kroscek (setelah upload baru, batal, atau simpan final). */
+    private function pkbImportClearCrosscheckPassed(): void
+    {
+        $this->session->remove('pkb_import_crosscheck');
+        $this->session->remove('pkb_import_crosscheck_time');
+    }
+
+    /** Apakah kroscek yang disetujui masih berlaku untuk staging saat ini. */
+    private function pkbImportCrosscheckIsFresh(string $nama): bool
+    {
+        $saved = trim((string) $this->session->get('pkb_import_crosscheck'));
+        if ($saved === '' || !$this->m_finance->pkbImportStagingInstalled()) {
+            return false;
+        }
+
+        $headers = $this->m_finance->pkbImportStagingHeaders($nama);
+        if (empty($headers)) {
+            return false;
+        }
+
+        $details = $this->m_finance->pkbImportStagingDetails($nama);
+        $signature = $this->pkbImportStagingSignature($nama, $headers, $details);
+
+        if (!hash_equals($saved, $signature)) {
+            return false;
+        }
+
+        $stamp = (int) $this->session->get('pkb_import_crosscheck_time');
+
+        return $stamp > 0 && (time() - $stamp) <= 1800;
+    }
+
+    /**
+     * Kroscek staging import Penerimaan Kas/Bank terhadap transaksi final.
+     * Yang diperiksa: duplikasi NOBUKTI di staging, keberadaan NOBUKTI pada
+     * transaksi final, kelengkapan detail, keseimbangan NILAI header terhadap
+     * (KREDIT - DEBIT), master perkiraan, serta periode akuntansi yang tutup.
+     */
+    private function pkbImportCrosscheck(array $headers, array $details): array
+    {
+        $errors   = [];
+        $warnings = [];
+
+        if (empty($headers)) {
+            return ['docs' => [], 'errors' => [], 'warnings' => [], 'ok' => false];
+        }
+
+        $closedPeriods = $this->m_finance->jupImportClosedPeriods();
+        $coaMap        = $this->jupImportCoaMap();
+
+        $docnos = [];
+        foreach ($headers as $header) {
+            $docno = trim((string) ($header['docno'] ?? ''));
+            if ($docno !== '') {
+                $docnos[$docno] = true;
+            }
+        }
+        $docnos = array_keys($docnos);
+
+        $existingMap = array_fill_keys($this->m_finance->pkbImportExistingDocnos($docnos), true);
+
+        $detailsByDoc = [];
+        foreach ($details as $detail) {
+            $docno = trim((string) ($detail['docno'] ?? ''));
+            if ($docno === '') {
+                continue;
+            }
+            $detailsByDoc[$docno][] = $detail;
+        }
+
+        $docs = [];
+        $seen = [];
+
+        foreach ($headers as $header) {
+            $docno = trim((string) ($header['docno'] ?? ''));
+            if ($docno === '') {
+                continue;
+            }
+
+            if (isset($seen[$docno])) {
+                $errors[] = [
+                    'row'     => (int) ($header['row_no'] ?? 0),
+                    'docno'   => $docno,
+                    'message' => 'NOBUKTI ' . $docno . ' muncul lebih dari satu kali pada staging import.',
+                ];
+                continue;
+            }
+            $seen[$docno] = true;
+
+            $rows        = $detailsByDoc[$docno] ?? [];
+            $totalDebit  = 0.0;
+            $totalKredit = 0.0;
+
+            foreach ($rows as $row) {
+                $nilai = (float) ($row['nilai'] ?? 0);
+                $dk    = strtoupper(trim((string) ($row['dk'] ?? '')));
+
+                if (in_array($dk, ['D', 'DEBIT', 'DEBET', 'DR'], true)) {
+                    $totalDebit += $nilai;
+                } else {
+                    $totalKredit += $nilai;
+                }
+            }
+
+            $totalDebit  = round($totalDebit, 2);
+            $totalKredit = round($totalKredit, 2);
+            $nilaiHeader = round((float) ($header['nilai_header'] ?? 0), 2);
+            $selisih     = round($totalKredit - $totalDebit - $nilaiHeader, 2);
+
+            $docdate    = trim((string) ($header['docdate'] ?? ''));
+            $currcode   = strtoupper(trim((string) ($header['currcode'] ?? 'IDR')));
+            $kurs       = (float) ($header['kurs'] ?? 0);
+            $prkkas     = strtoupper(trim((string) ($header['prkkas'] ?? '')));
+            $kdcustomer = strtoupper(trim((string) ($header['kdcustomer'] ?? '')));
+
+            $docs[] = [
+                'docno'          => $docno,
+                'docdate'        => $docdate,
+                'cabang'         => trim((string) ($header['cabang'] ?? '')),
+                'pp'             => trim((string) ($header['pp'] ?? '')),
+                'kdcustomer'     => $kdcustomer,
+                'nmcustomer'     => trim((string) ($header['nmcustomer'] ?? '')),
+                'alamatcustomer' => (string) ($header['alamatcustomer'] ?? ''),
+                'jthtempo'       => (float) ($header['jthtempo'] ?? 0),
+                'currcode'       => $currcode,
+                'kurs'           => $kurs,
+                'prkkas'         => $prkkas,
+                'nmprkkas'       => trim((string) ($header['nmprkkas'] ?? '')),
+                'nilai_header'   => $nilaiHeader,
+                'keterangan'     => (string) ($header['keterangan'] ?? ''),
+                'row_no'         => (int) ($header['row_no'] ?? 0),
+                'total_debit'    => $totalDebit,
+                'total_kredit'   => $totalKredit,
+                'selisih'        => $selisih,
+                'detail_count'   => count($rows),
+                'exists'         => isset($existingMap[$docno]),
+                'closed'         => false,
+                'details'        => $rows,
+            ];
+
+            $last = count($docs) - 1;
+
+            $this->pkbImportCrosscheckRules($docs[$last], $coaMap, $closedPeriods, $errors);
+        }
+
+        return [
+            'docs'     => $docs,
+            'errors'   => $errors,
+            'warnings' => $warnings,
+            'ok'       => empty($errors),
+        ];
+    }
+    /**
+     * Aturan kroscek per dokumen staging (dipisah agar mudah dibaca).
+     * Dipanggil dengan referensi agar status periode tutup dapat disimpan.
+     */
+    private function pkbImportCrosscheckRules(array &$doc, array $coaMap, array $closedPeriods, array &$errors): void
+    {
+        $docno = $doc['docno'];
+
+        if ($doc['detail_count'] === 0) {
+            $errors[] = ['row' => $doc['row_no'], 'docno' => $docno, 'message' => 'NOBUKTI ' . $docno . ' tidak memiliki baris detail.'];
+        }
+
+        if ($doc['detail_count'] > 0 && abs((float) $doc['selisih']) > 0.05) {
+            $errors[] = [
+                'row'     => $doc['row_no'],
+                'docno'   => $docno,
+                'message' => 'NOBUKTI ' . $docno . ': NILAI header (' . number_format((float) $doc['nilai_header'], 2)
+                    . ') tidak sama dengan KREDIT - DEBIT (' . number_format((float) $doc['total_kredit'] - (float) $doc['total_debit'], 2)
+                    . '), selisih ' . number_format((float) $doc['selisih'], 2) . '.',
+            ];
+        }
+
+        if ($doc['kdcustomer'] === '') {
+            $errors[] = ['row' => $doc['row_no'], 'docno' => $docno, 'message' => 'NOBUKTI ' . $docno . ' belum memiliki CODE CUSTOMER.'];
+        }
+
+        if ($doc['prkkas'] === '' || !isset($coaMap[$doc['prkkas']])) {
+            $errors[] = ['row' => $doc['row_no'], 'docno' => $docno, 'message' => 'PRK KAS/BANK ' . $doc['prkkas'] . ' pada NOBUKTI ' . $docno . ' tidak terdaftar pada master perkiraan.'];
+        }
+
+        if ($doc['currcode'] !== '' && $doc['currcode'] !== 'IDR' && (float) $doc['kurs'] <= 0) {
+            $errors[] = ['row' => $doc['row_no'], 'docno' => $docno, 'message' => 'KURS NOBUKTI ' . $docno . ' harus lebih besar dari 0 karena CURRCODE ' . $doc['currcode'] . '.'];
+        }
+
+        foreach ($doc['details'] as $i => $row) {
+            $idcoa = strtoupper(trim((string) ($row['idcoa'] ?? '')));
+            if ($idcoa === '' || !isset($coaMap[$idcoa])) {
+                $errors[] = [
+                    'row'     => (int) ($row['row_no'] ?? $doc['row_no']),
+                    'docno'   => $docno,
+                    'message' => 'KODE PERK. ' . ($idcoa === '' ? '(kosong)' : $idcoa) . ' pada NOBUKTI ' . $docno
+                        . ' baris detail ke-' . ($i + 1) . ' tidak terdaftar pada master perkiraan.',
+                ];
+            }
+
+            if (abs((float) ($row['nilai'] ?? 0)) < 0.005) {
+                $errors[] = [
+                    'row'     => (int) ($row['row_no'] ?? $doc['row_no']),
+                    'docno'   => $docno,
+                    'message' => 'NOBUKTI ' . $docno . ' memiliki baris detail NILAI 0 pada urutan ' . ($i + 1)
+                        . ' sehingga tidak dapat diposting. Batalkan import lalu unggah ulang file tanpa baris NILAI 0.',
+                ];
+            }
+        }
+
+        if (!empty($doc['exists'])) {
+            $errors[] = ['row' => $doc['row_no'], 'docno' => $docno, 'message' => 'NOBUKTI ' . $docno . ' sudah terdaftar pada transaksi Penerimaan Kas/Bank.'];
+        }
+
+        $docdate = trim((string) $doc['docdate']);
+        $period  = preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $docdate, $m) ? substr($m[1], 2, 2) . $m[2] : '';
+
+        if ($period !== '' && in_array($period, $closedPeriods, true)) {
+            $doc['closed'] = true;
+            $errors[] = ['row' => $doc['row_no'], 'docno' => $docno, 'message' => 'NOBUKTI ' . $docno . ' berada pada periode ' . $period . ' yang sudah TUTUP (closing).'];
+        }
+    }
+
+    /**
+     * Unggah file import Penerimaan Kas/Bank: baca, validasi, lalu tulis ke
+     * staging sc_im.penerimaankb_mst_imp / penerimaankb_dtl_imp milik user.
+     * Belum menyentuh transaksi final.
+     */
+    public function prosesImportPenerimaanKB()
+    {
+        set_time_limit(300);
+
+        $nama     = trim((string) $this->session->get('nama'));
+        $redirect = base_url('ka/finance/importPenerimaanKB');
+
+        if ($nama === '') {
+            return redirect()->to(base_url('login'))->with('error', 'Sesi pengguna tidak dikenali. Silakan login ulang.');
+        }
+
+        if (!$this->pkbImportCanInput()) {
+            return redirect()->to($redirect)->with('error', 'Anda tidak memiliki hak input pada menu Penerimaan Kas/Bank.');
+        }
+
+        if (!$this->m_finance->pkbImportStagingInstalled()) {
+            return redirect()->to($redirect)->with('error', 'Fasilitas staging import belum tersedia. Hubungi administrator sistem.');
+        }
+
+        $file = $this->request->getFile('file_import');
+        if (!$file || !$file->isValid()) {
+            return redirect()->to($redirect)->with('error', 'File tidak valid atau tidak ditemukan.');
+        }
+
+        $ext = strtolower($file->getExtension());
+        if (!in_array($ext, ['xlsx', 'xls', 'csv'], true)) {
+            return redirect()->to($redirect)->with('error', 'Format file harus XLSX, XLS, atau CSV.');
+        }
+        if ($file->getSize() > 10 * 1024 * 1024) {
+            return redirect()->to($redirect)->with('error', 'Ukuran file maksimal 10 MB.');
+        }
+
+        $uploadPath = WRITEPATH . 'uploads/import_penerimaankb/';
+        if (!is_dir($uploadPath) && !mkdir($uploadPath, 0775, true) && !is_dir($uploadPath)) {
+            return redirect()->to($redirect)->with('error', 'Folder upload tidak dapat dibuat.');
+        }
+
+        $safeUser = preg_replace('/[^A-Za-z0-9_-]/', '_', $nama !== '' ? $nama : 'user');
+        $newName  = $safeUser . '_' . date('YmdHis') . '_' . bin2hex(random_bytes(3)) . '.' . $ext;
+
+        try {
+            $file->move($uploadPath, $newName);
+        } catch (\Throwable $e) {
+            log_message('error', 'prosesImportPenerimaanKB gagal memindahkan file: {pesan}', ['pesan' => $e->getMessage()]);
+            return redirect()->to($redirect)->with('error', 'File gagal diunggah: ' . $e->getMessage());
+        }
+
+        $path = $uploadPath . $newName;
+
+        try {
+            $rows = $this->pkbImportReadRows($path);
+        } catch (\Throwable $e) {
+            @unlink($path);
+            log_message('error', 'prosesImportPenerimaanKB gagal membaca file: {pesan}', ['pesan' => $e->getMessage()]);
+            return redirect()->to($redirect)->with('error', 'File tidak dapat dibaca: ' . $e->getMessage());
+        }
+        @unlink($path);
+
+        $parsed = $this->pkbImportParseRows($rows);
+        if (!empty($parsed['errors'])) {
+            return redirect()->to($redirect)
+                ->with('error', 'Upload dibatalkan: ' . count($parsed['errors']) . ' baris belum valid. Perbaiki file lalu unggah ulang.')
+                ->with('pkb_import_errors', $parsed['errors'])
+                ->with('pkb_import_warnings', $parsed['warnings'] ?? []);
+        }
+
+        $docs = array_values($parsed['docs']);
+        if (empty($docs)) {
+            return redirect()->to($redirect)->with('error', 'Tidak ada dokumen yang dapat diimport dari file tersebut.');
+        }
+
+        $db      = $this->db;
+        $now     = date('Y-m-d H:i:s');
+        $token   = bin2hex(random_bytes(16));
+        $nDetail = 0;
+
+        $db->transBegin();
+
+        try {
+            // Staging upload sebelumnya milik user ini dibersihkan agar tidak menumpuk.
+            $this->m_finance->pkbImportClearStaging($nama);
+
+            foreach ($docs as $doc) {
+                $db->table('sc_im.penerimaankb_mst_imp')->insert([
+                    'batch_token'    => $token,
+                    'inputby'        => $nama,
+                    'inputdate'      => $now,
+                    'docno'          => $doc['docno'],
+                    'docdate'        => $doc['docdate'],
+                    'cabang'         => $doc['cabang'],
+                    'pp'             => $doc['pp'],
+                    'kdcustomer'     => $doc['kdcustomer'],
+                    'nmcustomer'     => $doc['nmcustomer'],
+                    'alamatcustomer' => $doc['alamatcustomer'],
+                    'jthtempo'       => $doc['jthtempo'],
+                    'currcode'       => $doc['currcode'],
+                    'kurs'           => $doc['kurs'],
+                    'prkkas'         => $doc['prkkas'],
+                    'nmprkkas'       => $doc['nmprkkas'],
+                    'nilai_header'   => $doc['nilai_header'],
+                    'keterangan'     => $doc['keterangan'],
+                    'row_no'         => $doc['row_no'],
+                    'status'         => 'E',
+                ]);
+
+                $detailRows = [];
+                foreach ($doc['details'] as $dtl) {
+                    $detailRows[] = [
+                        'batch_token' => $token,
+                        'inputby'     => $nama,
+                        'inputdate'   => $now,
+                        'docno'       => $doc['docno'],
+                        'row_no'      => $dtl['row_no'],
+                        'nobukti'     => $dtl['nobukti'],
+                        'idcoa'       => $dtl['idcoa'],
+                        'nmcoa'       => $dtl['nmcoa'],
+                        'remarks'     => $dtl['remarks'],
+                        'dk'          => $dtl['dk'],
+                        'cabang'      => $dtl['cabang'],
+                        'nilai'       => $dtl['nilai'],
+                        'nilaiakhir'  => $dtl['nilaiakhir'],
+                        'currcode'    => $doc['currcode'],
+                        'kurs'        => $doc['kurs'],
+                        'job'         => $dtl['job'],
+                        'uniqueid'    => $dtl['uniqueid'],
+                        'status'      => 'E',
+                    ];
+                }
+
+                foreach (array_chunk($detailRows, 200) as $chunk) {
+                    $db->table('sc_im.penerimaankb_dtl_imp')->insertBatch($chunk);
+                }
+
+                $nDetail += count($detailRows);
+            }
+
+            if ($db->transStatus() === false) {
+                throw new \RuntimeException('Data staging gagal disimpan.');
+            }
+
+            $db->transCommit();
+        } catch (\Throwable $e) {
+            $db->transRollback();
+            log_message('error', 'prosesImportPenerimaanKB gagal menyimpan staging: {pesan}', ['pesan' => $e->getMessage()]);
+            return redirect()->to($redirect)->with('error', 'Data staging gagal disimpan: ' . $e->getMessage());
+        }
+
+        // Staging berubah: tanda kroscek lama tidak berlaku lagi.
+        $this->pkbImportClearCrosscheckPassed();
+
+        return redirect()->to($redirect)
+            ->with('success', 'Upload berhasil: ' . count($docs) . ' dokumen / ' . $nDetail . ' baris detail masuk ke staging. Periksa hasil kroscek lalu lakukan simpan final.')
+            ->with('pkb_import_warnings', $parsed['warnings'] ?? []);
+    }
+    /**
+     * Kroscek data staging import Penerimaan Kas/Bank milik user yang login.
+     * Bila seluruh dokumen valid, tanda kroscek disimpan pada session sehingga
+     * tombol Simpan Final dapat dipakai.
+     */
+    public function kroscekImportPenerimaanKB()
+    {
+        $nama     = trim((string) $this->session->get('nama'));
+        $redirect = base_url('ka/finance/importPenerimaanKB');
+
+        if ($nama === '') {
+            return redirect()->to(base_url('login'))->with('error', 'Sesi pengguna tidak dikenali. Silakan login ulang.');
+        }
+
+        if (!$this->pkbImportCanInput()) {
+            return redirect()->to($redirect)->with('error', 'Anda tidak memiliki hak input pada menu Penerimaan Kas/Bank.');
+        }
+
+        if (!$this->m_finance->pkbImportStagingInstalled()) {
+            return redirect()->to($redirect)->with('error', 'Fasilitas staging import belum tersedia. Hubungi administrator sistem.');
+        }
+
+        $headers = $this->m_finance->pkbImportStagingHeaders($nama);
+        if (empty($headers)) {
+            $this->pkbImportClearCrosscheckPassed();
+            return redirect()->to($redirect)->with('error', 'Belum ada data staging. Unggah file import terlebih dahulu.');
+        }
+
+        $details    = $this->m_finance->pkbImportStagingDetails($nama);
+        $crosscheck = $this->pkbImportCrosscheck($headers, $details);
+
+        if (!$crosscheck['ok']) {
+            $this->pkbImportClearCrosscheckPassed();
+            return redirect()->to($redirect)
+                ->with('error', 'Kroscek gagal: ' . count($crosscheck['errors']) . ' masalah ditemukan. Perbaiki file lalu unggah ulang.')
+                ->with('pkb_import_errors', $crosscheck['errors'])
+                ->with('pkb_import_warnings', $crosscheck['warnings']);
+        }
+
+        $this->pkbImportSetCrosscheckPassed($nama);
+
+        $totalDetail = 0;
+        foreach ($crosscheck['docs'] as $doc) {
+            $totalDetail += (int) $doc['detail_count'];
+        }
+
+        return redirect()->to($redirect)
+            ->with('success', 'Kroscek berhasil: ' . count($crosscheck['docs']) . ' dokumen / ' . $totalDetail
+                . ' baris detail valid dan siap disimpan final.')
+            ->with('pkb_import_warnings', $crosscheck['warnings']);
+    }
+
+    /**
+     * Simpan final: staging sc_im diposting ke transaksi resmi melalui
+     * sc_tmp.penerimaankb (status E -> F) sehingga trigger
+     * sc_tmp.penerimaankb_finalize() menulis ke sc_trx.penerimaankb(_dtl)
+     * dan trigger BANKIN membentuk transaction_dt.
+     */
+    public function simpanFinalImportPenerimaanKB()
+    {
+        set_time_limit(300);
+
+        $nama     = trim((string) $this->session->get('nama'));
+        $redirect = base_url('ka/finance/importPenerimaanKB');
+
+        if ($nama === '') {
+            return redirect()->to(base_url('login'))->with('error', 'Sesi pengguna tidak dikenali. Silakan login ulang.');
+        }
+
+        if (!$this->pkbImportCanInput()) {
+            return redirect()->to($redirect)->with('error', 'Anda tidak memiliki hak input pada menu Penerimaan Kas/Bank.');
+        }
+
+        if (!$this->m_finance->pkbImportStagingInstalled()) {
+            return redirect()->to($redirect)->with('error', 'Fasilitas staging import belum tersedia. Hubungi administrator sistem.');
+        }
+
+        $headers = $this->m_finance->pkbImportStagingHeaders($nama);
+        if (empty($headers)) {
+            $this->pkbImportClearCrosscheckPassed();
+            return redirect()->to($redirect)->with('error', 'Tidak ada data import yang siap disimpan. Silakan unggah file terlebih dahulu.');
+        }
+
+        if (!$this->pkbImportCrosscheckIsFresh($nama)) {
+            return redirect()->to($redirect)->with('error', 'Lakukan kroscek ulang sebelum menyimpan final. Kroscek sebelumnya sudah kedaluwarsa atau data staging berubah.');
+        }
+
+        $details    = $this->m_finance->pkbImportStagingDetails($nama);
+        $crosscheck = $this->pkbImportCrosscheck($headers, $details);
+
+        if (!$crosscheck['ok']) {
+            $this->pkbImportClearCrosscheckPassed();
+            return redirect()->to($redirect)
+                ->with('error', 'Simpan final dibatalkan karena masih ada data yang belum valid.')
+                ->with('pkb_import_errors', $crosscheck['errors']);
+        }
+
+        $docs   = $crosscheck['docs'];
+        $docnos = [];
+        foreach ($docs as $doc) {
+            $docnos[] = $doc['docno'];
+        }
+
+        $db  = $this->db;
+        $now = date('Y-m-d H:i:s');
+
+        $db->transBegin();
+
+        try {
+            // 1. Pastikan belum ada dokumen final dengan NOBUKTI yang sama.
+            $duplikat = $this->m_finance->pkbImportExistingDocnos($docnos);
+            if (!empty($duplikat)) {
+                throw new \RuntimeException('NOBUKTI berikut sudah ada pada transaksi Penerimaan Kas/Bank: ' . implode(', ', $duplikat) . '.');
+            }
+
+            // 2. Bersihkan draft sc_tmp milik user untuk NOBUKTI ini agar tidak dobel.
+            $db->table('sc_tmp.penerimaankb_dtl')->where('inputby', $nama)->whereIn('docno', $docnos)->delete();
+            $db->table('sc_tmp.penerimaankb')->where('inputby', $nama)->whereIn('docno', $docnos)->delete();
+
+            // 3. Tulis draft sc_tmp dari hasil kroscek.
+            $detailRows = [];
+            $idurutMap  = [];
+            $postedDocnos = [];
+
+            foreach ($docs as $doc) {
+                $nilaiHeader = round((float) $doc['nilai_header'], 2);
+                $totalDpp    = round((float) $doc['total_kredit'] - (float) $doc['total_debit'], 2);
+                $balance     = round($nilaiHeader + (float) $doc['total_debit'] - (float) $doc['total_kredit'], 2);
+
+                if (abs($balance) > 0.05) {
+                    throw new \RuntimeException('Dokumen ' . $doc['docno'] . ' tidak balance (selisih ' . number_format($balance, 2) . ').');
+                }
+
+                $db->table('sc_tmp.penerimaankb')->insert([
+                    'docno'          => $doc['docno'],
+                    'docdate'        => $this->penerimaanKBDateDisplay($doc['docdate']),
+                    'cabang'         => strtoupper((string) $doc['cabang']),
+                    'pemohon'        => strtoupper($nama),
+                    'kdcustomer'     => $doc['kdcustomer'],
+                    'nmcustomer'     => strtoupper((string) $doc['nmcustomer']),
+                    'alamatcustomer' => strtoupper((string) $doc['alamatcustomer']),
+                    'prkkas'         => $doc['prkkas'],
+                    'nmprkkas'       => strtoupper((string) $doc['nmprkkas']),
+                    'np'             => '',
+                    'jthtempo'       => (float) $doc['jthtempo'],
+                    'isinclusive'    => 'N',
+                    'currcode'       => $doc['currcode'] !== '' ? $doc['currcode'] : 'IDR',
+                    'kurs'           => (float) $doc['kurs'] > 0 ? (float) $doc['kurs'] : 1,
+                    'dpp'            => $nilaiHeader,
+                    'jumlahpajak'    => 0,
+                    'total'          => $totalDpp,
+                    'status'         => 'E',
+                    'keterangan'     => strtoupper((string) $doc['keterangan']),
+                    'balance'        => $balance,
+                    'inputby'        => $nama,
+                    'inputdate'      => $now,
+                ]);
+
+                // idurut draft dipakai memetakan dokumen final, karena trigger
+                // finalize dapat menomori ulang docno yang sudah terpakai.
+                $draft = $db->table('sc_tmp.penerimaankb')
+                    ->select('idurut')
+                    ->where('inputby', $nama)
+                    ->where('docno', $doc['docno'])
+                    ->where('status', 'E')
+                    ->orderBy('idurut', 'DESC')
+                    ->get()
+                    ->getRowArray();
+
+                $idurut = (int) ($draft['idurut'] ?? 0);
+                if ($idurut <= 0) {
+                    throw new \RuntimeException('Draft sc_tmp untuk dokumen ' . $doc['docno'] . ' tidak terbentuk.');
+                }
+
+                $idurutMap[$doc['docno']] = $idurut;
+
+                $line = 0;
+                foreach ($doc['details'] as $dtl) {
+                    $line++;
+                    $nilai = round((float) $dtl['nilai'], 2);
+
+                    $detailRows[] = [
+                        'docno'      => $doc['docno'],
+                        'nobukti'    => (string) $dtl['nobukti'],
+                        'idcoa'      => strtoupper(trim((string) $dtl['idcoa'])),
+                        'nmcoa'      => (string) $dtl['nmcoa'],
+                        'remarks'    => (string) $dtl['remarks'],
+                        'dk'         => strtoupper(trim((string) $dtl['dk'])),
+                        'cabang'     => (string) $dtl['cabang'],
+                        'nilai'      => $nilai,
+                        'nilaiakhir' => $nilai,
+                        'nilai_ref'  => $nilai,
+                        'jurnalref'  => 'YES',
+                        'currcode'   => $doc['currcode'] !== '' ? $doc['currcode'] : 'IDR',
+                        'kurs'       => (float) $doc['kurs'] > 0 ? (float) $doc['kurs'] : 1,
+                        'uniqueid'   => hash('sha256', 'PKBIMPORT|' . $doc['docno'] . '|' . $line . '|' . $nama . '|' . $now),
+                        'status'     => 'E',
+                        'inputby'    => $nama,
+                        'inputdate'  => $now,
+                    ];
+                }
+            }
+
+            foreach (array_chunk($detailRows, 200) as $chunk) {
+                $db->table('sc_tmp.penerimaankb_dtl')->insertBatch($chunk);
+            }
+
+            if ($db->transStatus() === false) {
+                throw new \RuntimeException('Draft sc_tmp gagal disimpan.');
+            }
+
+            // 4. Status E -> F per dokumen memicu trigger sc_tmp.penerimaankb_finalize().
+            foreach ($docs as $doc) {
+                $db->table('sc_tmp.penerimaankb')
+                    ->where('inputby', $nama)
+                    ->where('docno', $doc['docno'])
+                    ->where('status', 'E')
+                    ->update([
+                        'status'     => 'F',
+                        'updateby'   => $nama,
+                        'updatedate' => $now,
+                    ]);
+
+                if ($db->transStatus() === false) {
+                    throw new \RuntimeException('Posting final dokumen ' . $doc['docno'] . ' gagal pada database.');
+                }
+
+                // 5. Verifikasi hasil posting per dokumen (dipetakan lewat idurut).
+                $idurut     = (int) ($idurutMap[$doc['docno']] ?? 0);
+                $finalDraft = $db->table('sc_trx.penerimaankb')
+                    ->select('docno')
+                    ->where('idurut', $idurut)
+                    ->where('inputby', $nama)
+                    ->get()
+                    ->getRowArray();
+
+                $finalDocno = trim((string) ($finalDraft['docno'] ?? ''));
+                if ($finalDocno === '') {
+                    throw new \RuntimeException('Dokumen ' . $doc['docno'] . ' tidak terbentuk pada transaksi final.');
+                }
+
+                $final = $this->m_finance->pkbImportFinalHeader($finalDocno);
+                if (!$final) {
+                    throw new \RuntimeException('Dokumen ' . $finalDocno . ' tidak ditemukan pada transaksi final.');
+                }
+
+                if (strtoupper(trim((string) ($final['status'] ?? ''))) !== 'F') {
+                    throw new \RuntimeException('Dokumen ' . $finalDocno . ' tersimpan dengan status ' . trim((string) $final['status']) . ', bukan F.');
+                }
+
+                if (abs((float) ($final['balance'] ?? 0)) > 0.05) {
+                    throw new \RuntimeException('Dokumen ' . $finalDocno . ' memiliki balance ' . trim((string) $final['balance']) . ' setelah posting.');
+                }
+
+                $jumlahDetail = count($doc['details']);
+
+                if ($this->m_finance->pkbImportFinalDetailCount($finalDocno) !== $jumlahDetail) {
+                    throw new \RuntimeException('Jumlah detail dokumen ' . $finalDocno . ' pada transaksi tidak sesuai (seharusnya ' . $jumlahDetail . ' baris).');
+                }
+
+                if ($this->m_finance->pkbImportTransactionCount($finalDocno) !== $jumlahDetail) {
+                    throw new \RuntimeException('Jurnal BANKIN dokumen ' . $finalDocno . ' tidak terbentuk lengkap (seharusnya ' . $jumlahDetail . ' baris).');
+                }
+
+                $postedDocnos[$finalDocno] = $finalDocno;
+            }
+
+            $db->transCommit();
+        } catch (\Throwable $e) {
+            $db->transRollback();
+            log_message('error', 'simpanFinalImportPenerimaanKB gagal: {pesan}', ['pesan' => $e->getMessage()]);
+
+            return redirect()->to($redirect)->with('error', 'Simpan final gagal: ' . $this->pkbImportFinalErrorMessage($e));
+        }
+
+        // Staging hanya dibersihkan setelah seluruh dokumen terverifikasi.
+        try {
+            $this->m_finance->pkbImportClearStaging($nama);
+        } catch (\Throwable $e) {
+            log_message('error', 'simpanFinalImportPenerimaanKB gagal membersihkan staging: {pesan}', ['pesan' => $e->getMessage()]);
+        }
+
+        $this->pkbImportClearCrosscheckPassed();
+
+        $renamed = array_values(array_diff(array_keys($postedDocnos), $docnos));
+        $pesan   = 'Simpan final berhasil: ' . count($postedDocnos) . ' dokumen Penerimaan Kas/Bank telah diposting ke transaksi final dan staging dibersihkan.';
+
+        if (!empty($renamed)) {
+            $pesan .= ' Sistem menomori ulang dokumen berikut karena nomornya sudah dipakai: ' . implode(', ', $renamed) . '.';
+        }
+
+        return redirect()->to($redirect)->with('success', $pesan);
+    }
+
+
+
+    /** Terjemahkan error database posting Penerimaan Kas/Bank jadi pesan ringkas. */
+    private function pkbImportFinalErrorMessage(\Throwable $e): string
+    {
+        $raw = trim(preg_replace('/\s+/', ' ', (string) $e->getMessage()));
+
+        if (preg_match('/COA (detail|bank) .*tidak ditemukan|COA bank \(prkkas\) kosong/i', $raw)) {
+            return 'Perkiraan (COA) pada file tidak terdaftar di master COA. ' . $raw;
+        }
+
+        if (stripos($raw, 'Nilai akhir wajib diisi') !== false) {
+            return 'Nilai detail wajib diisi. Periksa kolom NILAI pada file import.';
+        }
+
+        if (stripos($raw, 'Nilai detail tidak boleh negatif') !== false) {
+            return 'Nilai detail tidak boleh negatif. Periksa kembali nominal pada file import.';
+        }
+
+        if (stripos($raw, 'Format docdate tidak dikenali') !== false) {
+            return 'Format tanggal (TGL) tidak dikenali. Gunakan format dd-mm-yyyy atau yyyy-mm-dd.';
+        }
+
+        if (stripos($raw, 'Nomor dokumen melebihi 30 karakter') !== false) {
+            return 'Nomor bukti hasil penomoran otomatis melebihi 30 karakter. Pendekkan NOBUKTI pada file import.';
+        }
+
+        if (stripos($raw, 'pk_trx_penerimaankb') !== false || stripos($raw, 'penerimaankb_dtl_pkey') !== false) {
+            return 'Terjadi bentrok data saat posting (kunci transaksi sudah dipakai). Ulangi import dengan NOBUKTI lain.';
+        }
+
+        if (stripos($raw, 'uniqueid') !== false && stripos($raw, 'transaction_dt') !== false) {
+            return 'Jurnal transaksi bentrok (uniqueid sudah dipakai). Ulangi simpan final beberapa saat lagi.';
+        }
+
+        if (function_exists('mb_substr')) {
+            return 'Simpan final gagal diproses oleh database: ' . mb_substr($raw, 0, 300);
+        }
+
+        return 'Simpan final gagal diproses oleh database: ' . substr($raw, 0, 300);
+    }
+
+    /** Batalkan import: bersihkan staging sc_im milik user. */
+    public function cancelImportPenerimaanKB()
+    {
+        $nama     = trim((string) $this->session->get('nama'));
+        $redirect = base_url('ka/finance/importPenerimaanKB');
+
+        if ($nama === '') {
+            return redirect()->to(base_url('login'))->with('error', 'Sesi pengguna tidak dikenali. Silakan login ulang.');
+        }
+
+        if (!$this->pkbImportCanInput()) {
+            return redirect()->to($redirect)->with('error', 'Anda tidak memiliki hak input pada menu Penerimaan Kas/Bank.');
+        }
+
+        try {
+            $this->m_finance->pkbImportClearStaging($nama);
+        } catch (\Throwable $e) {
+            log_message('error', 'cancelImportPenerimaanKB gagal: {pesan}', ['pesan' => $e->getMessage()]);
+            return redirect()->to($redirect)->with('error', 'Gagal membersihkan staging: ' . $e->getMessage());
+        }
+
+        $this->pkbImportClearCrosscheckPassed();
+
+        return redirect()->to($redirect)->with('success', 'Data import dibatalkan dan staging dibersihkan.');
+    }
+
+
+
+
+
+
+
 
 }

@@ -101,7 +101,7 @@ function getMode() {
             type:       'AM',
             previewUrl: HOST_URL + 'report/trans/previewLaporanAnalisaMutasi',
             bodyId:     'tblPreviewAMBody',
-            colspan:    18   // No + 17 data (termasuk HPP)
+            colspan:    19   // No + 18 data (Nilai Saldo, Nilai Per Item, HPP)
         };
     }
 
@@ -120,6 +120,26 @@ function getMode() {
             previewUrl: HOST_URL + 'report/trans/previewLaporanPosisiBrg',
             bodyId:     'tblPreviewPBBody',
             colspan:    20        // No + 19 data (per batch)
+        };
+    }
+
+    /* ====== PENERIMAAN BARANG (I.H.D.4) ====== */
+    if (jenis === 'pnmbrng') {
+        return {
+            type:       'PNM',
+            previewUrl: HOST_URL + 'report/trans/previewLaporanPenerimaanBrg',
+            bodyId:     'tblPreviewPNMBody',
+            colspan:    19        // No + 18 data (header penerimaan + detail barang)
+        };
+    }
+
+    /* ====== PEMAKAIAN BARANG (I.H.D.5) ====== */
+    if (jenis === 'pmkbrng') {
+        return {
+            type:       'PMK',
+            previewUrl: HOST_URL + 'report/trans/previewLaporanPemakaianBrg',
+            bodyId:     'tblPreviewPMKBody',
+            colspan:    19        // No + 18 data (header pemakaian + detail barang)
         };
     }
 
@@ -324,7 +344,7 @@ function tarikData(page) {
 
     var filterKhusus = (mode.type === 'PP') ? idbarang
                     : (mode.type === 'SO' || mode.type === 'PJ') ? kdcust
-                    : (mode.type === 'MB' || mode.type === 'AM' || mode.type === 'KS' || mode.type === 'PB') ? idbarang
+                    : (mode.type === 'MB' || mode.type === 'AM' || mode.type === 'KS' || mode.type === 'PB' || mode.type === 'PNM' || mode.type === 'PMK') ? idbarang
                     : (mode.type === 'MC' || mode.type === 'UP' || mode.type === 'PSP' || mode.type === 'BP' || mode.type === 'ARP' || mode.type === 'UPG') ? kdcust
                     : (mode.type === 'HN') ? (kdcust || kdsupp)
                     : (mode.type === 'MS' || mode.type === 'PH' || mode.type === 'UH' || mode.type === 'PSH') ? kdsupp
@@ -362,6 +382,7 @@ function tarikData(page) {
             idbarang:     idbarang,
             kdsupplier:   kdsupp,
             kdprk:     $('#lapKdprk').val(),
+            colfilters:  $('#bbColFilters').val() || '',
             jenisKasBank: $('#lapJenisKasBank').val() || '',
             interval:  $('#lapInterval').val() || 30,
             horizon:   $('#lapHorizon').val() || 30,
@@ -767,6 +788,7 @@ function renderPreview(rows, page, perpage, mode) {
                     '<td class="text-center">-</td>' +
                     '<td>TOTAL</td>' +
                     '<td>' + escapeHtml(r.nmbarang) + '</td>' +
+                    '<td>' + escapeHtml(r.batch) + '</td>' +
                     '<td>' + escapeHtml(r.unit) + '</td>' +
                     '<td></td>' +
                     '<td></td>' +
@@ -776,9 +798,9 @@ function renderPreview(rows, page, perpage, mode) {
                     '<td class="text-right">' + fmtNum(r.qty_kredit) + '</td>' +
                     '<td class="text-right">' + fmtNum(r.nilai_kredit) + '</td>' +
                     '<td class="text-right">' + fmtNum(r.saldo_qty_akhir) + '</td>' +
-                    '<td class="text-right">' + fmtNum(r.hpp) + '</td>' +
                     '<td class="text-right">' + fmtNum(r.saldo_cost_akhir) + '</td>' +
-                    '<td>' + escapeHtml(r.job) + '</td>' +
+                    '<td class="text-right">' + fmtNum(r.nilai_per_item) + '</td>' +
+                    '<td class="text-right">' + fmtNum(r.hpp) + '</td>' +
                     '<td>' + escapeHtml(r.principal) + '</td>' +
                     '<td>' + escapeHtml(r.perkiraan) + '</td>' +
                     '<td>' + escapeHtml(r.nama_perkiraan) + '</td>' +
@@ -790,6 +812,7 @@ function renderPreview(rows, page, perpage, mode) {
                 '<td>' + (++amNo) + '</td>' +
                 '<td>' + escapeHtml(r.idbarang) + '</td>' +
                 '<td>' + escapeHtml(r.nmbarang) + '</td>' +
+                '<td>' + escapeHtml(r.batch) + '</td>' +
                 '<td>' + escapeHtml(r.unit) + '</td>' +
                 '<td>' + escapeHtml(r.trxdate) + '</td>' +
                 '<td>' + escapeHtml(r.docno) + '</td>' +
@@ -799,9 +822,9 @@ function renderPreview(rows, page, perpage, mode) {
                 '<td class="text-right">' + fmtNum(r.qty_kredit) + '</td>' +
                 '<td class="text-right">' + fmtNum(r.nilai_kredit) + '</td>' +
                 '<td class="text-right">' + fmtNum(r.saldo_qty_akhir) + '</td>' +
-                '<td class="text-right">' + fmtNum(r.hpp) + '</td>' +
                 '<td class="text-right">' + fmtNum(r.saldo_cost_akhir) + '</td>' +
-                '<td>' + escapeHtml(r.job) + '</td>' +
+                '<td class="text-right">' + fmtNum(r.nilai_per_item) + '</td>' +
+                '<td class="text-right">' + fmtNum(r.hpp) + '</td>' +
                 '<td>' + escapeHtml(r.principal) + '</td>' +
                 '<td>' + escapeHtml(r.perkiraan) + '</td>' +
                 '<td>' + escapeHtml(r.nama_perkiraan) + '</td>' +
@@ -890,6 +913,29 @@ function renderPreview(rows, page, perpage, mode) {
                 '<td>' + escapeHtml(r.principal) + '</td>' +
                 '<td>' + escapeHtml(r.keteranganbarang) + '</td>' +
                 '<td>' + escapeHtml(r.bomdesc) + '</td>' +
+            '</tr>';
+        } else if (mode.type === 'PNM' || mode.type === 'PMK') {
+            /* ---------- PENERIMAAN / PEMAKAIAN BARANG: No + 18 kolom ---------- */
+            html += '<tr>' +
+                '<td>' + (startNo + i) + '</td>' +
+                '<td>' + escapeHtml(r.docno) + '</td>' +
+                '<td>' + escapeHtml(r.tanggal) + '</td>' +
+                '<td>' + escapeHtml(r.keterangan) + '</td>' +
+                '<td>' + escapeHtml(r.job_kode) + '</td>' +
+                '<td>' + escapeHtml(r.idlocation) + '</td>' +
+                '<td>' + escapeHtml(r.idcostcenter) + '</td>' +
+                '<td>' + escapeHtml(r.nmlocation) + '</td>' +
+                '<td>' + escapeHtml(r.nmcostcenter) + '</td>' +
+                '<td>' + escapeHtml(r.idbarang) + '</td>' +
+                '<td>' + escapeHtml(r.nmbarang) + '</td>' +
+                '<td class="text-right">' + fmtNum(r.qty) + '</td>' +
+                '<td class="text-center">' + escapeHtml(r.dk) + '</td>' +
+                '<td>' + escapeHtml(r.unit) + '</td>' +
+                '<td>' + escapeHtml(r.batch) + '</td>' +
+                '<td>' + escapeHtml(r.expdate) + '</td>' +
+                '<td class="text-right">' + fmtNum(r.price) + '</td>' +
+                '<td class="text-right">' + fmtNum(r.nilai) + '</td>' +
+                '<td>' + escapeHtml(r.groupbrg) + '</td>' +
             '</tr>';
         } else if (mode.type === 'MS') {
             html += '<tr>' +
@@ -1889,6 +1935,10 @@ function resetLaporanParam() {
     $('#lapJournalType').val('');
     $('#prjRingkasan').hide();
 
+    // Reset filter header tabel (Excel-style) bila ada
+    $('#bbColFilters').val('');
+    if (typeof bbColFilterResetAll === 'function') bbColFilterResetAll();
+
     // Reset state
     lapState = { page: 1, perpage: 25, totalPage: 0, total: 0, inited: false };
 
@@ -2107,7 +2157,7 @@ $(function () {
     /* =====================================================
     Select2 Gudang — untuk Kartu Stock
     ===================================================== */
-    if ((jenis === 'kartustock' || jenis === 'posisibrg') && $('#lapIdlocation').length) {
+    if ((jenis === 'kartustock' || jenis === 'posisibrg' || jenis === 'pnmbrng' || jenis === 'pmkbrng') && $('#lapIdlocation').length) {
         var defaultInitialLocation = '';
 
         $('#lapIdlocation').select2({
@@ -2273,10 +2323,16 @@ function formatLocationSelection(repo) {
 
 function formatCOA(repo) {
     if (repo.loading) return repo.text;
+    var kd = repo.idcoa || repo.id || repo.kdprk || '';
+    var nm = repo.nmcoa || repo.nmprk || '';
     return "<div class='select2-result-repository__description'>" +
-           repo.kdprk + "   <i class='fa fa-circle-o'></i>   " +
-           repo.nmprk + "</div>";
+           escapeHtml(kd) + "   <i class='fa fa-circle-o'></i>   " +
+           escapeHtml(nm) + "</div>";
 }
 function formatCOASelection(repo) {
-    return repo.nmprk || repo.text;
+    // API list_coa mengembalikan idcoa / nmcoa (fallback ke kdprk / nmprk)
+    var kd = repo.idcoa || repo.id || repo.kdprk || '';
+    var nm = repo.nmcoa || repo.nmprk || '';
+    if (kd !== '' && nm !== '') return kd + ' - ' + nm;
+    return nm || kd || repo.text;
 }

@@ -191,6 +191,10 @@
                                onclick="return guardPeriodeTutup(event)">
                                 <i class="fa fa-plus"></i><?php echo '   Input'; ?>
                             </a>
+                            <a class="dropdown-item" href="<?= base_url('production/trans/import_standart_cost') ?>"
+                               onclick="return guardPeriodeTutup(event)">
+                                <i class="fa fa-upload"></i><?php echo '   Import'; ?>
+                            </a>
                         <?php endif; ?>
                         <a class="dropdown-item" data-bs-toggle="modal" data-bs-target="#filter" href="#"><i class="fa fa-filter"></i><?php echo '   Filter'; ?> </a>
                         <a class="dropdown-item" href="#"  onclick="reload_standart_cost()"><i class="fa fa-refresh"></i><?php echo '    Reload'; ?> </a>

@@ -1635,4 +1635,452 @@ class M_Finance extends Model
         return $this->db->query("select * from sc_trx.pengeluarankb where kdsupplier = '$kdsupplier'");
     }
 
+    // ================================== IMPORT JUP ==================================================
+
+    /** Header draft/temporary JUP milik user untuk daftar NOBUKTI hasil upload. */
+    public function jupImportStagingHeaders(string $nama, array $docnos)
+    {
+        if (empty($docnos)) {
+            return [];
+        }
+
+        return $this->db->table('sc_tmp.jup')
+            ->select('idurut, docno, docdate, cabang, keterangan, balance, status, inputby, inputdate')
+            ->where('inputby', $nama)
+            ->whereIn('docno', $docnos)
+            ->orderBy('docno', 'ASC')
+            ->get()
+            ->getResultArray();
+    }
+
+    /** Detail draft/temporary JUP milik user untuk daftar NOBUKTI hasil upload. */
+    public function jupImportStagingDetails(string $nama, array $docnos)
+    {
+        if (empty($docnos)) {
+            return [];
+        }
+
+        return $this->db->table('sc_tmp.jup_dtl')
+            ->select('idurut, docno, idcoa, nmcoa, remarks, dk, cabang, nilai, status')
+            ->where('inputby', $nama)
+            ->whereIn('docno', $docnos)
+            ->orderBy('docno', 'ASC')
+            ->orderBy('idurut', 'ASC')
+            ->get()
+            ->getResultArray();
+    }
+
+    /** NOBUKTI yang sudah ada pada transaksi final JUP (kroscek duplikat). */
+    public function jupImportExistingDocnos(array $docnos): array
+    {
+        if (empty($docnos)) {
+            return [];
+        }
+
+        $rows = $this->db->table('sc_trx.jup')
+            ->select('docno')
+            ->whereIn('docno', $docnos)
+            ->get()
+            ->getResultArray();
+
+        $hasil = [];
+        foreach ($rows as $row) {
+            $docno = trim((string) $row['docno']);
+            if ($docno !== '') {
+                $hasil[] = $docno;
+            }
+        }
+
+        return $hasil;
+    }
+
+    /** Daftar periode akuntansi yang sudah ditutup (closing). */
+    public function jupImportClosedPeriods(): array
+    {
+        $rows = $this->db->table('sc_trx.closeperiod')
+            ->select('periode, flagproses, status_closing')
+            ->get()
+            ->getResultArray();
+
+        $hasil = [];
+        foreach ($rows as $row) {
+            $flag   = strtoupper(trim((string) $row['flagproses']));
+            $status = strtoupper(trim((string) $row['status_closing']));
+            if (in_array($flag, ['TUTUP', 'CLOSED', 'CLOSE'], true)
+                || in_array($status, ['CLOSED', 'TUTUP', 'CLOSE'], true)) {
+                $periode = trim((string) $row['periode']);
+                if ($periode !== '') {
+                    $hasil[] = $periode;
+                }
+            }
+        }
+
+        return array_values(array_unique($hasil));
+    }
+
+    /** Jumlah baris detail final sebuah NOBUKTI (verifikasi hasil simpan final). */
+    public function jupImportFinalDetailCount(string $docno): int
+    {
+        return (int) $this->db->table('sc_trx.jup_dtl')
+            ->where('docno', $docno)
+            ->countAllResults();
+    }
+
+    /** Jumlah baris transaksi jurnal (transaction_dt) hasil generate JUP. */
+    public function jupImportTransactionCount(string $docno): int
+    {
+        return (int) $this->db->table('sc_trx.transaction_dt')
+            ->where('docno', $docno)
+            ->where('journal_type', 'JVGENL')
+            ->countAllResults();
+    }
+
+    /* =====================================================================
+     * IMPORT PENERIMAAN KAS / BANK (staging sc_im)
+     * ---------------------------------------------------------------------
+     * Staging memakai sc_im.penerimaankb_mst_imp / sc_im.penerimaankb_dtl_imp
+     * sehingga draft import tidak pernah tercampur dengan sc_tmp (draft user).
+     * ===================================================================== */
+
+    /** Pastikan kedua tabel staging import Penerimaan Kas/Bank tersedia. */
+    public function pkbImportStagingInstalled(): bool
+    {
+        $rows = $this->db->query(
+            "SELECT table_name
+               FROM information_schema.tables
+              WHERE table_schema = 'sc_im'
+                AND table_name IN ('penerimaankb_mst_imp', 'penerimaankb_dtl_imp')"
+        )->getResultArray();
+
+        return count($rows) === 2;
+    }
+
+    /** Header staging milik user yang login. */
+    public function pkbImportStagingHeaders(string $nama)
+    {
+        return $this->db->table('sc_im.penerimaankb_mst_imp')
+            ->where('inputby', $nama)
+            ->orderBy('docno', 'ASC')
+            ->get()
+            ->getResultArray();
+    }
+
+    /** Detail staging milik user yang login. */
+    public function pkbImportStagingDetails(string $nama)
+    {
+        return $this->db->table('sc_im.penerimaankb_dtl_imp')
+            ->where('inputby', $nama)
+            ->orderBy('docno', 'ASC')
+            ->orderBy('row_no', 'ASC')
+            ->orderBy('id', 'ASC')
+            ->get()
+            ->getResultArray();
+    }
+
+    /** Hapus seluruh staging import milik user (dipanggil setelah simpan final). */
+    public function pkbImportClearStaging(string $nama): void
+    {
+        if (!$this->pkbImportStagingInstalled()) {
+            return;
+        }
+
+        $this->db->table('sc_im.penerimaankb_dtl_imp')->where('inputby', $nama)->delete();
+        $this->db->table('sc_im.penerimaankb_mst_imp')->where('inputby', $nama)->delete();
+    }
+
+    /** Master customer (nama, alamat, jatuh tempo) untuk pelengkap header. */
+    public function pkbImportCustomerMap(): array
+    {
+        $rows = $this->db->query(
+            "SELECT btrim(kdcustomer) AS kdcustomer,
+                    btrim(coalesce(nmcustomer, '')) AS nmcustomer,
+                    btrim(coalesce(alamat1, '')) AS alamat1,
+                    jthtempo
+               FROM sc_mst.customer
+              WHERE btrim(coalesce(kdcustomer, '')) <> ''"
+        )->getResultArray();
+
+        $map = [];
+        foreach ($rows as $row) {
+            $map[trim((string) $row['kdcustomer'])] = [
+                'nmcustomer' => trim((string) $row['nmcustomer']),
+                'alamat1'    => trim((string) $row['alamat1']),
+                'jthtempo'   => (float) $row['jthtempo'],
+            ];
+        }
+
+        return $map;
+    }
+
+    /**
+     * NOBUKTI yang sudah ada pada transaksi final Penerimaan Kas/Bank
+     * (header maupun detail) — dipakai untuk menolak dokumen duplikat.
+     */
+    public function pkbImportExistingDocnos(array $docnos): array
+    {
+        $clean = [];
+        foreach ($docnos as $docno) {
+            $docno = trim((string) $docno);
+            if ($docno !== '') {
+                $clean[$docno] = $docno;
+            }
+        }
+
+        if (empty($clean)) {
+            return [];
+        }
+
+        $list  = array_values($clean);
+        $hold  = implode(',', array_fill(0, count($list), '?'));
+        $sql   = "SELECT DISTINCT btrim(docno) AS docno FROM sc_trx.penerimaankb WHERE btrim(docno) IN ($hold)"
+               . " UNION "
+               . "SELECT DISTINCT btrim(docno) AS docno FROM sc_trx.penerimaankb_dtl WHERE btrim(docno) IN ($hold)";
+
+        $rows = $this->db->query($sql, array_merge($list, $list))->getResultArray();
+
+        $hasil = [];
+        foreach ($rows as $row) {
+            $docno = trim((string) $row['docno']);
+            if ($docno !== '') {
+                $hasil[] = $docno;
+            }
+        }
+
+        return array_values(array_unique($hasil));
+    }
+
+    /** Jumlah baris detail final sebuah NOBUKTI (verifikasi simpan final). */
+    public function pkbImportFinalDetailCount(string $docno): int
+    {
+        return (int) $this->db->table('sc_trx.penerimaankb_dtl')
+            ->where('docno', $docno)
+            ->countAllResults();
+    }
+
+    /** Header transaksi final hasil posting (verifikasi simpan final). */
+    public function pkbImportFinalHeader(string $docno)
+    {
+        return $this->db->query(
+            'SELECT btrim(docno) AS docno, status, total, balance
+               FROM sc_trx.penerimaankb
+              WHERE btrim(docno) = ?
+              LIMIT 1',
+            [$docno]
+        )->getRowArray();
+    }
+
+    /** Jumlah baris jurnal BANKIN hasil generate trigger penerimaan. */
+    public function pkbImportTransactionCount(string $docno): int
+    {
+        return (int) $this->db->table('sc_trx.transaction_dt')
+            ->where('docno', $docno)
+            ->where('journal_type', 'BANKIN')
+            ->countAllResults();
+    }
+
+    /* =====================================================================
+     * IMPORT PENGELUARAN KAS / BANK (staging sc_im)
+     * ---------------------------------------------------------------------
+     * Staging memakai sc_im.pengeluarankb_mst_imp / pengeluarankb_dtl_imp
+     * sehingga draft import tidak pernah tercampur dengan sc_tmp (draft
+     * input manual pengguna).
+     * ===================================================================== */
+
+    /** Pastikan kedua tabel staging import Pengeluaran Kas/Bank tersedia. */
+    public function pkgImportStagingInstalled(): bool
+    {
+        $rows = $this->db->query(
+            "SELECT table_name
+               FROM information_schema.tables
+              WHERE table_schema = 'sc_im'
+                AND table_name IN ('pengeluarankb_mst_imp', 'pengeluarankb_dtl_imp')"
+        )->getResultArray();
+
+        return count($rows) === 2;
+    }
+
+    /** Header staging milik user yang login. */
+    public function pkgImportStagingHeaders(string $nama)
+    {
+        return $this->db->table('sc_im.pengeluarankb_mst_imp')
+            ->where('inputby', $nama)
+            ->orderBy('docno', 'ASC')
+            ->get()
+            ->getResultArray();
+    }
+
+    /** Detail staging milik user yang login. */
+    public function pkgImportStagingDetails(string $nama)
+    {
+        return $this->db->table('sc_im.pengeluarankb_dtl_imp')
+            ->where('inputby', $nama)
+            ->orderBy('docno', 'ASC')
+            ->orderBy('idurut', 'ASC')
+            ->get()
+            ->getResultArray();
+    }
+
+    /** Hapus seluruh staging import milik user (setelah simpan final / batal). */
+    public function pkgImportClearStaging(string $nama): void
+    {
+        if (!$this->pkgImportStagingInstalled()) {
+            return;
+        }
+
+        $this->db->table('sc_im.pengeluarankb_dtl_imp')->where('inputby', $nama)->delete();
+        $this->db->table('sc_im.pengeluarankb_mst_imp')->where('inputby', $nama)->delete();
+    }
+
+    /** Master supplier (nama, alamat, jatuh tempo) untuk pelengkap header. */
+    public function pkgImportSupplierMap(): array
+    {
+        $rows = $this->db->query(
+            "SELECT btrim(kdsupplier) AS kdsupplier,
+                    btrim(coalesce(nmsupplier, '')) AS nmsupplier,
+                    btrim(coalesce(alamat, '')) AS alamat,
+                    jthtempo
+               FROM sc_mst.mstsupplier
+              WHERE btrim(coalesce(kdsupplier, '')) <> ''"
+        )->getResultArray();
+
+        $map = [];
+        foreach ($rows as $row) {
+            $map[trim((string) $row['kdsupplier'])] = [
+                'nmsupplier' => trim((string) $row['nmsupplier']),
+                'alamat'     => trim((string) $row['alamat']),
+                'jthtempo'   => (float) $row['jthtempo'],
+            ];
+        }
+
+        return $map;
+    }
+
+    /**
+     * NOBUKTI yang sudah ada pada transaksi final Pengeluaran Kas/Bank
+     * (header maupun detail) — dipakai untuk menolak dokumen duplikat.
+     */
+    public function pkgImportExistingDocnos(array $docnos): array
+    {
+        $clean = [];
+        foreach ($docnos as $docno) {
+            $docno = trim((string) $docno);
+            if ($docno !== '') {
+                $clean[$docno] = $docno;
+            }
+        }
+
+        if (empty($clean)) {
+            return [];
+        }
+
+        $list = array_values($clean);
+        $hasil = [];
+
+        // Dipecah agar aman terhadap batas jumlah parameter PostgreSQL.
+        foreach (array_chunk($list, 500) as $chunk) {
+            $hold = implode(',', array_fill(0, count($chunk), '?'));
+            $sql  = "SELECT DISTINCT btrim(docno) AS docno FROM sc_trx.pengeluarankb WHERE btrim(docno) IN ($hold)"
+                  . " UNION "
+                  . "SELECT DISTINCT btrim(docno) AS docno FROM sc_trx.pengeluarankb_dtl WHERE btrim(docno) IN ($hold)";
+
+            $rows = $this->db->query($sql, array_merge($chunk, $chunk))->getResultArray();
+
+            foreach ($rows as $row) {
+                $docno = trim((string) $row['docno']);
+                if ($docno !== '') {
+                    $hasil[] = $docno;
+                }
+            }
+        }
+
+        return array_values(array_unique($hasil));
+    }
+
+    /** Header transaksi final hasil posting (verifikasi simpan final). */
+    public function pkgImportFinalHeader(string $docno)
+    {
+        return $this->db->query(
+            'SELECT btrim(docno) AS docno, status, total, balance
+               FROM sc_trx.pengeluarankb
+              WHERE btrim(docno) = ?
+              LIMIT 1',
+            [$docno]
+        )->getRowArray();
+    }
+
+    /** Jumlah baris detail final sebuah NOBUKTI (verifikasi simpan final). */
+    public function pkgImportFinalDetailCount(string $docno): int
+    {
+        return (int) $this->db->table('sc_trx.pengeluarankb_dtl')
+            ->where('docno', $docno)
+            ->countAllResults();
+    }
+
+    /** Jumlah baris jurnal BANKOT hasil generate trigger pengeluaran. */
+    public function pkgImportTransactionCount(string $docno): int
+    {
+        return (int) $this->db->table('sc_trx.transaction_dt')
+            ->where('docno', $docno)
+            ->where('journal_type', 'BANKOT')
+            ->countAllResults();
+    }
+
+    /** Jumlah baris jurnal penggunaan (jurnal_hd_penggunaan) hasil finalisasi. */
+    public function pkgImportJurnalPenggunaanCount(string $docno): int
+    {
+        return (int) $this->db->table('sc_trx.jurnal_hd_penggunaan')
+            ->where('docno', $docno)
+            ->countAllResults();
+    }
+
+    /**
+     * Daftar No.Bukti (nobukti) detail yang valid pada menu referensi:
+     *   sc_trx.ndk (status bukan C/D) dan sc_trx.lpb (status bukan C/D).
+     * Dipakai untuk memastikan No.Bukti detail benar-benar sudah diinput.
+     */
+    public function pkgImportValidNobuktiMap(array $nobukti): array
+    {
+        $clean = [];
+        foreach ($nobukti as $value) {
+            $value = trim((string) $value);
+            if ($value !== '') {
+                $clean[$value] = $value;
+            }
+        }
+
+        if (empty($clean)) {
+            return [];
+        }
+
+        $list = array_values($clean);
+        $map  = [];
+
+        // Dipecah agar aman terhadap batas jumlah parameter PostgreSQL.
+        foreach (array_chunk($list, 500) as $chunk) {
+            $hold = implode(',', array_fill(0, count($chunk), '?'));
+
+            $sql = "SELECT DISTINCT btrim(docno) AS docno
+                      FROM sc_trx.ndk
+                     WHERE status NOT IN ('C', 'D')
+                       AND btrim(docno) IN ($hold)
+                    UNION
+                    SELECT DISTINCT btrim(docno) AS docno
+                      FROM sc_trx.lpb
+                     WHERE status NOT IN ('C', 'D')
+                       AND btrim(docno) IN ($hold)";
+
+            $rows = $this->db->query($sql, array_merge($chunk, $chunk))->getResultArray();
+
+            foreach ($rows as $row) {
+                $docno = trim((string) $row['docno']);
+                if ($docno !== '') {
+                    $map[$docno] = true;
+                }
+            }
+        }
+
+        return $map;
+    }
+
+
 }

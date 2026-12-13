@@ -223,12 +223,25 @@ class Dashboard extends BaseController
     }
 
     function logout(){
-        $username = trim($this->session->get('nama'));
-        $uonline = $this->db->table('sc_log.useronline');
-        $uonline->where('username',$username);
-        $uonline->delete();
+        $username = trim((string) $this->session->get('nama'));
+
+        // Catat keluar dari daftar user online. Kegagalan di sini tidak boleh
+        // menggagalkan proses logout (dulu exception membuat user tetap login).
+        try {
+            if ($username !== '') {
+                $this->db->table('sc_log.useronline')->where('username', $username)->delete();
+            }
+        } catch (\Throwable $e) {
+            log_message('error', 'logout: gagal membersihkan useronline - ' . $e->getMessage());
+        }
+
         $this->session->destroy();
-        return redirect()->to(base_url('/dashboard'));
+
+        // Langsung ke halaman login (tanpa lewat dashboard) agar tidak ada
+        // pantulan redirect dan halaman lama tidak tampil dari cache browser.
+        return redirect()->to(base_url('login'))
+            ->setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0')
+            ->setHeader('Pragma', 'no-cache');
     }
 
 

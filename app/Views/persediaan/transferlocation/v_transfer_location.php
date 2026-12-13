@@ -301,6 +301,8 @@
                             <a class="dropdown-item" href="<?= base_url('persediaan/trans/addTransferLokasi') ?>"
                             onclick="return guardPeriodeTutup(event)">
                             <i class="fa fa-plus"></i><?php echo '   Input'; ?> </a>
+                            <a class="dropdown-item" href="<?= base_url('persediaan/trans/import_transfer_lokasi') ?>">
+                            <i class="fa fa-upload"></i><?php echo '   Import Data'; ?> </a>
                         <?php endif; ?>
                         <!-- <a class="dropdown-item disabled" data-bs-toggle="modal" data-bs-target="#filter"  href="#"><i class="fa fa-filter"></i><?php echo '   Filter'; ?></a> -->
                         <a class="dropdown-item" href="#"  onclick="reload_tablePPTrx()"><i class="fa fa-refresh"></i><?php echo '    Reload'; ?> </a>

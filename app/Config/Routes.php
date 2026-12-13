@@ -259,6 +259,13 @@ $routes->group('/ka/accounting', ["namespace" => "App\Controllers\Finance"], fun
     $routes->post('getJUPDraftRows', 'Finance::getJUPDraftRows');
     $routes->post('saveJUPDetailsBulk', 'Finance::saveJUPDetailsBulk');
 
+    // Import Jurnal Umum Perkiraan (staging -> kroscek -> simpan final)
+    $routes->get('importdataJup', 'Finance::importdataJup');
+    $routes->get('templateImportJup', 'Finance::templateImportJup');
+    $routes->post('prosesImportJup', 'Finance::prosesImportJup');
+    $routes->post('simpanFinalImportJup', 'Finance::simpanFinalImportJup');
+    $routes->post('cancelImportJup', 'Finance::cancelImportJup');
+
 });
 
 
@@ -327,6 +334,14 @@ $routes->group('/ka/finance', ["namespace" => "App\Controllers\Finance"], functi
     $routes->add("get_penerimaankb_detail(:any)", "Finance::get_penerimaankb_detail$1");
     $routes->add("delete_penerimaankb_detail", "Finance::delete_penerimaankb_detail");
 
+    /* Import Penerimaan Kas/Bank (staging sc_im) */
+    $routes->get('importPenerimaanKB', 'Finance::importPenerimaanKB');
+    $routes->get('templateImportPenerimaanKB', 'Finance::templateImportPenerimaanKB');
+    $routes->post('prosesImportPenerimaanKB', 'Finance::prosesImportPenerimaanKB');
+    $routes->post('kroscekImportPenerimaanKB', 'Finance::kroscekImportPenerimaanKB');
+    $routes->post('simpanFinalImportPenerimaanKB', 'Finance::simpanFinalImportPenerimaanKB');
+    $routes->post('cancelImportPenerimaanKB', 'Finance::cancelImportPenerimaanKB');
+
     $routes->post(
         'laporan_jurnal_transaksi_penerimaankb', 'Finance::laporan_jurnal_transaksi_penerimaankb');
 
@@ -381,7 +396,10 @@ $routes->group('/ka/finance', ["namespace" => "App\Controllers\Finance"], functi
     /* Import Pengeluaran Kas Bank */
     $routes->get('importPengeluaranKB', 'Finance::importPengeluaranKB');
     $routes->post('prosesImportPengeluaranKB', 'Finance::prosesImportPengeluaranKB');
-    $routes->post('simpanImportPengeluaranKB', 'Finance::simpanImportPengeluaranKB');
+    $routes->post('kroscekImportPengeluaranKB', 'Finance::kroscekImportPengeluaranKB');
+    $routes->post('simpanFinalImportPengeluaranKB', 'Finance::simpanFinalImportPengeluaranKB');
+    // Alias lama diarahkan ke simpan final (alur staging -> kroscek -> simpan final).
+    $routes->post('simpanImportPengeluaranKB', 'Finance::simpanFinalImportPengeluaranKB');
     $routes->post('cancelImportPengeluaranKB', 'Finance::cancelImportPengeluaranKB');
     $routes->get('downloadTemplatePengeluaranKB', 'Finance::downloadTemplatePengeluaranKB');
 
@@ -797,6 +815,13 @@ $routes->group('/purchase/trans', ["namespace" => "App\Controllers\Purchase"], f
     $routes->add("delete_document_lpb", "Purchase::delete_document_lpb");
     $routes->post(
         'laporan_jurnal_transaksi_lpb', 'Purchase::laporan_jurnal_transaksi_lpb');
+
+    /* IMPORT LPB (staging sc_im.lpb_mst_imp / sc_im.lpb_dtl_imp) */
+    $routes->add('importdataLPB', 'Purchase::importdataLPB');
+    $routes->add('templateImportLPB', 'Purchase::templateImportLPB');
+    $routes->post('prosesImportLPB', 'Purchase::prosesImportLPB');
+    $routes->post('simpanFinalImportLPB', 'Purchase::simpanFinalImportLPB');
+    $routes->post('cancelImportLPB', 'Purchase::cancelImportLPB');
 
 
 
@@ -1350,6 +1375,17 @@ $routes->group('/master/item', ["namespace" => "App\Controllers\Master"], functi
 
 //API GROUP
 $routes->group('api', ["namespace" => "App\Controllers\Api"], function ($routes) {
+    /* PORTAL SSO: verifikasi login dari portal & penukaran ticket menjadi session */
+    $routes->get('portal', 'Portal::index');
+    $routes->post('portal/login', 'Portal::login');
+    $routes->post('portal/validate', 'Portal::checkTicket');
+    $routes->get('portal/validate', 'Portal::checkTicket');
+    $routes->get('portal/sso', 'Portal::sso');
+    $routes->add('portal/logout', 'Portal::logout');
+    $routes->options('portal/login', 'Portal::preflight');
+    $routes->options('portal/validate', 'Portal::preflight');
+
+
     $routes->add('geolocation/list_negara', 'Geolocation::list_negara');
     $routes->add('geolocation/list_provinsi', 'Geolocation::list_provinsi');
     $routes->add('geolocation/list_kota', 'Geolocation::list_kota');
@@ -1524,6 +1560,13 @@ $routes->group('/persediaan/trans', ["namespace" => "App\Controllers\Persediaan"
     $routes->add('getNextSuffixStockTransfers', 'Persediaan::getNextSuffixStockTransfers');
     $routes->post('deleteTransfersLocation', 'Persediaan::deleteTransfersLocation');
 
+    // Import Transfer Antar Lokasi (staging -> kroscek -> simpan final)
+    $routes->get('import_transfer_lokasi', 'Persediaan::import_transfer_lokasi');
+    $routes->get('templateImportTransferLokasi', 'Persediaan::templateImportTransferLokasi');
+    $routes->post('prosesImportTransferLokasi', 'Persediaan::prosesImportTransferLokasi');
+    $routes->post('simpanFinalImportTransferLokasi', 'Persediaan::simpanFinalImportTransferLokasi');
+    $routes->post('cancelImportTransferLokasi', 'Persediaan::cancelImportTransferLokasi');
+
 
     /* ajustment stock */
     $routes->add('ajustment_stock', 'Persediaan::ajustment_stock');
@@ -1568,6 +1611,20 @@ $routes->group('/persediaan/trans', ["namespace" => "App\Controllers\Persediaan"
     /* Hapus transaksi Pemakaian Barang (header sc_trx.pmk_brng_mst + detail) */
     $routes->post('delete_trx_pmk_brng', 'Persediaan::delete_trx_pmk_brng');
     $routes->add('final_pmk_barang', 'Persediaan::final_pmk_barang');
+
+    // Import Pemakaian Barang (staging -> kroscek -> simpan final)
+    $routes->get('import_pemakaian_brg', 'Persediaan::import_pemakaian_brg');
+    $routes->get('templateImportPemakaianBrg', 'Persediaan::templateImportPemakaianBrg');
+    $routes->post('prosesImportPemakaianBrg', 'Persediaan::prosesImportPemakaianBrg');
+    $routes->post('simpanFinalImportPemakaianBrg', 'Persediaan::simpanFinalImportPemakaianBrg');
+    $routes->post('cancelImportPemakaianBrg', 'Persediaan::cancelImportPemakaianBrg');
+
+    // Import Penerimaan Barang (staging -> kroscek -> simpan final)
+    $routes->get('import_penerimaan_brg', 'Persediaan::import_penerimaan_brg');
+    $routes->get('templateImportPenerimaanBrg', 'Persediaan::templateImportPenerimaanBrg');
+    $routes->post('prosesImportPenerimaanBrg', 'Persediaan::prosesImportPenerimaanBrg');
+    $routes->post('simpanFinalImportPenerimaanBrg', 'Persediaan::simpanFinalImportPenerimaanBrg');
+    $routes->post('cancelImportPenerimaanBrg', 'Persediaan::cancelImportPenerimaanBrg');
 
     $routes->add('updatePmkBrg', 'Persediaan::updatePmkBrg');
     $routes->add('detail_pmk_brng_mst(:any)', 'Persediaan::detail_pmk_brng_mst$1');
@@ -1658,6 +1715,13 @@ $routes->group('/production/trans', ["namespace" => "App\Controllers\Production"
     $routes->add('detailStandartCost(:any)','Production::detailStandartCost$1');
     $routes->add('cancelStandartCost(:any)','Production::cancelStandartCost$1');
 
+    /* IMPORT STANDART COST (sc_im.history_std_cost_mst / _dtl) */
+    $routes->get('import_standart_cost', 'Production::import_standart_cost');
+    $routes->get('templateImportStandartCost', 'Production::templateImportStandartCost');
+    $routes->post('prosesImportStandartCost', 'Production::prosesImportStandartCost');
+    $routes->post('simpanFinalImportStandartCost', 'Production::simpanFinalImportStandartCost');
+    $routes->post('cancelImportStandartCost', 'Production::cancelImportStandartCost');
+
 
     /* BIAYA STANDART */
 
@@ -1710,6 +1774,14 @@ $routes->group('/production/trans', ["namespace" => "App\Controllers\Production"
     $routes->add('final_input_bom', 'Production::final_input_bom');
     $routes->add("delete_bom_detail", "Production::delete_bom_detail");
     $routes->add('updateStatusBOM', 'Production::updateStatusBOM');
+
+    /* IMPORT BOM (sc_im.bom_mst_imp / sc_im.bom_dtl_imp) */
+    $routes->get('import_bom_prd', 'Production::import_bom');
+    $routes->get('import_bom', 'Production::import_bom');
+    $routes->get('templateImportBom', 'Production::templateImportBom');
+    $routes->post('prosesImportBom', 'Production::prosesImportBom');
+    $routes->post('simpanFinalImportBom', 'Production::simpanFinalImportBom');
+    $routes->post('cancelImportBom', 'Production::cancelImportBom');
 
     /* BUILD OF MATERIAL */
     $routes->add('update_bom_(:any)', 'Production::update_bom_$1');
@@ -1943,6 +2015,16 @@ $routes->group('/report/trans', ["namespace" => "App\Controllers\Report"], funct
     $routes->post('previewLaporanPosisiBrg', 'Report::previewLaporanPosisiBrg');
     $routes->post('downloadLaporanPosisiBrg', 'Report::downloadLaporanPosisiBrg');
 
+    /* PENERIMAAN BARANG (menu I.H.D.4) */
+    $routes->add('pnmbrng', 'Report::pnmbrng');
+    $routes->post('previewLaporanPenerimaanBrg', 'Report::previewLaporanPenerimaanBrg');
+    $routes->post('downloadLaporanPenerimaanBrg', 'Report::downloadLaporanPenerimaanBrg');
+
+    /* PEMAKAIAN BARANG (menu I.H.D.5) */
+    $routes->add('pmkbrng', 'Report::pmkbrng');
+    $routes->post('previewLaporanPemakaianBrg', 'Report::previewLaporanPemakaianBrg');
+    $routes->post('downloadLaporanPemakaianBrg', 'Report::downloadLaporanPemakaianBrg');
+
     $routes->get('posisihutang', 'Report::posisihutang');
     $routes->post('previewLaporanPosisiHutang', 'Report::previewLaporanPosisiHutang');
     $routes->post('downloadLaporanPosisiHutang', 'Report::downloadLaporanPosisiHutang');
@@ -1999,6 +2081,7 @@ $routes->group('/report/trans', ["namespace" => "App\Controllers\Report"], funct
     $routes->add('bukubesar', 'Report::bukubesar');
     $routes->post('previewLaporanBukuBesarDetail', 'Report::previewLaporanBukuBesarDetail');
     $routes->post('downloadLaporanBukuBesarDetail', 'Report::downloadLaporanBukuBesarDetail');
+    $routes->post('filterOptionsLaporanBukuBesarDetail', 'Report::filterOptionsLaporanBukuBesarDetail');
 
     /* NERACA SALDO - LEVEL (menu I.H.G.3) */
     $routes->get('neracasaldo', 'Report::neracasaldo');

@@ -75,8 +75,7 @@
 <div class="row">
 	<div class="col-sm-12">
 		<div class="card">
-            <div class="card-header d-flex justify-content-between align-items-center">
-                <h3 class="card-title mb-0">Daftar Pengeluaran Kas/Bank</h3>
+            <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
                 <div class="btn-group">
                     <button type="button" class="btn btn-primary btn-sm dropdown-toggle dropdown-icon" data-bs-toggle="dropdown">
                         <?php echo 'Menu'; ?>
@@ -87,32 +86,25 @@
                             <a class="dropdown-item" href="<?= base_url('ka/finance/addPengeluaranKB') ?>">
                                 <i class="fa fa-plus"></i><?php echo '   Input'; ?>
                             </a>
+                            <a class="dropdown-item" href="<?= base_url('ka/finance/importPengeluaranKB') ?>">
+                                <i class="fa fa-upload"></i><?php echo '   Import Data'; ?>
+                            </a>
                         <?php endif; ?>
 
-                        <!-- 🔹 FILTER -->
+                        <!-- FILTER -->
                         <a class="dropdown-item" href="#" data-bs-toggle="modal" data-bs-target="#filter">
                             <i class="fa fa-filter"></i><?php echo '   Filter'; ?>
                         </a>
 
-                        <!-- 🔹 RELOAD -->
+                        <!-- RELOAD -->
                         <a class="dropdown-item" href="#" onclick="reload_tablePengeluaranKBTrx()">
                             <i class="fa fa-refresh"></i><?php echo '   Reload'; ?>
                         </a>
 
-                        <!-- 🔹 IMPORT BK -->
-                        <?php if (isset($dtl_akses['a_input']) && trim($dtl_akses['a_input']) === 't'): ?>
-                            <a class="dropdown-item" href="<?= base_url('ka/finance/importPengeluaranKB') ?>">
-                                <i class="fa fa-upload"></i><?php echo '   Import BK'; ?>
-                            </a>
-                        <?php endif; ?>
-
                     </div>
                 </div>
             </div><!-- /.card-header -->
-            
-
 			<div class="card-body">
-                <div class="tab-pane fade show active" id="po-content" role="tabpanel">
                     <div class="row">
                         <div class="col-md-12">
                             <div class="table-responsive"  style='overflow-x:auto;'>
@@ -142,7 +134,6 @@
                             </div>
                         </div>
                     </div>
-                </div>
 			</div><!-- /.card-body -->
 		</div><!-- /.card -->
 	</div>

@@ -242,6 +242,8 @@ INSERT INTO sc_mst.menuprg (
 ('JTS', 1, 'I.H.D.1', 'ANALISA MUTASI STOCK', 'I.H', 'I.H.D', 'P', false, 'fa-lightbulb-o', 'report/trans/analisamutasi','LEFT','NO'),
 ('JTS', 2, 'I.H.D.2', 'KARTU STOCK PER GUDANG','I.H','I.H.D', 'P', false, 'fa-lightbulb-o', 'report/trans/kartustock', 'LEFT', 'NO'),
 ('JTS', 3, 'I.H.D.3', 'POSISI BRG PER GUDANG','I.H', 'I.H.D', 'P', false, 'fa-lightbulb-o', 'report/trans/posisibrg',  'LEFT', 'NO'),
+('JTS', 4, 'I.H.D.4', 'PENERIMAAN BARANG','I.H', 'I.H.D', 'P', false, 'fa-lightbulb-o', 'report/trans/pnmbrng',  'LEFT', 'NO'),
+('JTS', 5, 'I.H.D.5', 'PEMAKAIAN BARANG','I.H', 'I.H.D', 'P', false, 'fa-lightbulb-o', 'report/trans/pmkbrng',  'LEFT', 'NO'),
 
 -- I.H.E children (HUTANG / AP)
 ('JTS', 1, 'I.H.E.1', 'POSISI HUTANG',        'I.H', 'I.H.E', 'P', false, 'fa-lightbulb-o', 'report/trans/posisihutang',    'LEFT', 'NO'),

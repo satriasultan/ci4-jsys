@@ -44,6 +44,49 @@
         padding: 6px 10px; background: #f8fafc;
         border-radius: 6px; display: inline-block;
     }
+
+    /* ===== Excel-style header filter ===== */
+    #tblPreviewBB thead th { position: relative; padding-right: 26px; }
+    .bb-filter-btn {
+        position: absolute; right: 4px; top: 50%; transform: translateY(-50%);
+        background: rgba(255,255,255,0.18); border: none; color: #fff;
+        border-radius: 4px; padding: 2px 4px; font-size: 11px; line-height: 1;
+        cursor: pointer; display: inline-flex; align-items: center; gap: 2px;
+    }
+    .bb-filter-btn:hover { background: rgba(255,255,255,0.35); }
+    .bb-filter-btn.active { background: #f59e0b; color: #fff; box-shadow: 0 0 0 1px #b45309 inset; }
+    .bb-filter-count { font-size: 10px; font-weight: 700; }
+    .bb-filter-pop {
+        position: absolute; z-index: 20000; width: 285px;
+        background: #fff; border: 1px solid #cbd5e1; border-radius: 8px;
+        box-shadow: 0 10px 30px rgba(15, 23, 42, 0.25);
+        font-size: 12px; overflow: hidden; text-align: left;
+    }
+    .bb-filter-head {
+        display: flex; justify-content: space-between; align-items: center;
+        padding: 8px 10px; background: #1f2937; color: #fff; font-weight: 600;
+    }
+    .bb-filter-x { background: none; border: none; color: #fff; font-size: 16px; line-height: 1; cursor: pointer; }
+    .bb-filter-search-wrap { padding: 8px 10px 4px; }
+    .bb-filter-search { width: 100%; padding: 4px 6px; border: 1px solid #cbd5e1; border-radius: 4px; font-size: 12px; }
+    .bb-filter-tools { display: flex; gap: 8px; align-items: center; padding: 2px 10px 6px; flex-wrap: wrap; }
+    .bb-filter-tools a { color: #2563eb; cursor: pointer; font-size: 11px; text-decoration: none; }
+    .bb-filter-tools a:hover { text-decoration: underline; }
+    .bb-filter-selected { margin-left: auto; color: #64748b; font-size: 11px; }
+    .bb-filter-list {
+        max-height: 230px; overflow-y: auto;
+        border-top: 1px solid #e2e8f0; border-bottom: 1px solid #e2e8f0;
+        padding: 4px 0;
+    }
+    .bb-filter-item { display: flex; align-items: center; gap: 6px; padding: 3px 10px; margin: 0; cursor: pointer; font-weight: normal; }
+    .bb-filter-item:hover { background: #f1f5f9; }
+    .bb-filter-item input { margin: 0; }
+    .bb-filter-item span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .bb-filter-note { padding: 4px 10px; color: #b45309; font-size: 11px; }
+    .bb-filter-empty { padding: 10px; text-align: center; color: #94a3b8; }
+    .bb-filter-foot { display: flex; gap: 6px; padding: 8px 10px; align-items: center; }
+    .bb-filter-foot .btn { padding: 3px 8px; font-size: 11px; }
+    .bb-filter-foot .bb-reset { margin-right: auto; color: #dc2626; background: none; border: none; padding: 0; font-size: 11px; cursor: pointer; }
 </style>
 
 <div class="content-header">
@@ -84,6 +127,7 @@
                       method="post" target="downloadFrame">
 
                     <input type="hidden" id="jenisLaporan" name="jenisLaporan" value="<?= esc($jenisLaporan) ?>">
+                    <input type="hidden" id="bbColFilters" name="colfilters" value="">
 
                     <div class="row">
                         <div class="col-md-4">
@@ -129,14 +173,14 @@
                         <thead class="bg-primary text-white">
                         <tr style="background:#f1f5f9;">
                             <th>No</th>
-                            <th>Nama Akun</th>
-                            <th>Kode Akun</th>
-                            <th>Tanggal</th>
-                            <th>No.Jurnal</th>
-                            <th>Keterangan</th>
-                            <th>Debet</th>
-                            <th>Kredit</th>
-                            <th>Nama JobChild</th>
+                            <th data-bb-col="nmprk" data-bb-label="Nama Akun">Nama Akun</th>
+                            <th data-bb-col="kdprk" data-bb-label="Kode Akun">Kode Akun</th>
+                            <th data-bb-col="docdate" data-bb-label="Tanggal">Tanggal</th>
+                            <th data-bb-col="docno" data-bb-label="No.Jurnal">No.Jurnal</th>
+                            <th data-bb-col="keterangan" data-bb-label="Keterangan">Keterangan</th>
+                            <th data-bb-col="debet" data-bb-label="Debet">Debet</th>
+                            <th data-bb-col="kredit" data-bb-label="Kredit">Kredit</th>
+                            <th data-bb-col="namajobchild" data-bb-label="Nama JobChild">Nama JobChild</th>
                         </tr>
                         </thead>
                         <tbody id="tblPreviewBBBody">
@@ -192,3 +236,228 @@
         }
     });
 </script>
+
+<!-- ====== FILTER HEADER EXCEL-STYLE (DISTINCT + CHECKBOX) — BUKU BESAR ====== -->
+<script>
+    var bbColFilters = {};
+    var bbColFilterCache = {};
+
+    function bbColFilterSave() {
+        $('#bbColFilters').val($.isEmptyObject(bbColFilters) ? '' : JSON.stringify(bbColFilters));
+    }
+
+    function bbColFilterSyncFromInput() {
+        bbColFilters = {};
+        try {
+            var raw = $('#bbColFilters').val();
+            var obj = raw ? JSON.parse(raw) : {};
+            if (obj && typeof obj === 'object' && !Array.isArray(obj)) bbColFilters = obj;
+        } catch (e) { bbColFilters = {}; }
+    }
+
+    function bbColFilterRefreshButtons() {
+        $('#tblPreviewBB thead th[data-bb-col]').each(function () {
+            var $th  = $(this);
+            var vals = bbColFilters[$th.data('bb-col')] || [];
+            var $btn = $th.find('.bb-filter-btn');
+            if (vals.length > 0) {
+                $btn.addClass('active').find('.bb-filter-count').text(vals.length);
+            } else {
+                $btn.removeClass('active').find('.bb-filter-count').text('');
+            }
+        });
+    }
+
+    function bbColFilterClose() {
+        $('#bbColFilterPop').remove();
+        $(document).off('mousedown.bbfilter keydown.bbfilter');
+    }
+
+    function bbColFilterResetAll() {
+        bbColFilters = {};
+        bbColFilterCache = {};
+        $('#bbColFilters').val('');
+        bbColFilterClose();
+        bbColFilterRefreshButtons();
+    }
+
+    function bbColFilterDisplayValue(col, val) {
+        var v = (val === null || val === undefined) ? '' : String(val);
+        if (col === 'debet' || col === 'kredit') {
+            var n = parseFloat(v);
+            if (!isNaN(n)) return fmtNum(n);
+        }
+        if (col === 'docdate' && /^\d{4}-\d{2}-\d{2}$/.test(v)) {
+            var p = v.split('-');
+            return p[2] + '-' + p[1] + '-' + p[0];
+        }
+        return v === '' ? '(kosong)' : v;
+    }
+
+    function bbColFilterOpen($th) {
+        var col     = $th.data('bb-col');
+        var label   = $th.data('bb-label') || $th.text();
+        var current = (bbColFilters[col] || []).slice();
+
+        bbColFilterClose();
+
+        var $pop  = $('<div class="bb-filter-pop" id="bbColFilterPop"></div>');
+        var $head = $('<div class="bb-filter-head"></div>');
+        $head.append($('<span></span>').text('Filter: ' + label));
+        var $x = $('<button type="button" class="bb-filter-x">&times;</button>');
+        $head.append($x);
+        $pop.append($head);
+
+        var $search = $('<input type="text" class="bb-filter-search" placeholder="Cari isi kolom...">');
+        $pop.append($('<div class="bb-filter-search-wrap"></div>').append($search));
+
+        var $tools = $('<div class="bb-filter-tools"></div>');
+        var $all   = $('<a href="javascript:void(0)">Pilih semua</a>');
+        var $none  = $('<a href="javascript:void(0)">Kosongkan</a>');
+        var $sel   = $('<span class="bb-filter-selected">0 dipilih</span>');
+        $tools.append($all).append($none).append($sel);
+        $pop.append($tools);
+
+        var $list = $('<div class="bb-filter-list"><div class="bb-filter-empty">Memuat pilihan...</div></div>');
+        $pop.append($list);
+
+        var $foot   = $('<div class="bb-filter-foot"></div>');
+        var $reset  = $('<button type="button" class="bb-reset">Hapus filter</button>');
+        var $cancel = $('<button type="button" class="btn btn-default">Batal</button>');
+        var $apply  = $('<button type="button" class="btn btn-primary">Terapkan</button>');
+        $foot.append($reset).append($cancel).append($apply);
+        $pop.append($foot);
+
+        $('body').append($pop);
+
+        var rect    = $th[0].getBoundingClientRect();
+        var left    = rect.left + window.pageXOffset;
+        var maxLeft = window.pageXOffset + window.innerWidth - 295;
+        if (left > maxLeft) left = Math.max(window.pageXOffset + 8, maxLeft);
+        $pop.css({ left: left + 'px', top: (rect.bottom + window.pageYOffset + 4) + 'px' });
+
+        function updateCount() {
+            $sel.text($list.find('input[type=checkbox]:checked').length + ' dipilih');
+        }
+
+        function renderOptions(options, truncated) {
+            $list.empty();
+            if (!options || options.length === 0) {
+                $list.html('<div class="bb-filter-empty">Tidak ada pilihan.</div>');
+                return;
+            }
+            $.each(options, function (i, val) {
+                var raw = (val === null || val === undefined) ? '' : String(val);
+                var txt = bbColFilterDisplayValue(col, raw);
+                var $item = $('<label class="bb-filter-item"></label>');
+                var $cb = $('<input type="checkbox">').val(raw)
+                    .prop('checked', current.indexOf(raw) !== -1);
+                $item.append($cb).append($('<span></span>').text(txt).attr('title', txt));
+                $list.append($item);
+            });
+            if (truncated) {
+                $list.append($('<div class="bb-filter-note"></div>')
+                    .text('Ditampilkan maksimal 500 nilai. Gunakan pencarian untuk mempersempit.'));
+            }
+            updateCount();
+        }
+
+        function applyFilter(values) {
+            if (values && values.length) bbColFilters[col] = values;
+            else delete bbColFilters[col];
+            bbColFilterCache = {};
+            bbColFilterSave();
+            bbColFilterRefreshButtons();
+            bbColFilterClose();
+            if ($('#lapTglRange').val()) tarikData(1);
+        }
+
+        $search.on('input', function () {
+            var q = String($(this).val() || '').toLowerCase();
+            $list.find('.bb-filter-item').each(function () {
+                $(this).toggle($(this).text().toLowerCase().indexOf(q) !== -1);
+            });
+        });
+        $list.on('change', 'input[type=checkbox]', updateCount);
+        $all.on('click', function () {
+            $list.find('.bb-filter-item:visible input[type=checkbox]').prop('checked', true);
+            updateCount();
+        });
+        $none.on('click', function () {
+            $list.find('.bb-filter-item:visible input[type=checkbox]').prop('checked', false);
+            updateCount();
+        });
+        $apply.on('click', function () {
+            var vals = [];
+            $list.find('input[type=checkbox]:checked').each(function () { vals.push($(this).val()); });
+            applyFilter(vals);
+        });
+        $reset.on('click', function () { applyFilter([]); });
+        $cancel.on('click', bbColFilterClose);
+        $x.on('click', bbColFilterClose);
+
+        $(document).on('mousedown.bbfilter', function (e) {
+            if ($(e.target).closest('#bbColFilterPop, .bb-filter-btn').length === 0) bbColFilterClose();
+        });
+        $(document).on('keydown.bbfilter', function (e) {
+            if (e.key === 'Escape') bbColFilterClose();
+        });
+
+        var cacheKey = JSON.stringify({
+            col:      col,
+            tglrange: $('#lapTglRange').val() || '',
+            cabang:   $('#lapCabang').val() || '',
+            kdprk:    $('#lapKdprk').val() || '',
+            filters:  bbColFilters
+        });
+
+        if (bbColFilterCache[cacheKey]) {
+            renderOptions(bbColFilterCache[cacheKey].options, !!bbColFilterCache[cacheKey].truncated);
+            return;
+        }
+
+        $.ajax({
+            url: HOST_URL + 'report/trans/filterOptionsLaporanBukuBesarDetail',
+            type: 'POST',
+            dataType: 'json',
+            data: {
+                tglrange:   $('#lapTglRange').val() || '',
+                cabang:     $('#lapCabang').val() || '',
+                kdprk:      $('#lapKdprk').val() || '',
+                column:     col,
+                colfilters: $('#bbColFilters').val() || ''
+            },
+            success: function (res) {
+                if (!res || res.status !== 'ok') {
+                    $list.html('<div class="bb-filter-empty">Gagal memuat pilihan.</div>');
+                    return;
+                }
+                var options  = res.options || [];
+                var trunc    = !!res.truncated;
+                bbColFilterCache[cacheKey] = { options: options, truncated: trunc };
+                renderOptions(options, trunc);
+            },
+            error: function () {
+                $list.html('<div class="bb-filter-empty">Gagal memuat pilihan.</div>');
+            }
+        });
+    }
+
+    $(document).ready(function () {
+        bbColFilterSyncFromInput();
+        $('#tblPreviewBB thead th[data-bb-col]').each(function () {
+            var $th = $(this);
+            if ($th.find('.bb-filter-btn').length) return;
+            var $btn = $('<button type="button" class="bb-filter-btn"></button>')
+                .attr('title', 'Filter ' + ($th.data('bb-label') || ''))
+                .html('<i class="fa fa-filter"></i><span class="bb-filter-count"></span>');
+            $th.append($btn);
+            $btn.on('click', function (e) {
+                e.stopPropagation();
+                bbColFilterOpen($th);
+            });
+        });
+        bbColFilterRefreshButtons();
+    });
+</script>
+

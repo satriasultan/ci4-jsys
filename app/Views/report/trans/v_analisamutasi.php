@@ -84,20 +84,14 @@
                     <input type="hidden" id="jenisLaporan" name="jenisLaporan" value="<?= esc($jenisLaporan) ?>">
 
                     <div class="row">
-                        <div class="col-md-4">
+                        <div class="col-md-6">
                             <div class="form-group">
                                 <label>Tanggal <span class="text-danger">*</span></label>
                                 <input type="text" class="form-control" id="lapTglRange"
                                        name="tglrange" placeholder="dd-mm-yyyy - dd-mm-yyyy" autocomplete="off">
                             </div>
                         </div>
-                        <div class="col-md-4">
-                            <div class="form-group">
-                                <label>Cabang / Job</label>
-                                <select name="cabang" id="lapCabang" class="form-control select2" style="width:100%"></select>
-                            </div>
-                        </div>
-                        <div class="col-md-4">
+                        <div class="col-md-6">
                             <div class="form-group">
                                 <label>ID Barang</label>
                                 <select name="idbarang" id="lapIdbarang" class="form-control select2" style="width:100%"></select>
@@ -126,6 +120,7 @@
                                 <th>No</th>
                                 <th>Kode Barang</th>
                                 <th>Nama Barang</th>
+                                <th>Batch</th>
                                 <th>Satuan</th>
                                 <th>Tanggal</th>
                                 <th>No. Jurnal</th>
@@ -135,16 +130,16 @@
                                 <th>Qty Kredit</th>
                                 <th>Nilai Kredit</th>
                                 <th>Saldo Qty</th>
+                                <th>Nilai Saldo</th>
+                                <th>Nilai Per Item</th>
                                 <th>HPP</th>
-                                <th>Saldo Nilai</th>
-                                <th>Job</th>
                                 <th>Principal</th>
                                 <th>ID Perkiraan</th>
                                 <th>Nama Perkiraan</th>
                             </tr>
                         </thead>
                         <tbody id="tblPreviewAMBody">
-                            <tr><td colspan="18" class="text-center text-muted">Belum ada data.</td></tr>
+                            <tr><td colspan="19" class="text-center text-muted">Belum ada data.</td></tr>
                         </tbody>
                     </table>
                 </div>

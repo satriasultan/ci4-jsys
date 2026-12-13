@@ -1900,7 +1900,17 @@ FROM (
                 sb.unit,
                 sb.batch,
                 sb.lotno,
-                sb.bin
+                sb.bin,
+                /* ⚠️ Kolom yang dipakai subquery korelasi di HAVING
+                   (sb.idlocation / sb.idbarang / sb.batch / sb.lotno)
+                   WAJIB ikut di GROUP BY, kalau tidak PostgreSQL error:
+                   subquery uses ungrouped column sb.idlocation from outer query.
+                   Grouping ini juga disamakan dengan
+                   q_stock_onhand_by_location() supaya total pagination
+                   = jumlah baris yang ditampilkan. */
+                sb.idbranch,
+                sb.idlocation,
+                sb.idarea
             HAVING 
                 SUM(COALESCE(sb.qty_in,0))
                 - SUM(COALESCE(sb.qty_out,0))

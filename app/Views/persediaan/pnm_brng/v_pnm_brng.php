@@ -179,6 +179,8 @@
                             <a class="dropdown-item" href="<?= base_url('persediaan/trans/add_pnm_brng_mst') ?>"
                             onclick="return guardPeriodeTutup(event)">
                             <i class="fa fa-plus"></i><?php echo '   Input'; ?> </a>
+                            <a class="dropdown-item" href="<?= base_url('persediaan/trans/import_penerimaan_brg') ?>">
+                                <i class="fa fa-upload"></i><?php echo '   Import Data'; ?> </a>
                         <?php endif; ?>
                         <!-- Filter (modal sudah tersedia, sama seperti struktur menu LPB) -->
                         <a class="dropdown-item" data-bs-toggle="modal" data-bs-target="#filter" href="#">

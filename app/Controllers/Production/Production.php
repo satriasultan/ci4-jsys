@@ -525,6 +525,2811 @@ class Production extends BaseController
         $ts = strtotime($val); // sudah ISO (Y-m-d) / format lain yang dimengerti
         return $ts ? date('Y-m-d', $ts) : $val;
     }
+    /* =========================================================
+     * IMPORT STANDART COST (HISTORY)
+     * Template : assets/files/template_import_jaccounting/history_std_cost.xls
+     *            (Kode | No.Bukti | Tgl Berlaku | Nama Barang |
+     *             No.batch Reff | Satuan | Actual Cost | Last Std Cost |
+     *             Nilai Standard Cost | Mata Uang)
+     * Alur : upload Excel -> staging sc_im.history_std_cost_mst / _dtl
+     *        -> kroscek -> simpan final (status E -> F pada sc_tmp,
+     *        trigger database memposting ke tabel sc_mst):
+     *        idgroup = 'JSA' -> sc_mst.biaya_standart_mst / _dtl
+     *        lainnya         -> sc_mst.standart_cost_mst / _dtl
+     * ========================================================= */
+
+    /** Halaman import standart cost (upload + kroscek staging). */
+    public function import_standart_cost()
+    {
+        $data['title'] = 'Import Standart Cost Production';
+        $nama = trim((string) $this->session->get('nama'));
+
+        $kodemenu     = 'I.R.A.1';
+        $versirelease = 'I.R.A.1/01';
+        $releasedate  = date('2025-04-12 00:00:00');
+
+        $versidb = $this->fiky_version->version($kodemenu, $versirelease, $releasedate, $nama);
+        $x       = $this->fiky_menu->menus($kodemenu, $versirelease, $releasedate);
+        $data['x']        = $x['rows'];
+        $data['y']        = $x['res'];
+        $data['t']        = $x['xn'];
+        $data['kodemenu'] = $kodemenu;
+        $data['version']  = $versidb;
+        $data['nama']     = $nama;
+
+        $role              = trim((string) $this->session->get('roleid'));
+        $data['dtl_akses'] = $this->m_role->detail_user_akses($role, $kodemenu)->getRowArray();
+
+        $message = '';
+        $success = $this->session->getFlashdata('success');
+        $error   = $this->session->getFlashdata('error');
+        if (!empty($success)) $message .= "<div class='alert alert-success'>" . $success . "</div>";
+        if (!empty($error))   $message .= "<div class='alert alert-danger'>" . $error . "</div>";
+        $data['message'] = $message;
+
+        $flashErrors = $this->session->getFlashdata('stdcost_import_errors');
+        $staging     = $this->stdCostImportStaging();
+
+        $data['importErrors']  = is_array($flashErrors) && !empty($flashErrors) ? $flashErrors : $staging['errors'];
+        // Staging disusun master-detail: tiap dokumen (No.Bukti) membawa daftar detailnya.
+        $data['docs']          = $staging['headers'];
+        $data['summary']       = $staging['summary'];
+        $data['canSave']       = (!empty($staging['rows']) && empty($staging['errors']));
+        $data['canInput']      = $this->stdCostImportCanInput();
+
+        return $this->template->render('production/standart_cost/v_import_standart_cost', $data);
+    }
+
+    /**
+     * Unduh template import standart cost.
+     * Template memakai file standar history_std_cost.xls pada folder
+     * assets/files/template_import_jaccounting.
+     */
+    public function templateImportStandartCost()
+    {
+        $redirect = base_url('production/trans/import_standart_cost');
+        $path     = FCPATH . 'assets/files/template_import_jaccounting/history_std_cost.xls';
+
+        if (!is_file($path)) {
+            return redirect()->to($redirect)->with('error', 'File template history_std_cost.xls tidak ditemukan pada folder template.');
+        }
+
+        return $this->response->download($path, null, true);
+    }
+
+    /** Hak akses input pada menu I.R.A.1. */
+    private function stdCostImportAccess(): array
+    {
+        $role = trim((string) $this->session->get('roleid'));
+        $row  = $this->m_role->detail_user_akses($role, 'I.R.A.1')->getRowArray();
+
+        return is_array($row) ? $row : array();
+    }
+
+    private function stdCostImportCanInput(): bool
+    {
+        $akses = $this->stdCostImportAccess();
+
+        return isset($akses['a_input']) && trim((string) $akses['a_input']) === 't';
+    }
+
+    /**
+     * Kontrak kolom template import standart cost.
+     * Mengikuti template standar history_std_cost.xls :
+     * Kode | No.Bukti | Tgl Berlaku | Nama Barang | No.batch Reff | Satuan |
+     * Actual Cost | Last Std Cost | Nilai Standard Cost | Mata Uang
+     * Kolom versi lama (IDBARANG/NEW COST/...) tetap didukung.
+     */
+    private function stdCostImportColumnMap(): array
+    {
+        return array(
+            'KODE'                => 'idbarang',
+            'KODE BARANG'         => 'idbarang',
+            'IDBARANG'            => 'idbarang',
+            'ID BARANG'           => 'idbarang',
+            'NO BUKTI'            => 'no_bukti',
+            'NOBUKTI'             => 'no_bukti',
+            'NOMOR BUKTI'         => 'no_bukti',
+            'TGL BERLAKU'         => 'activedate_row',
+            'TANGGAL BERLAKU'     => 'activedate_row',
+            'TGL AKTIVASI'        => 'activedate_row',
+            'TANGGAL AKTIVASI'    => 'activedate_row',
+            'NAMA BARANG'         => 'nmbarang_file',
+            'NAMA'                => 'nmbarang_file',
+            'NO BATCH REFF'       => 'batch_reff',
+            'NO BATCH REF'        => 'batch_reff',
+            'NOBATCH REFF'        => 'batch_reff',
+            'BATCH REFF'          => 'batch_reff',
+            'BATCH REF'           => 'batch_reff',
+            'BATCH'               => 'batch_reff',
+            'SATUAN'              => 'unit',
+            'UNIT'                => 'unit',
+            'ACTUAL COST'         => 'actualcost',
+            'ACTUALCOST'          => 'actualcost',
+            'LAST STD COST'       => 'lastcost',
+            'LAST STDCOST'        => 'lastcost',
+            'LAST COST'           => 'lastcost',
+            'LASTCOST'            => 'lastcost',
+            'NILAI STANDARD COST' => 'newcost',
+            'NILAI STANDART COST' => 'newcost',
+            'NILAI STANDAR COST'  => 'newcost',
+            'NILAI STD COST'      => 'newcost',
+            'NILAI STDCOST'       => 'newcost',
+            'STANDART COST'       => 'newcost',
+            'STANDARD COST'       => 'newcost',
+            'NEW COST'            => 'newcost',
+            'NEWCOST'             => 'newcost',
+            'MATA UANG'           => 'currcode',
+            'CURRCODE'            => 'currcode',
+            'KURS'                => 'currcode',
+            'KETERANGAN'          => 'keterangan',
+            'DESCRIPTION'         => 'keterangan',
+        );
+    }
+
+    /** Normalisasi judul kolom template (upper, pemisah -> spasi). */
+    private function stdCostImportNormHeader($value): string
+    {
+        $value = strtoupper(trim((string) $value));
+        $value = str_replace(array("\xc2\xa0", '_', '.', ':', '/', '-'), ' ', $value);
+
+        return trim((string) preg_replace('/\s+/', ' ', $value));
+    }
+
+    /** Petakan posisi kolom header sesuai kontrak kolom template. */
+    private function stdCostImportHeaderMap(array $cells): array
+    {
+        $columnMap = $this->stdCostImportColumnMap();
+        $map       = array();
+
+        foreach ($cells as $pos => $cell) {
+            $cell = $this->stdCostImportNormHeader($cell);
+            if ($cell !== '' && isset($columnMap[$cell]) && !isset($map[$columnMap[$cell]])) {
+                $map[$columnMap[$cell]] = $pos;
+            }
+        }
+
+        return $map;
+    }
+
+    /**
+     * Nama job untuk kode job dokumen:
+     * PT => PT JATIM TAMAN STEEL, PA => PLAN I, PB => PLAN II.
+     */
+    private function stdCostImportJobName(string $kodeSuffix): string
+    {
+        $map = array(
+            'PT' => 'PT JATIM TAMAN STEEL',
+            'PA' => 'PLAN I',
+            'PB' => 'PLAN II',
+        );
+
+        return $map[strtoupper(trim($kodeSuffix))] ?? '';
+    }
+
+    /**
+     * Ambil kode job (PT/PA/PB) dari No.Bukti historis,
+     * contoh HSC/2401/PT0004 => PT, HSC/2501/PA0002 => PA.
+     */
+    private function stdCostImportDocnoSuffix(string $noBukti): string
+    {
+        $noBukti = strtoupper(trim($noBukti));
+        if ($noBukti === '') {
+            return '';
+        }
+
+        $parts = explode('/', $noBukti);
+        $last  = trim((string) end($parts));
+
+        if (preg_match('/^([A-Z]{2})[0-9]*$/', $last, $m)) {
+            return $m[1];
+        }
+
+        return '';
+    }
+
+    /**
+     * Cabang/job pada sc_mst.branchjob berdasarkan kode job dokumen.
+     * PT => PT JATIM TAMAN STEEL (MFG), PA => PLAN(T) I, PB => PLAN(T) II.
+     */
+    private function stdCostImportBranchBySuffix(string $kodeSuffix): array
+    {
+        $job = $this->stdCostImportJobName($kodeSuffix);
+        if ($job === '') {
+            return array();
+        }
+
+        $rows = $this->db->query(
+            "SELECT btrim(idbranch) AS idbranch, btrim(nmbranch) AS nmbranch
+               FROM sc_mst.branchjob
+              WHERE coalesce(trim(status), '') = 'F'
+              ORDER BY btrim(idbranch)"
+        )->getResultArray();
+
+        $want = str_replace('PLANT', 'PLAN', $job);
+
+        foreach ($rows as $row) {
+            $nama = preg_replace('/\s+/', ' ', strtoupper(trim((string) $row['nmbranch'])));
+            $nama = str_replace('PLANT', 'PLAN', $nama);
+
+            if ($nama === $want || strpos($nama, $want . ' ') === 0) {
+                return array(
+                    'idbranch'    => trim((string) $row['idbranch']),
+                    'nmbranch'    => trim((string) $row['nmbranch']),
+                    'kode_suffix' => strtoupper(trim($kodeSuffix)),
+                );
+            }
+        }
+
+        return array();
+    }
+
+    /** Parser angka template (titik = desimal, koma = ribuan/desimal). */
+    private function stdCostImportParseAmount($value): float
+    {
+        if (is_int($value) || is_float($value)) {
+            return (float) $value;
+        }
+
+        $v = trim((string) $value);
+        if ($v === '') {
+            return 0.0;
+        }
+        $v = str_replace(array("\xc2\xa0", ' '), '', $v);
+        $v = preg_replace('/[^0-9,.\-]/', '', $v);
+        if ($v === '' || $v === '-' || $v === '.' || $v === ',') {
+            return 0.0;
+        }
+
+        $commas = substr_count($v, ',');
+        $dots   = substr_count($v, '.');
+
+        if ($commas > 0 && $dots > 0) {
+            if (strrpos($v, ',') > strrpos($v, '.')) {
+                $v = str_replace(',', '.', str_replace('.', '', $v));
+            } else {
+                $v = str_replace(',', '', $v);
+            }
+        } elseif ($commas > 0) {
+            if ($commas > 1) {
+                $v = str_replace(',', '', $v);
+            } else {
+                list($left, $right) = explode(',', $v);
+                $v = strlen($right) === 3 ? $left . $right : $left . '.' . $right;
+            }
+        } elseif ($dots > 1) {
+            $v = str_replace('.', '', $v);
+        }
+
+        return is_numeric($v) ? (float) $v : 0.0;
+    }
+
+    /**
+     * Ubah nilai kolom tanggal file (serial Excel / teks) menjadi Y-m-d.
+     * Mengembalikan string kosong bila tanggal tidak dapat dibaca.
+     */
+    private function stdCostImportParseDateCell($value): string
+    {
+        if ($value instanceof \DateTimeInterface) {
+            return $value->format('Y-m-d');
+        }
+
+        $raw = trim((string) $value);
+        if ($raw === '') {
+            return '';
+        }
+
+        if (is_numeric($raw)) {
+            $serial = (float) $raw;
+            if ($serial > 20000 && $serial < 80000) {
+                if (class_exists('\\PhpOffice\\PhpSpreadsheet\\Shared\\Date')) {
+                    try {
+                        return \PhpOffice\PhpSpreadsheet\Shared\Date::excelToDateTimeObject($serial)->format('Y-m-d');
+                    } catch (\Throwable $e) {
+                        return '';
+                    }
+                }
+
+                return gmdate('Y-m-d', (int) round(($serial - 25569) * 86400));
+            }
+
+            return '';
+        }
+
+        foreach (array('d-m-Y', 'd/m/Y', 'Y-m-d', 'd.m.Y', 'd M Y') as $format) {
+            $dt = \DateTime::createFromFormat($format, $raw);
+            if ($dt instanceof \DateTime && $dt->format($format) === $raw) {
+                return $dt->format('Y-m-d');
+            }
+        }
+
+        // Buang bagian jam (contoh "01/01/2024 00:00:00") lalu coba ulang.
+        $datePart = preg_replace('/\s+\d{1,2}:\d{2}(:\d{2})?$/', '', $raw);
+        if (is_string($datePart) && $datePart !== '' && $datePart !== $raw) {
+            return $this->stdCostImportParseDateCell($datePart);
+        }
+
+        $ts = strtotime($raw);
+
+        return $ts !== false ? date('Y-m-d', $ts) : '';
+    }
+
+    /**
+     * Baca file: pakai sheet yang memuat baris header template
+     * (Kode/IDBARANG + Nilai Standard Cost/NEW COST), sheet pertama menjadi
+     * cadangan. CSV dibaca langsung dengan fgetcsv().
+     */
+    private function stdCostImportReadRows(string $path, string $ext): array
+    {
+        if ($ext === 'csv') {
+            $rows   = array();
+            $handle = fopen($path, 'r');
+            if ($handle === false) {
+                return array();
+            }
+            $first     = fgets($handle);
+            $delimiter = (strpos((string) $first, ';') !== false && strpos((string) $first, ',') === false) ? ';' : ',';
+            rewind($handle);
+            while (($data = fgetcsv($handle, 0, $delimiter)) !== false) {
+                $rows[] = $data;
+            }
+            fclose($handle);
+
+            return $rows;
+        }
+
+        if (!class_exists('\\PhpOffice\\PhpSpreadsheet\\IOFactory')) {
+            throw new \RuntimeException('Library PhpSpreadsheet tidak tersedia untuk membaca file Excel.');
+        }
+
+        $spreadsheet = \PhpOffice\PhpSpreadsheet\IOFactory::load($path);
+        $fallback    = array();
+
+        foreach ($spreadsheet->getAllSheets() as $index => $sheet) {
+            $rows = $sheet->toArray(null, true, true, false);
+            if ($index === 0) {
+                $fallback = $rows;
+            }
+
+            foreach (array_slice($rows, 0, 10) as $row) {
+                $map = $this->stdCostImportHeaderMap((array) $row);
+                if (isset($map['idbarang'], $map['newcost'])) {
+                    return $rows;
+                }
+            }
+        }
+
+        return $fallback;
+    }
+
+    /**
+     * Ubah baris file menjadi data staging + validasi master barang.
+     * Mendukung template history_std_cost.xls :
+     * Kode | No.Bukti | Tgl Berlaku | Nama Barang | No.batch Reff | Satuan |
+     * Actual Cost | Last Std Cost | Nilai Standard Cost | Mata Uang
+     * Kolom versi lama (IDBARANG/BATCH REFF/UNIT/ACTUAL COST/LAST COST/NEW COST)
+     * tetap didukung.
+     *
+     * No.Bukti wajib diisi karena dipakai sebagai nomor dokumen (satu No.Bukti
+     * = satu dokumen header) dan Tgl Berlaku wajib diisi per dokumen.
+     *
+     * Mengembalikan array('rows' => [...], 'errors' => [...], 'file_dates' => [...]).
+     */
+    private function stdCostImportParseRows(array $rows, string $expectedCurrcode = ''): array
+    {
+        if (empty($rows)) {
+            return array(
+                'rows'       => array(),
+                'errors'     => array(array('row' => 0, 'idbarang' => '', 'message' => 'File kosong, tidak ada baris yang dapat dibaca.')),
+                'file_dates' => array(),
+            );
+        }
+
+        $headerIndex = null;
+        $index       = array();
+
+        foreach (array_slice($rows, 0, 10, true) as $idx => $row) {
+            $map = $this->stdCostImportHeaderMap((array) $row);
+            if (isset($map['idbarang'], $map['newcost'])) {
+                $headerIndex = $idx;
+                $index       = $map;
+                break;
+            }
+        }
+
+        if ($headerIndex === null) {
+            return array(
+                'rows'       => array(),
+                'errors'     => array(array('row' => 1, 'idbarang' => '', 'message' => 'Baris header template (Kode dan Nilai Standard Cost) tidak ditemukan. Gunakan template import standart cost.')),
+                'file_dates' => array(),
+            );
+        }
+
+        $errors    = array();
+        $rawRows   = array();
+        $fileDates = array();
+
+        foreach ($rows as $idx => $row) {
+            if ($idx <= $headerIndex) {
+                continue;
+            }
+
+            $row      = (array) $row;
+            $excelRow = $idx + 1;
+
+            $pick = static function ($pos) use ($row) {
+                if ($pos === null) {
+                    return '';
+                }
+                $value = $row[$pos] ?? '';
+                if ($value instanceof \DateTimeInterface) {
+                    return $value->format('d-m-Y');
+                }
+
+                return trim((string) $value);
+            };
+
+            $idbarang   = strtoupper($pick($index['idbarang'] ?? null));
+            $noBukti    = $pick($index['no_bukti'] ?? null);
+            $tglRaw     = $pick($index['activedate_row'] ?? null);
+            $batch      = $pick($index['batch_reff'] ?? null);
+            $unit       = strtoupper($pick($index['unit'] ?? null));
+            $actualRaw  = $pick($index['actualcost'] ?? null);
+            $lastRaw    = $pick($index['lastcost'] ?? null);
+            $newRaw     = $pick($index['newcost'] ?? null);
+            $mataUang   = strtoupper($pick($index['currcode'] ?? null));
+            $keterangan = $pick($index['keterangan'] ?? null);
+
+            if ($idbarang === '' && $batch === '' && $unit === '' && $actualRaw === '' && $lastRaw === '' && $newRaw === '' && $tglRaw === '' && $keterangan === '' && $noBukti === '') {
+                continue;
+            }
+
+            $noBukti = strtoupper((string) preg_replace('/\s+/', '', $noBukti));
+
+            if ($idbarang === '') {
+                $errors[] = array('row' => $excelRow, 'idbarang' => '', 'message' => 'Kode barang wajib diisi.');
+                continue;
+            }
+            if (strlen($idbarang) > 50) {
+                $errors[] = array('row' => $excelRow, 'idbarang' => $idbarang, 'message' => 'Kode barang maksimal 50 karakter.');
+                continue;
+            }
+            if ($noBukti === '') {
+                $errors[] = array('row' => $excelRow, 'idbarang' => $idbarang, 'message' => 'No.Bukti wajib diisi (No.Bukti dipakai sebagai nomor dokumen).');
+                continue;
+            }
+            $kodeSuffixRow = $this->stdCostImportDocnoSuffix($noBukti);
+            if ($kodeSuffixRow === '' || $this->stdCostImportJobName($kodeSuffixRow) === '') {
+                $errors[] = array('row' => $excelRow, 'idbarang' => $idbarang, 'message' => 'No.Bukti ' . $noBukti . ' tidak sesuai format job (contoh HSC/2401/PT0004, PA0000, PB0000).');
+                continue;
+            }
+            if ($tglRaw === '') {
+                $errors[] = array('row' => $excelRow, 'idbarang' => $idbarang, 'message' => 'Tgl Berlaku wajib diisi untuk dokumen ' . $noBukti . '.');
+                continue;
+            }
+            if ($newRaw === '') {
+                $errors[] = array('row' => $excelRow, 'idbarang' => $idbarang, 'message' => 'Nilai Standard Cost wajib diisi.');
+                continue;
+            }
+            if (strlen($batch) > 100) {
+                $errors[] = array('row' => $excelRow, 'idbarang' => $idbarang, 'message' => 'No. batch Reff maksimal 100 karakter.');
+                continue;
+            }
+            if (strlen($unit) > 20) {
+                $errors[] = array('row' => $excelRow, 'idbarang' => $idbarang, 'message' => 'Satuan maksimal 20 karakter.');
+                continue;
+            }
+
+            if (!preg_match('/\d/', $newRaw)) {
+                $errors[] = array('row' => $excelRow, 'idbarang' => $idbarang, 'message' => 'Nilai Standard Cost tidak valid: ' . $newRaw . '.');
+                continue;
+            }
+            $newcost = $this->stdCostImportParseAmount($newRaw);
+            if ($newcost < 0) {
+                $errors[] = array('row' => $excelRow, 'idbarang' => $idbarang, 'message' => 'Nilai Standard Cost tidak boleh negatif.');
+                continue;
+            }
+
+            $activedateRow = $this->stdCostImportParseDateCell($tglRaw);
+            if ($activedateRow === '') {
+                $errors[] = array('row' => $excelRow, 'idbarang' => $idbarang, 'message' => 'Tgl Berlaku tidak valid: ' . $tglRaw . ' (gunakan format DD-MM-YYYY).');
+                continue;
+            }
+            $fileDates[$activedateRow] = true;
+
+            if ($expectedCurrcode !== '' && $mataUang !== '' && $mataUang !== strtoupper($expectedCurrcode)) {
+                $errors[] = array('row' => $excelRow, 'idbarang' => $idbarang, 'message' => 'Mata Uang ' . $mataUang . ' tidak sesuai konfigurasi (' . strtoupper($expectedCurrcode) . ').');
+                continue;
+            }
+
+            // Satu No.Bukti = satu dokumen, jadi duplikat dicek per dokumen.
+            $key = $noBukti . '|' . $idbarang . '|' . strtoupper($batch);
+            if (isset($rawRows[$key])) {
+                $prevDate = (string) $rawRows[$key]['activedate'];
+                if ($prevDate !== '' && ($activedateRow === '' || $activedateRow < $prevDate)) {
+                    continue; // baris historis lebih lama, diabaikan
+                }
+            }
+
+            $rawRows[$key] = array(
+                'row'         => $excelRow,
+                'idbarang'    => $idbarang,
+                'no_bukti'    => $noBukti,
+                'activedate'  => $activedateRow,
+                'batch_reff'  => $batch,
+                'unit'        => $unit,
+                'actualcost'  => $this->stdCostImportParseAmount($actualRaw),
+                'lastcost'    => $this->stdCostImportParseAmount($lastRaw),
+                'newcost'     => round($newcost, 4),
+                'currcode'    => $mataUang,
+                'keterangan'  => $keterangan,
+                'kode_suffix' => $kodeSuffixRow,
+            );
+        }
+
+        if (empty($rawRows) && empty($errors)) {
+            $errors[] = array('row' => $headerIndex + 2, 'idbarang' => '', 'message' => 'Tidak ada baris data pada file.');
+        }
+
+        if (empty($rawRows)) {
+            return array('rows' => array(), 'errors' => $errors, 'file_dates' => array_keys($fileDates));
+        }
+
+        $rawRows = array_values($rawRows);
+
+        $master = $this->stdCostImportMasterMap(array_column($rawRows, 'idbarang'));
+        $result = array();
+
+        foreach ($rawRows as $row) {
+            $idbarang = $row['idbarang'];
+
+            if (!isset($master[$idbarang])) {
+                $errors[] = array('row' => $row['row'], 'idbarang' => $idbarang, 'message' => 'Kode barang tidak terdaftar pada master barang (sc_mst.mbarang).');
+                continue;
+            }
+
+            $barang = $master[$idbarang];
+
+            $row['nmbarang']   = $barang['nmbarang'];
+            $row['idgroup']    = $barang['idgroup'];
+            $row['unit']       = $row['unit'] !== '' ? $row['unit'] : $barang['unit'];
+            $row['actualcost'] = $row['actualcost'] > 0 ? $row['actualcost'] : (float) $barang['actualcost'];
+            $row['lastcost']   = $row['lastcost'] > 0 ? $row['lastcost'] : (float) $barang['lastcost'];
+            $row['target']     = $barang['idgroup'] === 'JSA' ? 'BIAYA_STANDART' : 'STANDART_COST';
+            $result[]          = $row;
+        }
+
+        return array('rows' => $result, 'errors' => $errors, 'file_dates' => array_keys($fileDates));
+    }
+
+    /** Ambil data master barang (id, nama, group, unit, cost) dalam satu query. */
+    private function stdCostImportMasterMap(array $idbarang): array
+    {
+        $map = array();
+        $ids = array_values(array_unique(array_filter(array_map('trim', $idbarang))));
+
+        foreach (array_chunk($ids, 500) as $chunk) {
+            $placeholders = implode(',', array_fill(0, count($chunk), '?'));
+            $sql = "SELECT btrim(idbarang) AS idbarang,
+                           btrim(nmbarang) AS nmbarang,
+                           btrim(idgroup) AS idgroup,
+                           btrim(unit) AS unit,
+                           COALESCE(actualcost, 0) AS actualcost,
+                           COALESCE(lastcost, 0) AS lastcost
+                      FROM sc_mst.mbarang
+                     WHERE btrim(idbarang) IN ($placeholders)";
+
+            $rows = $this->db->query($sql, $chunk)->getResultArray();
+            foreach ($rows as $row) {
+                $map[trim((string) $row['idbarang'])] = array(
+                    'nmbarang'   => trim((string) $row['nmbarang']),
+                    'idgroup'    => strtoupper(trim((string) $row['idgroup'])),
+                    'unit'       => trim((string) $row['unit']),
+                    'actualcost' => (float) $row['actualcost'],
+                    'lastcost'   => (float) $row['lastcost'],
+                );
+            }
+        }
+
+        return $map;
+    }
+
+    /**
+     * Kelompokkan baris hasil parse menjadi dokumen per No.Bukti.
+     * Satu No.Bukti pada file = satu dokumen: docno memakai No.Bukti apa adanya,
+     * tanggal berlaku dan job diambil dari dokumen tersebut.
+     */
+    private function stdCostImportGroups(array $rows): array
+    {
+        $groups = array();
+        $errors = array();
+
+        foreach ($rows as $row) {
+            $docno  = strtoupper(trim((string) ($row['no_bukti'] ?? '')));
+            $date   = trim((string) ($row['activedate'] ?? ''));
+            $suffix = strtoupper(trim((string) ($row['kode_suffix'] ?? '')));
+
+            if ($docno === '' || $date === '' || $suffix === '') {
+                $errors[] = array(
+                    'row'      => (int) ($row['row'] ?? 0),
+                    'idbarang' => (string) ($row['idbarang'] ?? ''),
+                    'message'  => 'No.Bukti / Tgl Berlaku / kode job tidak lengkap pada baris ini.',
+                );
+                continue;
+            }
+
+            if (!isset($groups[$docno])) {
+                $groups[$docno] = array(
+                    'docno'       => $docno,
+                    'activedate'  => $date,
+                    'kode_suffix' => $suffix,
+                    'rows'        => array(),
+                );
+            } elseif ($groups[$docno]['kode_suffix'] !== $suffix) {
+                $errors[] = array(
+                    'row'      => (int) ($row['row'] ?? 0),
+                    'idbarang' => (string) ($row['idbarang'] ?? ''),
+                    'message'  => 'Dokumen ' . $docno . ' memuat kode job berbeda (' . $groups[$docno]['kode_suffix'] . ' dan ' . $suffix . ').',
+                );
+                continue;
+            } elseif ($date > $groups[$docno]['activedate']) {
+                $groups[$docno]['activedate'] = $date;
+            }
+
+            $groups[$docno]['rows'][] = $row;
+        }
+
+        foreach ($groups as $docno => $group) {
+            $branch = $this->stdCostImportBranchBySuffix($group['kode_suffix']);
+            if (empty($branch)) {
+                $errors[] = array(
+                    'row'      => 0,
+                    'idbarang' => '',
+                    'message'  => 'Dokumen ' . $docno . ': kode job ' . $group['kode_suffix'] . ' tidak ditemukan pada sc_mst.branchjob.',
+                );
+                continue;
+            }
+
+            $groups[$docno]['cabang']     = strtoupper(trim((string) $branch['idbranch']));
+            $groups[$docno]['nmbranch']   = trim((string) $branch['nmbranch']);
+            $groups[$docno]['total_item'] = count($group['rows']);
+        }
+
+        return array('groups' => $groups, 'errors' => $errors);
+    }
+
+    /** Ganti prefiks dokumen (HSC/... => BSC/...) untuk tabel tujuan lain. */
+    private function stdCostImportSwapPrefix(string $docno, string $prefix): string
+    {
+        $parts = explode('/', strtoupper(trim($docno)));
+        if (count($parts) > 1) {
+            array_shift($parts);
+
+            return strtoupper(trim($prefix)) . '/' . implode('/', $parts);
+        }
+
+        return strtoupper(trim($prefix)) . strtoupper(trim($docno));
+    }
+
+    /** Cek apakah nomor dokumen sudah dipakai pada tabel tujuan (mst / tmp). */
+    private function stdCostImportDocExists(string $target, string $docno): bool
+    {
+        $cfg = $this->stdCostImportPostingConfig($target);
+
+        if ($this->db->table($cfg['mst'])->where('docno', $docno)->countAllResults() > 0) {
+            return true;
+        }
+
+        return $this->db->table($cfg['tmp_mst'])->where('docno', $docno)->countAllResults() > 0;
+    }
+
+    /** Batch import aktif pada session user. */
+    private function stdCostImportBatch(): array
+    {
+        $batch = $this->session->get('stdcost_import_batch');
+
+        return is_array($batch) ? $batch : array();
+    }
+
+    /**
+     * Data staging + kroscek untuk halaman import.
+     * Satu batch dapat berisi banyak dokumen: satu dokumen per No.Bukti.
+     */
+    private function stdCostImportStaging(): array
+    {
+        $summary = array(
+            'total_doc'     => 0,
+            'total_row'     => 0,
+            'total_newcost' => 0.0,
+            'total_actual'  => 0.0,
+            'total_last'    => 0.0,
+            'total_jsa'     => 0,
+            'total_non_jsa' => 0,
+        );
+
+        $empty = array('headers' => array(), 'rows' => array(), 'errors' => array(), 'summary' => $summary);
+
+        $batch  = $this->stdCostImportBatch();
+        $groups = isset($batch['groups']) && is_array($batch['groups']) ? $batch['groups'] : array();
+        if (empty($groups)) {
+            return $empty;
+        }
+
+        $currcode = trim((string) ($batch['currcode'] ?? 'IDR'));
+        $docnos   = array();
+        $dates    = array();
+
+        foreach ($groups as $group) {
+            $docno = trim((string) ($group['docno'] ?? ''));
+            if ($docno === '' || empty($group['activedate'])) {
+                continue;
+            }
+            $docnos[]     = $docno;
+            $dates[$docno] = trim((string) $group['activedate']);
+        }
+
+        if (empty($docnos)) {
+            return $empty;
+        }
+
+        $placeholders = implode(',', array_fill(0, count($docnos), '?'));
+        $params       = array_merge($docnos, array($currcode));
+
+        $headersDb = $this->db->query(
+            "SELECT btrim(h.docno) AS docno, h.activedate, btrim(h.currcode) AS currcode, btrim(h.cabang) AS cabang,
+                    btrim(h.pemohon) AS pemohon, h.description, h.total_item, h.inputby, h.inputdate,
+                    btrim(COALESCE(b.nmbranch, '')) AS nmbranch
+               FROM sc_im.history_std_cost_mst h
+               LEFT JOIN sc_mst.branchjob b ON btrim(b.idbranch) = btrim(h.cabang)
+              WHERE btrim(h.docno) IN ($placeholders) AND btrim(h.currcode) = ?
+              ORDER BY h.activedate, btrim(h.docno)",
+            $params
+        )->getResultArray();
+
+        $rowsDb = $this->db->query(
+            "SELECT btrim(d.docno) AS docno, d.activedate, d.id,
+                    btrim(d.idbarang) AS idbarang,
+                    btrim(d.nmbarang) AS nmbarang,
+                    COALESCE(d.batch_reff, '') AS batch_reff,
+                    btrim(d.unit) AS unit,
+                    COALESCE(d.actualcost, 0) AS actualcost,
+                    COALESCE(d.lastcost, 0) AS lastcost,
+                    COALESCE(d.newcost, 0) AS newcost,
+                    COALESCE(d.description, '') AS keterangan,
+                    UPPER(btrim(COALESCE(m.idgroup, ''))) AS idgroup
+               FROM sc_im.history_std_cost_dtl d
+               LEFT JOIN sc_mst.mbarang m ON btrim(m.idbarang) = btrim(d.idbarang)
+              WHERE btrim(d.docno) IN ($placeholders) AND btrim(d.currcode) = ?
+              ORDER BY btrim(d.docno), btrim(d.idbarang), d.id",
+            $params
+        )->getResultArray();
+
+        $headers = array();
+        foreach ($headersDb as $headerRow) {
+            $docno = trim((string) $headerRow['docno']);
+            if (!isset($dates[$docno]) || trim((string) $headerRow['activedate']) !== $dates[$docno]) {
+                continue;
+            }
+
+            $headerRow['detail_count']  = 0;
+            $headerRow['total_newcost'] = 0.0;
+            $headerRow['total_jsa']     = 0;
+            $headerRow['total_non_jsa'] = 0;
+            $headerRow['details']       = array();
+            $headers[$docno]            = $headerRow;
+        }
+
+        $errors = array();
+        $rows   = array();
+        $nomor  = 0;
+        $adaJsa = 0;
+        $adaNon = 0;
+
+        foreach ($rowsDb as $row) {
+            $docno = trim((string) $row['docno']);
+            if (!isset($headers[$docno]) || trim((string) $row['activedate']) !== $dates[$docno]) {
+                continue;
+            }
+
+            $nomor++;
+            $row['no']     = $nomor;
+            $row['target'] = 'STANDART_COST';
+
+            if ($row['idgroup'] === '') {
+                $errors[] = array(
+                    'row'      => $nomor,
+                    'idbarang' => $row['idbarang'],
+                    'message'  => 'Barang tidak ditemukan pada master (sc_mst.mbarang).',
+                );
+            } elseif ($row['idgroup'] === 'JSA') {
+                $row['target'] = 'BIAYA_STANDART';
+                $adaJsa++;
+                $headers[$docno]['total_jsa']++;
+            } else {
+                $adaNon++;
+                $headers[$docno]['total_non_jsa']++;
+            }
+
+            $summary['total_row']++;
+            $summary['total_newcost'] += (float) $row['newcost'];
+            $summary['total_actual']  += (float) $row['actualcost'];
+            $summary['total_last']    += (float) $row['lastcost'];
+
+            $headers[$docno]['detail_count']++;
+            $headers[$docno]['total_newcost'] += (float) $row['newcost'];
+            $headers[$docno]['details'][]      = $row;
+
+            $rows[] = $row;
+        }
+
+        // Tandai dokumen yang nomornya sudah dipakai transaksi (dilewati saat simpan final).
+        $prefixBsc = strtoupper(trim((string) ($batch['prefix_bsc'] ?? 'BSC')));
+        if ($prefixBsc === '') {
+            $prefixBsc = 'BSC';
+        }
+
+        foreach ($headers as $docno => $headerRow) {
+            $headers[$docno]['sudah_ada'] = $this->stdCostImportDocExists('STANDART_COST', $docno)
+                || $this->stdCostImportDocExists('BIAYA_STANDART', $this->stdCostImportSwapPrefix($docno, $prefixBsc));
+        }
+
+        $summary['total_doc']     = count($headers);
+        $summary['total_jsa']     = $adaJsa;
+        $summary['total_non_jsa'] = $adaNon;
+
+        return array('headers' => array_values($headers), 'rows' => $rows, 'errors' => $errors, 'summary' => $summary);
+    }
+
+    /**
+     * Upload file import: validasi lalu tulis staging ke
+     * sc_im.history_std_cost_mst / sc_im.history_std_cost_dtl.
+     * Belum menyentuh transaksi standart cost.
+     */
+    public function prosesImportStandartCost()
+    {
+        set_time_limit(300);
+        $nama     = trim((string) $this->session->get('nama'));
+        $redirect = base_url('production/trans/import_standart_cost');
+
+        if ($nama === '') {
+            return redirect()->to($redirect)->with('error', 'Sesi pengguna tidak dikenali. Silakan login ulang.');
+        }
+        if (!$this->stdCostImportCanInput()) {
+            return redirect()->to($redirect)->with('error', 'Anda tidak memiliki hak akses input pada menu Standart Cost.');
+        }
+
+        $oldBatch = $this->stdCostImportBatch();
+
+        $file = $this->request->getFile('file_import');
+        if (!$file || !$file->isValid()) {
+            return redirect()->to($redirect)->with('error', 'File tidak valid atau tidak ditemukan.');
+        }
+
+        $ext = strtolower($file->getExtension());
+        if (!in_array($ext, array('xlsx', 'xls', 'csv'), true)) {
+            return redirect()->to($redirect)->with('error', 'Format file harus XLSX, XLS, atau CSV.');
+        }
+        if ($file->getSize() > 10 * 1024 * 1024) {
+            return redirect()->to($redirect)->with('error', 'Ukuran file maksimal 10 MB.');
+        }
+
+        $uploadPath = WRITEPATH . 'uploads/import_standart_cost/';
+        if (!is_dir($uploadPath) && !mkdir($uploadPath, 0775, true) && !is_dir($uploadPath)) {
+            return redirect()->to($redirect)->with('error', 'Folder upload tidak dapat dibuat.');
+        }
+
+        $safeUser = preg_replace('/[^A-Za-z0-9_-]/', '_', $nama !== '' ? $nama : 'user');
+        $newName  = 'stdcost_' . $safeUser . '_' . date('YmdHis') . '_' . bin2hex(random_bytes(3)) . '.' . $ext;
+
+        try {
+            $file->move($uploadPath, $newName);
+        } catch (\Throwable $e) {
+            log_message('error', 'prosesImportStandartCost gagal memindahkan file: {pesan}', ['pesan' => $e->getMessage()]);
+
+            return redirect()->to($redirect)->with('error', 'File gagal diunggah: ' . $e->getMessage());
+        }
+
+        $path = $uploadPath . $newName;
+
+        $konf      = $this->db->table('sc_mst.konfigurasi_umum')->get()->getRowArray();
+        $prefixBsc = strtoupper(trim((string) ($konf['bs'] ?? 'BSC')));
+        $currcode  = strtoupper(trim((string) ($konf['currcode'] ?? 'IDR')));
+        if ($prefixBsc === '') $prefixBsc = 'BSC';
+        if ($currcode === '')  $currcode  = 'IDR';
+
+        try {
+            $rows   = $this->stdCostImportReadRows($path, $ext);
+            $parsed = $this->stdCostImportParseRows($rows, $currcode);
+        } catch (\Throwable $e) {
+            log_message('error', 'prosesImportStandartCost gagal membaca file: {pesan}', ['pesan' => $e->getMessage()]);
+
+            return redirect()->to($redirect)->with('error', 'File gagal dibaca: ' . $e->getMessage());
+        }
+
+        if (!empty($parsed['errors'])) {
+            return redirect()->to($redirect)
+                ->with('error', 'Import dibatalkan karena ada ' . count($parsed['errors']) . ' baris yang belum valid. Perbaiki file lalu unggah ulang.')
+                ->with('stdcost_import_errors', $parsed['errors']);
+        }
+
+        $dataRows = $parsed['rows'];
+        if (empty($dataRows)) {
+            return redirect()->to($redirect)->with('error', 'Tidak ada baris valid yang dapat diimport.');
+        }
+
+        // Satu No.Bukti pada file = satu dokumen; docno memakai No.Bukti apa adanya.
+        $grouped = $this->stdCostImportGroups($dataRows);
+        if (!empty($grouped['errors'])) {
+            return redirect()->to($redirect)
+                ->with('error', 'Import dibatalkan: ' . $grouped['errors'][0]['message'])
+                ->with('stdcost_import_errors', $grouped['errors']);
+        }
+
+        $groups = $grouped['groups'];
+        if (empty($groups)) {
+            return redirect()->to($redirect)->with('error', 'Tidak ada dokumen yang dapat diimport.');
+        }
+
+        // Validasi tanggal + periode tutup per dokumen (satu periode per No.Bukti).
+        $periodeTutup = array();
+
+        foreach ($groups as $docno => $group) {
+            $activedate = trim((string) $group['activedate']);
+            if ($activedate === '' || !preg_match('/^\d{4}-\d{2}-\d{2}$/', $activedate)) {
+                return redirect()->to($redirect)->with('error', 'Tanggal berlaku dokumen ' . $docno . ' tidak valid.');
+            }
+
+            $dtlPeriode = $this->m_production->q_cek_periode(date('ym', strtotime($activedate)))->getRowArray();
+            if ($dtlPeriode && strtoupper(trim((string) $dtlPeriode['flagproses'])) === 'TUTUP') {
+                $periodeTutup[$docno] = trim((string) $dtlPeriode['periode']);
+            }
+        }
+
+        if (!empty($periodeTutup)) {
+            $list = array();
+            foreach ($periodeTutup as $docno => $periode) {
+                $list[] = $docno . ' (periode ' . $periode . ')';
+            }
+
+            return redirect()->to($redirect)->with(
+                'error',
+                'Periode sudah ditutup untuk dokumen: ' . implode(', ', array_slice($list, 0, 10))
+                    . (count($list) > 10 ? ', ...' : '') . '. Import standart cost tidak dapat dilakukan.'
+            );
+        }
+
+        $now         = date('Y-m-d H:i:s');
+        $description = '';
+        $db          = $this->db;
+
+        $db->transBegin();
+
+        try {
+            // Bersihkan staging batch sebelumnya (dokumen lama hasil upload sebelum ini).
+            $oldGroups = isset($oldBatch['groups']) && is_array($oldBatch['groups']) ? $oldBatch['groups'] : array();
+            foreach ($oldGroups as $oldGroup) {
+                $oldDocno = trim((string) ($oldGroup['docno'] ?? ''));
+                $oldDate  = trim((string) ($oldGroup['activedate'] ?? ''));
+                if ($oldDocno === '' || $oldDate === '') {
+                    continue;
+                }
+
+                $db->table('sc_im.history_std_cost_dtl')->where('docno', $oldDocno)->where('activedate', $oldDate)->delete();
+                $db->table('sc_im.history_std_cost_mst')->where('docno', $oldDocno)->where('activedate', $oldDate)->delete();
+            }
+
+            $batchGroups = array();
+            $detailRows  = array();
+
+            foreach ($groups as $docno => $group) {
+                $activedate = trim((string) $group['activedate']);
+                $cabang     = strtoupper(trim((string) $group['cabang']));
+
+                // Staging bersifat sementara: dokumen dengan No.Bukti sama ditulis ulang.
+                $db->table('sc_im.history_std_cost_dtl')->where('docno', $docno)->where('activedate', $activedate)->delete();
+                $db->table('sc_im.history_std_cost_mst')->where('docno', $docno)->where('activedate', $activedate)->delete();
+
+                $insertHeader = $db->table('sc_im.history_std_cost_mst')->insert(array(
+                    'docno'       => $docno,
+                    'doctype'     => 'HSC',
+                    'activedate'  => $activedate,
+                    'currcode'    => $currcode,
+                    'cabang'      => $cabang,
+                    'pemohon'     => $nama,
+                    'docdate'     => $activedate,
+                    'docref'      => '',
+                    'status'      => 'F',
+                    'description' => $description,
+                    'total_item'  => (int) $group['total_item'],
+                    'inputby'     => $nama,
+                    'inputdate'   => $now,
+                ));
+
+                if (!$insertHeader) {
+                    throw new \RuntimeException('Header staging dokumen ' . $docno . ' gagal disimpan.');
+                }
+
+                foreach ($group['rows'] as $row) {
+                    $detailRows[] = array(
+                        'docno'       => $docno,
+                        'doctype'     => 'HSC',
+                        'activedate'  => $activedate,
+                        'currcode'    => $currcode,
+                        'idbarang'    => $row['idbarang'],
+                        'nmbarang'    => $row['nmbarang'],
+                        'batch_reff'  => $row['batch_reff'],
+                        'unit'        => $row['unit'],
+                        'actualcost'  => $row['actualcost'],
+                        'lastcost'    => $row['lastcost'],
+                        'newcost'     => $row['newcost'],
+                        'description' => $row['keterangan'],
+                        'status'      => 'F',
+                        'inputby'     => $nama,
+                        'inputdate'   => $now,
+                        'uniqueid'    => hash('sha256', 'STDCOSTIMPORT|' . $docno . '|' . $row['idbarang'] . '|' . $row['batch_reff'] . '|' . $nama . '|' . $now),
+                    );
+                }
+
+                $batchGroups[] = array(
+                    'docno'       => $docno,
+                    'activedate'  => $activedate,
+                    'currcode'    => $currcode,
+                    'cabang'      => $cabang,
+                    'nmbranch'    => trim((string) $group['nmbranch']),
+                    'kode_suffix' => strtoupper(trim((string) $group['kode_suffix'])),
+                    'total_item'  => (int) $group['total_item'],
+                );
+            }
+
+            foreach (array_chunk($detailRows, 200) as $chunk) {
+                $db->table('sc_im.history_std_cost_dtl')->insertBatch($chunk);
+            }
+
+            if ($db->transStatus() === false) {
+                throw new \RuntimeException('Data staging gagal disimpan.');
+            }
+
+            $db->transCommit();
+        } catch (\Throwable $e) {
+            $db->transRollback();
+            log_message('error', 'prosesImportStandartCost gagal menyimpan staging: {pesan}', ['pesan' => $e->getMessage()]);
+
+            return redirect()->to($redirect)->with('error', 'Data staging gagal disimpan: ' . $e->getMessage());
+        }
+
+        $this->session->set('stdcost_import_batch', array(
+            'groups'     => $batchGroups,
+            'currcode'   => $currcode,
+            'prefix_bsc' => $prefixBsc,
+            'pemohon'    => $nama,
+        ));
+
+        $contoh = array();
+        foreach (array_slice($batchGroups, 0, 3) as $groupInfo) {
+            $contoh[] = $groupInfo['docno'] . ' (' . $groupInfo['total_item'] . ' item, '
+                . date('d-m-Y', strtotime($groupInfo['activedate'])) . ')';
+        }
+
+        return redirect()->to($redirect)->with(
+            'success',
+            'Upload berhasil: ' . count($batchGroups) . ' dokumen / ' . count($detailRows)
+                . ' baris masuk staging sesuai No.Bukti pada file. Contoh: ' . implode('; ', $contoh)
+                . (count($batchGroups) > 3 ? '; ...' : '') . '. Periksa hasil kroscek sebelum simpan final.'
+        );
+    }
+
+    /** Konfigurasi tabel tujuan posting standart cost / biaya standart. */
+    private function stdCostImportPostingConfig(string $target): array
+    {
+        if ($target === 'BIAYA_STANDART') {
+            return array(
+                'mst'     => 'sc_mst.biaya_standart_mst',
+                'dtl'     => 'sc_mst.biaya_standart_dtl',
+                'tmp_mst' => 'sc_tmp.biaya_standart_mst',
+                'tmp_dtl' => 'sc_tmp.biaya_standart_dtl',
+                'doctype' => 'BIAYA_STANDART',
+            );
+        }
+
+        return array(
+            'mst'     => 'sc_mst.standart_cost_mst',
+            'dtl'     => 'sc_mst.standart_cost_dtl',
+            'tmp_mst' => 'sc_tmp.standart_cost_mst',
+            'tmp_dtl' => 'sc_tmp.standart_cost_dtl',
+            'doctype' => 'STDCOST',
+        );
+    }
+
+    /**
+     * Posting satu dokumen (hasil staging satu No.Bukti) ke tabel tujuan:
+     * tulis sc_tmp status E, lalu ubah ke status F sehingga trigger database
+     * menyalin ke sc_mst dan memperbarui actualcost/lastcost master barang.
+     * Nomor dokumen mengikuti No.Bukti pada file.
+     */
+    private function stdCostImportPostDoc(string $target, string $docno, array $rows, array $group, string $now, string $nama): string
+    {
+        $db         = $this->db;
+        $cfg        = $this->stdCostImportPostingConfig($target);
+        $activedate = trim((string) $group['activedate']);
+        $cabang     = strtoupper(trim((string) $group['cabang']));
+
+        $db->table($cfg['tmp_dtl'])->where('docno', $docno)->delete();
+        $db->table($cfg['tmp_mst'])->where('docno', $docno)->delete();
+
+        $insertHeader = $db->table($cfg['tmp_mst'])->insert(array(
+            'docno'         => $docno,
+            'doctype'       => $cfg['doctype'],
+            'cabang'        => $cabang,
+            'pemohon'       => $nama,
+            'docdate'       => $activedate,
+            'activedate'    => $activedate,
+            'docref'        => '',
+            'status'        => 'E',
+            'description'   => '',
+            'penyesuaian_a' => '',
+            'penyesuaian_b' => '',
+            'dari_bagian'   => '',
+            'ajustment'     => false,
+            'inputby'       => $nama,
+            'inputdate'     => $now,
+        ));
+
+        if (!$insertHeader) {
+            throw new \RuntimeException('Header staging ' . $cfg['tmp_mst'] . ' untuk ' . $docno . ' gagal disimpan.');
+        }
+
+        $details = array();
+        $line    = 0;
+        foreach ($rows as $row) {
+            $line++;
+            $details[] = array(
+                'docno'       => $docno,
+                'doctype'     => $cfg['doctype'],
+                'cabang'      => $cabang,
+                'docdate'     => $activedate,
+                'activedate'  => $activedate,
+                'idbarang'    => $row['idbarang'],
+                'nmbarang'    => $row['nmbarang'],
+                'description' => (string) $row['keterangan'],
+                'unit'        => $row['unit'],
+                'actualcost'  => round((float) $row['actualcost'], 4),
+                'lastcost'    => round((float) $row['lastcost'], 4),
+                'newcost'     => round((float) $row['newcost'], 4),
+                'status'      => 'E',
+                'inputby'     => $nama,
+                'inputdate'   => $now,
+                'uniqueid'    => hash('sha256', 'STDCOSTIMPORTDTL|' . $docno . '|' . $line . '|' . $row['idbarang'] . '|' . $nama . '|' . $now),
+            );
+        }
+
+        foreach (array_chunk($details, 200) as $chunk) {
+            $db->table($cfg['tmp_dtl'])->insertBatch($chunk);
+        }
+
+        // Status E -> F memicu trigger sc_tmp -> sc_mst (termasuk update master barang).
+        $db->table($cfg['tmp_mst'])
+            ->where('docno', $docno)
+            ->where('inputby', $nama)
+            ->where('status', 'E')
+            ->update(array(
+                'status'     => 'F',
+                'updateby'   => $nama,
+                'updatedate' => $now,
+            ));
+
+        if ($db->transStatus() === false) {
+            throw new \RuntimeException('Posting final dokumen ' . $docno . ' gagal pada database.');
+        }
+
+        $jumlahFinal = $db->table($cfg['dtl'])->where('docno', $docno)->countAllResults();
+        if ((int) $jumlahFinal !== count($rows)) {
+            throw new \RuntimeException(
+                'Jumlah detail dokumen ' . $docno . ' tidak sesuai (seharusnya ' . count($rows) . ' baris, ditemukan ' . (int) $jumlahFinal . ').'
+            );
+        }
+
+        return $docno;
+    }
+
+    /**
+     * Simpan final import: kroscek ulang staging lalu posting ke tabel tujuan
+     * (JSA -> biaya_standart, lainnya -> standart_cost) melalui trigger status
+     * E -> F pada tabel sc_tmp. Staging import dibersihkan setelah sukses.
+     */
+    public function simpanFinalImportStandartCost()
+    {
+        set_time_limit(300);
+        $nama     = trim((string) $this->session->get('nama'));
+        $redirect = base_url('production/trans/import_standart_cost');
+
+        if ($nama === '') {
+            return redirect()->to($redirect)->with('error', 'Sesi pengguna tidak dikenali. Silakan login ulang.');
+        }
+        if (!$this->stdCostImportCanInput()) {
+            return redirect()->to($redirect)->with('error', 'Anda tidak memiliki hak akses input pada menu Standart Cost.');
+        }
+
+        $batch   = $this->stdCostImportBatch();
+        $staging = $this->stdCostImportStaging();
+
+        if (empty($batch['groups']) || empty($staging['rows'])) {
+            return redirect()->to($redirect)->with('error', 'Tidak ada data import yang siap disimpan. Silakan unggah file terlebih dahulu.');
+        }
+
+        if (!empty($staging['errors'])) {
+            return redirect()->to($redirect)
+                ->with('error', 'Simpan final dibatalkan karena masih ada baris yang belum valid.')
+                ->with('stdcost_import_errors', $staging['errors']);
+        }
+
+        $konf      = $this->db->table('sc_mst.konfigurasi_umum')->get()->getRowArray();
+        $prefixBsc = strtoupper(trim((string) ($konf['bs'] ?? 'BSC')));
+        if ($prefixBsc === '') $prefixBsc = 'BSC';
+
+        $rowsByDoc = array();
+        foreach ($staging['rows'] as $row) {
+            $rowsByDoc[trim((string) $row['docno'])][] = $row;
+        }
+
+        // Validasi periode tutup per dokumen.
+        $periodeTutup = array();
+
+        foreach ($batch['groups'] as $group) {
+            $docno      = trim((string) ($group['docno'] ?? ''));
+            $activedate = trim((string) ($group['activedate'] ?? ''));
+            if ($docno === '' || $activedate === '' || empty($rowsByDoc[$docno])) {
+                continue;
+            }
+
+            $dtlPeriode = $this->m_production->q_cek_periode(date('ym', strtotime($activedate)))->getRowArray();
+            if ($dtlPeriode && strtoupper(trim((string) $dtlPeriode['flagproses'])) === 'TUTUP') {
+                $periodeTutup[] = $docno . ' (periode ' . trim((string) $dtlPeriode['periode']) . ')';
+            }
+        }
+
+        if (!empty($periodeTutup)) {
+            return redirect()->to($redirect)->with(
+                'error',
+                'Periode sudah ditutup untuk dokumen: ' . implode(', ', array_slice($periodeTutup, 0, 10))
+                    . (count($periodeTutup) > 10 ? ', ...' : '') . '. Simpan final dibatalkan.'
+            );
+        }
+
+        $now      = date('Y-m-d H:i:s');
+        $db       = $this->db;
+        $dokumen  = array();
+        $dilewati = array();
+
+        $db->transBegin();
+
+        try {
+            foreach ($batch['groups'] as $group) {
+                $docno      = trim((string) ($group['docno'] ?? ''));
+                $activedate = trim((string) ($group['activedate'] ?? ''));
+                $pemohon    = trim((string) ($batch['pemohon'] ?? $nama));
+
+                if ($docno === '' || $activedate === '' || empty($rowsByDoc[$docno])) {
+                    continue;
+                }
+
+                $split = array('STANDART_COST' => array(), 'BIAYA_STANDART' => array());
+                foreach ($rowsByDoc[$docno] as $row) {
+                    $target = ($row['target'] ?? '') === 'BIAYA_STANDART' ? 'BIAYA_STANDART' : 'STANDART_COST';
+                    $split[$target][] = $row;
+                }
+
+                if (!empty($split['STANDART_COST'])) {
+                    if ($this->stdCostImportDocExists('STANDART_COST', $docno)) {
+                        $dilewati[] = $docno . ' (standart cost)';
+                    } else {
+                        $dokumen[] = array(
+                            'target' => 'STANDART_COST',
+                            'docno'  => $this->stdCostImportPostDoc('STANDART_COST', $docno, $split['STANDART_COST'], $group, $now, $pemohon),
+                            'item'   => count($split['STANDART_COST']),
+                        );
+                    }
+                }
+
+                if (!empty($split['BIAYA_STANDART'])) {
+                    $bscDocno = $this->stdCostImportSwapPrefix($docno, $prefixBsc);
+
+                    if ($this->stdCostImportDocExists('BIAYA_STANDART', $bscDocno)) {
+                        $dilewati[] = $bscDocno . ' (biaya standart)';
+                    } else {
+                        $dokumen[] = array(
+                            'target' => 'BIAYA_STANDART',
+                            'docno'  => $this->stdCostImportPostDoc('BIAYA_STANDART', $bscDocno, $split['BIAYA_STANDART'], $group, $now, $pemohon),
+                            'item'   => count($split['BIAYA_STANDART']),
+                        );
+                    }
+                }
+
+                $db->table('sc_im.history_std_cost_dtl')
+                    ->where('docno', $docno)
+                    ->where('activedate', $activedate)
+                    ->delete();
+                $db->table('sc_im.history_std_cost_mst')
+                    ->where('docno', $docno)
+                    ->where('activedate', $activedate)
+                    ->delete();
+            }
+
+            if ($db->transStatus() === false) {
+                throw new \RuntimeException('Transaksi final gagal disimpan.');
+            }
+
+            $db->transCommit();
+        } catch (\Throwable $e) {
+            $db->transRollback();
+            log_message('error', 'simpanFinalImportStandartCost gagal: {pesan}', ['pesan' => $e->getMessage()]);
+
+            return redirect()->to($redirect)->with('error', 'Simpan final gagal: ' . $e->getMessage());
+        }
+
+        $this->session->remove('stdcost_import_batch');
+
+        $contoh = array();
+        foreach (array_slice($dokumen, 0, 5) as $info) {
+            $contoh[] = $info['docno'] . ' (' . $info['item'] . ' item)';
+        }
+
+        $pesan = 'Simpan final selesai: ' . count($dokumen) . ' dokumen / ' . count($staging['rows'])
+            . ' baris diposting sesuai No.Bukti.';
+        if (!empty($contoh)) {
+            $pesan .= ' Contoh: ' . implode('; ', $contoh) . (count($dokumen) > 5 ? '; ...' : '') . '.';
+        }
+        if (!empty($dilewati)) {
+            $pesan .= ' ' . count($dilewati) . ' dokumen dilewati karena nomornya sudah ada pada transaksi: '
+                . implode(', ', array_slice($dilewati, 0, 5)) . (count($dilewati) > 5 ? ', ...' : '') . '.';
+        }
+        $pesan .= ' Staging import sudah dibersihkan.';
+
+        return redirect()->to($redirect)->with(empty($dokumen) ? 'error' : 'success', $pesan);
+    }
+
+    /** Batalkan import: hapus staging hasil upload milik session user. */
+    public function cancelImportStandartCost()
+    {
+        $nama     = trim((string) $this->session->get('nama'));
+        $redirect = base_url('production/trans/import_standart_cost');
+
+        if ($nama === '') {
+            return redirect()->to($redirect)->with('error', 'Sesi pengguna tidak dikenali. Silakan login ulang.');
+        }
+
+        $batch  = $this->stdCostImportBatch();
+        $groups = isset($batch['groups']) && is_array($batch['groups']) ? $batch['groups'] : array();
+        if (empty($groups)) {
+            $this->session->remove('stdcost_import_batch');
+
+            return redirect()->to($redirect)->with('success', 'Tidak ada staging import yang perlu dibatalkan.');
+        }
+
+        $db = $this->db;
+        $db->transBegin();
+
+        try {
+            $docnos = array();
+            foreach ($groups as $group) {
+                $docno      = trim((string) ($group['docno'] ?? ''));
+                $activedate = trim((string) ($group['activedate'] ?? ''));
+                if ($docno === '' || $activedate === '') {
+                    continue;
+                }
+
+                $db->table('sc_im.history_std_cost_dtl')
+                    ->where('docno', $docno)
+                    ->where('activedate', $activedate)
+                    ->delete();
+                $db->table('sc_im.history_std_cost_mst')
+                    ->where('docno', $docno)
+                    ->where('activedate', $activedate)
+                    ->delete();
+
+                $docnos[] = $docno;
+            }
+
+            if ($db->transStatus() === false) {
+                throw new \RuntimeException('Staging gagal dihapus.');
+            }
+
+            $db->transCommit();
+        } catch (\Throwable $e) {
+            $db->transRollback();
+            log_message('error', 'cancelImportStandartCost gagal: {pesan}', ['pesan' => $e->getMessage()]);
+
+            return redirect()->to($redirect)->with('error', 'Batalkan import gagal: ' . $e->getMessage());
+        }
+
+        $this->session->remove('stdcost_import_batch');
+
+        $contoh = array_slice($docnos, 0, 5);
+
+        return redirect()->to($redirect)->with(
+            'success',
+            'Staging import dibatalkan dan dibersihkan: ' . count($docnos) . ' dokumen ('
+                . implode(', ', $contoh) . (count($docnos) > 5 ? ', ...' : '') . ').'
+        );
+    }
+
+    /* =========================================================================
+     * IMPORT BOM PRODUCTION
+     * -------------------------------------------------------------------------
+     * Template : assets/files/template_import_jaccounting/template_import_bom_prd.xlsx
+     * Staging  : sc_im.bom_mst_imp / sc_im.bom_dtl_imp
+     *            (header diisi otomatis oleh trigger sc_im.fn_bom_dtl_imp_sync_header
+     *             -> sc_im.fn_bom_refresh_header, lalu dilengkapi proses import)
+     * Final    : draft sc_tmp.bom_mst / sc_tmp.bom_dtl status E -> F; trigger
+     *            sc_tmp.tr_tmp_bom_mst menyalin draft ke sc_trx.bom_mst / sc_trx.bom_dtl
+     *            dan memberi nomor dokumen baru bila nomor sudah dipakai.
+     * ========================================================================= */
+
+    public function import_bom()
+    {
+        $data['title'] = 'Import BOM Production';
+        $nama = trim((string) $this->session->get('nama'));
+
+        $kodemenu     = 'I.R.A.3';
+        $versirelease = 'I.R.A.3/01';
+        $releasedate  = date('2025-04-12 00:00:00');
+
+        $versidb = $this->fiky_version->version($kodemenu, $versirelease, $releasedate, $nama);
+        $x       = $this->fiky_menu->menus($kodemenu, $versirelease, $releasedate);
+        $data['x']        = $x['rows'];
+        $data['y']        = $x['res'];
+        $data['t']        = $x['xn'];
+        $data['kodemenu'] = $kodemenu;
+        $data['version']  = $versidb;
+        $data['nama']     = $nama;
+
+        $role              = trim((string) $this->session->get('roleid'));
+        $data['dtl_akses'] = $this->m_role->detail_user_akses($role, $kodemenu)->getRowArray();
+
+        $message = '';
+        $success = $this->session->getFlashdata('success');
+        $error   = $this->session->getFlashdata('error');
+        if (!empty($success)) $message .= "<div class='alert alert-success'>" . $success . "</div>";
+        if (!empty($error))   $message .= "<div class='alert alert-danger'>" . $error . "</div>";
+        $data['message'] = $message;
+
+        $flashErrors = $this->session->getFlashdata('bom_import_errors');
+        $staging     = $this->bomImportStaging();
+
+        $data['importErrors'] = is_array($flashErrors) && !empty($flashErrors) ? $flashErrors : $staging['errors'];
+        // Staging disusun master-detail: tiap dokumen (No.Bukti) membawa daftar detailnya.
+        $data['docs']     = $staging['headers'];
+        $data['summary']  = $staging['summary'];
+        $data['canSave']  = (!empty($staging['rows']) && empty($staging['errors']) && $this->bomImportCanInput());
+        $data['canInput'] = $this->bomImportCanInput();
+        $data['branches'] = $this->bomImportBranches();
+
+        return $this->template->render('production/bom/v_import_bom_prd', $data);
+    }
+
+    /**
+     * Unduh template import BOM.
+     * Template memakai file template_import_bom_prd.xlsx pada folder
+     * assets/files/template_import_jaccounting.
+     */
+    public function templateImportBom()
+    {
+        $redirect = base_url('production/trans/import_bom_prd');
+        $path     = FCPATH . 'assets/files/template_import_jaccounting/template_import_bom_prd.xlsx';
+
+        if (!is_file($path)) {
+            return redirect()->to($redirect)->with('error', 'File template template_import_bom_prd.xlsx tidak ditemukan pada folder template.');
+        }
+
+        return $this->response->download($path, null, true);
+    }
+
+    /** Hak akses input pada menu BOM (I.R.A.3). */
+    private function bomImportAccess(): array
+    {
+        $role = trim((string) $this->session->get('roleid'));
+        $row  = $this->m_role->detail_user_akses($role, 'I.R.A.3')->getRowArray();
+
+        return is_array($row) ? $row : array();
+    }
+
+    private function bomImportCanInput(): bool
+    {
+        $akses = $this->bomImportAccess();
+
+        return isset($akses['a_input']) && trim((string) $akses['a_input']) === 't';
+    }
+
+    /** Info batch upload terakhir (nomor dokumen staging) yang disimpan di session. */
+    private function bomImportBatch(): array
+    {
+        $batch = $this->session->get('bom_import_batch');
+
+        return is_array($batch) ? $batch : array();
+    }
+
+    /** Daftar cabang: idbranch => nmbranch (sc_mst.branchjob). */
+    private function bomImportBranches(): array
+    {
+        $rows = $this->db->query("SELECT btrim(idbranch) AS idbranch, btrim(nmbranch) AS nmbranch
+                                    FROM sc_mst.branchjob
+                                   ORDER BY btrim(idbranch)")->getResultArray();
+        $out  = array();
+        foreach ($rows as $row) {
+            $id = trim((string) $row['idbranch']);
+            if ($id === '') {
+                continue;
+            }
+            $out[$id] = trim((string) $row['nmbranch']);
+        }
+
+        return $out;
+    }
+
+    /**
+     * Terjemahkan kolom CABANG pada file (nama cabang / kode / kode pada No.Bukti)
+     * menjadi idbranch: PT JATIM TAMAN STEEL MFG / PT -> 01, PLANT I / PA -> 01.01,
+     * PLANT II / PB -> 01.02.
+     */
+    private function bomImportBranchId(string $value, array $branches): string
+    {
+        $raw = strtoupper(trim(preg_replace('/\s+/', ' ', (string) $value)));
+        if ($raw === '') {
+            return '';
+        }
+
+        foreach ($branches as $id => $nm) {
+            if ($raw === strtoupper(trim((string) $id)) || $raw === strtoupper(trim((string) $nm))) {
+                return (string) $id;
+            }
+        }
+
+        $alias = array(
+            'PT'       => '01',
+            'PA'       => '01.01',
+            'PB'       => '01.02',
+            'PLANT 1'  => '01.01',
+            'PLANT 2'  => '01.02',
+            'PLANT I'  => '01.01',
+            'PLANT II' => '01.02',
+        );
+
+        return $alias[$raw] ?? '';
+    }
+
+    /**
+     * Kontrak kolom template import_bom_prd.xlsx:
+     * A CABANG | B NO.BUKTI | C TANGGAL | D IDBARANG (barang jadi) |
+     * E KETERANGAN HEADER | F BUILD FOR | G MINIMUM QTY | H SATUAN |
+     * I IDBARANG (detail) | J NAMA BARANG | K JENIS (MATERIAL/COST/WIP) |
+     * L QTY | M SATUAN DETAIL | N STANDART COST OTOMATIS | O STANDART COST OTOMATIS.
+     */
+    private function bomImportColumnMap(): array
+    {
+        return array(
+            'CABANG'                                         => array('cabang_row'),
+            'NOBUKTI'                                        => array('docno'),
+            'NO BUKTI'                                       => array('docno'),
+            'NOMOR BUKTI'                                    => array('docno'),
+            'TANGGAL'                                        => array('docdate_row'),
+            'TGL'                                            => array('docdate_row'),
+            'TANGGAL DOKUMEN'                                => array('docdate_row'),
+            'IDBARANG'                                       => array('idbarang_jadi', 'idbarang'),
+            'ID BARANG'                                      => array('idbarang_jadi', 'idbarang'),
+            'KODE BARANG'                                    => array('idbarang_jadi', 'idbarang'),
+            'KETERANGAN HEADER BISA SAMA DENGAN NAMA BARANG' => array('keterangan'),
+            'KETERANGAN HEADER'                              => array('keterangan'),
+            'KETERANGAN'                                     => array('keterangan'),
+            'BUILD FOR'                                      => array('buildfor'),
+            'BUILDFOR'                                       => array('buildfor'),
+            'MINIMUM QTY'                                    => array('minimumqty'),
+            'MINIMUMQTY'                                     => array('minimumqty'),
+            'SATUAN'                                         => array('buildunit'),
+            'SATUAN HEADER'                                  => array('buildunit'),
+            'NAMA BARANG'                                    => array('nmbarang_file'),
+            'NAMA'                                           => array('nmbarang_file'),
+            'JENIS'                                          => array('doctype_detail'),
+            'TYPE'                                           => array('doctype_detail'),
+            'TIPE'                                           => array('doctype_detail'),
+            'QTY'                                            => array('qty'),
+            'QUANTITY'                                       => array('qty'),
+            'SATUAN DETAIL'                                  => array('unit'),
+            'STANDART COST OTOMATIS'                         => array('standartcost_file', 'totalcost_file'),
+            'STANDARD COST OTOMATIS'                         => array('standartcost_file', 'totalcost_file'),
+            'STANDART COST'                                  => array('standartcost_file', 'totalcost_file'),
+            'STANDARD COST'                                  => array('standartcost_file', 'totalcost_file'),
+        );
+    }
+
+    /** Posisi kolom bawaan template (0 = kolom A). */
+    private function bomImportDefaultPositions(): array
+    {
+        return array(
+            'cabang_row'        => 0,
+            'docno'             => 1,
+            'docdate_row'       => 2,
+            'idbarang_jadi'     => 3,
+            'keterangan'        => 4,
+            'buildfor'          => 5,
+            'minimumqty'        => 6,
+            'buildunit'         => 7,
+            'idbarang'          => 8,
+            'nmbarang_file'     => 9,
+            'doctype_detail'    => 10,
+            'qty'               => 11,
+            'unit'              => 12,
+            'standartcost_file' => 13,
+            'totalcost_file'    => 14,
+        );
+    }
+
+    /** Normalisasi judul kolom: huruf besar, tanpa tanda baca, spasi tunggal. */
+    private function bomImportNormHeader($value): string
+    {
+        $v = strtoupper(trim((string) $value));
+        $v = str_replace(array("\xc2\xa0", "\r", "\n", "\t"), ' ', $v);
+        $v = preg_replace('/[^A-Z0-9 ]/', ' ', $v);
+        $v = preg_replace('/\s+/', ' ', (string) $v);
+
+        return trim((string) $v);
+    }
+
+    /**
+     * Peta judul kolom -> posisi kolom pada baris header file. Kolom yang tidak
+     * ditemukan memakai posisi bawaan template sehingga template lama tetap terbaca.
+     */
+    private function bomImportHeaderMap(array $cells): array
+    {
+        $map   = array();
+        $spec  = $this->bomImportColumnMap();
+        $isian = array();
+        $urut  = array();
+
+        foreach ($cells as $index => $cell) {
+            $judul = $this->bomImportNormHeader($cell);
+            if ($judul === '' || !isset($spec[$judul])) {
+                continue;
+            }
+
+            // Judul yang muncul lebih dari sekali (IDBARANG header & detail,
+            // STANDART COST OTOMATIS kiri & kanan) dipetakan berurutan sesuai
+            // daftar kolom pada kontrak template.
+            $ke   = isset($urut[$judul]) ? $urut[$judul] : 0;
+            $keys = $spec[$judul];
+
+            if (!isset($keys[$ke])) {
+                continue;
+            }
+
+            $key = $keys[$ke];
+            if (!isset($map[$key])) {
+                $map[$key] = (int) $index;
+                $isian[]   = (int) $index;
+            }
+            $urut[$judul] = $ke + 1;
+        }
+
+        foreach ($this->bomImportDefaultPositions() as $key => $position) {
+            if (isset($map[$key])) {
+                continue;
+            }
+            while (in_array($position, $isian, true)) {
+                $position++;
+            }
+            $map[$key] = $position;
+            $isian[]   = $position;
+        }
+
+        return $map;
+    }
+
+    /** Baca file import (xlsx / xls / csv) menjadi array baris tanpa kunci kolom. */
+    private function bomImportReadRows(string $path, string $ext): array
+    {
+        if ($ext === 'csv') {
+            $rows   = array();
+            $handle = fopen($path, 'r');
+            if ($handle === false) {
+                return array();
+            }
+            $first     = fgets($handle);
+            $delimiter = (strpos((string) $first, ';') !== false && strpos((string) $first, ',') === false) ? ';' : ',';
+            rewind($handle);
+            while (($data = fgetcsv($handle, 0, $delimiter)) !== false) {
+                $rows[] = $data;
+            }
+            fclose($handle);
+
+            return $rows;
+        }
+
+        if (!class_exists('\PhpOffice\PhpSpreadsheet\IOFactory')) {
+            throw new \RuntimeException('Library PhpSpreadsheet tidak tersedia untuk membaca file Excel.');
+        }
+
+        $spreadsheet = \PhpOffice\PhpSpreadsheet\IOFactory::load($path);
+        $fallback    = array();
+
+        foreach ($spreadsheet->getAllSheets() as $index => $sheet) {
+            $rows = $sheet->toArray(null, true, true, false);
+            if ($index === 0) {
+                $fallback = $rows;
+            }
+
+            foreach (array_slice($rows, 0, 10) as $row) {
+                $judul = array();
+                foreach ((array) $row as $cell) {
+                    $judul[] = $this->bomImportNormHeader($cell);
+                }
+                if (in_array('NOBUKTI', $judul, true) && in_array('JENIS', $judul, true)) {
+                    return $rows;
+                }
+            }
+        }
+
+        return $fallback;
+    }
+
+    /**
+     * Pass 1: baca baris file menjadi dokumen BOM (header + detail mentah).
+     * Satu No.Bukti = satu dokumen. Kolom A..H dibaca dari baris pertama
+     * dokumen, kolom I..O menjadi baris detail. Baris tanpa No.Bukti, tanpa
+     * IDBARANG detail, dan tanpa QTY (mis. baris petunjuk pada template)
+     * dilewati.
+     */
+    private function bomImportParseRows(array $rows, array $branches): array
+    {
+        $docs     = array();
+        $errors   = array();
+        $map      = null;
+        $totalRow = 0;
+
+        foreach ($rows as $i => $row) {
+            $row   = array_values((array) $row);
+            $judul = array();
+            foreach ($row as $cell) {
+                $judul[] = $this->bomImportNormHeader($cell);
+            }
+
+            if (in_array('NOBUKTI', $judul, true) && in_array('JENIS', $judul, true)) {
+                $map = $this->bomImportHeaderMap($row);
+                continue;
+            }
+
+            if ($map === null) {
+                continue;
+            }
+
+            $ambil = function ($key) use ($row, $map) {
+                $idx = $map[$key] ?? null;
+
+                return ($idx === null || !array_key_exists($idx, $row)) ? '' : $row[$idx];
+            };
+
+            $baris  = $i + 1;
+            $docno  = strtoupper(trim((string) $ambil('docno')));
+            $idJadi = strtoupper(trim((string) $ambil('idbarang_jadi')));
+            $idDtl  = strtoupper(trim((string) $ambil('idbarang')));
+            $jenis  = strtoupper(trim((string) $ambil('doctype_detail')));
+            $qty    = $this->stdCostImportParseAmount($ambil('qty'));
+
+            if ($docno === '' && $idDtl === '' && $qty <= 0) {
+                continue;
+            }
+
+            $totalRow++;
+
+            if ($docno === '') {
+                $errors[] = array('row' => $baris, 'idbarang' => $idDtl, 'docno' => '', 'message' => 'NOBUKTI wajib diisi pada setiap baris detail.');
+                continue;
+            }
+            if (strlen($docno) > 30) {
+                $errors[] = array('row' => $baris, 'idbarang' => $idDtl, 'docno' => $docno, 'message' => 'NOBUKTI maksimal 30 karakter.');
+                continue;
+            }
+
+            if (!isset($docs[$docno])) {
+                $cabangRaw    = trim((string) $ambil('cabang_row'));
+                $docs[$docno] = array(
+                    'docno'       => $docno,
+                    'cabang'      => $this->bomImportBranchId($cabangRaw, $branches),
+                    'cabang_raw'  => $cabangRaw,
+                    'docdate'     => $this->stdCostImportParseDateCell($ambil('docdate_row')),
+                    'idbarang'    => $idJadi,
+                    'keterangan'  => strtoupper(trim((string) $ambil('keterangan'))),
+                    'buildfor'    => $this->stdCostImportParseAmount($ambil('buildfor')),
+                    'minimumqty'  => $this->stdCostImportParseAmount($ambil('minimumqty')),
+                    'buildunit'   => strtoupper(trim((string) $ambil('buildunit'))),
+                    'ttlmaterial' => 0.0,
+                    'ttlcost'     => 0.0,
+                    'ttlwip'      => 0.0,
+                    'ttlprice'    => 0.0,
+                    'details'     => array(),
+                );
+            }
+
+            if ($docs[$docno]['idbarang'] === '' && $idJadi !== '') {
+                $docs[$docno]['idbarang'] = $idJadi;
+            }
+
+            $docs[$docno]['details'][] = array(
+                'row'            => $baris,
+                'doctype_detail' => $jenis === '' ? 'MATERIAL' : $jenis,
+                'idbarang'       => $idDtl,
+                'nmbarang'       => strtoupper(trim((string) $ambil('nmbarang_file'))),
+                'qty'            => $qty,
+                'unit'           => strtoupper(trim((string) $ambil('unit'))),
+                'cost_file'      => $this->stdCostImportParseAmount($ambil('standartcost_file')),
+                'total_file'     => $this->stdCostImportParseAmount($ambil('totalcost_file')),
+            );
+        }
+
+        return array('docs' => $docs, 'errors' => $errors, 'total_row' => $totalRow);
+    }
+
+    /** Peta master barang (nama, group, satuan) untuk validasi baris import BOM. */
+    private function bomImportMasterMap(array $idbarang): array
+    {
+        $map = array();
+        $ids = array_values(array_unique(array_filter(array_map('trim', array_map('strval', $idbarang)))));
+
+        foreach (array_chunk($ids, 500) as $chunk) {
+            $placeholders = implode(',', array_fill(0, count($chunk), '?'));
+            $sql          = 'SELECT btrim(idbarang) AS idbarang, '
+                . 'btrim(nmbarang) AS nmbarang, btrim(idgroup) AS idgroup, btrim(unit) AS unit '
+                . 'FROM sc_mst.mbarang WHERE btrim(idbarang) IN (' . $placeholders . ')';
+
+            foreach ($this->db->query($sql, $chunk)->getResultArray() as $row) {
+                $map[trim((string) $row['idbarang'])] = array(
+                    'nmbarang' => trim((string) $row['nmbarang']),
+                    'idgroup'  => strtoupper(trim((string) $row['idgroup'])),
+                    'unit'     => trim((string) $row['unit']),
+                );
+            }
+        }
+
+        return $map;
+    }
+
+    /**
+     * Standart cost terakhir (status F) per barang. Barang grup JSA memakai
+     * sc_mst.biaya_standart_dtl, selain itu sc_mst.standart_cost_dtl.
+     */
+    private function bomImportCostMap(array $idbarang, array $master): array
+    {
+        $map = array();
+        $jsa = array();
+        $non = array();
+
+        foreach (array_unique(array_filter(array_map('trim', array_map('strval', $idbarang)))) as $id) {
+            if (isset($master[$id]) && $master[$id]['idgroup'] === 'JSA') {
+                $jsa[] = $id;
+            } else {
+                $non[] = $id;
+            }
+        }
+
+        $sumber = array(
+            array('table' => 'sc_mst.standart_cost_dtl', 'ids' => $non),
+            array('table' => 'sc_mst.biaya_standart_dtl', 'ids' => $jsa),
+        );
+
+        foreach ($sumber as $cfg) {
+            foreach (array_chunk($cfg['ids'], 500) as $chunk) {
+                if (empty($chunk)) {
+                    continue;
+                }
+
+                $placeholders = implode(',', array_fill(0, count($chunk), '?'));
+                $sql          = 'SELECT idbarang, newcost FROM ('
+                    . 'SELECT btrim(a.idbarang) AS idbarang, COALESCE(a.newcost, 0) AS newcost, '
+                    . 'ROW_NUMBER() OVER (PARTITION BY btrim(a.idbarang) ORDER BY a.activedate DESC) AS rn '
+                    . 'FROM ' . $cfg['table'] . ' a '
+                    . "WHERE a.status = 'F' AND btrim(a.idbarang) IN (" . $placeholders . ')'
+                    . ') x WHERE rn = 1';
+
+                foreach ($this->db->query($sql, $chunk)->getResultArray() as $row) {
+                    $map[trim((string) $row['idbarang'])] = (float) $row['newcost'];
+                }
+            }
+        }
+
+        return $map;
+    }
+
+    /**
+     * Pass 2: validasi dokumen + detail, lengkapi nama barang / satuan /
+     * standart cost kosong dari master, lalu hitung total header.
+     * Mengembalikan array('docs' => dokumen valid, 'errors' => temuan, 'summary' => ringkasan).
+     */
+    private function bomImportValidate(array $docs, array $errors): array
+    {
+        $summary = array(
+            'total_doc'      => count($docs),
+            'total_row'      => 0,
+            'valid_doc'      => 0,
+            'valid_row'      => 0,
+            'total_material' => 0.0,
+            'total_cost'     => 0.0,
+            'total_wip'      => 0.0,
+            'total_price'    => 0.0,
+        );
+
+        foreach ($docs as $doc) {
+            $summary['total_row'] += count($doc['details']);
+        }
+
+        if (empty($docs)) {
+            return array('docs' => array(), 'errors' => $errors, 'summary' => $summary);
+        }
+
+        $ids = array();
+        foreach ($docs as $doc) {
+            $ids[] = $doc['idbarang'];
+            foreach ($doc['details'] as $dtl) {
+                $ids[] = $dtl['idbarang'];
+            }
+        }
+
+        $master  = $this->bomImportMasterMap($ids);
+        $costMap = $this->bomImportCostMap($ids, $master);
+        $periode = array();
+        $valid   = array();
+
+        foreach ($docs as $docno => $doc) {
+            $docError = 0;
+            // Nomor baris pertama dokumen pada file: dipakai sebagai acuan temuan
+            // tingkat dokumen agar pengguna mudah menemukan barisnya.
+            $refRow = !empty($doc['details']) ? (int) $doc['details'][0]['row'] : '';
+
+            if ($doc['cabang'] === '') {
+                $errors[] = array('row' => $refRow, 'docno' => $docno, 'idbarang' => '', 'message' => 'Dokumen ' . $docno . ': CABANG "' . $doc['cabang_raw'] . '" tidak dikenali (gunakan PT / PLANT I / PLANT II).');
+                $docError++;
+            }
+
+            if ($doc['docdate'] === '') {
+                $errors[] = array('row' => $refRow, 'docno' => $docno, 'idbarang' => '', 'message' => 'Dokumen ' . $docno . ': TANGGAL dokumen tidak valid (gunakan dd/mm/yyyy atau yyyy-mm-dd).');
+                $docError++;
+            } else {
+                $kodePeriode = date('ym', strtotime($doc['docdate']));
+                if (!array_key_exists($kodePeriode, $periode)) {
+                    $rowPeriode = $this->m_production->q_cek_periode($kodePeriode)->getRowArray();
+                    $periode[$kodePeriode] = array(
+                        'label' => $rowPeriode ? trim((string) $rowPeriode['periode']) : $kodePeriode,
+                        'tutup' => $rowPeriode && strtoupper(trim((string) $rowPeriode['flagproses'])) === 'TUTUP',
+                    );
+                }
+
+                if ($periode[$kodePeriode]['tutup']) {
+                    $errors[] = array('row' => $refRow, 'docno' => $docno, 'idbarang' => '', 'message' => 'Dokumen ' . $docno . ': periode ' . $periode[$kodePeriode]['label'] . ' sudah ditutup.');
+                    $docError++;
+                }
+            }
+
+            // Catatan: No.Bukti yang sudah terdaftar pada transaksi BOM TIDAK
+            // ditolak. Trigger sc_tmp.tr_tmp_bom_mst otomatis memberi nomor baru
+            // saat simpan final (mis. BOM/2612/PT0001 -> BOM/2612/PT0002).
+
+            if ($doc['idbarang'] === '') {
+                $errors[] = array('row' => $refRow, 'docno' => $docno, 'idbarang' => '', 'message' => 'Dokumen ' . $docno . ': IDBARANG barang jadi (kolom D) wajib diisi.');
+                $docError++;
+            } elseif (!isset($master[$doc['idbarang']])) {
+                $errors[] = array('row' => $refRow, 'docno' => $docno, 'idbarang' => $doc['idbarang'], 'message' => 'Dokumen ' . $docno . ': IDBARANG ' . $doc['idbarang'] . ' tidak ditemukan pada master barang.');
+                $docError++;
+            } else {
+                $doc['nmbarang'] = $master[$doc['idbarang']]['nmbarang'];
+                if ($doc['buildunit'] === '') {
+                    $doc['buildunit'] = $master[$doc['idbarang']]['unit'];
+                }
+            }
+
+            $details = array();
+
+            foreach ($doc['details'] as $dtl) {
+                $jenis = strtoupper(trim((string) $dtl['doctype_detail']));
+                $id    = trim((string) $dtl['idbarang']);
+                $nmDtl = trim((string) $dtl['nmbarang']);
+                $qty   = (float) $dtl['qty'];
+
+                if (!in_array($jenis, array('MATERIAL', 'COST', 'WIP'), true)) {
+                    $errors[] = array('row' => $dtl['row'], 'docno' => $docno, 'idbarang' => $id, 'message' => 'JENIS "' . $jenis . '" tidak dikenal (MATERIAL / COST / WIP).');
+                    $docError++;
+                    continue;
+                }
+
+                // MATERIAL wajib memakai kode barang master; COST / WIP boleh
+                // berupa biaya bebas (cukup nama barang).
+                if ($jenis === 'MATERIAL' && $id === '') {
+                    $errors[] = array('row' => $dtl['row'], 'docno' => $docno, 'idbarang' => '', 'message' => 'IDBARANG detail (kolom I) wajib diisi untuk baris MATERIAL.');
+                    $docError++;
+                    continue;
+                }
+                if ($id !== '' && !isset($master[$id])) {
+                    $errors[] = array('row' => $dtl['row'], 'docno' => $docno, 'idbarang' => $id, 'message' => 'IDBARANG ' . $id . ' tidak ditemukan pada master barang.');
+                    $docError++;
+                    continue;
+                }
+                if ($id === '' && $nmDtl === '') {
+                    $errors[] = array('row' => $dtl['row'], 'docno' => $docno, 'idbarang' => '', 'message' => 'NAMA BARANG (kolom J) wajib diisi untuk baris COST / WIP tanpa IDBARANG.');
+                    $docError++;
+                    continue;
+                }
+                if ($qty <= 0) {
+                    $errors[] = array('row' => $dtl['row'], 'docno' => $docno, 'idbarang' => $id, 'message' => 'QTY harus lebih besar dari 0.');
+                    $docError++;
+                    continue;
+                }
+
+                $cost = (float) $dtl['cost_file'];
+                if ($cost <= 0 && (float) $dtl['total_file'] > 0) {
+                    $cost = (float) $dtl['total_file'] / $qty;
+                }
+                if ($cost <= 0 && isset($costMap[$id])) {
+                    $cost = (float) $costMap[$id];
+                }
+
+                $unit = (string) $dtl['unit'];
+                if ($unit === '' && isset($master[$id])) {
+                    $unit = $master[$id]['unit'];
+                }
+
+                $details[] = array(
+                    'source_row'     => (int) $dtl['row'],
+                    'doctype_detail' => $jenis,
+                    'idbarang'       => $id,
+                    'nmbarang'       => isset($master[$id]) ? $master[$id]['nmbarang'] : $nmDtl,
+                    'qty'            => round($qty, 4),
+                    'unit'           => $unit,
+                    'standartcost'   => round($cost, 4),
+                    'totalcost'      => round($qty * $cost, 2),
+                );
+            }
+
+            if ($docError > 0) {
+                continue;
+            }
+            if (empty($details)) {
+                $errors[] = array('row' => $refRow, 'docno' => $docno, 'idbarang' => $doc['idbarang'], 'message' => 'Dokumen ' . $docno . ': tidak memiliki baris detail yang valid.');
+                continue;
+            }
+
+            $ttlMaterial = 0.0;
+            $ttlCost     = 0.0;
+            $ttlWip      = 0.0;
+
+            foreach ($details as $dtl) {
+                if ($dtl['doctype_detail'] === 'MATERIAL') {
+                    $ttlMaterial += $dtl['totalcost'];
+                } elseif ($dtl['doctype_detail'] === 'COST') {
+                    $ttlCost += $dtl['totalcost'];
+                } else {
+                    $ttlWip += $dtl['totalcost'];
+                }
+            }
+
+            $doc['details']     = $details;
+            $doc['total_item']  = count($details);
+            $doc['ttlmaterial'] = round($ttlMaterial, 2);
+            $doc['ttlcost']     = round($ttlCost, 2);
+            $doc['ttlwip']      = round($ttlWip, 2);
+            $doc['ttlprice']    = round($ttlMaterial + $ttlCost + $ttlWip, 2);
+
+            $valid[$docno] = $doc;
+
+            $summary['valid_doc']++;
+            $summary['valid_row']      += $doc['total_item'];
+            $summary['total_material'] += $doc['ttlmaterial'];
+            $summary['total_cost']     += $doc['ttlcost'];
+            $summary['total_wip']      += $doc['ttlwip'];
+            $summary['total_price']    += $doc['ttlprice'];
+        }
+
+        foreach (array('total_material', 'total_cost', 'total_wip', 'total_price') as $key) {
+            $summary[$key] = round($summary[$key], 2);
+        }
+
+        return array('docs' => $valid, 'errors' => $errors, 'summary' => $summary);
+    }
+
+    /**
+     * Baca staging import BOM (sc_im.bom_mst_imp + sc_im.bom_dtl_imp) lalu
+     * susun master-detail untuk halaman kroscek. Header dibuat otomatis oleh
+     * trigger detail, sehingga cabang / barang jadi diisi ulang oleh proses
+     * import setelah detail tersimpan.
+     */
+    private function bomImportStaging(): array
+    {
+        $headers = $this->db->query(
+            'SELECT idurut, btrim(docno) AS docno, btrim(cabang) AS cabang, docdate, '
+            . 'btrim(idbarang_jadi) AS idbarang_jadi, COALESCE(nmbarang_jadi, \'\') AS nmbarang_jadi, '
+            . 'COALESCE(keterangan, \'\') AS keterangan, COALESCE(buildfor, 0) AS buildfor, '
+            . 'COALESCE(minimumqty, 0) AS minimumqty, btrim(buildunit) AS buildunit, '
+            . 'COALESCE(ttlmaterial, 0) AS ttlmaterial, COALESCE(ttlcost, 0) AS ttlcost, '
+            . 'COALESCE(ttlwip, 0) AS ttlwip, COALESCE(ttlprice, 0) AS ttlprice, '
+            . 'COALESCE(total_item, 0) AS total_item, btrim(status) AS status '
+            . 'FROM sc_im.bom_mst_imp ORDER BY docno'
+        )->getResultArray();
+
+        $details = $this->db->query(
+            'SELECT btrim(docno) AS docno, btrim(doctype_detail) AS doctype_detail, '
+            . 'btrim(idbarang) AS idbarang, COALESCE(nmbarang, \'\') AS nmbarang, '
+            . 'COALESCE(description, \'\') AS description, COALESCE(qty, 0) AS qty, '
+            . 'btrim(unit) AS unit, COALESCE(standartcost, 0) AS standartcost, '
+            . 'COALESCE(totalcost, 0) AS totalcost, COALESCE(newcost, 0) AS newcost '
+            . 'FROM sc_im.bom_dtl_imp ORDER BY docno, idurut'
+        )->getResultArray();
+
+        $perDoc = array();
+        foreach ($details as $row) {
+            $perDoc[$row['docno']][] = $row;
+        }
+
+        $errors = array();
+
+        // Kroscek duplikat bersifat informasi (bukan temuan): No.Bukti yang sudah
+        // terdaftar pada transaksi BOM tetap boleh diimport karena trigger
+        // sc_tmp.tr_tmp_bom_mst memberi nomor baru saat simpan final.
+        $trxDup = array();
+        try {
+            $trxDup = $this->bomImportTrxDocnos(array_map(static function ($header) {
+                return (string) ($header['docno'] ?? '');
+            }, $headers));
+        } catch (\Throwable $e) {
+            log_message('error', 'bomImportStaging gagal cek nomor transaksi: {pesan}', ['pesan' => $e->getMessage()]);
+        }
+
+        foreach ($headers as $i => $header) {
+            $docno = $header['docno'];
+
+            $headers[$i]['details']  = isset($perDoc[$docno]) ? $perDoc[$docno] : array();
+            $headers[$i]['renumber'] = isset($trxDup[$docno]);
+
+            if ($header['cabang'] === '') {
+                $errors[] = array('row' => '', 'docno' => $docno, 'idbarang' => '', 'message' => 'Dokumen ' . $docno . ': cabang belum terisi pada staging.');
+            }
+            if ($header['idbarang_jadi'] === '') {
+                $errors[] = array('row' => '', 'docno' => $docno, 'idbarang' => '', 'message' => 'Dokumen ' . $docno . ': barang jadi belum terisi pada staging.');
+            }
+            if (trim((string) $header['docdate']) === '') {
+                $errors[] = array('row' => '', 'docno' => $docno, 'idbarang' => '', 'message' => 'Dokumen ' . $docno . ': tanggal dokumen belum terisi pada staging.');
+            }
+            if (empty($headers[$i]['details'])) {
+                $errors[] = array('row' => '', 'docno' => $docno, 'idbarang' => '', 'message' => 'Dokumen ' . $docno . ': belum memiliki detail.');
+            } elseif ((int) $header['total_item'] !== count($headers[$i]['details'])) {
+                $errors[] = array(
+                    'row'     => '',
+                    'docno'   => $docno,
+                    'idbarang' => '',
+                    'message' => 'Dokumen ' . $docno . ': jumlah item header (' . (int) $header['total_item']
+                        . ') tidak sama dengan baris detail staging (' . count($headers[$i]['details']) . ').',
+                );
+            }
+        }
+
+        $summary = array(
+            'total_doc'      => count($headers),
+            'total_row'      => count($details),
+            'total_material' => 0.0,
+            'total_cost'     => 0.0,
+            'total_wip'      => 0.0,
+            'total_price'    => 0.0,
+        );
+
+        foreach ($headers as $header) {
+            $summary['total_material'] += (float) $header['ttlmaterial'];
+            $summary['total_cost']     += (float) $header['ttlcost'];
+            $summary['total_wip']      += (float) $header['ttlwip'];
+            $summary['total_price']    += (float) $header['ttlprice'];
+        }
+
+        foreach (array('total_material', 'total_cost', 'total_wip', 'total_price') as $key) {
+            $summary[$key] = round($summary[$key], 2);
+        }
+
+        return array('headers' => $headers, 'rows' => $details, 'errors' => $errors, 'summary' => $summary);
+    }
+
+    /** Daftar nomor dokumen yang sedang berada di staging BOM. */
+    private function bomImportStagedDocnos(): array
+    {
+        $rows = $this->db->query('SELECT btrim(docno) AS docno FROM sc_im.bom_mst_imp ORDER BY docno')->getResultArray();
+        $out  = array();
+
+        foreach ($rows as $row) {
+            $docno = trim((string) $row['docno']);
+            if ($docno !== '') {
+                $out[] = $docno;
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * Nomor dokumen yang sudah terdaftar pada transaksi BOM
+     * (sc_trx.bom_mst / sc_trx.bom_dtl). Dipakai sebagai informasi pada kroscek:
+     * dokumen dengan nomor ini akan diberi nomor baru oleh trigger saat simpan
+     * final (badge "Nomor Baru"), bukan sebagai temuan yang memblokir.
+     *
+     * @return array<string,bool> peta docno => true
+     */
+    private function bomImportTrxDocnos(array $docnos): array
+    {
+        $list = array();
+        foreach ($docnos as $docno) {
+            $docno = trim((string) $docno);
+            if ($docno !== '') {
+                $list[$docno] = true;
+            }
+        }
+
+        $list = array_keys($list);
+        $out  = array();
+
+        foreach (array_chunk($list, 300) as $chunk) {
+            $placeholders = implode(',', array_fill(0, count($chunk), '?'));
+            $sql          = 'SELECT btrim(docno) AS docno FROM sc_trx.bom_mst WHERE btrim(docno) IN (' . $placeholders . ')'
+                . ' UNION '
+                . 'SELECT btrim(docno) AS docno FROM sc_trx.bom_dtl WHERE btrim(docno) IN (' . $placeholders . ')';
+
+            foreach ($this->db->query($sql, array_merge($chunk, $chunk))->getResultArray() as $row) {
+                $docno = trim((string) $row['docno']);
+                if ($docno !== '') {
+                    $out[$docno] = true;
+                }
+            }
+        }
+
+        return $out;
+    }
+
+    /** Hapus staging (detail lalu header) untuk daftar nomor dokumen. */
+    private function bomImportPurgeStaging(array $docnos): void
+    {
+        foreach (array_unique($docnos) as $docno) {
+            $docno = trim((string) $docno);
+            if ($docno === '') {
+                continue;
+            }
+
+            $this->db->query('DELETE FROM sc_im.bom_dtl_imp WHERE btrim(docno) = ?', array($docno));
+            $this->db->query('DELETE FROM sc_im.bom_mst_imp WHERE btrim(docno) = ?', array($docno));
+        }
+    }
+
+    /**
+     * Bersihkan seluruh tabel temporary import BOM sebelum unggahan baru
+     * ditulis, agar sisa staging / draft dari proses sebelumnya tidak ikut
+     * tampil pada kroscek. Detail dihapus lebih dulu: trigger
+     * sc_im.fn_bom_dtl_imp_sync_header ikut membersihkan header terkait.
+     */
+    private function bomImportPurgeAllStaging(): void
+    {
+        $this->db->query('DELETE FROM sc_im.bom_dtl_imp');
+        $this->db->query('DELETE FROM sc_im.bom_mst_imp');
+    }
+
+    /** Ringkasan error database terakhir: kode + pesan (untuk pesan ke pengguna). */
+    private function bomImportDbMessage(): string
+    {
+        $err = $this->db->error();
+
+        if (empty($err['code']) && empty($err['message'])) {
+            return '';
+        }
+
+        return trim(((int) ($err['code'] ?? 0)) . ': ' . (string) ($err['message'] ?? ''));
+    }
+
+    /** Normalisasi tanggal hasil staging (pg date) agar aman saat di-insert. */
+    private function bomImportDbDate($value, string $fallback = ''): string
+    {
+        $value = trim((string) $value);
+
+        if ($value === '' || strtoupper($value) === 'NULL') {
+            return $fallback;
+        }
+
+        $ts = strtotime($value);
+
+        return $ts === false ? $fallback : date('Y-m-d', $ts);
+    }
+
+    /**
+     * Batalkan import: bersihkan staging BOM (nomor dokumen pada batch terakhir,
+     * atau seluruh staging bila batch tidak tercatat).
+     */
+    public function cancelImportBom()
+    {
+        $redirect = base_url('production/trans/import_bom_prd');
+        $nama     = trim((string) $this->session->get('nama'));
+
+        if ($nama === '') {
+            return redirect()->to($redirect)->with('error', 'Sesi pengguna tidak dikenali. Silakan login ulang.');
+        }
+        if (!$this->bomImportCanInput()) {
+            return redirect()->to($redirect)->with('error', 'Anda tidak memiliki hak akses input pada menu BOM.');
+        }
+
+        $batch  = $this->bomImportBatch();
+        $docnos = isset($batch['docs']) && is_array($batch['docs']) ? $batch['docs'] : array();
+        $docnos = array_values(array_filter(array_map('trim', array_map('strval', $docnos))));
+
+        if (empty($docnos)) {
+            $docnos = $this->bomImportStagedDocnos();
+        }
+
+        if (empty($docnos)) {
+            return redirect()->to($redirect)->with('error', 'Tidak ada data staging yang dapat dibatalkan.');
+        }
+
+        $db = $this->db;
+        $db->transBegin();
+
+        try {
+            $this->bomImportPurgeStaging($docnos);
+
+            if ($db->transStatus() === false) {
+                throw new \RuntimeException('Staging gagal dibersihkan.');
+            }
+
+            $db->transCommit();
+        } catch (\Throwable $e) {
+            $db->transRollback();
+            log_message('error', 'cancelImportBom gagal: {pesan}', ['pesan' => $e->getMessage()]);
+
+            return redirect()->to($redirect)->with('error', 'Gagal membersihkan staging: ' . $e->getMessage());
+        }
+
+        $this->session->remove('bom_import_batch');
+
+        return redirect()->to($redirect)->with('success', 'Staging import BOM dibersihkan (' . count($docnos) . ' dokumen).');
+    }
+
+    /**
+     * Upload file import BOM: parse + validasi dua tahap, lalu tulis staging ke
+     * sc_im.bom_dtl_imp (header sc_im.bom_mst_imp diisi otomatis oleh trigger
+     * detail). Belum menyentuh transaksi BOM.
+     */
+    public function prosesImportBom()
+    {
+        set_time_limit(300);
+        $nama     = trim((string) $this->session->get('nama'));
+        $redirect = base_url('production/trans/import_bom_prd');
+
+        if ($nama === '') {
+            return redirect()->to($redirect)->with('error', 'Sesi pengguna tidak dikenali. Silakan login ulang.');
+        }
+        if (!$this->bomImportCanInput()) {
+            return redirect()->to($redirect)->with('error', 'Anda tidak memiliki hak akses input pada menu BOM.');
+        }
+
+        $file = $this->request->getFile('file_import');
+        if (!$file || !$file->isValid()) {
+            return redirect()->to($redirect)->with('error', 'File tidak valid atau tidak ditemukan.');
+        }
+
+        $ext = strtolower($file->getExtension());
+        if (!in_array($ext, array('xlsx', 'xls', 'csv'), true)) {
+            return redirect()->to($redirect)->with('error', 'Format file harus XLSX, XLS, atau CSV.');
+        }
+        if ($file->getSize() > 10 * 1024 * 1024) {
+            return redirect()->to($redirect)->with('error', 'Ukuran file maksimal 10 MB.');
+        }
+
+        $uploadPath = WRITEPATH . 'uploads/import_bom/';
+        if (!is_dir($uploadPath) && !mkdir($uploadPath, 0775, true) && !is_dir($uploadPath)) {
+            return redirect()->to($redirect)->with('error', 'Folder upload tidak dapat dibuat.');
+        }
+
+        $safeUser = preg_replace('/[^A-Za-z0-9_-]/', '_', $nama !== '' ? $nama : 'user');
+        $newName  = 'bom_' . $safeUser . '_' . date('YmdHis') . '_' . bin2hex(random_bytes(3)) . '.' . $ext;
+
+        try {
+            $file->move($uploadPath, $newName);
+        } catch (\Throwable $e) {
+            log_message('error', 'prosesImportBom gagal memindahkan file: {pesan}', ['pesan' => $e->getMessage()]);
+
+            return redirect()->to($redirect)->with('error', 'File gagal diunggah: ' . $e->getMessage());
+        }
+
+        $path = $uploadPath . $newName;
+
+        $konf     = $this->db->table('sc_mst.konfigurasi_umum')->get()->getRowArray();
+        $currcode = strtoupper(trim((string) ($konf['currcode'] ?? 'IDR')));
+        if ($currcode === '') {
+            $currcode = 'IDR';
+        }
+
+        try {
+            $rows   = $this->bomImportReadRows($path, $ext);
+            $parsed = $this->bomImportParseRows($rows, $this->bomImportBranches());
+        } catch (\Throwable $e) {
+            log_message('error', 'prosesImportBom gagal membaca file: {pesan}', ['pesan' => $e->getMessage()]);
+
+            return redirect()->to($redirect)->with('error', 'File gagal dibaca: ' . $e->getMessage());
+        }
+
+        $check = $this->bomImportValidate($parsed['docs'], $parsed['errors']);
+
+        if (!empty($check['errors'])) {
+            @unlink($path);
+
+            return redirect()->to($redirect)
+                ->with('error', 'Import dibatalkan karena ada ' . count($check['errors']) . ' temuan pada file. Perbaiki file lalu unggah ulang.')
+                ->with('bom_import_errors', $check['errors']);
+        }
+
+        $docs = $check['docs'];
+        if (empty($docs)) {
+            @unlink($path);
+
+            return redirect()->to($redirect)->with('error', 'Tidak ada dokumen valid yang dapat diimport.');
+        }
+
+        $now = date('Y-m-d H:i:s');
+        $db  = $this->db;
+
+        $db->transBegin();
+
+        try {
+            // Tabel temporary dibersihkan lebih dulu, baru data file baru
+            // dimasukkan: sisa staging dari unggahan sebelumnya tidak boleh
+            // tercampur / muncul sebagai temuan pada kroscek.
+            $this->bomImportPurgeAllStaging();
+
+            $detailRows = array();
+
+            foreach ($docs as $docno => $doc) {
+                foreach ($doc['details'] as $dtl) {
+                    $detailRows[] = array(
+                        'docno'          => $docno,
+                        'doctype'        => 'BOM',
+                        'doctype_detail' => $dtl['doctype_detail'],
+                        'cabang'         => $doc['cabang'],
+                        'pemohon'        => $nama,
+                        'docdate'        => $doc['docdate'],
+                        'idbarang'       => $dtl['idbarang'],
+                        'nmbarang'       => $dtl['nmbarang'],
+                        'description'    => '',
+                        'qty'            => $dtl['qty'],
+                        'unit'           => $dtl['unit'],
+                        'standartcost'   => $dtl['standartcost'],
+                        'totalcost'      => $dtl['totalcost'],
+                        'newcost'        => 0,
+                        'currcode'       => $currcode,
+                        'status'         => 'E',
+                        'inputby'        => $nama,
+                        'inputdate'      => $now,
+                    );
+                }
+            }
+
+            foreach (array_chunk($detailRows, 100) as $chunk) {
+                $db->table('sc_im.bom_dtl_imp')->insertBatch($chunk);
+            }
+
+            if ($db->transStatus() === false) {
+                throw new \RuntimeException('Detail staging gagal disimpan.');
+            }
+
+            // Header dibuat trigger detail dengan cabang / barang jadi kosong: lengkapi.
+            foreach ($docs as $docno => $doc) {
+                $db->table('sc_im.bom_mst_imp')
+                    ->where('btrim(docno)', $docno)
+                    ->update(array(
+                        'cabang'        => $doc['cabang'],
+                        'pemohon'       => $nama,
+                        'docdate'       => $doc['docdate'],
+                        'idbarang_jadi' => $doc['idbarang'],
+                        'nmbarang_jadi' => $doc['nmbarang'],
+                        'keterangan'    => mb_substr((string) $doc['keterangan'], 0, 200),
+                        'buildfor'      => $doc['buildfor'],
+                        'minimumqty'    => $doc['minimumqty'],
+                        'buildunit'     => $doc['buildunit'],
+                        'ttlmaterial'   => $doc['ttlmaterial'],
+                        'ttlcost'       => $doc['ttlcost'],
+                        'ttlwip'        => $doc['ttlwip'],
+                        'ttlprice'      => $doc['ttlprice'],
+                        'total_item'    => (int) $doc['total_item'],
+                        'status'        => 'E',
+                        'updateby'      => $nama,
+                        'updatedate'    => $now,
+                    ));
+
+                // Bila header belum terbentuk (mis. trigger detail non-aktif),
+                // buat eksplisit agar dokumen tetap tampil pada kroscek.
+                if ($db->affectedRows() < 1) {
+                    $db->table('sc_im.bom_mst_imp')->insert(array(
+                        'docno'         => $docno,
+                        'doctype'       => 'BOM',
+                        'cabang'        => $doc['cabang'],
+                        'pemohon'       => $nama,
+                        'docdate'       => $doc['docdate'],
+                        'idbarang_jadi' => $doc['idbarang'],
+                        'nmbarang_jadi' => $doc['nmbarang'],
+                        'keterangan'    => mb_substr((string) $doc['keterangan'], 0, 200),
+                        'buildfor'      => $doc['buildfor'],
+                        'minimumqty'    => $doc['minimumqty'],
+                        'buildunit'     => $doc['buildunit'],
+                        'ttlmaterial'   => $doc['ttlmaterial'],
+                        'ttlcost'       => $doc['ttlcost'],
+                        'ttlwip'        => $doc['ttlwip'],
+                        'ttlprice'      => $doc['ttlprice'],
+                        'total_item'    => (int) $doc['total_item'],
+                        'status'        => 'E',
+                        'inputby'       => $nama,
+                        'inputdate'     => $now,
+                        'updateby'      => $nama,
+                        'updatedate'    => $now,
+                    ));
+                }
+            }
+
+            if ($db->transStatus() === false) {
+                throw new \RuntimeException('Data staging gagal disimpan.');
+            }
+
+            // Pastikan seluruh baris file benar-benar masuk staging.
+            $stagedDtl = (int) ($db->query('SELECT COUNT(*) AS jml FROM sc_im.bom_dtl_imp')->getRowArray()['jml'] ?? 0);
+            if ($stagedDtl !== count($detailRows)) {
+                throw new \RuntimeException('jumlah detail staging (' . $stagedDtl . ') tidak sama dengan file (' . count($detailRows) . ')');
+            }
+
+            $stagedDoc = (int) ($db->query('SELECT COUNT(*) AS jml FROM sc_im.bom_mst_imp')->getRowArray()['jml'] ?? 0);
+            if ($stagedDoc !== count($docs)) {
+                throw new \RuntimeException('jumlah dokumen staging (' . $stagedDoc . ') tidak sama dengan file (' . count($docs) . ')');
+            }
+
+            $db->transCommit();
+        } catch (\Throwable $e) {
+            $db->transRollback();
+            $dbDetail = $this->bomImportDbMessage();
+            log_message('error', 'prosesImportBom gagal menyimpan staging: {pesan} | db: {db}', array('pesan' => $e->getMessage(), 'db' => $dbDetail));
+
+            return redirect()->to($redirect)->with(
+                'error',
+                'Data staging gagal disimpan: ' . $e->getMessage() . ($dbDetail !== '' ? ' [' . $dbDetail . ']' : '')
+            );
+        }
+
+        $batchDocs = array();
+        foreach ($docs as $docno => $doc) {
+            $batchDocs[] = array(
+                'docno'      => $docno,
+                'cabang'     => $doc['cabang'],
+                'total_item' => (int) $doc['total_item'],
+                'ttlprice'   => (float) $doc['ttlprice'],
+            );
+        }
+
+        $this->session->set('bom_import_batch', array(
+            'docs'     => array_keys($docs),
+            'info'     => $batchDocs,
+            'currcode' => $currcode,
+            'pemohon'  => $nama,
+        ));
+
+        $contoh = array();
+        foreach (array_slice($batchDocs, 0, 3) as $info) {
+            $contoh[] = $info['docno'] . ' (' . $info['total_item'] . ' item)';
+        }
+
+        return redirect()->to($redirect)->with(
+            'success',
+            'Upload berhasil: ' . count($batchDocs) . ' dokumen / ' . count($detailRows)
+                . ' baris masuk staging. Contoh: ' . implode('; ', $contoh)
+                . (count($batchDocs) > 3 ? '; ...' : '') . '. Periksa kroscek sebelum simpan final.'
+        );
+    }
+
+    /**
+     * Simpan final import BOM: pindahkan staging ke sc_tmp.bom_mst / bom_dtl
+     * (status 'E'), lalu set status 'F' sehingga trigger tr_tmp_bom_mst menyalin
+     * dokumen ke sc_trx.bom_mst / bom_dtl (nomor dokumen mengikuti pola BOM).
+     */
+    public function simpanFinalImportBom()
+    {
+        set_time_limit(300);
+        $nama     = trim((string) $this->session->get('nama'));
+        $redirect = base_url('production/trans/import_bom_prd');
+
+        if ($nama === '') {
+            return redirect()->to($redirect)->with('error', 'Sesi pengguna tidak dikenali. Silakan login ulang.');
+        }
+        if (!$this->bomImportCanInput()) {
+            return redirect()->to($redirect)->with('error', 'Anda tidak memiliki hak akses input pada menu BOM.');
+        }
+
+        $staging = $this->bomImportStaging();
+
+        if (empty($staging['headers'])) {
+            return redirect()->to($redirect)->with('error', 'Staging kosong. Unggah file import terlebih dahulu.');
+        }
+        if (!empty($staging['errors'])) {
+            return redirect()->to($redirect)
+                ->with('error', 'Staging belum lengkap: ' . $staging['errors'][0]['message'])
+                ->with('bom_import_errors', $staging['errors']);
+        }
+
+        $currcode = 'IDR';
+        $batch    = $this->bomImportBatch();
+        if (!empty($batch['currcode'])) {
+            $currcode = strtoupper(trim((string) $batch['currcode']));
+        } else {
+            $konf     = $this->db->table('sc_mst.konfigurasi_umum')->get()->getRowArray();
+            $currcode = strtoupper(trim((string) ($konf['currcode'] ?? 'IDR')));
+            if ($currcode === '') {
+                $currcode = 'IDR';
+            }
+        }
+
+        $now = date('Y-m-d H:i:s');
+        $db  = $this->db;
+
+        $db->transBegin();
+
+        $hasil = array();
+
+        try {
+            // Nomor dokumen yang sudah terdaftar pada sc_trx tidak menjadi
+            // penghalang: trigger sc_tmp.tr_tmp_bom_mst otomatis menerbitkan
+            // nomor baru (mis. BOM/2612/PT0001 -> BOM/2612/PT0002).
+
+            foreach ($staging['headers'] as $header) {
+                $docno   = trim((string) $header['docno']);
+                $docdate = $this->bomImportDbDate($header['docdate'], date('Y-m-d'));
+
+                // Sisa draft sebelumnya untuk dokumen yang sama dibersihkan.
+                $db->table('sc_tmp.bom_dtl')->where('btrim(docno)', $docno)->where('inputby', $nama)->delete();
+                $db->table('sc_tmp.bom_mst')->where('btrim(docno)', $docno)->where('inputby', $nama)->delete();
+
+                $db->table('sc_tmp.bom_mst')->insert(array(
+                    'docno'         => $docno,
+                    'doctype'       => 'BOM',
+                    'cabang'        => trim((string) $header['cabang']),
+                    'pemohon'       => $nama,
+                    'docdate'       => $docdate,
+                    'idbarang_jadi' => trim((string) $header['idbarang_jadi']),
+                    'nmbarang_jadi' => (string) $header['nmbarang_jadi'],
+                    'docref'        => '',
+                    'status'        => 'E',
+                    'keterangan'    => (string) $header['keterangan'],
+                    'buildfor'      => (float) $header['buildfor'],
+                    'buildunit'     => trim((string) $header['buildunit']),
+                    'minimumqty'    => (float) $header['minimumqty'],
+                    'ttlmaterial'   => (float) $header['ttlmaterial'],
+                    'ttlcost'       => (float) $header['ttlcost'],
+                    'ttlwip'        => (float) $header['ttlwip'],
+                    'ttlprice'      => (float) $header['ttlprice'],
+                    'dari_bagian'   => '',
+                    'inactive'      => false,
+                    'inputby'       => $nama,
+                    'inputdate'     => $now,
+                    'updateby'      => $nama,
+                    'updatedate'    => $now,
+                    'docnotmp'      => '',
+                ));
+
+                $tmpMst = $db->table('sc_tmp.bom_mst')
+                    ->select('idurut')
+                    ->where('btrim(docno)', $docno)
+                    ->where('inputby', $nama)
+                    ->where('status', 'E')
+                    ->orderBy('idurut', 'DESC')
+                    ->get()->getRowArray();
+
+                if (empty($tmpMst['idurut'])) {
+                    throw new \RuntimeException('draft dokumen sementara tidak terbentuk');
+                }
+
+                $idurutTmp = (int) $tmpMst['idurut'];
+
+                $detailRows = array();
+                $idx        = 0;
+
+                foreach ($header['details'] as $row) {
+                    $idx++;
+                    $detailRows[] = array(
+                        'docno'          => $docno,
+                        'doctype'        => 'BOM',
+                        'doctype_detail' => trim((string) $row['doctype_detail']),
+                        'cabang'         => trim((string) $header['cabang']),
+                        'pemohon'        => $nama,
+                        'docdate'        => $docdate,
+                        'idbarang'       => trim((string) $row['idbarang']),
+                        'nmbarang'       => (string) $row['nmbarang'],
+                        'description'    => (string) $row['description'],
+                        'qty'            => (float) $row['qty'],
+                        'unit'           => trim((string) $row['unit']),
+                        'standartcost'   => (float) $row['standartcost'],
+                        'totalcost'      => (float) $row['totalcost'],
+                        'newcost'        => (float) $row['newcost'],
+                        'currcode'       => $currcode,
+                        'idbagian'       => '',
+                        'nmbagian'       => '',
+                        'status'         => 'E',
+                        'inputby'        => $nama,
+                        'inputdate'      => $now,
+                        'updateby'       => $nama,
+                        'updatedate'     => $now,
+                        'docnotmp'       => '',
+                        'uniqueid'       => hash('sha256', 'BOMIMPORT|' . $docno . '|' . $idurutTmp . '|' . $idx . '|' . $nama),
+                    );
+                }
+
+                foreach (array_chunk($detailRows, 100) as $chunk) {
+                    $db->table('sc_tmp.bom_dtl')->insertBatch($chunk);
+                }
+
+                // Trigger tr_tmp_bom_mst menyalin ke sc_trx.bom_mst / bom_dtl lalu
+                // membersihkan baris sc_tmp.
+                $db->table('sc_tmp.bom_mst')
+                    ->where('btrim(docno)', $docno)
+                    ->where('inputby', $nama)
+                    ->where('status', 'E')
+                    ->update(array('status' => 'F', 'updateby' => $nama, 'updatedate' => $now));
+
+                $masuk = $db->query(
+                    'SELECT btrim(docno) AS docno FROM sc_trx.bom_mst WHERE idurut = ? AND btrim(inputby) = ?',
+                    array($idurutTmp, $nama)
+                )->getRowArray();
+
+                if (empty($masuk['docno'])) {
+                    throw new \RuntimeException('dokumen ' . $docno . ' gagal dipindahkan ke transaksi BOM (draft idurut ' . $idurutTmp . ')');
+                }
+
+                $docnoFinal = trim((string) $masuk['docno']);
+
+                $jmlDtl = (int) $db->query(
+                    'SELECT COUNT(*) AS jml FROM sc_trx.bom_dtl WHERE btrim(docno) = ?',
+                    array($docnoFinal)
+                )->getRowArray()['jml'];
+
+                if ($jmlDtl !== $idx) {
+                    throw new \RuntimeException('jumlah detail transaksi (' . $jmlDtl . ') tidak sama dengan staging (' . $idx . ')');
+                }
+
+                $hasil[] = array('asal' => $docno, 'final' => $docnoFinal, 'item' => $idx);
+            }
+
+            if ($db->transStatus() === false) {
+                throw new \RuntimeException('Penyimpanan final gagal.');
+            }
+
+            $db->transCommit();
+        } catch (\Throwable $e) {
+            $db->transRollback();
+            $dbDetail = $this->bomImportDbMessage();
+            log_message('error', 'simpanFinalImportBom gagal: {pesan} | db: {db}', array('pesan' => $e->getMessage(), 'db' => $dbDetail));
+
+            return redirect()->to($redirect)->with(
+                'error',
+                'Simpan final dibatalkan: ' . $e->getMessage() . ($dbDetail !== '' ? ' [' . $dbDetail . ']' : '')
+            );
+        }
+
+        // Staging sudah terpakai: bersihkan agar halaman kroscek kosong kembali.
+        try {
+            $this->bomImportPurgeStaging(array_map(static function ($row) {
+                return (string) $row['asal'];
+            }, $hasil));
+        } catch (\Throwable $e) {
+            log_message('error', 'simpanFinalImportBom gagal membersihkan staging: {pesan}', ['pesan' => $e->getMessage()]);
+        }
+
+        $this->session->remove('bom_import_batch');
+
+        $pesan = array();
+        foreach ($hasil as $row) {
+            $pesan[] = $row['asal'] . ' -> ' . $row['final'] . ' (' . $row['item'] . ' item)';
+        }
+
+        return redirect()->to($redirect)->with(
+            'success',
+            'Simpan final berhasil: ' . count($hasil) . ' dokumen BOM masuk transaksi. ' . implode('; ', $pesan) . '.'
+        );
+    }
+
 
     public function save_standart_cost_mst()
     {
