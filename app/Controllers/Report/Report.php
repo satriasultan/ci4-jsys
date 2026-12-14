@@ -3290,7 +3290,7 @@ class Report extends BaseController
         return $this->template->render('report/trans/v_analisamutasi', $data);
     }
 
-    private function buildQueryAnalisaMutasi($withLimit = false, $perpage = 25, $offset = 0)
+    private function buildQueryAnalisaMutasi($filterSql = '')
     {
         /* ============================================================
            ANALISA MUTASI STOCK (RENEWAL)
@@ -3551,6 +3551,7 @@ detail AS (
     LEFT JOIN sc_mst.mbarang   mb  ON TRIM(mb.idbarang)    = g.idbarang
     LEFT JOIN sc_mst.principal pr  ON TRIM(pr.idprincipal) = TRIM(mb.idprincipal)
     LEFT JOIN sc_mst.coa       coa ON TRIM(coa.idcoa)      = TRIM(mb.ppersediaan)
+    WHERE 1 = 1 {$filterSql}
 )
 
 /* ============================================================
@@ -3614,10 +3615,179 @@ ORDER BY
     x.idbarang, x.batch, x.unit, x.is_total,
     x.urut, x.docdate, x.trxdate, x.trx_id, x.docno";
 
-        if ($withLimit) {
-            $sql .= " LIMIT ? OFFSET ?";
-        }
         return $sql;
+    }
+
+    /* =========================================================
+       FILTER HEADER (EXCEL-STYLE) ANALISA MUTASI STOCK
+       ---------------------------------------------------------
+       Kolom yang diizinkan untuk filter header tabel preview.
+       Nilai filter dikirim dari frontend dalam bentuk JSON:
+       { "idbarang": ["A001"], "nmbarang": ["Besi"] }
+       ========================================================= */
+    private function analisaMutasiFilterColumns()
+    {
+        $nilaiPerItem = "CASE WHEN g.saldo_qty_akhir > 0
+                              THEN g.saldo_nilai_akhir / g.saldo_qty_akhir
+                              ELSE 0 END";
+
+        // 'expr'    : ekspresi pada level detail (dipakai di WHERE)
+        // 'alias'   : nama kolom pada hasil query (dipakai distinct options)
+        // 'numeric' : true jika nilai dinormalisasi sebagai angka
+        return [
+            'idbarang'         => ['expr' => "TRIM(COALESCE(g.idbarang::text, ''))",   'alias' => 'idbarang',         'numeric' => false],
+            'nmbarang'         => ['expr' => "TRIM(COALESCE(mb.nmbarang::text, ''))",  'alias' => 'nmbarang',         'numeric' => false],
+            'batch'            => ['expr' => "TRIM(COALESCE(g.batch::text, ''))",      'alias' => 'batch',            'numeric' => false],
+            'unit'             => ['expr' => "TRIM(COALESCE(g.idunit::text, ''))",     'alias' => 'unit',             'numeric' => false],
+            'trxdate'          => ['expr' => "COALESCE(TO_CHAR(g.docdate, 'DD-MM-YYYY'), '')", 'alias' => 'trxdate',  'numeric' => false],
+            'docno'            => ['expr' => "TRIM(COALESCE(g.docno::text, ''))",      'alias' => 'docno',            'numeric' => false],
+            'keterangan'       => ['expr' => "TRIM(COALESCE(g.keterangan::text, ''))", 'alias' => 'keterangan',       'numeric' => false],
+            'qty_debet'        => ['expr' => "TRIM(COALESCE(CAST(CAST(g.qty_debet AS NUMERIC(30,6)) AS TEXT), ''))",        'alias' => 'qty_debet',        'numeric' => true],
+            'nilai_debet'      => ['expr' => "TRIM(COALESCE(CAST(CAST(g.nilai_debet AS NUMERIC(30,6)) AS TEXT), ''))",      'alias' => 'nilai_debet',      'numeric' => true],
+            'qty_kredit'       => ['expr' => "TRIM(COALESCE(CAST(CAST(g.qty_kredit AS NUMERIC(30,6)) AS TEXT), ''))",       'alias' => 'qty_kredit',       'numeric' => true],
+            'nilai_kredit'     => ['expr' => "TRIM(COALESCE(CAST(CAST(g.nilai_kredit AS NUMERIC(30,6)) AS TEXT), ''))",     'alias' => 'nilai_kredit',     'numeric' => true],
+            'saldo_qty_akhir'  => ['expr' => "TRIM(COALESCE(CAST(CAST(g.saldo_qty_akhir AS NUMERIC(30,6)) AS TEXT), ''))",  'alias' => 'saldo_qty_akhir',  'numeric' => true],
+            'saldo_cost_akhir' => ['expr' => "TRIM(COALESCE(CAST(CAST(g.saldo_nilai_akhir AS NUMERIC(30,6)) AS TEXT), ''))", 'alias' => 'saldo_cost_akhir', 'numeric' => true],
+            'nilai_per_item'   => ['expr' => "TRIM(COALESCE(CAST(CAST(({$nilaiPerItem}) AS NUMERIC(30,6)) AS TEXT), ''))",   'alias' => 'nilai_per_item',   'numeric' => true],
+            'hpp'              => ['expr' => "TRIM(COALESCE(CAST(CAST(g.nilai_kredit AS NUMERIC(30,6)) AS TEXT), ''))",     'alias' => 'hpp',              'numeric' => true],
+            'principal'        => ['expr' => "TRIM(COALESCE(NULLIF(TRIM(pr.nmprincipal), ''), TRIM(mb.idprincipal), ''))",  'alias' => 'principal',        'numeric' => false],
+            'perkiraan'        => ['expr' => "TRIM(COALESCE(mb.ppersediaan::text, ''))", 'alias' => 'perkiraan',       'numeric' => false],
+            'nama_perkiraan'   => ['expr' => "TRIM(COALESCE(coa.nmcoa::text, ''))",      'alias' => 'nama_perkiraan',  'numeric' => false],
+        ];
+    }
+
+    /* Normalisasi filter kolom dari request (whitelist kolom + nilai unik) */
+    private function parseAnalisaMutasiColFilters($raw)
+    {
+        if (is_string($raw)) {
+            $decoded = json_decode($raw, true);
+            if (!is_array($decoded)) return [];
+        } elseif (is_array($raw)) {
+            $decoded = $raw;
+        } else {
+            return [];
+        }
+
+        $allowed = $this->analisaMutasiFilterColumns();
+        $result  = [];
+        foreach ($decoded as $col => $values) {
+            if (!isset($allowed[$col]) || !is_array($values)) continue;
+            $clean = [];
+            foreach ($values as $v) {
+                if (is_scalar($v)) $clean[] = (string) $v;
+            }
+            $clean = array_values(array_unique($clean));
+            if (!empty($clean)) $result[$col] = $clean;
+        }
+
+        return $result;
+    }
+
+    /* Bangun potongan WHERE + bind untuk filter kolom (opsional kecualikan 1 kolom) */
+    private function buildAnalisaMutasiColFilterSql(array $filters, $excludeColumn = null)
+    {
+        $allowed = $this->analisaMutasiFilterColumns();
+        $sql     = '';
+        $binds   = [];
+
+        foreach ($filters as $col => $values) {
+            if ($excludeColumn !== null && $col === $excludeColumn) continue;
+            if (!isset($allowed[$col]) || empty($values)) continue;
+
+            $placeholders = implode(',', array_fill(0, count($values), '?'));
+            $sql .= " AND {$allowed[$col]['expr']} IN ({$placeholders})";
+            foreach ($values as $v) $binds[] = $v;
+        }
+
+        return ['sql' => $sql, 'binds' => $binds];
+    }
+
+    /* Ambil daftar nilai DISTINCT satu kolom untuk dropdown filter header */
+    public function filterOptionsLaporanAnalisaMutasi()
+    {
+        $tglrange = $this->request->getPost('tglrange');
+        $idbarang = $this->request->getPost('idbarang');
+        $column   = trim((string) ($this->request->getPost('column') ?? ''));
+
+        $allowed = $this->analisaMutasiFilterColumns();
+        if (!isset($allowed[$column])) {
+            return $this->response->setJSON([
+                'status'  => 'error',
+                'message' => 'Kolom filter tidak valid.',
+            ]);
+        }
+
+        $tglAwal  = null;
+        $tglAkhir = null;
+        if (!empty($tglrange)) {
+            $parts = explode(' - ', $tglrange);
+            if (count($parts) == 2) {
+                $tglAwal  = date('Y-m-d', strtotime($parts[0]));
+                $tglAkhir = date('Y-m-d', strtotime($parts[1]));
+            }
+        }
+
+        if (empty($tglAwal) || empty($tglAkhir)) {
+            return $this->response->setJSON([
+                'status'  => 'error',
+                'message' => 'Tanggal wajib diisi.',
+            ]);
+        }
+
+        $colFilters = $this->parseAnalisaMutasiColFilters($this->request->getPost('colfilters'));
+        // Nilai distinct kolom ini dihitung tanpa filter kolom itu sendiri
+        $filterSql = $this->buildAnalisaMutasiColFilterSql($colFilters, $column);
+
+        $bind = array_merge([$tglAwal, $tglAkhir, $idbarang ?: null], $filterSql['binds']);
+        $sql  = $this->buildQueryAnalisaMutasi($filterSql['sql']);
+
+        $alias = $allowed[$column]['alias'];
+        $isNum = !empty($allowed[$column]['numeric']);
+
+        $valExpr = $isNum
+            ? "TRIM(COALESCE(CAST(CAST(q.{$alias} AS NUMERIC(30,6)) AS TEXT), ''))"
+            : "TRIM(COALESCE(CAST(q.{$alias} AS TEXT), ''))";
+
+        if ($isNum) {
+            $orderBy = "ORDER BY NULLIF(val, '')::numeric";
+        } elseif ($column === 'trxdate') {
+            $orderBy = "ORDER BY TO_DATE(val, 'DD-MM-YYYY')";
+        } else {
+            $orderBy = "ORDER BY val";
+        }
+
+        $sqlDistinct = "
+            SELECT val FROM (
+                SELECT DISTINCT {$valExpr} AS val
+                FROM ({$sql}) q
+                WHERE q.is_total = 0
+            ) d
+            {$orderBy}
+            LIMIT 501";
+
+        try {
+            $rows = $this->db->query($sqlDistinct, $bind)->getResultArray();
+        } catch (\Throwable $e) {
+            log_message('error', 'Filter options Analisa Mutasi gagal: ' . $e->getMessage());
+            return $this->response->setJSON([
+                'status'  => 'error',
+                'message' => 'Gagal memuat pilihan filter.',
+            ]);
+        }
+
+        $options = [];
+        foreach ($rows as $r) {
+            $options[] = (string) ($r['val'] ?? '');
+        }
+        $truncated = count($options) > 500;
+        if ($truncated) $options = array_slice($options, 0, 500);
+
+        return $this->response->setJSON([
+            'status'    => 'ok',
+            'column'    => $column,
+            'options'   => $options,
+            'truncated' => $truncated,
+        ]);
     }
 
     /* =========================================================
@@ -3650,11 +3820,15 @@ ORDER BY
             ]);
         }
 
-        $sql = $this->buildQueryAnalisaMutasi();
+        // Filter kolom (Excel-style header filter) dari tabel preview
+        $colFilters = $this->parseAnalisaMutasiColFilters($this->request->getPost('colfilters'));
+        $filterSql  = $this->buildAnalisaMutasiColFilterSql($colFilters);
+
+        $sql = $this->buildQueryAnalisaMutasi($filterSql['sql']);
 
         // --- HITUNG TOTAL BARIS ---
         $sqlCount = "SELECT COUNT(*) AS total FROM (" . rtrim($sql, ';') . ") x";
-        $bindBase = [$tglAwal, $tglAkhir, $idbarang ?: null];
+        $bindBase = array_merge([$tglAwal, $tglAkhir, $idbarang ?: null], $filterSql['binds']);
 
         $totalRow  = $this->db->query($sqlCount, $bindBase)->getRowArray();
         $total     = (int)($totalRow['total'] ?? 0);
@@ -3698,8 +3872,12 @@ ORDER BY
             exit('Tanggal wajib diisi.');
         }
 
-        $sql  = $this->buildQueryAnalisaMutasi();
-        $bind = [$tglAwal, $tglAkhir, $idbarang ?: null];
+        // Filter kolom (Excel-style header filter) agar hasil Excel sama dengan preview
+        $colFilters = $this->parseAnalisaMutasiColFilters($this->request->getPost('colfilters'));
+        $filterSql  = $this->buildAnalisaMutasiColFilterSql($colFilters);
+
+        $sql  = $this->buildQueryAnalisaMutasi($filterSql['sql']);
+        $bind = array_merge([$tglAwal, $tglAkhir, $idbarang ?: null], $filterSql['binds']);
 
         ini_set('memory_limit', '512M');
         set_time_limit(0);
@@ -3845,7 +4023,7 @@ ORDER BY
         return $this->template->render('report/trans/v_kartustock', $data);
     }
 
-    private function buildQueryKartuStock()
+    private function buildQueryKartuStock($filterSql = '')
     {
         $sql = "WITH RECURSIVE parameter AS (
             SELECT
@@ -4033,6 +4211,8 @@ ORDER BY
                 FROM sc_mst.batch b2
                 GROUP BY TRIM(b2.idbarang), TRIM(b2.batch)
             ) bt ON bt.idbarang = TRIM(f.idbarang) AND bt.batch = COALESCE(TRIM(f.batch), '')
+            /* filter header (Excel-style) — diterapkan sebelum baris TOTAL dihitung */
+            WHERE 1=1 {$filterSql}
         )
 
         /* detail + baris TOTAL per gudang (UNION), dikelompokkan per gudang */
@@ -4109,8 +4289,16 @@ ORDER BY
             return $this->response->setJSON(['status' => 'error', 'message' => 'Tanggal wajib diisi.']);
         }
 
-        $bindBase = [$tglAwal, $tglAkhir, $cabang ?: null, $idlocation ?: null, $idbarang ?: null];
-        $sql = $this->buildQueryKartuStock();
+        // Filter kolom (Excel-style header filter) dari tabel preview
+        $allowed    = $this->kartuStockFilterColumns();
+        $colFilters = $this->parseColFilters($allowed, $this->request->getPost('colfilters'));
+        $filterSql  = $this->buildColFilterSql($allowed, $colFilters);
+
+        $bindBase = array_merge(
+            [$tglAwal, $tglAkhir, $cabang ?: null, $idlocation ?: null, $idbarang ?: null],
+            $filterSql['binds']
+        );
+        $sql = $this->buildQueryKartuStock($filterSql['sql']);
 
         $sqlCount  = "SELECT COUNT(*) AS total FROM (" . $sql . ") x";
         $totalRow  = $this->db->query($sqlCount, $bindBase)->getRowArray();
@@ -4146,8 +4334,16 @@ ORDER BY
 
         if (empty($tglAwal) || empty($tglAkhir)) exit('Tanggal wajib diisi.');
 
-        $bind = [$tglAwal, $tglAkhir, $cabang ?: null, $idlocation ?: null, $idbarang ?: null];
-        $sql  = $this->buildQueryKartuStock();
+        // Filter kolom (Excel-style) agar hasil Excel sama dengan preview
+        $allowed    = $this->kartuStockFilterColumns();
+        $colFilters = $this->parseColFilters($allowed, $this->request->getPost('colfilters'));
+        $filterSql  = $this->buildColFilterSql($allowed, $colFilters);
+
+        $bind = array_merge(
+            [$tglAwal, $tglAkhir, $cabang ?: null, $idlocation ?: null, $idbarang ?: null],
+            $filterSql['binds']
+        );
+        $sql  = $this->buildQueryKartuStock($filterSql['sql']);
 
         ini_set('memory_limit', '512M');
         set_time_limit(0);
@@ -4264,7 +4460,7 @@ ORDER BY
         return $this->template->render('report/trans/v_posisibrg', $data);
     }
 
-    private function buildQueryPosisiBrg()
+    private function buildQueryPosisiBrg($filterSql = '')
     {
         $sql = "WITH RECURSIVE parameter AS (
                 SELECT
@@ -4408,6 +4604,8 @@ ORDER BY
                     FROM sc_mst.batch b2
                     GROUP BY TRIM(b2.idbarang), TRIM(b2.batch)
                 ) bt ON bt.idbarang = f.idbarang AND bt.batch = f.batch
+                /* filter header (Excel-style) — diterapkan sebelum baris TOTAL dihitung */
+                WHERE 1=1 {$filterSql}
             )
 
             /* detail + baris TOTAL per gudang (UNION), diurutkan per gudang */
@@ -4476,8 +4674,16 @@ ORDER BY
             return $this->response->setJSON(['status' => 'error', 'message' => 'Tanggal wajib diisi.']);
         }
 
-        $bindBase = [$tglAwal, $tglAkhir, $cabang ?: null, $idlocation ?: null, $idbarang ?: null];
-        $sql = $this->buildQueryPosisiBrg();
+        // Filter kolom (Excel-style header filter) dari tabel preview
+        $allowed    = $this->posisiBrgFilterColumns();
+        $colFilters = $this->parseColFilters($allowed, $this->request->getPost('colfilters'));
+        $filterSql  = $this->buildColFilterSql($allowed, $colFilters);
+
+        $bindBase = array_merge(
+            [$tglAwal, $tglAkhir, $cabang ?: null, $idlocation ?: null, $idbarang ?: null],
+            $filterSql['binds']
+        );
+        $sql = $this->buildQueryPosisiBrg($filterSql['sql']);
 
         $sqlCount  = "SELECT COUNT(*) AS total FROM (" . $sql . ") x";
         $totalRow  = $this->db->query($sqlCount, $bindBase)->getRowArray();
@@ -4513,8 +4719,16 @@ ORDER BY
 
         if (empty($tglAwal) || empty($tglAkhir)) exit('Tanggal wajib diisi.');
 
-        $bind = [$tglAwal, $tglAkhir, $cabang ?: null, $idlocation ?: null, $idbarang ?: null];
-        $sql  = $this->buildQueryPosisiBrg();
+        // Filter kolom (Excel-style) agar hasil Excel sama dengan preview
+        $allowed    = $this->posisiBrgFilterColumns();
+        $colFilters = $this->parseColFilters($allowed, $this->request->getPost('colfilters'));
+        $filterSql  = $this->buildColFilterSql($allowed, $colFilters);
+
+        $bind = array_merge(
+            [$tglAwal, $tglAkhir, $cabang ?: null, $idlocation ?: null, $idbarang ?: null],
+            $filterSql['binds']
+        );
+        $sql  = $this->buildQueryPosisiBrg($filterSql['sql']);
 
         ini_set('memory_limit', '512M');
         set_time_limit(0);
@@ -4646,7 +4860,7 @@ ORDER BY
         return $this->template->render('report/trans/v_pnmbrng', $data);
     }
 
-    private function buildQueryPenerimaanBrg()
+    private function buildQueryPenerimaanBrg($filterSql = '')
     {
         $sql = "WITH RECURSIVE parameter AS (
                 SELECT
@@ -4714,6 +4928,8 @@ ORDER BY
               AND (TRIM(COALESCE(p.cabang, ''))     = '' OR TRIM(m.cabang)     IN (SELECT idbranch FROM cabang_filter))
               AND (TRIM(COALESCE(p.idlocation, '')) = '' OR TRIM(d.idlocation) = TRIM(p.idlocation))
               AND (TRIM(COALESCE(p.idbarang, ''))   = '' OR TRIM(d.idbarang)   = TRIM(p.idbarang))
+              /* filter header (Excel-style) dari tabel preview */
+              {$filterSql}
             ORDER BY
                 (CASE WHEN TRIM(m.docdate) ~ '^[0-9]{2}-[0-9]{2}-[0-9]{4}$'
                       THEN TO_DATE(TRIM(m.docdate), 'DD-MM-YYYY') END),
@@ -4746,8 +4962,16 @@ ORDER BY
             return $this->response->setJSON(['status' => 'error', 'message' => 'Tanggal wajib diisi.']);
         }
 
-        $bindBase = [$tglAwal, $tglAkhir, $cabang ?: null, $idlocation ?: null, $idbarang ?: null];
-        $sql = $this->buildQueryPenerimaanBrg();
+        // Filter kolom (Excel-style header filter) dari tabel preview
+        $allowed    = $this->penerimaanBrgFilterColumns();
+        $colFilters = $this->parseColFilters($allowed, $this->request->getPost('colfilters'));
+        $filterSql  = $this->buildColFilterSql($allowed, $colFilters);
+
+        $bindBase = array_merge(
+            [$tglAwal, $tglAkhir, $cabang ?: null, $idlocation ?: null, $idbarang ?: null],
+            $filterSql['binds']
+        );
+        $sql = $this->buildQueryPenerimaanBrg($filterSql['sql']);
 
         $sqlCount  = "SELECT COUNT(*) AS total FROM (" . $sql . ") x";
         $totalRow  = $this->db->query($sqlCount, $bindBase)->getRowArray();
@@ -4783,8 +5007,16 @@ ORDER BY
 
         if (empty($tglAwal) || empty($tglAkhir)) exit('Tanggal wajib diisi.');
 
-        $bind = [$tglAwal, $tglAkhir, $cabang ?: null, $idlocation ?: null, $idbarang ?: null];
-        $sql  = $this->buildQueryPenerimaanBrg();
+        // Filter kolom (Excel-style) agar hasil Excel sama dengan preview
+        $allowed    = $this->penerimaanBrgFilterColumns();
+        $colFilters = $this->parseColFilters($allowed, $this->request->getPost('colfilters'));
+        $filterSql  = $this->buildColFilterSql($allowed, $colFilters);
+
+        $bind = array_merge(
+            [$tglAwal, $tglAkhir, $cabang ?: null, $idlocation ?: null, $idbarang ?: null],
+            $filterSql['binds']
+        );
+        $sql  = $this->buildQueryPenerimaanBrg($filterSql['sql']);
 
         ini_set('memory_limit', '512M');
         set_time_limit(0);
@@ -4881,7 +5113,7 @@ ORDER BY
         return $this->template->render('report/trans/v_pmkbrng', $data);
     }
 
-    private function buildQueryPemakaianBrg()
+    private function buildQueryPemakaianBrg($filterSql = '')
     {
         $sql = "WITH RECURSIVE parameter AS (
                 SELECT
@@ -4949,6 +5181,8 @@ ORDER BY
               AND (TRIM(COALESCE(p.cabang, ''))     = '' OR TRIM(m.cabang)     IN (SELECT idbranch FROM cabang_filter))
               AND (TRIM(COALESCE(p.idlocation, '')) = '' OR TRIM(d.idlocation) = TRIM(p.idlocation))
               AND (TRIM(COALESCE(p.idbarang, ''))   = '' OR TRIM(d.idbarang)   = TRIM(p.idbarang))
+              /* filter header (Excel-style) dari tabel preview */
+              {$filterSql}
             ORDER BY
                 (CASE WHEN TRIM(m.docdate) ~ '^[0-9]{2}-[0-9]{2}-[0-9]{4}$'
                       THEN TO_DATE(TRIM(m.docdate), 'DD-MM-YYYY') END),
@@ -4981,8 +5215,16 @@ ORDER BY
             return $this->response->setJSON(['status' => 'error', 'message' => 'Tanggal wajib diisi.']);
         }
 
-        $bindBase = [$tglAwal, $tglAkhir, $cabang ?: null, $idlocation ?: null, $idbarang ?: null];
-        $sql = $this->buildQueryPemakaianBrg();
+        // Filter kolom (Excel-style header filter) dari tabel preview
+        $allowed    = $this->pemakaianBrgFilterColumns();
+        $colFilters = $this->parseColFilters($allowed, $this->request->getPost('colfilters'));
+        $filterSql  = $this->buildColFilterSql($allowed, $colFilters);
+
+        $bindBase = array_merge(
+            [$tglAwal, $tglAkhir, $cabang ?: null, $idlocation ?: null, $idbarang ?: null],
+            $filterSql['binds']
+        );
+        $sql = $this->buildQueryPemakaianBrg($filterSql['sql']);
 
         $sqlCount  = "SELECT COUNT(*) AS total FROM (" . $sql . ") x";
         $totalRow  = $this->db->query($sqlCount, $bindBase)->getRowArray();
@@ -5018,8 +5260,16 @@ ORDER BY
 
         if (empty($tglAwal) || empty($tglAkhir)) exit('Tanggal wajib diisi.');
 
-        $bind = [$tglAwal, $tglAkhir, $cabang ?: null, $idlocation ?: null, $idbarang ?: null];
-        $sql  = $this->buildQueryPemakaianBrg();
+        // Filter kolom (Excel-style) agar hasil Excel sama dengan preview
+        $allowed    = $this->pemakaianBrgFilterColumns();
+        $colFilters = $this->parseColFilters($allowed, $this->request->getPost('colfilters'));
+        $filterSql  = $this->buildColFilterSql($allowed, $colFilters);
+
+        $bind = array_merge(
+            [$tglAwal, $tglAkhir, $cabang ?: null, $idlocation ?: null, $idbarang ?: null],
+            $filterSql['binds']
+        );
+        $sql  = $this->buildQueryPemakaianBrg($filterSql['sql']);
 
         ini_set('memory_limit', '512M');
         set_time_limit(0);
@@ -5101,6 +5351,380 @@ ORDER BY
         $spreadsheet->disconnectWorksheets();
         unset($spreadsheet);
         exit;
+    }
+
+    /* =========================================================
+       FILTER HEADER (EXCEL-STYLE) — HELPER BERSAMA
+       ---------------------------------------------------------
+       Dipakai oleh: Kartu Stock, Posisi Barang, Penerimaan Barang,
+       dan Pemakaian Barang (pola sama dengan Analisa Mutasi / Buku
+       Besar). Nilai filter dikirim frontend dalam bentuk JSON:
+         { "idbarang": ["A001"], "qty_debet": ["0.000000"] }
+       ========================================================= */
+
+    /* Normalisasi filter kolom dari request (whitelist kolom + nilai unik) */
+    private function parseColFilters(array $allowed, $raw)
+    {
+        if (is_string($raw)) {
+            $decoded = json_decode($raw, true);
+            if (!is_array($decoded)) return [];
+        } elseif (is_array($raw)) {
+            $decoded = $raw;
+        } else {
+            return [];
+        }
+
+        $result = [];
+        foreach ($decoded as $col => $values) {
+            if (!isset($allowed[$col]) || !is_array($values)) continue;
+            $clean = [];
+            foreach ($values as $v) {
+                if (is_scalar($v)) $clean[] = (string) $v;
+            }
+            $clean = array_values(array_unique($clean));
+            if (!empty($clean)) $result[$col] = $clean;
+        }
+
+        return $result;
+    }
+
+    /* Bangun potongan WHERE + bind filter kolom (opsional kecualikan 1 kolom) */
+    private function buildColFilterSql(array $allowed, array $filters, $excludeColumn = null)
+    {
+        $sql   = '';
+        $binds = [];
+
+        foreach ($filters as $col => $values) {
+            if ($excludeColumn !== null && $col === $excludeColumn) continue;
+            if (!isset($allowed[$col]) || empty($values)) continue;
+
+            $placeholders = implode(',', array_fill(0, count($values), '?'));
+            $sql .= " AND {$allowed[$col]['expr']} IN ({$placeholders})";
+            foreach ($values as $v) $binds[] = $v;
+        }
+
+        return ['sql' => $sql, 'binds' => $binds];
+    }
+
+    /* Rentang tanggal dari POST; null bila tidak valid */
+    private function colFilterRentangTanggal()
+    {
+        $tglrange = $this->request->getPost('tglrange');
+        if (empty($tglrange)) return null;
+
+        $parts = explode(' - ', $tglrange);
+        if (count($parts) != 2) return null;
+
+        $awal  = date('Y-m-d', strtotime($parts[0]));
+        $akhir = date('Y-m-d', strtotime($parts[1]));
+        if (empty($awal) || empty($akhir)) return null;
+
+        return [$awal, $akhir];
+    }
+
+    /* Response JSON daftar nilai DISTINCT satu kolom (maks 500) */
+    private function colFilterOptionsResponse(array $allowed, $column, $sql, array $bind, $excludeTotalRows = false)
+    {
+        $alias = $allowed[$column]['alias'];
+        $isNum = !empty($allowed[$column]['numeric']);
+
+        $valExpr = $isNum
+            ? "TRIM(COALESCE(CAST(CAST(q.{$alias} AS NUMERIC(30,6)) AS TEXT), ''))"
+            : "TRIM(COALESCE(CAST(q.{$alias} AS TEXT), ''))";
+
+        if ($isNum) {
+            $orderBy = "ORDER BY NULLIF(val, '')::numeric";
+        } elseif (!empty($allowed[$column]['date'])) {
+            $fmt     = $allowed[$column]['date'];
+            $orderBy = "ORDER BY CASE WHEN val = '' THEN NULL ELSE TO_DATE(val, '{$fmt}') END NULLS LAST";
+        } else {
+            $orderBy = "ORDER BY val";
+        }
+
+        $whereTotal = $excludeTotalRows ? "WHERE q.is_total = 0" : '';
+
+        $sqlDistinct = "
+            SELECT val FROM (
+                SELECT DISTINCT {$valExpr} AS val
+                FROM ({$sql}) q
+                {$whereTotal}
+            ) d
+            {$orderBy}
+            LIMIT 501";
+
+        try {
+            $rows = $this->db->query($sqlDistinct, $bind)->getResultArray();
+        } catch (\Throwable $e) {
+            log_message('error', 'Filter options ' . $column . ' gagal: ' . $e->getMessage());
+            return $this->response->setJSON([
+                'status'  => 'error',
+                'message' => 'Gagal memuat pilihan filter.',
+            ]);
+        }
+
+        $options = [];
+        foreach ($rows as $r) {
+            $options[] = (string) ($r['val'] ?? '');
+        }
+        $truncated = count($options) > 500;
+        if ($truncated) $options = array_slice($options, 0, 500);
+
+        return $this->response->setJSON([
+            'status'    => 'ok',
+            'column'    => $column,
+            'options'   => $options,
+            'truncated' => $truncated,
+        ]);
+    }
+
+    /* =========================================================
+       DEFINISI KOLOM FILTER PER LAPORAN
+       ---------------------------------------------------------
+       'expr'    : ekspresi SQL pada level detail (dipakai di WHERE)
+       'alias'   : nama kolom hasil SELECT luar (dipakai distinct)
+       'numeric' : true bila nilai dinormalisasi sebagai angka
+       'date'    : format tanggal untuk ORDER BY distinct (opsional)
+       ========================================================= */
+
+    /* KARTU STOCK — 15 kolom data (kolom No tidak difilter) */
+    private function kartuStockFilterColumns()
+    {
+        $num = function ($expr) {
+            return "TRIM(COALESCE(CAST(CAST({$expr} AS NUMERIC(30,6)) AS TEXT), ''))";
+        };
+
+        return [
+            'idlocation' => ['expr' => "TRIM(COALESCE(f.idlocation::text, ''))", 'alias' => 'idlocation', 'numeric' => false],
+            'nmgudang'   => ['expr' => "TRIM(COALESCE(ml.nmlocation::text, ''))", 'alias' => 'nmgudang', 'numeric' => false],
+            'idbarang'   => ['expr' => "TRIM(COALESCE(f.idbarang::text, ''))", 'alias' => 'idbarang', 'numeric' => false],
+            'nmbarang'   => ['expr' => "TRIM(COALESCE(mb.nmbarang::text, ''))", 'alias' => 'nmbarang', 'numeric' => false],
+            'unit'       => ['expr' => "TRIM(COALESCE(f.unit::text, ''))", 'alias' => 'unit', 'numeric' => false],
+            'trxdate'    => ['expr' => "COALESCE(TO_CHAR(f.trxdate, 'DD-MM-YYYY'), '')", 'alias' => 'trxdate', 'numeric' => false, 'date' => 'DD-MM-YYYY'],
+            'docno'      => ['expr' => "TRIM(COALESCE(f.docno::text, ''))", 'alias' => 'docno', 'numeric' => false],
+            'keterangan' => ['expr' => "TRIM(COALESCE(f.keterangan::text, ''))", 'alias' => 'keterangan', 'numeric' => false],
+            'qty_debet'  => ['expr' => $num('COALESCE(f.qty_in, 0)'), 'alias' => 'qty_debet', 'numeric' => true],
+            'qty_kredit' => ['expr' => $num('COALESCE(f.qty_out, 0)'), 'alias' => 'qty_kredit', 'numeric' => true],
+            'qty_saldo'  => ['expr' => $num('COALESCE(f.saldo_qty, 0)'), 'alias' => 'qty_saldo', 'numeric' => true],
+            'job'        => ['expr' => "TRIM(COALESCE(ml.idbranchjob::text, ''))", 'alias' => 'job', 'numeric' => false],
+            'principal'  => ['expr' => "TRIM(COALESCE(NULLIF(TRIM(pr.nmprincipal), ''), TRIM(mb.idprincipal), ''))", 'alias' => 'principal', 'numeric' => false],
+            'batch'      => ['expr' => "TRIM(COALESCE(f.batch::text, ''))", 'alias' => 'batch', 'numeric' => false],
+            'expdate'    => ['expr' => "COALESCE(TO_CHAR(bt.expired_date, 'DD/MM/YYYY'), '')", 'alias' => 'expdate', 'numeric' => false, 'date' => 'DD/MM/YYYY'],
+        ];
+    }
+
+    /* POSISI BARANG — 19 kolom data (kolom No tidak difilter) */
+    private function posisiBrgFilterColumns()
+    {
+        $num = function ($expr) {
+            return "TRIM(COALESCE(CAST(CAST({$expr} AS NUMERIC(30,6)) AS TEXT), ''))";
+        };
+
+        $expdateExpr = "CASE WHEN bt.expired_date IS NULL OR bt.expired_date <= DATE '1900-01-01'"
+                     . " THEN '' ELSE TO_CHAR(bt.expired_date, 'DD/MM/YYYY') END";
+
+        return [
+            'idbarang'         => ['expr' => "TRIM(COALESCE(f.idbarang::text, ''))", 'alias' => 'idbarang', 'numeric' => false],
+            'nmbarang'         => ['expr' => "TRIM(COALESCE(mb.nmbarang::text, ''))", 'alias' => 'nmbarang', 'numeric' => false],
+            'batch'            => ['expr' => "TRIM(COALESCE(f.batch::text, ''))", 'alias' => 'batch', 'numeric' => false],
+            'expdate'          => ['expr' => $expdateExpr, 'alias' => 'expdate', 'numeric' => false, 'date' => 'DD/MM/YYYY'],
+            'idlocation'       => ['expr' => "TRIM(COALESCE(f.idlocation::text, ''))", 'alias' => 'idlocation', 'numeric' => false],
+            'nmlocation'       => ['expr' => "TRIM(COALESCE(ml.nmlocation::text, ''))", 'alias' => 'nmlocation', 'numeric' => false],
+            'unit'             => ['expr' => "TRIM(COALESCE(mb.unit::text, ''))", 'alias' => 'unit', 'numeric' => false],
+            'saldo_awal'       => ['expr' => $num('COALESCE(f.saldo_awal, 0)'), 'alias' => 'saldo_awal', 'numeric' => true],
+            'debet'            => ['expr' => $num('COALESCE(f.debet, 0)'), 'alias' => 'debet', 'numeric' => true],
+            'kredit'           => ['expr' => $num('COALESCE(f.kredit, 0)'), 'alias' => 'kredit', 'numeric' => true],
+            'saldo_akhir'      => ['expr' => $num('COALESCE(f.saldo_akhir, 0)'), 'alias' => 'saldo_akhir', 'numeric' => true],
+            'job_kode'         => ['expr' => "TRIM(COALESCE(f.cabang::text, ''))", 'alias' => 'job_kode', 'numeric' => false],
+            'namajob'          => ['expr' => "TRIM(COALESCE(b.nmbranch::text, ''))", 'alias' => 'namajob', 'numeric' => false],
+            'golongan'         => ['expr' => "TRIM(COALESCE(mb.idgolonganbarang::text, ''))", 'alias' => 'golongan', 'numeric' => false],
+            'jenisproduk'      => ['expr' => "TRIM(COALESCE(mb.idjenisproduk::text, ''))", 'alias' => 'jenisproduk', 'numeric' => false],
+            'kelompok'         => ['expr' => "TRIM(COALESCE(mb.idkelompokbarang::text, ''))", 'alias' => 'kelompok', 'numeric' => false],
+            'principal'        => ['expr' => "TRIM(COALESCE(NULLIF(TRIM(pr.nmprincipal), ''), TRIM(mb.idprincipal), ''))", 'alias' => 'principal', 'numeric' => false],
+            'keteranganbarang' => ['expr' => "TRIM(COALESCE(mb.description::text, ''))", 'alias' => 'keteranganbarang', 'numeric' => false],
+            'bomdesc'          => ['expr' => "TRIM(COALESCE(mb.nmbarang::text, ''))", 'alias' => 'bomdesc', 'numeric' => false],
+        ];
+    }
+
+
+    /* PENERIMAAN BARANG (I.H.D.4) — 18 kolom data */
+    private function penerimaanBrgFilterColumns()
+    {
+        return $this->penerimaanPemakaianFilterColumns(
+            'D',
+            "COALESCE(TRIM(cc.nmcostcenter::text), '')"
+        );
+    }
+
+    /* PEMAKAIAN BARANG (I.H.D.5) — 18 kolom data */
+    private function pemakaianBrgFilterColumns()
+    {
+        return $this->penerimaanPemakaianFilterColumns(
+            'K',
+            "COALESCE(NULLIF(TRIM(cc.nmcostcenter), ''), TRIM(d.nmcostcenter), '')"
+        );
+    }
+
+    /* Kolom filter bersama Penerimaan & Pemakaian Barang */
+    private function penerimaanPemakaianFilterColumns($dk, $nmCostCenterExpr)
+    {
+        $num = function ($expr) {
+            return "TRIM(COALESCE(CAST(CAST({$expr} AS NUMERIC(30,6)) AS TEXT), ''))";
+        };
+
+        return [
+            'docno'        => ['expr' => "TRIM(COALESCE(d.docno::text, ''))", 'alias' => 'docno', 'numeric' => false],
+            'tanggal'      => ['expr' => "REPLACE(TRIM(COALESCE(m.docdate::text, '')), '-', '/')", 'alias' => 'tanggal', 'numeric' => false, 'date' => 'DD/MM/YYYY'],
+            'keterangan'   => ['expr' => "COALESCE(TRIM(m.description::text), '')", 'alias' => 'keterangan', 'numeric' => false],
+            'job_kode'     => ['expr' => "TRIM(COALESCE(m.cabang::text, ''))", 'alias' => 'job_kode', 'numeric' => false],
+            'idlocation'   => ['expr' => "TRIM(COALESCE(d.idlocation::text, ''))", 'alias' => 'idlocation', 'numeric' => false],
+            'idcostcenter' => ['expr' => "TRIM(COALESCE(d.idcostcenter::text, ''))", 'alias' => 'idcostcenter', 'numeric' => false],
+            'nmlocation'   => ['expr' => "COALESCE(TRIM(ml.nmlocation::text), '')", 'alias' => 'nmlocation', 'numeric' => false],
+            'nmcostcenter' => ['expr' => $nmCostCenterExpr, 'alias' => 'nmcostcenter', 'numeric' => false],
+            'idbarang'     => ['expr' => "TRIM(COALESCE(d.idbarang::text, ''))", 'alias' => 'idbarang', 'numeric' => false],
+            'nmbarang'     => ['expr' => "COALESCE(TRIM(d.nmbarang::text), '')", 'alias' => 'nmbarang', 'numeric' => false],
+            'qty'          => ['expr' => $num('COALESCE(d.qty, 0)'), 'alias' => 'qty', 'numeric' => true],
+            'dk'           => ['expr' => "'{$dk}'::text", 'alias' => 'dk', 'numeric' => false],
+            'unit'         => ['expr' => "COALESCE(TRIM(d.unit::text), '')", 'alias' => 'unit', 'numeric' => false],
+            'batch'        => ['expr' => "COALESCE(TRIM(d.batch::text), '')", 'alias' => 'batch', 'numeric' => false],
+            'expdate'      => ['expr' => "COALESCE(TO_CHAR(bx.expired_date, 'DD/MM/YYYY'), '')", 'alias' => 'expdate', 'numeric' => false, 'date' => 'DD/MM/YYYY'],
+            'price'        => ['expr' => $num('COALESCE(d.val, 0)'), 'alias' => 'price', 'numeric' => true],
+            'nilai'        => ['expr' => $num('COALESCE(d.valsum, 0)'), 'alias' => 'nilai', 'numeric' => true],
+            'groupbrg'     => ['expr' => "COALESCE(NULLIF(TRIM(mg.nmgroup), ''), TRIM(mb.idgroup), '')", 'alias' => 'groupbrg', 'numeric' => false],
+        ];
+    }
+
+    /* =========================================================
+       FILTER OPTIONS (DISTINCT) — KARTU STOCK
+       ========================================================= */
+    public function filterOptionsLaporanKartuStock()
+    {
+        $allowed = $this->kartuStockFilterColumns();
+        $column  = trim((string) ($this->request->getPost('column') ?? ''));
+
+        if (!isset($allowed[$column])) {
+            return $this->response->setJSON(['status' => 'error', 'message' => 'Kolom filter tidak valid.']);
+        }
+
+        $tgl = $this->colFilterRentangTanggal();
+        if ($tgl === null) {
+            return $this->response->setJSON(['status' => 'error', 'message' => 'Tanggal wajib diisi.']);
+        }
+
+        $cabang     = $this->request->getPost('cabang');
+        $idlocation = $this->request->getPost('idlocation');
+        $idbarang   = $this->request->getPost('idbarang');
+
+        $colFilters = $this->parseColFilters($allowed, $this->request->getPost('colfilters'));
+        // Nilai distinct kolom ini dihitung tanpa filter kolom itu sendiri
+        $filterSql  = $this->buildColFilterSql($allowed, $colFilters, $column);
+
+        $bind = array_merge(
+            [$tgl[0], $tgl[1], $cabang ?: null, $idlocation ?: null, $idbarang ?: null],
+            $filterSql['binds']
+        );
+        $sql = $this->buildQueryKartuStock($filterSql['sql']);
+
+        return $this->colFilterOptionsResponse($allowed, $column, $sql, $bind, true);
+    }
+
+    /* =========================================================
+       FILTER OPTIONS (DISTINCT) — POSISI BARANG
+       ========================================================= */
+    public function filterOptionsLaporanPosisiBrg()
+    {
+        $allowed = $this->posisiBrgFilterColumns();
+        $column  = trim((string) ($this->request->getPost('column') ?? ''));
+
+        if (!isset($allowed[$column])) {
+            return $this->response->setJSON(['status' => 'error', 'message' => 'Kolom filter tidak valid.']);
+        }
+
+        $tgl = $this->colFilterRentangTanggal();
+        if ($tgl === null) {
+            return $this->response->setJSON(['status' => 'error', 'message' => 'Tanggal wajib diisi.']);
+        }
+
+        $cabang     = $this->request->getPost('cabang');
+        $idlocation = $this->request->getPost('idlocation');
+        $idbarang   = $this->request->getPost('idbarang');
+
+        $colFilters = $this->parseColFilters($allowed, $this->request->getPost('colfilters'));
+        $filterSql  = $this->buildColFilterSql($allowed, $colFilters, $column);
+
+        $bind = array_merge(
+            [$tgl[0], $tgl[1], $cabang ?: null, $idlocation ?: null, $idbarang ?: null],
+            $filterSql['binds']
+        );
+        $sql = $this->buildQueryPosisiBrg($filterSql['sql']);
+
+        return $this->colFilterOptionsResponse($allowed, $column, $sql, $bind, true);
+    }
+
+    /* =========================================================
+       FILTER OPTIONS (DISTINCT) — PENERIMAAN BARANG
+       ========================================================= */
+    public function filterOptionsLaporanPenerimaanBrg()
+    {
+        $allowed = $this->penerimaanBrgFilterColumns();
+        $column  = trim((string) ($this->request->getPost('column') ?? ''));
+
+        if (!isset($allowed[$column])) {
+            return $this->response->setJSON(['status' => 'error', 'message' => 'Kolom filter tidak valid.']);
+        }
+
+        $tgl = $this->colFilterRentangTanggal();
+        if ($tgl === null) {
+            return $this->response->setJSON(['status' => 'error', 'message' => 'Tanggal wajib diisi.']);
+        }
+
+        $cabang     = $this->request->getPost('cabang');
+        $idlocation = $this->request->getPost('idlocation');
+        $idbarang   = $this->request->getPost('idbarang');
+
+        $colFilters = $this->parseColFilters($allowed, $this->request->getPost('colfilters'));
+        // Nilai distinct kolom ini dihitung tanpa filter kolom itu sendiri
+        $filterSql  = $this->buildColFilterSql($allowed, $colFilters, $column);
+
+        $bind = array_merge(
+            [$tgl[0], $tgl[1], $cabang ?: null, $idlocation ?: null, $idbarang ?: null],
+            $filterSql['binds']
+        );
+        $sql = $this->buildQueryPenerimaanBrg($filterSql['sql']);
+
+        return $this->colFilterOptionsResponse($allowed, $column, $sql, $bind);
+    }
+
+    /* =========================================================
+       FILTER OPTIONS (DISTINCT) — PEMAKAIAN BARANG
+       ========================================================= */
+    public function filterOptionsLaporanPemakaianBrg()
+    {
+        $allowed = $this->pemakaianBrgFilterColumns();
+        $column  = trim((string) ($this->request->getPost('column') ?? ''));
+
+        if (!isset($allowed[$column])) {
+            return $this->response->setJSON(['status' => 'error', 'message' => 'Kolom filter tidak valid.']);
+        }
+
+        $tgl = $this->colFilterRentangTanggal();
+        if ($tgl === null) {
+            return $this->response->setJSON(['status' => 'error', 'message' => 'Tanggal wajib diisi.']);
+        }
+
+        $cabang     = $this->request->getPost('cabang');
+        $idlocation = $this->request->getPost('idlocation');
+        $idbarang   = $this->request->getPost('idbarang');
+
+        $colFilters = $this->parseColFilters($allowed, $this->request->getPost('colfilters'));
+        $filterSql  = $this->buildColFilterSql($allowed, $colFilters, $column);
+
+        $bind = array_merge(
+            [$tgl[0], $tgl[1], $cabang ?: null, $idlocation ?: null, $idbarang ?: null],
+            $filterSql['binds']
+        );
+        $sql = $this->buildQueryPemakaianBrg($filterSql['sql']);
+
+        return $this->colFilterOptionsResponse($allowed, $column, $sql, $bind);
     }
 
     /* =========================================================

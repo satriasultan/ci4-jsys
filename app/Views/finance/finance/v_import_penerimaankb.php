@@ -158,7 +158,8 @@ $templateUrl  = base_url('ka/finance/templateImportPenerimaanKB');
                     <?php elseif (!$stagingInstalled): ?>
                         <div class="alert alert-warning small mb-0">
                             <i class="fa fa-exclamation-triangle me-1"></i>
-                            Fasilitas staging import belum tersedia. Hubungi administrator sistem untuk mengaktifkannya sebelum mengunggah file.
+                            Folder staging import belum dapat ditulisi pada server ini. Hubungi administrator sistem
+                            untuk mengaktifkan hak tulis folder staging sebelum mengunggah file.
                         </div>
                     <?php else: ?>
                         <form id="form-import-pkb" action="<?= base_url('ka/finance/prosesImportPenerimaanKB') ?>" method="post" enctype="multipart/form-data">
@@ -237,7 +238,7 @@ $templateUrl  = base_url('ka/finance/templateImportPenerimaanKB');
                             <div id="pkb-status-isi" class="accordion-collapse collapse" data-bs-parent="#pkb-petunjuk">
                                 <div class="accordion-body px-0 pt-2">
                                     <ul class="list-unstyled small mb-0">
-                                        <li class="d-flex justify-content-between border-bottom py-1"><span>Tabel staging</span><span class="fw-semibold"><?= $stagingInstalled ? 'Tersedia' : 'Belum tersedia' ?></span></li>
+                                        <li class="d-flex justify-content-between border-bottom py-1"><span>Staging import</span><span class="fw-semibold"><?= $stagingInstalled ? 'Tersedia' : 'Belum tersedia' ?></span></li>
                                         <li class="d-flex justify-content-between border-bottom py-1"><span>Dokumen staging</span><span class="fw-semibold"><?= count($docs) ?></span></li>
                                         <li class="d-flex justify-content-between border-bottom py-1"><span>Baris detail</span><span class="fw-semibold"><?= $totalDetail ?></span></li>
                                         <li class="d-flex justify-content-between py-1"><span>Kroscek</span><span class="fw-semibold <?= $crosscheckPassed ? 'text-success' : 'text-muted' ?>"><?= $crosscheckPassed ? 'LULUS' : 'BELUM' ?></span></li>
@@ -257,9 +258,9 @@ $templateUrl  = base_url('ka/finance/templateImportPenerimaanKB');
             </div>
             <div class="card-body">
                 <div class="small text-muted mb-0">
-                    Fasilitas staging import Penerimaan Kas/Bank belum aktif pada server ini.
-                    Hubungi administrator sistem untuk mengaktifkannya; setelah aktif, halaman ini
-                    otomatis menampilkan form unggah file.
+                    Folder staging import Penerimaan Kas/Bank belum dapat ditulisi pada server ini.
+                    Hubungi administrator sistem untuk mengaktifkan hak tulis folder staging; setelah aktif,
+                    halaman ini otomatis menampilkan form unggah file.
                 </div>
             </div>
         </div>

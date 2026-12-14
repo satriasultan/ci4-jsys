@@ -83,6 +83,7 @@
                       method="post" target="downloadFrame">
 
                     <input type="hidden" id="jenisLaporan" name="jenisLaporan" value="<?= esc($jenisLaporan) ?>">
+                    <input type="hidden" id="bbColFilters" name="colfilters" value="">
 
                     <div class="row">
                         <div class="col-md-3">
@@ -131,25 +132,25 @@
                         <thead class="bg-primary text-white">
                             <tr>
                                 <th>No</th>
-                                <th>Kode</th>
-                                <th>Nama Barang</th>
-                                <th>No.Batch</th>
-                                <th>Expired Date</th>
-                                <th>Kode Gudang</th>
-                                <th>Nama Gudang</th>
-                                <th>Satuan</th>
-                                <th>Saldo Awal</th>
-                                <th>Debet</th>
-                                <th>Kredit</th>
-                                <th>Saldo Akhir</th>
-                                <th>Job</th>
-                                <th>Nama Job</th>
-                                <th>Golongan</th>
-                                <th>Jenis Produk</th>
-                                <th>Kelompok</th>
-                                <th>Principal</th>
-                                <th>Keterangan Barang</th>
-                                <th>BOM Deskripsi</th>
+                                <th data-cf="idbarang" data-cf-label="Kode">Kode</th>
+                                <th data-cf="nmbarang" data-cf-label="Nama Barang">Nama Barang</th>
+                                <th data-cf="batch" data-cf-label="No.Batch">No.Batch</th>
+                                <th data-cf="expdate" data-cf-label="Expired Date">Expired Date</th>
+                                <th data-cf="idlocation" data-cf-label="Kode Gudang">Kode Gudang</th>
+                                <th data-cf="nmlocation" data-cf-label="Nama Gudang">Nama Gudang</th>
+                                <th data-cf="unit" data-cf-label="Satuan">Satuan</th>
+                                <th data-cf="saldo_awal" data-cf-label="Saldo Awal" data-cf-num="1">Saldo Awal</th>
+                                <th data-cf="debet" data-cf-label="Debet" data-cf-num="1">Debet</th>
+                                <th data-cf="kredit" data-cf-label="Kredit" data-cf-num="1">Kredit</th>
+                                <th data-cf="saldo_akhir" data-cf-label="Saldo Akhir" data-cf-num="1">Saldo Akhir</th>
+                                <th data-cf="job_kode" data-cf-label="Job">Job</th>
+                                <th data-cf="namajob" data-cf-label="Nama Job">Nama Job</th>
+                                <th data-cf="golongan" data-cf-label="Golongan">Golongan</th>
+                                <th data-cf="jenisproduk" data-cf-label="Jenis Produk">Jenis Produk</th>
+                                <th data-cf="kelompok" data-cf-label="Kelompok">Kelompok</th>
+                                <th data-cf="principal" data-cf-label="Principal">Principal</th>
+                                <th data-cf="keteranganbarang" data-cf-label="Keterangan Barang">Keterangan Barang</th>
+                                <th data-cf="bomdesc" data-cf-label="BOM Deskripsi">BOM Deskripsi</th>
                             </tr>
                         </thead>
                         <tbody id="tblPreviewPBBody">
@@ -178,3 +179,22 @@
 
 <iframe name="downloadFrame" style="display:none;"></iframe>
 <script src="<?= base_url('assets/pagejs/' . $pagejs) ?>"></script>
+<script src="<?= base_url('assets/pagejs/report/reportcolfilter.js') ?>"></script>
+<script>
+    /* Filter header Excel-style (distinct + checkbox) — Posisi Barang */
+    $(function () {
+        window.pbColFilter = new ReportColFilter({
+            table:    '#tblPreviewPB',
+            hidden:   '#bbColFilters',
+            endpoint: '<?= base_url('report/trans/filterOptionsLaporanPosisiBrg') ?>',
+            extraData: function () {
+                return {
+                    tglrange:   $('#lapTglRange').val() || '',
+                    cabang:     $('#lapCabang').val() || '',
+                    idlocation: $('#lapIdlocation').val() || '',
+                    idbarang:   $('#lapIdbarang').val() || ''
+                };
+            }
+        });
+    });
+</script>
