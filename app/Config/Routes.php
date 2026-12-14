@@ -1818,6 +1818,7 @@ $routes->group('/production/trans', ["namespace" => "App\Controllers\Production"
     $routes->add('get_workingorder_dtl(:any)', 'Production::get_workingorder_dtl$1');
     $routes->add('final_input_workingorder', 'Production::final_input_workingorder');
     $routes->add("delete_workingorder_detail", "Production::delete_workingorder_detail");
+    $routes->post('delete_document_workingorder', 'Production::delete_document_workingorder');
     $routes->add('preview_workingorder_bom_change', 'Production::preview_workingorder_bom_change');
     $routes->add('list_workingorder_bom_history', 'Production::list_workingorder_bom_history');
 
@@ -1847,6 +1848,7 @@ $routes->group('/production/trans', ["namespace" => "App\Controllers\Production"
     $routes->get('updateWOE(:any)', 'Production::updateWOE$1');
 
     $routes->add('deleteWOEDtl', 'Production::deleteWOEDtl');
+    $routes->post('delete_document_woe', 'Production::delete_document_woe');
     $routes->add('show_woe', 'Production::show_woe');
     $routes->add('api_woe(:any)', 'Production::api_woe$1');
     $routes->add('showing_woetrx', 'Production::showing_woetrx');
@@ -1879,6 +1881,7 @@ $routes->group('/production/trans', ["namespace" => "App\Controllers\Production"
     $routes->add('get_materialrelease_dtl(:any)', 'Production::get_materialrelease_dtl$1');
     $routes->add('final_input_materialrelease', 'Production::final_input_materialrelease');
     $routes->add("delete_materialrelease_detail", "Production::delete_materialrelease_detail");
+    $routes->post('delete_document_materialrelease', 'Production::delete_document_materialrelease');
 
     /* BUILD OF MATERIAL */
     $routes->add('update_materialrelease_(:any)', 'Production::update_materialrelease_$1');
@@ -1909,6 +1912,7 @@ $routes->group('/production/trans', ["namespace" => "App\Controllers\Production"
     $routes->add('get_penerimaanbp_dtl(:any)', 'Production::get_penerimaanbp_dtl$1');
     $routes->add('final_input_penerimaanbp', 'Production::final_input_penerimaanbp');
     $routes->add("delete_penerimaanbp_detail", "Production::delete_penerimaanbp_detail");
+    $routes->post('delete_document_penerimaanbp', 'Production::delete_document_penerimaanbp');
 
     /* BUILD OF MATERIAL */
     $routes->add('update_penerimaanbp_(:any)', 'Production::update_penerimaanbp_$1');
@@ -1941,6 +1945,7 @@ $routes->group('/production/trans', ["namespace" => "App\Controllers\Production"
     $routes->add('get_bpnm_dtl(:any)', 'Production::get_bpnm_dtl$1');
     $routes->add('final_input_bpnm', 'Production::final_input_bpnm');
     $routes->add("delete_bpnm_detail", "Production::delete_bpnm_detail");
+    $routes->post('delete_document_bpnm', 'Production::delete_document_bpnm');
 
     /* BUILD OF MATERIAL */
     $routes->add('update_bpnm_(:any)', 'Production::update_bpnm_$1');

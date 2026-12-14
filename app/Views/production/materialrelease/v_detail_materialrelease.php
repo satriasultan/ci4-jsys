@@ -1311,6 +1311,18 @@
                         <i class="fa fa-book"></i> Laporan Jurnal Transaksi
                     </button>
 
+                    <button type="button"
+                            id="btnDeleteMRDoc"
+                            class="btn btn-danger btn-lg float-right"
+                            data-docno="<?= esc($docnoParam ?? '') ?>"
+                            data-url="<?= base_url('production/trans/delete_document_materialrelease') ?>"
+                            data-back="<?= base_url('production/trans/materialrelease') ?>"
+                            <?= !empty($canDelete) ? '' : 'disabled title="Hanya dokumen status FINAL USER (F) milik Anda yang dapat dihapus"' ?>>
+                        <i class="fa fa-trash"></i> Hapus Material Release
+                    </button>
+
+                    <script type="application/javascript" src="<?= base_url('assets/pagejs/production/delete_document.js') ?>"></script>
+
 
                 </div>
 

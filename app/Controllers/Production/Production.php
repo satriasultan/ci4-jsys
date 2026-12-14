@@ -7364,21 +7364,8 @@ class Production extends BaseController
                 </a>';
             }
 
-            // =====================================
-            // CANCEL
-            // =====================================
-            if ($canDelete  && trim($lm->inputby) == $nama && $status=='F') {
-
-                $deleteBtn = '
-                <a class="dropdown-item"
-                   style="background-color:#FF7C7CD6;"
-                   href="' . base_url('production/trans/cancel_workingorder_') . '/?id=' . $docnoHex . '&docno=' . $docnoHex . '"
-                   onclick="return guardPeriodeTutup(event) && confirm(\'Cancel Working Order : ' . $docno . '\')">
-
-                    <i class="fa fa-trash"></i> Cancel
-
-                </a>';
-            }
+            /* Tombol Cancel dihapus dari list — sudah digantikan tombol Hapus
+               pada halaman detail (status F + inputby = login). */
 
             if (trim($status) == 'A' && $canApprove) {
                 $disapproveBtn = '<a class="dropdown-item bg-danger" href="#" onclick="setToProgress(\'' . trim($lm->docno) . '\');">
@@ -9467,6 +9454,14 @@ class Production extends BaseController
         $data['docnoParam'] = $decoded_docno;
         $data['dtldata'] = $this->m_production->q_trx_workingorder_mst($param)->getRowArray();
         $data['has_bom_history'] = $this->prod_wo_bom_history_exists(trim((string) $decoded_docno));
+
+        /* ===== AKSES HAPUS: a_delete + status F + inputby = login ===== */
+        $aksesHapus = $this->m_role->detail_user_akses(trim((string) $this->session->get('roleid')), $kodemenu)->getRowArray();
+        $data['canDelete'] = !empty($aksesHapus)
+            && trim((string) ($aksesHapus['a_delete'] ?? '')) === 't'
+            && strtoupper(trim((string) ($data['dtldata']['status'] ?? ''))) === 'F'
+            && trim((string) ($data['dtldata']['inputby'] ?? '')) === $nama;
+
         return $this->template->render('production/workingorder/v_detail_workingorder',$data);
     }
 
@@ -9706,6 +9701,14 @@ class Production extends BaseController
         $data['userlogin'] = $nama;
         $data['docnoParam'] = $decoded_docno;
         $data['dtldata'] = $this->m_production->q_woe_master($param)->getRowArray();
+
+        /* ===== AKSES HAPUS: a_delete + status F + inputby = login ===== */
+        $aksesHapus = $this->m_role->detail_user_akses(trim((string) $this->session->get('roleid')), $kodemenu)->getRowArray();
+        $data['canDelete'] = !empty($aksesHapus)
+            && trim((string) ($aksesHapus['a_delete'] ?? '')) === 't'
+            && strtoupper(trim((string) ($data['dtldata']['status'] ?? ''))) === 'F'
+            && trim((string) ($data['dtldata']['inputby'] ?? '')) === $nama;
+
         return $this->template->render('production/woe/v_detail_woe',$data);
     }
 
@@ -10940,21 +10943,8 @@ class Production extends BaseController
             }
 
 
-            // =====================================
-            // CANCEL
-            // =====================================
-            if ($canDelete  && trim($lm->inputby) == $nama && $status=='F') {
-
-                $deleteBtn = '
-                <a class="dropdown-item"
-                   style="background-color:#FF7C7CD6;"
-                   href="' . base_url('production/trans/cancel_materialrelease_') . '/?id=' . $docnoHex . '&docno=' . $docnoHex . '"
-                   onclick="return guardPeriodeTutup(event) && confirm(\'Cancel Material Release : ' . $docno . '\')">
-
-                    <i class="fa fa-trash"></i> Cancel
-
-                </a>';
-            }
+            /* Tombol Cancel dihapus dari list — sudah digantikan tombol Hapus
+               pada halaman detail (status F + inputby = login). */
 
             // =====================================
             // RULE STATUS
@@ -13100,6 +13090,14 @@ class Production extends BaseController
         $data['userlogin'] = $nama;
         $data['docnoParam'] = $decoded_docno;
         $data['dtldata'] = $this->m_production->q_trx_materialrelease_mst($param)->getRowArray();
+
+        /* ===== AKSES HAPUS: a_delete + status F + inputby = login ===== */
+        $aksesHapus = $this->m_role->detail_user_akses(trim((string) $this->session->get('roleid')), $kodemenu)->getRowArray();
+        $data['canDelete'] = !empty($aksesHapus)
+            && trim((string) ($aksesHapus['a_delete'] ?? '')) === 't'
+            && strtoupper(trim((string) ($data['dtldata']['status'] ?? ''))) === 'F'
+            && trim((string) ($data['dtldata']['inputby'] ?? '')) === $nama;
+
         return $this->template->render('production/materialrelease/v_detail_materialrelease',$data);
     }
 
@@ -13465,21 +13463,8 @@ class Production extends BaseController
             }
 
 
-            // =====================================
-            // CANCEL
-            // =====================================
-            if ($canDelete && trim($lm->inputby) == $nama && $status=='F') {
-
-                $deleteBtn = '
-                <a class="dropdown-item"
-                   style="background-color:#FF7C7CD6;"
-                   href="' . base_url('production/trans/cancel_penerimaanbp_') . '/?id=' . $docnoHex . '&docno=' . $docnoHex . '"
-                   onclick="return guardPeriodeTutup(event) && confirm(\'Cancel Penerimaan Barang Produksi : ' . $docno . '\')">
-
-                    <i class="fa fa-trash"></i> Cancel
-
-                </a>';
-            }
+            /* Tombol Cancel dihapus dari list — sudah digantikan tombol Hapus
+               pada halaman detail (status F + inputby = login). */
 
             // =====================================
             // RULE STATUS
@@ -15109,6 +15094,14 @@ class Production extends BaseController
         $data['userlogin'] = $nama;
         $data['docnoParam'] = $decoded_docno;
         $data['dtldata'] = $this->m_production->q_trx_penerimaanbp_mst($param)->getRowArray();
+
+        /* ===== AKSES HAPUS: a_delete + status F + inputby = login ===== */
+        $aksesHapus = $this->m_role->detail_user_akses(trim((string) $this->session->get('roleid')), $kodemenu)->getRowArray();
+        $data['canDelete'] = !empty($aksesHapus)
+            && trim((string) ($aksesHapus['a_delete'] ?? '')) === 't'
+            && strtoupper(trim((string) ($data['dtldata']['status'] ?? ''))) === 'F'
+            && trim((string) ($data['dtldata']['inputby'] ?? '')) === $nama;
+
         return $this->template->render('production/penerimaanbp/v_detail_penerimaanbp',$data);
     }
 
@@ -15463,21 +15456,8 @@ class Production extends BaseController
             }
 
 
-            // =====================================
-            // CANCEL
-            // =====================================
-            if ($canDelete && trim($lm->inputby) == $nama && $status=='F') {
-
-                $deleteBtn = '
-                <a class="dropdown-item"
-                   style="background-color:#FF7C7CD6;"
-                   href="' . base_url('production/trans/cancel_bpnm_') . '/?id=' . $docnoHex . '&docno=' . $docnoHex . '"
-                   onclick="return guardPeriodeTutup(event) && confirm(\'Cancel Biaya Produksi Non Material : ' . $docno . '\')">
-
-                    <i class="fa fa-trash"></i> Cancel
-
-                </a>';
-            }
+            /* Tombol Cancel dihapus dari list — sudah digantikan tombol Hapus
+               pada halaman detail (status F + inputby = login). */
 
             // =====================================
             // RULE STATUS
@@ -17047,6 +17027,14 @@ class Production extends BaseController
         $data['userlogin'] = $nama;
         $data['docnoParam'] = $decoded_docno;
         $data['dtldata'] = $this->m_production->q_trx_bpnm_mst($param)->getRowArray();
+
+        /* ===== AKSES HAPUS: a_delete + status F + inputby = login ===== */
+        $aksesHapus = $this->m_role->detail_user_akses(trim((string) $this->session->get('roleid')), $kodemenu)->getRowArray();
+        $data['canDelete'] = !empty($aksesHapus)
+            && trim((string) ($aksesHapus['a_delete'] ?? '')) === 't'
+            && strtoupper(trim((string) ($data['dtldata']['status'] ?? ''))) === 'F'
+            && trim((string) ($data['dtldata']['inputby'] ?? '')) === $nama;
+
         return $this->template->render('production/bpnm/v_detail_bpnm',$data);
     }
 
@@ -17266,4 +17254,371 @@ class Production extends BaseController
             ]);
         }
     }
+
+
+    /* =====================================================================
+     * HAPUS DOKUMEN PRODUKSI
+     * WO (I.R.A.4), WOE (I.R.A.5), Material Release (I.R.A.8),
+     * Penerimaan Barang Produksi (I.R.A.9), Biaya Produksi Non Material
+     * (I.R.A.10).
+     *
+     * Pola sama dengan modul Purchase:
+     *  - izin a_delete + status FINAL USER (F) + inputby = user login
+     *  - periode dokumen tidak boleh TUTUP
+     *  - validasi dependensi dokumen turunan
+     *  - arsip ke sc_his sebelum hard delete
+     *  - revert stok & jurnal otomatis oleh trigger DELETE pada
+     *    sc_trx.*_dtl -> transaction_dt -> stkblc/jurnal
+     * ===================================================================== */
+
+    public function delete_document_workingorder()
+    {
+        return $this->deleteProductionDocProcess('I.R.A.4', [
+            ['table' => 'sc_trx.workingorder_mst',     'arch' => 'sc_his.workingorder_del_mst',     'key' => 'docno'],
+            ['table' => 'sc_trx.workingorder_bom_mst', 'arch' => 'sc_his.workingorder_bom_del_mst', 'key' => 'docref'],
+            ['table' => 'sc_trx.workingorder_bom_dtl', 'arch' => 'sc_his.workingorder_bom_dtl_del', 'key' => 'docref'],
+        ], 'WO');
+    }
+
+    public function delete_document_woe()
+    {
+        return $this->deleteProductionDocProcess('I.R.A.5', [
+            ['table' => 'sc_trx.woe', 'arch' => 'sc_his.woe_del', 'key' => 'docno'],
+        ], 'WOE');
+    }
+
+    public function delete_document_materialrelease()
+    {
+        return $this->deleteProductionDocProcess('I.R.A.8', [
+            ['table' => 'sc_trx.materialrelease_mst', 'arch' => 'sc_his.materialrelease_del_mst', 'key' => 'docno'],
+            ['table' => 'sc_trx.materialrelease_dtl', 'arch' => 'sc_his.materialrelease_del_dtl', 'key' => 'docno'],
+        ], 'Material Release');
+    }
+
+    public function delete_document_penerimaanbp()
+    {
+        return $this->deleteProductionDocProcess('I.R.A.9', [
+            ['table' => 'sc_trx.penerimaanbp_mst', 'arch' => 'sc_his.penerimaanbp_del_mst', 'key' => 'docno'],
+            ['table' => 'sc_trx.penerimaanbp_dtl', 'arch' => 'sc_his.penerimaanbp_del_dtl', 'key' => 'docno'],
+        ], 'Penerimaan Barang Produksi');
+    }
+
+    public function delete_document_bpnm()
+    {
+        return $this->deleteProductionDocProcess('I.R.A.10', [
+            ['table' => 'sc_trx.bpnm_mst', 'arch' => 'sc_his.bpnm_del_mst', 'key' => 'docno'],
+            ['table' => 'sc_trx.bpnm_dtl', 'arch' => 'sc_his.bpnm_del_dtl', 'key' => 'docno'],
+        ], 'Biaya Produksi Non Material');
+    }
+
+    /**
+     * Proses hapus dokumen produksi.
+     * $tables[0] = header, sisanya detail. 'key' = docno | docref
+     */
+    private function deleteProductionDocProcess(string $menu, array $tables, string $label)
+    {
+        $nama = trim((string) $this->session->get('nama'));
+
+        if ($nama === '') {
+            return $this->response->setJSON(['success' => false, 'message' => 'User login tidak ditemukan.']);
+        }
+
+        /* docno boleh plain atau hex (mengikuti tautan) */
+        $raw = trim((string) ($this->request->getPost('docno') ?? ''));
+
+        if ($raw === '') {
+            $raw = trim((string) $this->request->getPost('id'));
+        }
+
+        $raw   = trim(urldecode($raw), " \t\n\r\0\x0B\"'");
+        $docno = $raw;
+
+        if ($raw !== '' && strpos($raw, '/') === false && ctype_xdigit($raw) && (strlen($raw) % 2 === 0)) {
+            $decoded = @hex2bin($raw);
+
+            if ($decoded !== false && trim($decoded) !== '') {
+                $docno = trim($decoded);
+            }
+        }
+
+        if ($docno === '') {
+            return $this->response->setJSON(['success' => false, 'message' => 'Nomor dokumen wajib dikirim.']);
+        }
+
+        /* IZIN HAPUS */
+        $akses = $this->m_role->detail_user_akses(trim((string) $this->session->get('roleid')), $menu)->getRowArray();
+
+        if (empty($akses) || trim((string) ($akses['a_delete'] ?? '')) !== 't') {
+            return $this->response->setJSON(['success' => false, 'message' => 'Anda tidak memiliki hak hapus untuk menu ini.']);
+        }
+
+        /* TABEL ARSIP WAJIB ADA (fail-safe) */
+        foreach ($tables as $t) {
+            $cek = $this->db->query('SELECT to_regclass(?) AS t', [$t['arch']])->getRowArray();
+
+            if (empty($cek['t'])) {
+                return $this->response->setJSON([
+                    'success' => false,
+                    'message' => 'Tabel arsip ' . $t['arch'] . ' belum tersedia. Hubungi admin.',
+                ]);
+            }
+        }
+
+        $db = $this->db;
+        $db->transBegin();
+
+        try {
+            $hdrTable = $tables[0]['table'];
+
+            $hdr = $db->query(
+                "SELECT * FROM {$hdrTable} WHERE BTRIM(docno) = BTRIM(?) FOR UPDATE",
+                [$docno]
+            )->getRowArray();
+
+            if (!$hdr) {
+                throw new \RuntimeException('Dokumen tidak ditemukan.');
+            }
+
+            if (trim((string) $hdr['inputby']) !== $nama) {
+                throw new \RuntimeException('Dokumen ini bukan milik Anda (input by: ' . trim((string) $hdr['inputby']) . ').');
+            }
+
+            $status = strtoupper(trim((string) $hdr['status']));
+
+            if ($status !== 'F') {
+                throw new \RuntimeException('Hanya dokumen berstatus FINAL USER (F) yang dapat dihapus. Status saat ini: ' . ($status !== '' ? $status : '-') . '.');
+            }
+
+            /* GUARD PERIODE TUTUP */
+            $logindate  = trim((string) $this->session->get('logindate'));
+            $docdate    = trim((string) ($hdr['docdate'] ?? ''));
+            $tsDoc      = $docdate !== '' ? strtotime($docdate) : false;
+            $periode    = date('ym', $tsDoc !== false ? $tsDoc : (strtotime($logindate) ?: time()));
+            $dtlPeriode = $this->m_production->q_cek_periode($periode)->getRowArray();
+
+            if ($dtlPeriode && strtoupper(trim((string) $dtlPeriode['flagproses'])) === 'TUTUP') {
+                throw new \RuntimeException('Periode ' . $periode . ' sudah TUTUP. Dokumen tidak dapat dihapus.');
+            }
+
+            /* DETAIL WAJIB ADA (dokumen tanpa tabel detail, mis. WOE, dilewati) */
+            $totalDtl = 0;
+
+            for ($i = 1; $i < count($tables); $i++) {
+                $t = $tables[$i];
+                $n = (int) ($db->query(
+                    "SELECT COUNT(*) AS n FROM {$t['table']} WHERE BTRIM({$t['key']}) = BTRIM(?)",
+                    [$docno]
+                )->getRowArray()['n'] ?? 0);
+                $totalDtl += $n;
+            }
+
+            if (count($tables) > 1 && $totalDtl === 0) {
+                throw new \RuntimeException('Detail dokumen kosong, tidak ada yang bisa dihapus.');
+            }
+
+            /* VALIDASI DEPENDENSI */
+            $this->productionDeleteGuard($menu, $docno, $hdr);
+
+            /* ARSIP + HARD DELETE (anak dulu, header terakhir) */
+            for ($i = count($tables) - 1; $i >= 0; $i--) {
+                $t = $tables[$i];
+                $this->archiveProductionDoc($t['table'], $t['arch'], $t['key'], $docno, $nama);
+                $db->query("DELETE FROM {$t['table']} WHERE BTRIM({$t['key']}) = BTRIM(?)", [$docno]);
+            }
+
+            /* LOG — dilakukan SETELAH commit agar kegagalan log tidak membatalkan hapus.
+               Catatan: sc_mst.action memetakan 'D' -> 'DELETE DATA' (11 char) yang
+               tidak muat di sc_log.logtrans.action character(10), sehingga log ditulis
+               langsung dengan action 'DELETE'. */
+            $db->transCommit();
+
+            $this->logProductionDelete($docno, $menu, $nama);
+
+            return $this->response->setJSON([
+                'success'      => true,
+                'message'      => 'Dokumen ' . $label . ' ' . $docno . ' berhasil dihapus.',
+                'docno'        => $docno,
+                'total_detail' => $totalDtl,
+            ]);
+        } catch (\Throwable $e) {
+            $db->transRollback();
+            log_message('error', 'deleteProductionDocProcess [' . $menu . '][' . $docno . '] : ' . $e->getMessage());
+
+            return $this->response->setJSON(['success' => false, 'message' => $e->getMessage()]);
+        }
+    }
+
+    /**
+     * Validasi dependensi sebelum dokumen produksi dihapus.
+     */
+    private function productionDeleteGuard(string $menu, string $docno, array $hdr): void
+    {
+        $db = $this->db;
+
+        /* WO: tidak boleh dipakai WOE / MR / Penerimaan BP / BPNM */
+        if ($menu === 'I.R.A.4') {
+            $refs = [
+                ['sc_trx.woe',                 'wono', 'WOE'],
+                ['sc_trx.materialrelease_mst', 'wono', 'Material Release'],
+                ['sc_trx.penerimaanbp_mst',    'wono', 'Penerimaan Barang Produksi'],
+                ['sc_trx.bpnm_mst',            'wono', 'Biaya Produksi Non Material'],
+            ];
+
+            foreach ($refs as $r) {
+                $n = (int) ($db->query(
+                    "SELECT COUNT(*) AS n FROM {$r[0]} WHERE BTRIM({$r[1]}) = BTRIM(?)",
+                    [$docno]
+                )->getRowArray()['n'] ?? 0);
+
+                if ($n > 0) {
+                    throw new \RuntimeException(
+                        'WO tidak dapat dihapus karena sudah dipakai pada ' . $r[2] . ' (' . $n . ' dokumen). Hapus dulu dokumen turunannya.'
+                    );
+                }
+            }
+
+            return;
+        }
+
+        /* WOE: tidak boleh dipakai MR / Penerimaan BP / BPNM */
+        if ($menu === 'I.R.A.5') {
+            $refs = [
+                ['sc_trx.materialrelease_mst', 'woeno', 'Material Release'],
+                ['sc_trx.penerimaanbp_mst',    'woeno', 'Penerimaan Barang Produksi'],
+                ['sc_trx.bpnm_mst',            'woeno', 'Biaya Produksi Non Material'],
+            ];
+
+            foreach ($refs as $r) {
+                $n = (int) ($db->query(
+                    "SELECT COUNT(*) AS n FROM {$r[0]} WHERE BTRIM({$r[1]}) = BTRIM(?)",
+                    [$docno]
+                )->getRowArray()['n'] ?? 0);
+
+                if ($n > 0) {
+                    throw new \RuntimeException(
+                        'WOE tidak dapat dihapus karena sudah dipakai pada ' . $r[2] . ' (' . $n . ' dokumen). Hapus dulu dokumen turunannya.'
+                    );
+                }
+            }
+
+            return;
+        }
+
+        /* Penerimaan BP: stok yang pernah ditambahkan harus masih cukup.
+           Menghapus dokumen ini akan mengurangi stok di lokasi penerimaan. */
+        if ($menu === 'I.R.A.9') {
+            $loc = trim((string) ($hdr['idlocation'] ?? ''));
+
+            if ($loc === '') {
+                throw new \RuntimeException('Lokasi penerimaan dokumen tidak ditemukan.');
+            }
+
+            $rows = $db->query(
+                "SELECT BTRIM(CAST(idbarang AS TEXT)) AS idbarang, SUM(COALESCE(qty, 0)) AS qty
+                   FROM sc_trx.penerimaanbp_dtl
+                  WHERE BTRIM(docno) = BTRIM(?)
+                  GROUP BY 1",
+                [$docno]
+            )->getResultArray();
+
+            foreach ($rows as $r) {
+                /* Saldo dihitung dari ledger (qty_in - qty_out), karena kolom
+                   stkblc.qty_sld tidak selalu berisi saldo berjalan. */
+                $stok = (float) ($db->query(
+                    "SELECT COALESCE(SUM(COALESCE(qty_in, 0) - COALESCE(qty_out, 0)), 0) AS q
+                       FROM sc_trx.stkblc
+                      WHERE BTRIM(CAST(idbarang AS TEXT))  = BTRIM(?)
+                        AND BTRIM(CAST(idlocation AS TEXT)) = BTRIM(?)",
+                    [$r['idbarang'], $loc]
+                )->getRowArray()['q'] ?? 0);
+
+                if ($stok + 0.0001 < (float) $r['qty']) {
+                    throw new \RuntimeException(
+                        'Tidak dapat dihapus: stok barang ' . $r['idbarang'] . ' di lokasi ' . $loc
+                        . ' tidak cukup untuk direvert (stok saat ini ' . rtrim(rtrim(number_format($stok, 4, ',', '.'), '0'), ',')
+                        . ', qty penerimaan ' . rtrim(rtrim(number_format((float) $r['qty'], 4, ',', '.'), '0'), ',') . ').'
+                    );
+                }
+            }
+        }
+    }
+
+    /**
+     * Log hapus dokumen produksi ke sc_log.logtrans.
+     *
+     * sc_log.fn_log_transaction() memakai sc_mst.action untuk menerjemahkan
+     * kode aksi; kode 'D' -> 'DELETE DATA' (11 karakter) sedangkan kolom
+     * sc_log.logtrans.action bertipe character(10), sehingga fungsi tersebut
+     * error "value too long". Di sini log ditulis langsung dengan 'DELETE'.
+     */
+    private function logProductionDelete(string $docno, string $menu, string $nama): void
+    {
+        try {
+            $ip = '';
+
+            if (class_exists('\\App\\Libraries\\Fiky_encryption')) {
+                $enc = new \App\Libraries\Fiky_encryption();
+                $ip  = (string) $enc->getUserIP();
+            }
+
+            $this->db->query(
+                "INSERT INTO sc_log.logtrans
+                    (docno, uniqueid, modul, menu, action, inputby, inputdate, ip, username)
+                 VALUES (?, NULL, ?, ?, ?, ?, CURRENT_TIMESTAMP, ?, ?)",
+                [
+                    substr($docno, 0, 30),
+                    'I.R',
+                    $menu,
+                    'DELETE',
+                    substr($nama, 0, 50),
+                    $ip,
+                    substr($nama, 0, 50),
+                ]
+            );
+        } catch (\Throwable $e) {
+            log_message('error', 'logProductionDelete [' . $docno . '] : ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * Salin baris dokumen ke tabel arsip sc_his sebelum dihapus.
+     * Kolom arsip identik dengan tabel sumber (dibuat dengan LIKE) + deletedby/deleteddate.
+     */
+    private function archiveProductionDoc(string $srcTable, string $archTable, string $keyCol, string $docno, string $nama): int
+    {
+        [$schema, $table] = array_pad(explode('.', $srcTable, 2), 2, '');
+
+        $cols = [];
+
+        $rows = $this->db->query(
+            "SELECT column_name
+               FROM information_schema.columns
+              WHERE table_schema = ? AND table_name = ?
+              ORDER BY ordinal_position",
+            [$schema, $table]
+        )->getResultArray();
+
+        foreach ($rows as $r) {
+            $cols[] = '"' . str_replace('"', '""', $r['column_name']) . '"';
+        }
+
+        if (count($cols) === 0) {
+            throw new \RuntimeException('Struktur tabel ' . $srcTable . ' tidak ditemukan.');
+        }
+
+        $colList = implode(', ', $cols);
+
+        $this->db->query(
+            "INSERT INTO {$archTable} ({$colList}, deletedby, deleteddate)
+             SELECT {$colList}, ?, CURRENT_TIMESTAMP
+               FROM {$srcTable}
+              WHERE BTRIM({$keyCol}) = BTRIM(?)",
+            [$nama, $docno]
+        );
+
+        return (int) $this->db->affectedRows();
+    }
+
+
 }
+
