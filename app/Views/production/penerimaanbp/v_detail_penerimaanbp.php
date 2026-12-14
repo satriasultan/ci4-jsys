@@ -1330,6 +1330,18 @@
                         <i class="fa fa-book"></i> Laporan Jurnal Transaksi
                     </button>
 
+                    <button type="button"
+                            id="btnDeleteBPDoc"
+                            class="btn btn-danger btn-lg float-right"
+                            data-docno="<?= esc($docnoParam ?? '') ?>"
+                            data-url="<?= base_url('production/trans/delete_document_penerimaanbp') ?>"
+                            data-back="<?= base_url('production/trans/penerimaanbp') ?>"
+                            <?= !empty($canDelete) ? '' : 'disabled title="Hanya dokumen status FINAL USER (F) milik Anda yang dapat dihapus"' ?>>
+                        <i class="fa fa-trash"></i> Hapus Penerimaan BP
+                    </button>
+
+                    <script type="application/javascript" src="<?= base_url('assets/pagejs/production/delete_document.js') ?>"></script>
+
 
                 </div>
 

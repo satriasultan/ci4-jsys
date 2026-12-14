@@ -1159,6 +1159,18 @@
                         <i class="fa fa-arrow-left mr-2"></i>
                         Kembali
                     </a>
+
+                    <button type="button"
+                            id="btnDeleteWOEDoc"
+                            class="btn btn-danger btn-lg float-right"
+                            data-docno="<?= esc($docnoParam ?? '') ?>"
+                            data-url="<?= base_url('production/trans/delete_document_woe') ?>"
+                            data-back="<?= base_url('production/trans/woe') ?>"
+                            <?= !empty($canDelete) ? '' : 'disabled title="Hanya dokumen status FINAL USER (F) milik Anda yang dapat dihapus"' ?>>
+                        <i class="fa fa-trash"></i> Hapus WOE
+                    </button>
+
+                    <script type="application/javascript" src="<?= base_url('assets/pagejs/production/delete_document.js') ?>"></script>
                     
                 </div>
             </div>
