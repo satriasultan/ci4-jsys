@@ -9455,11 +9455,11 @@ class Production extends BaseController
         $data['dtldata'] = $this->m_production->q_trx_workingorder_mst($param)->getRowArray();
         $data['has_bom_history'] = $this->prod_wo_bom_history_exists(trim((string) $decoded_docno));
 
-        /* ===== AKSES HAPUS: a_delete + status F + inputby = login ===== */
+        /* ===== AKSES HAPUS: a_delete + status F/C + inputby = login ===== */
         $aksesHapus = $this->m_role->detail_user_akses(trim((string) $this->session->get('roleid')), $kodemenu)->getRowArray();
         $data['canDelete'] = !empty($aksesHapus)
             && trim((string) ($aksesHapus['a_delete'] ?? '')) === 't'
-            && strtoupper(trim((string) ($data['dtldata']['status'] ?? ''))) === 'F'
+            && in_array(strtoupper(trim((string) ($data['dtldata']['status'] ?? ''))), ['F', 'C'], true)
             && trim((string) ($data['dtldata']['inputby'] ?? '')) === $nama;
 
         return $this->template->render('production/workingorder/v_detail_workingorder',$data);
@@ -9702,11 +9702,11 @@ class Production extends BaseController
         $data['docnoParam'] = $decoded_docno;
         $data['dtldata'] = $this->m_production->q_woe_master($param)->getRowArray();
 
-        /* ===== AKSES HAPUS: a_delete + status F + inputby = login ===== */
+        /* ===== AKSES HAPUS: a_delete + status F/C + inputby = login ===== */
         $aksesHapus = $this->m_role->detail_user_akses(trim((string) $this->session->get('roleid')), $kodemenu)->getRowArray();
         $data['canDelete'] = !empty($aksesHapus)
             && trim((string) ($aksesHapus['a_delete'] ?? '')) === 't'
-            && strtoupper(trim((string) ($data['dtldata']['status'] ?? ''))) === 'F'
+            && in_array(strtoupper(trim((string) ($data['dtldata']['status'] ?? ''))), ['F', 'C'], true)
             && trim((string) ($data['dtldata']['inputby'] ?? '')) === $nama;
 
         return $this->template->render('production/woe/v_detail_woe',$data);
@@ -17385,8 +17385,16 @@ class Production extends BaseController
 
             $status = strtoupper(trim((string) $hdr['status']));
 
-            if ($status !== 'F') {
-                throw new \RuntimeException('Hanya dokumen berstatus FINAL USER (F) yang dapat dihapus. Status saat ini: ' . ($status !== '' ? $status : '-') . '.');
+            /* F untuk semua modul; C (CANCEL) hanya untuk WO (I.R.A.4) dan WOE (I.R.A.5) */
+            $bolehHapus = ($status === 'F')
+                || ($status === 'C' && ($menu === 'I.R.A.4' || $menu === 'I.R.A.5'));
+
+            if (!$bolehHapus) {
+                $ketStatus = ($menu === 'I.R.A.4' || $menu === 'I.R.A.5')
+                    ? 'FINAL USER (F) atau CANCEL (C)'
+                    : 'FINAL USER (F)';
+
+                throw new \RuntimeException('Hanya dokumen berstatus ' . $ketStatus . ' yang dapat dihapus. Status saat ini: ' . ($status !== '' ? $status : '-') . '.');
             }
 
             /* GUARD PERIODE TUTUP */

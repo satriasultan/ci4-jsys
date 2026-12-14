@@ -1694,7 +1694,7 @@
                             data-docno="<?= esc($docnoParam ?? '') ?>"
                             data-url="<?= base_url('production/trans/delete_document_workingorder') ?>"
                             data-back="<?= base_url('production/trans/workingorder') ?>"
-                            <?= !empty($canDelete) ? '' : 'disabled title="Hanya dokumen status FINAL USER (F) milik Anda yang dapat dihapus"' ?>>
+                            <?= !empty($canDelete) ? '' : 'disabled title="Hanya dokumen status FINAL USER (F) atau CANCEL (C) milik Anda yang dapat dihapus"' ?>>
                         <i class="fa fa-trash"></i> Hapus WO
                     </button>
 
