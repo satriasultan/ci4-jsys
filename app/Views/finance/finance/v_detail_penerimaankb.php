@@ -494,6 +494,17 @@
                         Kembali
                     </a>
 
+                    <?php if (!empty($isPemohon)): ?>
+                        <button type="button"
+                                id="btnHapusPenerimaanKB"
+                                class="btn btn-danger btn-lg ms-2"
+                                <?= empty($canDelete) ? 'disabled' : '' ?>
+                                <?= (empty($canDelete) && !empty($deleteBlockedReason)) ? 'title="' . esc($deleteBlockedReason) . '"' : '' ?>
+                                onclick="if (confirm('Hapus transaksi Penerimaan Kas/Bank ini? Header, detail, dan jurnal terkait akan dihapus.')) { document.getElementById('formHapusPenerimaanKB').submit(); } return false;">
+                            <i class="fa fa-trash"></i> Hapus Transaksi
+                        </button>
+                    <?php endif; ?>
+
                     <button type="button"
                             id="btnLaporanJurnalPenerimaanKB"
                             class="btn btn-primary btn-lg ms-2">
@@ -503,6 +514,15 @@
             </div>
         </div>
     </form>
+    <?php if (!empty($isPemohon) && !empty($canDelete)): ?>
+        <form id="formHapusPenerimaanKB"
+              method="post"
+              action="<?= base_url('ka/finance/hapusPenerimaanKB') ?>"
+              class="d-none">
+            <input type="hidden" name="docno" value="<?= esc($docnoParam) ?>">
+        </form>
+    <?php endif; ?>
+
         <!-- /.card -->
 
     <!--/.col (right) -->

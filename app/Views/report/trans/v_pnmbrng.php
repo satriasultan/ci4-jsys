@@ -83,6 +83,7 @@
                       method="post" target="downloadFrame">
 
                     <input type="hidden" id="jenisLaporan" name="jenisLaporan" value="<?= esc($jenisLaporan) ?>">
+                    <input type="hidden" id="bbColFilters" name="colfilters" value="">
 
                     <div class="row">
                         <div class="col-md-3">
@@ -132,24 +133,24 @@
                         <thead class="bg-primary text-white">
                             <tr>
                                 <th>No</th>
-                                <th>No.Bukti</th>
-                                <th>Tanggal</th>
-                                <th>Keterangan</th>
-                                <th>Kode Job</th>
-                                <th>Kode Gdg</th>
-                                <th>Kode Bag</th>
-                                <th>Gudang</th>
-                                <th>Bagian</th>
-                                <th>Kode Bahan</th>
-                                <th>Nama Bahan</th>
-                                <th>Qty Bahan</th>
-                                <th>DK</th>
-                                <th>Satuan</th>
-                                <th>No.Batch</th>
-                                <th>Expired Date</th>
-                                <th>Price</th>
-                                <th>Nilai</th>
-                                <th>Group Brg</th>
+                                <th data-cf="docno" data-cf-label="No.Bukti">No.Bukti</th>
+                                <th data-cf="tanggal" data-cf-label="Tanggal">Tanggal</th>
+                                <th data-cf="keterangan" data-cf-label="Keterangan">Keterangan</th>
+                                <th data-cf="job_kode" data-cf-label="Kode Job">Kode Job</th>
+                                <th data-cf="idlocation" data-cf-label="Kode Gdg">Kode Gdg</th>
+                                <th data-cf="idcostcenter" data-cf-label="Kode Bag">Kode Bag</th>
+                                <th data-cf="nmlocation" data-cf-label="Gudang">Gudang</th>
+                                <th data-cf="nmcostcenter" data-cf-label="Bagian">Bagian</th>
+                                <th data-cf="idbarang" data-cf-label="Kode Bahan">Kode Bahan</th>
+                                <th data-cf="nmbarang" data-cf-label="Nama Bahan">Nama Bahan</th>
+                                <th data-cf="qty" data-cf-label="Qty Bahan" data-cf-num="1">Qty Bahan</th>
+                                <th data-cf="dk" data-cf-label="DK">DK</th>
+                                <th data-cf="unit" data-cf-label="Satuan">Satuan</th>
+                                <th data-cf="batch" data-cf-label="No.Batch">No.Batch</th>
+                                <th data-cf="expdate" data-cf-label="Expired Date">Expired Date</th>
+                                <th data-cf="price" data-cf-label="Price" data-cf-num="1">Price</th>
+                                <th data-cf="nilai" data-cf-label="Nilai" data-cf-num="1">Nilai</th>
+                                <th data-cf="groupbrg" data-cf-label="Group Brg">Group Brg</th>
                             </tr>
                         </thead>
                         <tbody id="tblPreviewPNMBody">
@@ -178,3 +179,22 @@
 
 <iframe name="downloadFrame" style="display:none;"></iframe>
 <script src="<?= base_url('assets/pagejs/' . $pagejs) ?>"></script>
+<script src="<?= base_url('assets/pagejs/report/reportcolfilter.js') ?>"></script>
+<script>
+    /* Filter header Excel-style (distinct + checkbox) — Penerimaan Barang */
+    $(function () {
+        window.pnmColFilter = new ReportColFilter({
+            table:    '#tblPreviewPNM',
+            hidden:   '#bbColFilters',
+            endpoint: '<?= base_url('report/trans/filterOptionsLaporanPenerimaanBrg') ?>',
+            extraData: function () {
+                return {
+                    tglrange:   $('#lapTglRange').val() || '',
+                    cabang:     $('#lapCabang').val() || '',
+                    idlocation: $('#lapIdlocation').val() || '',
+                    idbarang:   $('#lapIdbarang').val() || ''
+                };
+            }
+        });
+    });
+</script>

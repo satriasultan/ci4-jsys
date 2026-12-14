@@ -333,6 +333,8 @@ $routes->group('/ka/finance', ["namespace" => "App\Controllers\Finance"], functi
     $routes->add('savePenerimaanKBDetail', 'Finance::savePenerimaanKBDetail');
     $routes->add("get_penerimaankb_detail(:any)", "Finance::get_penerimaankb_detail$1");
     $routes->add("delete_penerimaankb_detail", "Finance::delete_penerimaankb_detail");
+    // Hapus transaksi Penerimaan Kas/Bank final (pemohon + periode belum TUTUP)
+    $routes->post('hapusPenerimaanKB', 'Finance::hapusPenerimaanKB');
 
     /* Import Penerimaan Kas/Bank (staging sc_im) */
     $routes->get('importPenerimaanKB', 'Finance::importPenerimaanKB');
@@ -2005,25 +2007,30 @@ $routes->group('/report/trans', ["namespace" => "App\Controllers\Report"], funct
     $routes->add('analisamutasi', 'Report::analisamutasi');
     $routes->post('previewLaporanAnalisaMutasi', 'Report::previewLaporanAnalisaMutasi');
     $routes->post('downloadLaporanAnalisaMutasi', 'Report::downloadLaporanAnalisaMutasi');
+    $routes->post('filterOptionsLaporanAnalisaMutasi', 'Report::filterOptionsLaporanAnalisaMutasi');
 
     $routes->add('kartustock', 'Report::kartustock');
     $routes->post('previewLaporanKartuStock', 'Report::previewLaporanKartuStock');
     $routes->post('downloadLaporanKartuStock', 'Report::downloadLaporanKartuStock');
+    $routes->post('filterOptionsLaporanKartuStock', 'Report::filterOptionsLaporanKartuStock');
 
 
     $routes->add('posisibrg', 'Report::posisibrg');
     $routes->post('previewLaporanPosisiBrg', 'Report::previewLaporanPosisiBrg');
     $routes->post('downloadLaporanPosisiBrg', 'Report::downloadLaporanPosisiBrg');
+    $routes->post('filterOptionsLaporanPosisiBrg', 'Report::filterOptionsLaporanPosisiBrg');
 
     /* PENERIMAAN BARANG (menu I.H.D.4) */
     $routes->add('pnmbrng', 'Report::pnmbrng');
     $routes->post('previewLaporanPenerimaanBrg', 'Report::previewLaporanPenerimaanBrg');
     $routes->post('downloadLaporanPenerimaanBrg', 'Report::downloadLaporanPenerimaanBrg');
+    $routes->post('filterOptionsLaporanPenerimaanBrg', 'Report::filterOptionsLaporanPenerimaanBrg');
 
     /* PEMAKAIAN BARANG (menu I.H.D.5) */
     $routes->add('pmkbrng', 'Report::pmkbrng');
     $routes->post('previewLaporanPemakaianBrg', 'Report::previewLaporanPemakaianBrg');
     $routes->post('downloadLaporanPemakaianBrg', 'Report::downloadLaporanPemakaianBrg');
+    $routes->post('filterOptionsLaporanPemakaianBrg', 'Report::filterOptionsLaporanPemakaianBrg');
 
     $routes->get('posisihutang', 'Report::posisihutang');
     $routes->post('previewLaporanPosisiHutang', 'Report::previewLaporanPosisiHutang');

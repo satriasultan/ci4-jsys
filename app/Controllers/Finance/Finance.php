@@ -3639,6 +3639,19 @@ class Finance extends BaseController
             }
 
         }
+        /* Flash message hasil aksi (mis. hapus transaksi Penerimaan Kas/Bank). */
+        $flashSuccess = $this->session->getFlashdata('success');
+        $flashError = $this->session->getFlashdata('error');
+
+        if (!empty($flashSuccess)) {
+            $data['message'] .= "<div class='alert alert-success'>" . esc($flashSuccess) . "</div>";
+        }
+
+        if (!empty($flashError)) {
+            $data['message'] .= "<div class='alert alert-danger'>" . esc($flashError) . "</div>";
+        }
+
+
         /* Item Entry Master Check */
         $param = " and coalesce(inputby,'')='$nama'";
         $dtl = $this->m_finance->q_penerimaankb_master_temp($param);
@@ -3712,9 +3725,171 @@ class Finance extends BaseController
         $data['typeform'] = 'DETAIL';
         $data['userlogin'] = $nama;
         $data['docnoParam'] = $decoded_docno;
-        $data['dtldata'] = $this->m_finance->q_penerimaankb_master($param)->getRowArray();
+        $dtldata = $this->m_finance->q_penerimaankb_master($param)->getRowArray();
+        $data['dtldata'] = $dtldata;
+
+        $deleteState = $this->penerimaanKBDeleteState(is_array($dtldata) ? $dtldata : [], $nama);
+        $data['isPemohon'] = $deleteState['isPemohon'];
+        $data['canDelete'] = $deleteState['canDelete'];
+        $data['deleteBlockedReason'] = $deleteState['blockedReason'];
+
         return $this->template->render('finance/finance/v_detail_penerimaankb',$data);
     }
+    /**
+     * Status boleh-tidaknya hapus transaksi Penerimaan Kas/Bank.
+     * Syarat: user login adalah pemohon/penginput dan periode dokumen belum TUTUP.
+     *
+     * @return array{isPemohon:bool, canDelete:bool, periode:string, blockedReason:string}
+     */
+    private function penerimaanKBDeleteState(array $header, string $nama): array
+    {
+        $nama = strtoupper(trim($nama));
+        $pemohon = strtoupper(trim((string) ($header['pemohon'] ?? '')));
+        $inputby = strtoupper(trim((string) ($header['inputby'] ?? '')));
+
+        $state = [
+            'isPemohon'     => false,
+            'canDelete'     => false,
+            'periode'       => '',
+            'blockedReason' => '',
+        ];
+
+        if ($nama === '' || ($nama !== $pemohon && $nama !== $inputby)) {
+            $state['blockedReason'] = 'Hanya user pemohon yang dapat menghapus transaksi ini.';
+            return $state;
+        }
+
+        $state['isPemohon'] = true;
+
+        $role = trim((string) $this->session->get('roleid'));
+        $akses = $this->m_role->detail_user_akses($role, 'I.K.B.2')->getRowArray();
+
+        if (!isset($akses['a_delete']) || trim((string) $akses['a_delete']) !== 't') {
+            $state['blockedReason'] = 'Anda tidak memiliki hak hapus untuk menu ini.';
+            return $state;
+        }
+
+        $docdate = trim((string) ($header['docdate'] ?? ''));
+        $tsDoc = $docdate !== '' ? strtotime(str_replace('/', '-', $docdate)) : false;
+
+        if ($tsDoc === false) {
+            $state['blockedReason'] = 'Tanggal dokumen tidak valid sehingga periode tidak dapat diperiksa.';
+            return $state;
+        }
+
+        $state['periode'] = date('ym', $tsDoc);
+        $dtlPeriode = $this->m_purchase->q_cek_periode($state['periode'])->getRowArray();
+
+        if ($dtlPeriode && strtoupper(trim((string) ($dtlPeriode['flagproses'] ?? ''))) === 'TUTUP') {
+            $state['blockedReason'] = 'Periode ' . $state['periode'] . ' sudah TUTUP. Transaksi tidak dapat dihapus.';
+            return $state;
+        }
+
+        $state['canDelete'] = true;
+
+        return $state;
+    }
+
+    /**
+     * Hapus transaksi Penerimaan Kas/Bank (header + detail + jejak jurnal).
+     * Hanya pemohon/penginput dengan hak a_delete dan periode belum TUTUP.
+     */
+    public function hapusPenerimaanKB()
+    {
+        $nama = trim((string) $this->session->get('nama'));
+        $redirectList = base_url('ka/finance/penerimaankb');
+
+        if ($nama === '') {
+            return redirect()->to(base_url('login'));
+        }
+
+        $raw = trim((string) ($this->request->getPost('docno') ?? ''));
+
+        if ($raw === '') {
+            $raw = trim((string) ($this->request->getPost('id') ?? ''));
+        }
+
+        $raw = trim(urldecode($raw), " \t\n\r\0\x0B\"'");
+        $docno = $raw;
+
+        if ($raw !== '' && strpos($raw, '/') === false && ctype_xdigit($raw) && (strlen($raw) % 2 === 0)) {
+            $decoded = @hex2bin($raw);
+
+            if ($decoded !== false && trim($decoded) !== '') {
+                $docno = trim($decoded);
+            }
+        }
+
+        if ($docno === '') {
+            return redirect()->to($redirectList)
+                ->with('error', 'Nomor dokumen yang akan dihapus tidak valid.');
+        }
+
+        $db = $this->db;
+        $db->transBegin();
+
+        try {
+            $header = $db->query(
+                'SELECT * FROM sc_trx.penerimaankb WHERE BTRIM(docno) = BTRIM(?) ORDER BY idurut DESC FOR UPDATE',
+                [$docno]
+            )->getRowArray();
+
+            if (!$header) {
+                throw new \RuntimeException('Transaksi Penerimaan Kas/Bank ' . $docno . ' tidak ditemukan.');
+            }
+
+            $deleteState = $this->penerimaanKBDeleteState($header, $nama);
+
+            if (!$deleteState['isPemohon'] || $deleteState['blockedReason'] !== '') {
+                throw new \RuntimeException($deleteState['blockedReason']);
+            }
+
+            $jmlDtl = (int) ($db->query(
+                'SELECT COUNT(*) AS n FROM sc_trx.penerimaankb_dtl WHERE BTRIM(docno) = BTRIM(?)',
+                [$docno]
+            )->getRowArray()['n'] ?? 0);
+
+            if ($jmlDtl === 0) {
+                throw new \RuntimeException('Detail transaksi kosong, tidak ada yang bisa dihapus.');
+            }
+
+            // Detail dihapus lebih dulu: trigger detail menghapus transaction_dt
+            // dan membatalkan jurnal (CANCELLED) sebelum header dihapus.
+            $db->query('DELETE FROM sc_trx.penerimaankb_dtl WHERE BTRIM(docno) = BTRIM(?)', [$docno]);
+
+            // Sisa jejak transaksi (jika ada baris detail yang sudah tidak lengkap).
+            $db->query(
+                "DELETE FROM sc_trx.transaction_dt WHERE BTRIM(docno) = BTRIM(?) AND BTRIM(doctype) = 'PENERIMAANKB'",
+                [$docno]
+            );
+
+            // Bersihkan draft staging bila masih ada.
+            $db->query('DELETE FROM sc_tmp.penerimaankb_dtl WHERE BTRIM(docno) = BTRIM(?)', [$docno]);
+            $db->query('DELETE FROM sc_tmp.penerimaankb WHERE BTRIM(docno) = BTRIM(?)', [$docno]);
+
+            $db->query('DELETE FROM sc_trx.penerimaankb WHERE BTRIM(docno) = BTRIM(?)', [$docno]);
+
+            if (!$db->transStatus()) {
+                throw new \RuntimeException('Gagal menghapus transaksi Penerimaan Kas/Bank.');
+            }
+
+            $this->m_global->insertlogtrans($docno, 'D', 'I.K', 'I.K.B.2');
+
+            $db->transCommit();
+        } catch (\Throwable $e) {
+            $db->transRollback();
+            log_message('error', 'hapusPenerimaanKB [' . $docno . '] : ' . $e->getMessage());
+
+            return redirect()->to($redirectList)
+                ->with('error', 'Hapus transaksi gagal: ' . $e->getMessage());
+        }
+
+        return redirect()->to($redirectList)
+            ->with('success', 'Transaksi Penerimaan Kas/Bank ' . $docno . ' berhasil dihapus.');
+    }
+
+
+
 
     function list_penerimaankb(){
         $list = $this->m_finance->get_t_front_penerimaankb_view();
@@ -8486,7 +8661,11 @@ ORDER BY p.docno;
         ];
     }
 
-    /** Kolom wajib pada file import (selain kolom pelengkap). */
+    /**
+     * Kolom wajib pada file import (selain kolom pelengkap).
+     * No.Bukti detail tidak wajib ada karena boleh kosong (mengikuti input
+     * manual Pengeluaran Kas/Bank); yang wajib adalah Kode Perk. (perkiraan).
+     */
     private function pkgImportRequiredKeys(): array
     {
         return [
@@ -8496,7 +8675,6 @@ ORDER BY p.docno;
             'kdsupplier' => 'SUPP ID',
             'prkkas' => 'PRK KAS/BANK',
             'nilai_header' => 'NILAI (header)',
-            'nobukti_dtl' => 'No.Bukti',
             'kode_perk' => 'Kode Perk.',
             'dk' => 'DK',
             'nilai' => 'Nilai (detail)',
@@ -8767,10 +8945,9 @@ ORDER BY p.docno;
 
             $keteranganHeader = $cell('keterangan_header');
 
+            // No.Bukti detail opsional (boleh kosong) seperti input manual
+            // Pengeluaran Kas/Bank. Yang wajib adalah Kode Perk. (perkiraan).
             $nobuktiDtl = strtoupper(substr($cell('nobukti_dtl'), 0, 30));
-            if ($nobuktiDtl === '') {
-                $rowErrors[] = 'No.Bukti (detail) wajib diisi.';
-            }
 
             $kodePerk = strtoupper($cell('kode_perk'));
             if ($kodePerk === '') {
@@ -9191,8 +9368,9 @@ ORDER BY p.docno;
      * Kroscek staging import Pengeluaran Kas/Bank terhadap transaksi final.
      * Diperiksa: duplikasi NOBUKTI di staging, keberadaan NOBUKTI pada
      * transaksi final, kelengkapan detail, keseimbangan NILAI header terhadap
-     * (DEBIT - KREDIT), master perkiraan, No.Bukti detail pada menu NDK/LPB,
-     * serta periode akuntansi yang tutup.
+     * (DEBIT - KREDIT), master perkiraan, No.Bukti detail pada menu NDK/LPB
+     * (hanya peringatan, tidak menghalangi simpan final), serta periode
+     * akuntansi yang tutup.
      */
     private function pkgImportCrosscheck(array $headers, array $details): array
     {
@@ -9217,7 +9395,8 @@ ORDER BY p.docno;
 
         $existingMap = array_fill_keys($this->m_finance->pkgImportExistingDocnos($docnos), true);
 
-        // No.Bukti detail wajib berasal dari dokumen NDK / LPB yang aktif.
+        // No.Bukti detail opsional: bila diisi wajib berasal dari dokumen
+        // NDK / LPB yang aktif; bila kosong tetap boleh diposting.
         $nobuktiList = [];
         foreach ($details as $detail) {
             $nobukti = strtoupper(trim((string) ($detail['nobukti'] ?? '')));
@@ -9322,7 +9501,7 @@ ORDER BY p.docno;
 
             $last = count($docs) - 1;
 
-            $this->pkgImportCrosscheckRules($docs[$last], $coaMap, $closedPeriods, $errors);
+            $this->pkgImportCrosscheckRules($docs[$last], $coaMap, $closedPeriods, $errors, $warnings);
         }
 
         return [
@@ -9337,7 +9516,7 @@ ORDER BY p.docno;
      * Aturan kroscek per dokumen staging (dipisah agar mudah dibaca).
      * Dipanggil dengan referensi agar status periode tutup dapat disimpan.
      */
-    private function pkgImportCrosscheckRules(array &$doc, array $coaMap, array $closedPeriods, array &$errors): void
+    private function pkgImportCrosscheckRules(array &$doc, array $coaMap, array $closedPeriods, array &$errors, array &$warnings): void
     {
         $docno = $doc['docno'];
 
@@ -9387,20 +9566,16 @@ ORDER BY p.docno;
                 ];
             }
 
-            // No.Bukti detail wajib ada pada menu NDK / LPB yang belum dibatalkan.
+            // No.Bukti detail opsional (boleh kosong). Bila diisi tetapi tidak
+            // ada pada menu NDK / LPB yang belum dibatalkan, tampilkan sebagai
+            // peringatan saja agar simpan final tetap dapat dilakukan.
             $nobukti = strtoupper(trim((string) ($row['nobukti'] ?? '')));
-            if ($nobukti === '') {
-                $errors[] = [
-                    'row'     => (int) ($row['row_no'] ?? $doc['row_no']),
-                    'docno'   => $docno,
-                    'message' => 'NOBUKTI ' . $docno . ' baris detail ke-' . ($i + 1) . ' belum memiliki No.Bukti.',
-                ];
-            } elseif (empty($row['nobukti_valid'])) {
-                $errors[] = [
+            if ($nobukti !== '' && empty($row['nobukti_valid'])) {
+                $warnings[] = [
                     'row'     => (int) ($row['row_no'] ?? $doc['row_no']),
                     'docno'   => $docno,
                     'message' => 'No.Bukti ' . $nobukti . ' pada NOBUKTI ' . $docno . ' baris detail ke-' . ($i + 1)
-                        . ' tidak ditemukan pada dokumen NDK/LPB yang aktif. Pastikan dokumen tersebut sudah diinput dan belum dibatalkan.',
+                        . ' tidak ditemukan pada dokumen NDK/LPB yang aktif. Pastikan dokumen tersebut sudah diinput dan belum dibatalkan. (Peringatan saja, simpan final tetap dapat dilakukan.)',
                 ];
             }
         }
@@ -9464,9 +9639,13 @@ ORDER BY p.docno;
             $totalDetail += (int) $doc['detail_count'];
         }
 
+        $warningText = empty($crosscheck['warnings'])
+            ? ''
+            : ' ' . count($crosscheck['warnings']) . ' peringatan (tidak menghalangi simpan final).';
+
         return redirect()->to($redirect)
             ->with('success', 'Kroscek berhasil: ' . count($crosscheck['docs']) . ' dokumen / ' . $totalDetail
-                . ' baris detail valid dan siap disimpan final.')
+                . ' baris detail valid dan siap disimpan final.' . $warningText)
             ->with('pkg_import_warnings', $crosscheck['warnings']);
     }
 
@@ -9708,16 +9887,25 @@ ORDER BY p.docno;
         }
 
         // Staging hanya dihapus setelah seluruh dokumen terverifikasi.
+        $stagingCleared = true;
         try {
             $this->m_finance->pkgImportClearStaging($nama);
         } catch (\Throwable $e) {
+            $stagingCleared = false;
             log_message('error', 'simpanFinalImportPengeluaranKB gagal membersihkan staging: {pesan}', ['pesan' => $e->getMessage()]);
         }
 
         $this->pkgImportClearCrosscheckPassed();
 
         $renamed = array_values(array_diff(array_keys($postedDocnos), $docnos));
-        $pesan   = 'Simpan final berhasil: ' . count($postedDocnos) . ' dokumen Pengeluaran Kas/Bank telah diposting ke transaksi final dan staging dibersihkan.';
+        $pesan   = 'Simpan final berhasil: ' . count($postedDocnos) . ' dokumen Pengeluaran Kas/Bank telah diposting ke transaksi final. '
+                 . 'Jumlah detail, jurnal BANKOT, dan jurnal penggunaan sudah terverifikasi.';
+
+        if ($stagingCleared) {
+            $pesan .= ' Staging import pengguna sudah dibersihkan.';
+        } else {
+            $pesan .= ' Namun staging import pengguna belum berhasil dibersihkan otomatis; gunakan tombol Batalkan Import agar data staging tidak diproses ulang.';
+        }
 
         if (!empty($renamed)) {
             $pesan .= ' Sistem menomori ulang dokumen berikut karena nomornya sudah dipakai: ' . implode(', ', $renamed) . '.';
@@ -9762,6 +9950,21 @@ ORDER BY p.docno;
         if (stripos($raw, 'uniqueid') !== false && stripos($raw, 'transaction_dt') !== false) {
             return 'Jurnal transaksi bentrok (uniqueid sudah dipakai). Ulangi simpan final beberapa saat lagi.';
         }
+
+        // Jangan tampilkan nama schema/tabel database pada antarmuka pengguna.
+        $raw = str_ireplace(
+            [
+                'sc_trx.', 'sc_tmp.', 'sc_im.', 'sc_mst.',
+                'pengeluarankb_mst_imp', 'pengeluarankb_dtl_imp', 'pengeluarankb_dtl', 'pengeluarankb',
+                'transaction_dt', 'jurnal_hd_penggunaan',
+            ],
+            [
+                '', '', '', '',
+                'staging header', 'staging detail', 'detail dokumen', 'dokumen',
+                'jurnal transaksi', 'jurnal penggunaan',
+            ],
+            $raw
+        );
 
         if (function_exists('mb_substr')) {
             return 'Simpan final gagal diproses oleh database: ' . mb_substr($raw, 0, 300);
@@ -10779,7 +10982,7 @@ ORDER BY p.docno;
     /* =====================================================================
      * IMPORT PENERIMAAN KAS / BANK
      * ---------------------------------------------------------------------
-     * Alur: unggah Excel -> staging sc_im.penerimaankb_mst_imp / _dtl_imp
+     * Alur: unggah Excel -> staging import (berkas JSON milik user)
      *       -> kroscek -> simpan final ke sc_trx (lewat sc_tmp + trigger).
      * Tidak ada penulisan ke sc_tmp/sc_trx sebelum simpan final.
      * ===================================================================== */
@@ -11552,8 +11755,7 @@ ORDER BY p.docno;
 
     /**
      * Unggah file import Penerimaan Kas/Bank: baca, validasi, lalu tulis ke
-     * staging sc_im.penerimaankb_mst_imp / penerimaankb_dtl_imp milik user.
-     * Belum menyentuh transaksi final.
+     * staging import milik user (berkas JSON). Belum menyentuh transaksi final.
      */
     public function prosesImportPenerimaanKB()
     {
@@ -11571,7 +11773,7 @@ ORDER BY p.docno;
         }
 
         if (!$this->m_finance->pkbImportStagingInstalled()) {
-            return redirect()->to($redirect)->with('error', 'Fasilitas staging import belum tersedia. Hubungi administrator sistem.');
+            return redirect()->to($redirect)->with('error', 'Folder staging import belum dapat ditulisi pada server ini. Hubungi administrator sistem.');
         }
 
         $file = $this->request->getFile('file_import');
@@ -11621,83 +11823,17 @@ ORDER BY p.docno;
                 ->with('pkb_import_warnings', $parsed['warnings'] ?? []);
         }
 
-        $docs = array_values($parsed['docs']);
+        $docs    = array_values($parsed['docs']);
         if (empty($docs)) {
             return redirect()->to($redirect)->with('error', 'Tidak ada dokumen yang dapat diimport dari file tersebut.');
         }
 
-        $db      = $this->db;
-        $now     = date('Y-m-d H:i:s');
-        $token   = bin2hex(random_bytes(16));
-        $nDetail = 0;
-
-        $db->transBegin();
+        $token = bin2hex(random_bytes(16));
 
         try {
-            // Staging upload sebelumnya milik user ini dibersihkan agar tidak menumpuk.
-            $this->m_finance->pkbImportClearStaging($nama);
-
-            foreach ($docs as $doc) {
-                $db->table('sc_im.penerimaankb_mst_imp')->insert([
-                    'batch_token'    => $token,
-                    'inputby'        => $nama,
-                    'inputdate'      => $now,
-                    'docno'          => $doc['docno'],
-                    'docdate'        => $doc['docdate'],
-                    'cabang'         => $doc['cabang'],
-                    'pp'             => $doc['pp'],
-                    'kdcustomer'     => $doc['kdcustomer'],
-                    'nmcustomer'     => $doc['nmcustomer'],
-                    'alamatcustomer' => $doc['alamatcustomer'],
-                    'jthtempo'       => $doc['jthtempo'],
-                    'currcode'       => $doc['currcode'],
-                    'kurs'           => $doc['kurs'],
-                    'prkkas'         => $doc['prkkas'],
-                    'nmprkkas'       => $doc['nmprkkas'],
-                    'nilai_header'   => $doc['nilai_header'],
-                    'keterangan'     => $doc['keterangan'],
-                    'row_no'         => $doc['row_no'],
-                    'status'         => 'E',
-                ]);
-
-                $detailRows = [];
-                foreach ($doc['details'] as $dtl) {
-                    $detailRows[] = [
-                        'batch_token' => $token,
-                        'inputby'     => $nama,
-                        'inputdate'   => $now,
-                        'docno'       => $doc['docno'],
-                        'row_no'      => $dtl['row_no'],
-                        'nobukti'     => $dtl['nobukti'],
-                        'idcoa'       => $dtl['idcoa'],
-                        'nmcoa'       => $dtl['nmcoa'],
-                        'remarks'     => $dtl['remarks'],
-                        'dk'          => $dtl['dk'],
-                        'cabang'      => $dtl['cabang'],
-                        'nilai'       => $dtl['nilai'],
-                        'nilaiakhir'  => $dtl['nilaiakhir'],
-                        'currcode'    => $doc['currcode'],
-                        'kurs'        => $doc['kurs'],
-                        'job'         => $dtl['job'],
-                        'uniqueid'    => $dtl['uniqueid'],
-                        'status'      => 'E',
-                    ];
-                }
-
-                foreach (array_chunk($detailRows, 200) as $chunk) {
-                    $db->table('sc_im.penerimaankb_dtl_imp')->insertBatch($chunk);
-                }
-
-                $nDetail += count($detailRows);
-            }
-
-            if ($db->transStatus() === false) {
-                throw new \RuntimeException('Data staging gagal disimpan.');
-            }
-
-            $db->transCommit();
+            // Staging upload sebelumnya milik user ini digantikan upload terbaru.
+            $nDetail = $this->m_finance->pkbImportSaveStaging($nama, $docs, $token);
         } catch (\Throwable $e) {
-            $db->transRollback();
             log_message('error', 'prosesImportPenerimaanKB gagal menyimpan staging: {pesan}', ['pesan' => $e->getMessage()]);
             return redirect()->to($redirect)->with('error', 'Data staging gagal disimpan: ' . $e->getMessage());
         }
@@ -11709,6 +11845,7 @@ ORDER BY p.docno;
             ->with('success', 'Upload berhasil: ' . count($docs) . ' dokumen / ' . $nDetail . ' baris detail masuk ke staging. Periksa hasil kroscek lalu lakukan simpan final.')
             ->with('pkb_import_warnings', $parsed['warnings'] ?? []);
     }
+
     /**
      * Kroscek data staging import Penerimaan Kas/Bank milik user yang login.
      * Bila seluruh dokumen valid, tanda kroscek disimpan pada session sehingga
@@ -11728,7 +11865,7 @@ ORDER BY p.docno;
         }
 
         if (!$this->m_finance->pkbImportStagingInstalled()) {
-            return redirect()->to($redirect)->with('error', 'Fasilitas staging import belum tersedia. Hubungi administrator sistem.');
+            return redirect()->to($redirect)->with('error', 'Folder staging import belum dapat ditulisi pada server ini. Hubungi administrator sistem.');
         }
 
         $headers = $this->m_finance->pkbImportStagingHeaders($nama);
@@ -11762,7 +11899,7 @@ ORDER BY p.docno;
     }
 
     /**
-     * Simpan final: staging sc_im diposting ke transaksi resmi melalui
+     * Simpan final: staging import diposting ke transaksi resmi melalui
      * sc_tmp.penerimaankb (status E -> F) sehingga trigger
      * sc_tmp.penerimaankb_finalize() menulis ke sc_trx.penerimaankb(_dtl)
      * dan trigger BANKIN membentuk transaction_dt.
@@ -11783,7 +11920,7 @@ ORDER BY p.docno;
         }
 
         if (!$this->m_finance->pkbImportStagingInstalled()) {
-            return redirect()->to($redirect)->with('error', 'Fasilitas staging import belum tersedia. Hubungi administrator sistem.');
+            return redirect()->to($redirect)->with('error', 'Folder staging import belum dapat ditulisi pada server ini. Hubungi administrator sistem.');
         }
 
         $headers = $this->m_finance->pkbImportStagingHeaders($nama);
@@ -12045,7 +12182,7 @@ ORDER BY p.docno;
         return 'Simpan final gagal diproses oleh database: ' . substr($raw, 0, 300);
     }
 
-    /** Batalkan import: bersihkan staging sc_im milik user. */
+    /** Batalkan import: bersihkan staging import milik user. */
     public function cancelImportPenerimaanKB()
     {
         $nama     = trim((string) $this->session->get('nama'));

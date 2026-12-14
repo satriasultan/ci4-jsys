@@ -125,7 +125,7 @@ $templateUrl  = base_url('ka/finance/downloadTemplatePengeluaranKB');
                     <span class="kb-step-no"><?= $crosscheckPassed ? '<i class="fa fa-check"></i>' : '2' ?></span>
                     <span class="fw-semibold">2. Kroscek staging</span>
                 </div>
-                <div class="small text-muted">Validasi supplier, PRK kas/bank, COA, keseimbangan debit-kredit, No.Bukti NDK/LPB, dan periode closing.</div>
+                <div class="small text-muted">Validasi supplier, PRK kas/bank, COA, keseimbangan debit-kredit, dan periode closing. No.Bukti NDK/LPB hanya peringatan bila tidak ditemukan.</div>
             </div>
         </div>
         <div class="col-md-4">
@@ -134,7 +134,7 @@ $templateUrl  = base_url('ka/finance/downloadTemplatePengeluaranKB');
                     <span class="kb-step-no">3</span>
                     <span class="fw-semibold">3. Simpan final</span>
                 </div>
-                <div class="small text-muted">Dokumen diposting ke transaksi Pengeluaran Kas/Bank beserta jurnal BANKOT, staging dibersihkan.</div>
+                <div class="small text-muted">Dokumen diposting ke transaksi Pengeluaran Kas/Bank beserta jurnal BANKOT; jumlah detail dan jurnal diverifikasi otomatis, lalu staging dibersihkan.</div>
             </div>
         </div>
     </div>
@@ -200,7 +200,7 @@ $templateUrl  = base_url('ka/finance/downloadTemplatePengeluaranKB');
                                         <li><b>SUPP ID</b> harus terdaftar pada master supplier.</li>
                                         <li><b>PRK KAS/BANK</b> harus terdaftar pada master perkiraan.</li>
                                         <li><b>Kode Perk.</b> tiap baris detail harus terdaftar pada master perkiraan.</li>
-                                        <li><b>No.Bukti</b> detail wajib ada pada dokumen NDK atau LPB yang masih aktif.</li>
+                                        <li><b>No.Bukti</b> detail boleh kosong; bila diisi harus ada pada dokumen NDK atau LPB yang masih aktif.</li>
                                         <li><b>DK</b> diisi D atau K, <b>Nilai</b> detail tidak boleh 0.</li>
                                         <li>NILAI header harus sama dengan total DEBIT &minus; KREDIT (toleransi 0,05).</li>
                                     </ol>
@@ -220,7 +220,7 @@ $templateUrl  = base_url('ka/finance/downloadTemplatePengeluaranKB');
                                     <ol class="ps-3 mb-0 small text-muted">
                                         <li>Unggah &rarr; baris Excel divalidasi lalu masuk staging import.</li>
                                         <li>Kroscek &rarr; validasi dijalankan, hasil per dokumen tampil di bawah.</li>
-                                        <li>Simpan final &rarr; dokumen diposting ke transaksi Pengeluaran Kas/Bank dan jurnal BANKOT.</li>
+                                        <li>Simpan final &rarr; dokumen diposting ke transaksi Pengeluaran Kas/Bank dan jurnal BANKOT, lalu jumlah detail &amp; jurnal diverifikasi sebelum staging dibersihkan.</li>
                                         <li>Batal &rarr; staging pengguna dibersihkan tanpa menyentuh transaksi.</li>
                                     </ol>
                                 </div>
@@ -300,7 +300,7 @@ $templateUrl  = base_url('ka/finance/downloadTemplatePengeluaranKB');
         <div class="alert alert-warning d-flex align-items-start gap-2 mt-3 mb-0">
             <i class="fa fa-exclamation-circle mt-1"></i>
             <div class="small">
-                <div class="fw-semibold mb-1">Peringatan kroscek (<?= count($importWarnings) ?>)</div>
+                <div class="fw-semibold mb-1">Peringatan kroscek (<?= count($importWarnings) ?>) — tidak menghalangi simpan final</div>
                 <ul class="ps-3 mb-0">
                     <?php foreach ($importWarnings as $warn): ?>
                         <li><?= $h(is_array($warn) ? ($warn['message'] ?? '') : $warn) ?></li>
@@ -496,14 +496,20 @@ $templateUrl  = base_url('ka/finance/downloadTemplatePengeluaranKB');
                                                         $isDebit  = in_array($dDk, array('D', 'DEBIT', 'DEBET', 'DR'), true);
                                                         $dNilai   = (float) ($dRow['nilai'] ?? 0);
                                                         $nobukti  = trim((string) ($dRow['nobukti'] ?? ''));
+                                                        $nbKosong = $nobukti === '';
                                                         $nbValid  = !empty($dRow['nobukti_valid']);
+                                                        $nbOk     = $nbKosong || $nbValid;
                                                         ?>
-                                                        <tr class="<?= ($nbValid ? '' : 'table-warning') . (abs($dNilai) < 0.005 ? ' table-danger' : '') ?>">
+                                                        <tr class="<?= ($nbOk ? '' : 'table-warning') . (abs($dNilai) < 0.005 ? ' table-danger' : '') ?>">
                                                             <td class="text-center text-muted"><?= $line ?></td>
                                                             <td class="kb-mono">
-                                                                <?= $h($nobukti) ?>
-                                                                <?php if (!$nbValid): ?>
-                                                                    <div><span class="badge bg-danger mt-1"><i class="fa fa-ban me-1"></i>Tidak ada di NDK/LPB</span></div>
+                                                                <?php if ($nbKosong): ?>
+                                                                    <span class="text-muted small">(boleh kosong)</span>
+                                                                <?php else: ?>
+                                                                    <?= $h($nobukti) ?>
+                                                                    <?php if (!$nbValid): ?>
+                                                                        <div><span class="badge bg-warning text-dark mt-1"><i class="fa fa-exclamation-triangle me-1"></i>Peringatan: tidak ada di NDK/LPB</span></div>
+                                                                    <?php endif; ?>
                                                                 <?php endif; ?>
                                                             </td>
                                                             <td class="kb-mono"><?= $h($dRow['idcoa'] ?? '') ?></td>
@@ -548,7 +554,7 @@ $templateUrl  = base_url('ka/finance/downloadTemplatePengeluaranKB');
                         <?php elseif (!$crosscheckPassed): ?>
                             <i class="fa fa-exclamation-circle text-warning me-1"></i>Jalankan <b>Kroscek</b> terlebih dahulu sebelum simpan final.
                         <?php else: ?>
-                            <i class="fa fa-exclamation-circle text-warning me-1"></i>Simpan final nonaktif selama masih ada masalah kroscek (termasuk No.Bukti yang belum ada di NDK/LPB).
+                            <i class="fa fa-exclamation-circle text-warning me-1"></i>Simpan final nonaktif selama masih ada masalah kroscek. No.Bukti yang belum ada di NDK/LPB hanya peringatan, bukan penghalang.
                         <?php endif; ?>
                     </div>
                     <div class="d-flex flex-wrap gap-2">
@@ -695,7 +701,7 @@ document.addEventListener('DOMContentLoaded', function () {
     bindConfirm('form-kroscek-pkg', 'btnKroscekPkg', '<span class="spinner-border spinner-border-sm me-2"></span>Mengroscek...', {
         icon: 'question',
         title: 'Jalankan Kroscek?',
-        text: 'Seluruh dokumen staging akan divalidasi supplier, COA, kurs, keseimbangan debit-kredit, No.Bukti NDK/LPB, dan periode closing.',
+        text: 'Seluruh dokumen staging akan divalidasi supplier, COA, kurs, keseimbangan debit-kredit, dan periode closing. No.Bukti NDK/LPB (bila diisi) hanya peringatan bila tidak ditemukan.',
         ok: 'Ya, Kroscek',
         color: '#8f2d2d'
     });
@@ -703,7 +709,7 @@ document.addEventListener('DOMContentLoaded', function () {
     bindConfirm('form-simpan-pkg', 'btnSimpanPkg', '<span class="spinner-border spinner-border-sm me-2"></span>Memposting...', {
         icon: 'question',
         title: 'Simpan Final?',
-        text: 'Dokumen staging akan diposting ke transaksi Pengeluaran Kas/Bank beserta jurnal BANKOT, lalu staging dibersihkan.',
+        text: 'Dokumen staging akan diposting ke transaksi Pengeluaran Kas/Bank beserta jurnal BANKOT. Jumlah detail dan jurnal diverifikasi otomatis sebelum staging dibersihkan.',
         ok: 'Ya, Simpan Final',
         color: '#198754'
     });

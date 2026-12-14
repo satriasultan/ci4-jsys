@@ -83,6 +83,7 @@
                       method="post" target="downloadFrame">
 
                     <input type="hidden" id="jenisLaporan" name="jenisLaporan" value="<?= esc($jenisLaporan) ?>">
+                    <input type="hidden" id="bbColFilters" name="colfilters" value="">
 
                     <div class="row">
                         <div class="col-md-3">
@@ -131,21 +132,21 @@
                         <thead class="bg-primary text-white">
                             <tr>
                                 <th>No</th>
-                                <th>Kode Gudang</th>
-                                <th>Gudang</th>
-                                <th>Kode Barang</th>
-                                <th>Nama Barang</th>
-                                <th>Satuan</th>
-                                <th>Tanggal</th>
-                                <th>No. Jurnal</th>
-                                <th>Keterangan</th>
-                                <th>Qty Debet</th>
-                                <th>Qty Kredit</th>
-                                <th>Qty Saldo</th>
-                                <th>Job</th>
-                                <th>Principal</th>
-                                <th>No.Batch/Spec</th>
-                                <th>Expired Date</th>
+                                <th data-cf="idlocation" data-cf-label="Kode Gudang">Kode Gudang</th>
+                                <th data-cf="nmgudang" data-cf-label="Gudang">Gudang</th>
+                                <th data-cf="idbarang" data-cf-label="Kode Barang">Kode Barang</th>
+                                <th data-cf="nmbarang" data-cf-label="Nama Barang">Nama Barang</th>
+                                <th data-cf="unit" data-cf-label="Satuan">Satuan</th>
+                                <th data-cf="trxdate" data-cf-label="Tanggal">Tanggal</th>
+                                <th data-cf="docno" data-cf-label="No. Jurnal">No. Jurnal</th>
+                                <th data-cf="keterangan" data-cf-label="Keterangan">Keterangan</th>
+                                <th data-cf="qty_debet" data-cf-label="Qty Debet" data-cf-num="1">Qty Debet</th>
+                                <th data-cf="qty_kredit" data-cf-label="Qty Kredit" data-cf-num="1">Qty Kredit</th>
+                                <th data-cf="qty_saldo" data-cf-label="Qty Saldo" data-cf-num="1">Qty Saldo</th>
+                                <th data-cf="job" data-cf-label="Job">Job</th>
+                                <th data-cf="principal" data-cf-label="Principal">Principal</th>
+                                <th data-cf="batch" data-cf-label="No.Batch/Spec">No.Batch/Spec</th>
+                                <th data-cf="expdate" data-cf-label="Expired Date">Expired Date</th>
                             </tr>
                         </thead>
                         <tbody id="tblPreviewKSBody">
@@ -174,3 +175,22 @@
 
 <iframe name="downloadFrame" style="display:none;"></iframe>
 <script src="<?= base_url('assets/pagejs/' . $pagejs) ?>"></script>
+<script src="<?= base_url('assets/pagejs/report/reportcolfilter.js') ?>"></script>
+<script>
+    /* Filter header Excel-style (distinct + checkbox) — Kartu Stock */
+    $(function () {
+        window.ksColFilter = new ReportColFilter({
+            table:    '#tblPreviewKS',
+            hidden:   '#bbColFilters',
+            endpoint: '<?= base_url('report/trans/filterOptionsLaporanKartuStock') ?>',
+            extraData: function () {
+                return {
+                    tglrange:   $('#lapTglRange').val() || '',
+                    cabang:     $('#lapCabang').val() || '',
+                    idlocation: $('#lapIdlocation').val() || '',
+                    idbarang:   $('#lapIdbarang').val() || ''
+                };
+            }
+        });
+    });
+</script>

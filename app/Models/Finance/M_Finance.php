@@ -1736,56 +1736,196 @@ class M_Finance extends Model
     }
 
     /* =====================================================================
-     * IMPORT PENERIMAAN KAS / BANK (staging sc_im)
+     * IMPORT PENERIMAAN KAS / BANK (staging file JSON)
      * ---------------------------------------------------------------------
-     * Staging memakai sc_im.penerimaankb_mst_imp / sc_im.penerimaankb_dtl_imp
-     * sehingga draft import tidak pernah tercampur dengan sc_tmp (draft user).
+     * Staging disimpan sebagai berkas JSON milik tiap pengguna pada
+     * writable/uploads/import_penerimaankb/staging/ sehingga fitur import
+     * tidak bergantung pada tabel staging tambahan di database dan draft
+     * import tidak pernah tercampur dengan sc_tmp (draft input manual).
      * ===================================================================== */
 
-    /** Pastikan kedua tabel staging import Penerimaan Kas/Bank tersedia. */
+    /** Folder staging import Penerimaan Kas/Bank. */
+    private function pkbImportStagingDir(): string
+    {
+        return WRITEPATH . 'uploads/import_penerimaankb/staging/';
+    }
+
+    /** Berkas staging milik satu pengguna. */
+    private function pkbImportStagingFile(string $nama): string
+    {
+        $key = preg_replace('/[^A-Za-z0-9_-]/', '_', trim($nama));
+        if ($key === null || $key === '') {
+            $key = 'user';
+        }
+
+        return $this->pkbImportStagingDir() . $key . '.json';
+    }
+
+    /** Pastikan folder staging tersedia dan dapat ditulisi. */
     public function pkbImportStagingInstalled(): bool
     {
-        $rows = $this->db->query(
-            "SELECT table_name
-               FROM information_schema.tables
-              WHERE table_schema = 'sc_im'
-                AND table_name IN ('penerimaankb_mst_imp', 'penerimaankb_dtl_imp')"
-        )->getResultArray();
+        $dir = $this->pkbImportStagingDir();
 
-        return count($rows) === 2;
+        if (!is_dir($dir) && !@mkdir($dir, 0775, true) && !is_dir($dir)) {
+            return false;
+        }
+
+        return is_writable($dir);
+    }
+
+    /** Baca isi berkas staging user; selalu mengembalikan struktur lengkap. */
+    private function pkbImportStagingRead(string $nama): array
+    {
+        $empty = ['token' => '', 'inputby' => '', 'inputdate' => '', 'headers' => [], 'details' => []];
+
+        $file = $this->pkbImportStagingFile($nama);
+        if (!is_file($file)) {
+            return $empty;
+        }
+
+        $raw = @file_get_contents($file);
+        if ($raw === false || trim($raw) === '') {
+            return $empty;
+        }
+
+        $data = json_decode($raw, true);
+        if (!is_array($data)) {
+            return $empty;
+        }
+
+        return [
+            'token'     => (string) ($data['token'] ?? ''),
+            'inputby'   => (string) ($data['inputby'] ?? ''),
+            'inputdate' => (string) ($data['inputdate'] ?? ''),
+            'headers'   => is_array($data['headers'] ?? null) ? $data['headers'] : [],
+            'details'   => is_array($data['details'] ?? null) ? $data['details'] : [],
+        ];
     }
 
     /** Header staging milik user yang login. */
-    public function pkbImportStagingHeaders(string $nama)
+    public function pkbImportStagingHeaders(string $nama): array
     {
-        return $this->db->table('sc_im.penerimaankb_mst_imp')
-            ->where('inputby', $nama)
-            ->orderBy('docno', 'ASC')
-            ->get()
-            ->getResultArray();
+        return $this->pkbImportStagingRead($nama)['headers'];
     }
 
     /** Detail staging milik user yang login. */
-    public function pkbImportStagingDetails(string $nama)
+    public function pkbImportStagingDetails(string $nama): array
     {
-        return $this->db->table('sc_im.penerimaankb_dtl_imp')
-            ->where('inputby', $nama)
-            ->orderBy('docno', 'ASC')
-            ->orderBy('row_no', 'ASC')
-            ->orderBy('id', 'ASC')
-            ->get()
-            ->getResultArray();
+        return $this->pkbImportStagingRead($nama)['details'];
     }
 
-    /** Hapus seluruh staging import milik user (dipanggil setelah simpan final). */
-    public function pkbImportClearStaging(string $nama): void
+    /**
+     * Simpan hasil parsing file menjadi staging user (menggantikan staging
+     * sebelumnya). Mengembalikan jumlah baris detail yang tersimpan.
+     */
+    public function pkbImportSaveStaging(string $nama, array $docs, string $token = ''): int
     {
         if (!$this->pkbImportStagingInstalled()) {
-            return;
+            throw new \RuntimeException('Folder staging import tidak dapat ditulisi pada server ini.');
         }
 
-        $this->db->table('sc_im.penerimaankb_dtl_imp')->where('inputby', $nama)->delete();
-        $this->db->table('sc_im.penerimaankb_mst_imp')->where('inputby', $nama)->delete();
+        $now     = date('Y-m-d H:i:s');
+        $headers = [];
+        $details = [];
+
+        foreach ($docs as $doc) {
+            $headers[] = [
+                'batch_token'    => $token,
+                'inputby'        => $nama,
+                'inputdate'      => $now,
+                'docno'          => (string) ($doc['docno'] ?? ''),
+                'docdate'        => (string) ($doc['docdate'] ?? ''),
+                'cabang'         => (string) ($doc['cabang'] ?? ''),
+                'pp'             => (string) ($doc['pp'] ?? ''),
+                'kdcustomer'     => (string) ($doc['kdcustomer'] ?? ''),
+                'nmcustomer'     => (string) ($doc['nmcustomer'] ?? ''),
+                'alamatcustomer' => (string) ($doc['alamatcustomer'] ?? ''),
+                'jthtempo'       => (float) ($doc['jthtempo'] ?? 0),
+                'currcode'       => (string) ($doc['currcode'] ?? 'IDR'),
+                'kurs'           => (float) ($doc['kurs'] ?? 1),
+                'prkkas'         => (string) ($doc['prkkas'] ?? ''),
+                'nmprkkas'       => (string) ($doc['nmprkkas'] ?? ''),
+                'nilai_header'   => (float) ($doc['nilai_header'] ?? 0),
+                'keterangan'     => (string) ($doc['keterangan'] ?? ''),
+                'row_no'         => (int) ($doc['row_no'] ?? 0),
+                'status'         => 'E',
+            ];
+
+            $line = 0;
+            foreach ((array) ($doc['details'] ?? []) as $dtl) {
+                $line++;
+                $details[] = [
+                    'batch_token' => $token,
+                    'inputby'     => $nama,
+                    'inputdate'   => $now,
+                    'docno'       => (string) ($doc['docno'] ?? ''),
+                    'id'          => $line,
+                    'row_no'      => (int) ($dtl['row_no'] ?? 0),
+                    'nobukti'     => (string) ($dtl['nobukti'] ?? ''),
+                    'idcoa'       => (string) ($dtl['idcoa'] ?? ''),
+                    'nmcoa'       => (string) ($dtl['nmcoa'] ?? ''),
+                    'remarks'     => (string) ($dtl['remarks'] ?? ''),
+                    'dk'          => (string) ($dtl['dk'] ?? ''),
+                    'cabang'      => (string) ($dtl['cabang'] ?? ''),
+                    'nilai'       => (float) ($dtl['nilai'] ?? 0),
+                    'nilaiakhir'  => (float) ($dtl['nilaiakhir'] ?? 0),
+                    'currcode'    => (string) ($doc['currcode'] ?? 'IDR'),
+                    'kurs'        => (float) ($doc['kurs'] ?? 1),
+                    'job'         => (string) ($dtl['job'] ?? ''),
+                    'uniqueid'    => (string) ($dtl['uniqueid'] ?? ''),
+                    'status'      => 'E',
+                ];
+            }
+        }
+
+        $payload = json_encode(
+            [
+                'token'     => $token,
+                'inputby'   => $nama,
+                'inputdate' => $now,
+                'headers'   => $headers,
+                'details'   => $details,
+            ],
+            JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES
+        );
+
+        if ($payload === false) {
+            throw new \RuntimeException('Data staging gagal dikodekan.');
+        }
+
+        $file = $this->pkbImportStagingFile($nama);
+        $temp = $file . '.tmp';
+
+        if (@file_put_contents($temp, $payload, LOCK_EX) === false) {
+            @unlink($temp);
+            throw new \RuntimeException('Data staging gagal ditulis ke berkas.');
+        }
+
+        if (is_file($file)) {
+            @unlink($file);
+        }
+
+        if (!@rename($temp, $file)) {
+            @unlink($temp);
+            throw new \RuntimeException('Data staging gagal dipindahkan ke berkas staging.');
+        }
+
+        return count($details);
+    }
+
+    /** Hapus seluruh staging import milik user (setelah simpan final / batal). */
+    public function pkbImportClearStaging(string $nama): void
+    {
+        $file = $this->pkbImportStagingFile($nama);
+
+        if (is_file($file)) {
+            @unlink($file);
+        }
+
+        $temp = $file . '.tmp';
+        if (is_file($temp)) {
+            @unlink($temp);
+        }
     }
 
     /** Master customer (nama, alamat, jatuh tempo) untuk pelengkap header. */
