@@ -714,6 +714,8 @@ $routes->group('/purchase/trans', ["namespace" => "App\Controllers\Purchase"], f
     $routes->add('voidpo', 'Purchase::voidpo');
     $routes->add('list_voidpo', 'Purchase::list_voidpo');
     $routes->add('list_voidpo_apprv', 'Purchase::list_voidpo_apprv');
+    $routes->post('approveMultiVoidPO', 'Purchase::approveMultiVoidPO');
+    $routes->add('count_voidpo_apprv', 'Purchase::count_voidpo_apprv');
 
     $routes->add('addVoidPO', 'Purchase::addVoidPO');
     $routes->add('detailVoidPO', 'Purchase::detailVoidPO');
@@ -1868,6 +1870,9 @@ $routes->group('/production/trans', ["namespace" => "App\Controllers\Production"
     $routes->add('materialrelease', 'Production::materialrelease');
     $routes->add('list_materialrelease_mst', 'Production::list_materialrelease_mst');
     $routes->add('add_materialrelease', 'Production::add_materialrelease');
+    $routes->add('add_materialrelease_from_woe', 'Production::add_materialrelease_from_woe');
+    $routes->post('update_tmp_materialrelease_header', 'Production::update_tmp_materialrelease_header');
+    $routes->get('check_tmp_materialrelease_draft', 'Production::check_tmp_materialrelease_draft');
     $routes->get('showing_tmp_materialrelease_mst(:any)', 'Production::showing_tmp_materialrelease_mst$1');
     $routes->get('showing_trx_materialrelease_mst(:any)', 'Production::showing_trx_materialrelease_mst$1');
     $routes->add('getNextSuffix_materialrelease_mst', 'Production::getNextSuffix_materialrelease_mst');
