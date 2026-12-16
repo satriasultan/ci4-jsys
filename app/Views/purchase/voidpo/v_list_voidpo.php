@@ -38,34 +38,37 @@
                             </a>
                         <?php endif; ?>
                             <!-- <a class="dropdown-item disabled" data-bs-toggle="modal" data-bs-target="#filter"  href="#"><i class="fa fa-filter"></i><?php echo '   Filter'; ?></a> -->
-                        <a class="dropdown-item" href="#"  onclick="reload_tablePOTrx()"><i class="fa fa-refresh"></i><?php echo '    Reload'; ?> </a>
+                        <a class="dropdown-item" href="#"  onclick="reload_tableVoidPOTrx()"><i class="fa fa-refresh"></i><?php echo '    Reload'; ?> </a>
                     </div>
                 </div>
             </div><!-- /.card-header -->
-            <!-- <ul class="nav nav-tabs" id="poTab" role="tablist">
+            <ul class="nav nav-tabs" id="voidpoTab" role="tablist">
                 <li class="nav-item" role="presentation">
-                    <button class="nav-link active" 
-                            id="po-tab" 
-                            data-bs-toggle="tab" 
-                            data-bs-target="#po-content" 
-                            type="button" 
+                    <button class="nav-link <?= !empty($openPending) ? '' : 'active' ?>"
+                            id="voidpo-tab"
+                            data-bs-toggle="tab"
+                            data-bs-target="#voidpo-content"
+                            type="button"
                             role="tab">
-                        Purchasing Order
+                        Void PO
                     </button>
                 </li>
                 <li class="nav-item" role="presentation">
-                    <button class="nav-link" 
-                            id="pending-tab" 
-                            data-bs-toggle="tab" 
-                            data-bs-target="#pending-content" 
-                            type="button" 
+                    <button class="nav-link <?= !empty($openPending) ? 'active' : '' ?>"
+                            id="voidpo-pending-tab"
+                            data-bs-toggle="tab"
+                            data-bs-target="#voidpo-pending-content"
+                            type="button"
                             role="tab">
-                        Daftar PO Belum Approve
+                        Daftar Void PO Belum Approve
+                        <span class="badge bg-danger ms-1" id="pending-count"><?= (int) ($pendingCount ?? 0) ?></span>
                     </button>
                 </li>
-            </ul> -->
+            </ul>
 
 			<div class="card-body">
+                <div class="tab-content" id="voidpoTabContent">
+                    <div class="tab-pane fade <?= !empty($openPending) ? '' : 'show active' ?>" id="voidpo-content" role="tabpanel">
                 <div class="row">
                     <div class="col-md-12">
                         <div class="table-responsive"  style='overflow-x:auto;'>
@@ -97,6 +100,49 @@
                         </div>
                     </div>
                 </div>
+                    </div><!-- /#voidpo-content -->
+
+                    <div class="tab-pane fade <?= !empty($openPending) ? 'show active' : '' ?>" id="voidpo-pending-content" role="tabpanel">
+                        <div class="d-flex justify-content-end mb-2">
+                            <?php if (isset($dtl_akses['a_approve1']) && trim($dtl_akses['a_approve1']) === 't'): ?>
+                                <button type="button" id="btn-approve-selected-voidpo" class="btn btn-success" disabled>
+                                    <i class="fa fa-check-circle"></i> Approve Terpilih <span id="count-selected-voidpo">0</span>
+                                </button>
+                            <?php endif; ?>
+                        </div>
+                        <div class="row">
+                            <div class="col-md-12">
+                                <div class="table-responsive" style='overflow-x:auto;'>
+                                    <table id="tablevoidpoapprvTrx" class="table table-bordered table-striped" style="width:100%;" cellspacing="0">
+                                        <thead class="text-center">
+                                            <tr>
+                                                <th style="min-width:34px; text-align:center; vertical-align:middle;"><input type="checkbox" id="check-all-voidpo"></th>
+                                                <th style="min-width:10px; text-align:center; vertical-align:middle;">No.</th>
+                                                <th style="min-width:10px; text-align:center; vertical-align:middle;">Aksi</th>
+                                                <th style="min-width:100px; text-align:center; vertical-align:middle;">Docno</th>
+                                                <th style="min-width:100px; text-align:center; vertical-align:middle;">Tanggal</th>
+                                                <th style="min-width:50px; text-align:center; vertical-align:middle;">Kode Supplier</th>
+                                                <th style="min-width:150px; text-align:center; vertical-align:middle;">Nama Supplier</th>
+                                                <th style="min-width:150px; text-align:center; vertical-align:middle;">Alamat Supplier</th>
+                                                <th style="min-width:100px; text-align:center; vertical-align:middle;">Kota Supplier</th>
+                                                <th style="min-width:100px; text-align:center; vertical-align:middle;">Currency</th>
+                                                <th style="min-width:100px; text-align:center; vertical-align:middle;">Tanggal Jatuh Tempo</th>
+                                                <th style="min-width:400px; text-align:center; vertical-align:middle;">Keterangan</th>
+                                                <th style="min-width:150px; text-align:center; vertical-align:middle;">Cost Center</th>
+                                                <th style="min-width:100px; text-align:center; vertical-align:middle;">Input By</th>
+                                                <th style="min-width:100px; text-align:center; vertical-align:middle;">Input Date</th>
+                                                <th style="min-width:100px; text-align:center; vertical-align:middle;">Update Date</th>
+                                                <th style="min-width:80px; text-align:center; vertical-align:middle;">Status</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+                        </div>
+                    </div><!-- /#voidpo-pending-content -->
+                </div><!-- /.tab-content -->
 			</div><!-- /.card-body -->
 		</div><!-- /.card -->
 	</div>

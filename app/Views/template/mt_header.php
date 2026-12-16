@@ -179,27 +179,33 @@ $notifApproval = $notifApproval ?? null;
     /* ===== Approval: checkbox & tombol approve terpilih ===== */
     #tableppapprvTrx .row-approve,
     #tablepoapprvTrx .row-approve,
+    #tablevoidpoapprvTrx .row-approve,
     #check-all-pp,
-    #check-all-po{
+    #check-all-po,
+    #check-all-voidpo{
         width:20px;height:20px;cursor:pointer;accent-color:#198754;vertical-align:middle;
     }
     #btn-approve-selected-pp,
-    #btn-approve-selected-po{
+    #btn-approve-selected-po,
+    #btn-approve-selected-voidpo{
         background:linear-gradient(135deg,#28a745,#0f9d58);
         border:0;border-radius:10px;font-weight:600;letter-spacing:.2px;
         padding:7px 16px;color:#fff;box-shadow:0 6px 14px rgba(25,135,84,.28);
         transition:transform .12s ease,box-shadow .12s ease,filter .12s ease;
     }
     #btn-approve-selected-pp:not(:disabled):hover,
-    #btn-approve-selected-po:not(:disabled):hover{
+    #btn-approve-selected-po:not(:disabled):hover,
+    #btn-approve-selected-voidpo:not(:disabled):hover{
         transform:translateY(-1px);box-shadow:0 8px 18px rgba(25,135,84,.35);filter:brightness(1.03);
     }
     #btn-approve-selected-pp:disabled,
-    #btn-approve-selected-po:disabled{
+    #btn-approve-selected-po:disabled,
+    #btn-approve-selected-voidpo:disabled{
         background:#cbd5e1;box-shadow:none;opacity:.8;
     }
     #count-selected-pp,
-    #count-selected-po{
+    #count-selected-po,
+    #count-selected-voidpo{
         display:inline-block;min-width:18px;padding:0 5px;margin-left:4px;
         border-radius:8px;background:rgba(255,255,255,.28);font-weight:700;
     }

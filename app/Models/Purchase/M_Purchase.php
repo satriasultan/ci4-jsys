@@ -2109,7 +2109,7 @@ class M_Purchase extends Model
             $i++;
         }
 
-        if(isset($_POST['order'])) // here order processing
+        if(isset($_POST['order']) && isset($_POST['order']['0']['column'])) // here order processing
         {
             if ($_POST['order']['0']['column']!= 0){ //diset klo voidpost column 0
                 $builder->orderBy($this->t_front_voidpo_view_column[$_POST['order']['0']['column']-1], $_POST['order']['0']['dir']);
@@ -3581,13 +3581,43 @@ class M_Purchase extends Model
     // tidak ditampilkan pada daftar approval.
     // ==========================================================
 
+    private function _voidpo_has_voidmode(): bool
+    {
+        static $has = null;
+
+        if ($has !== null) {
+            return $has;
+        }
+
+        try {
+            $has = (bool) $this->db->query(
+                "SELECT 1
+                   FROM information_schema.columns
+                  WHERE table_schema = 'sc_trx'
+                    AND table_name = 'voidpo'
+                    AND column_name = 'voidmode'
+                  LIMIT 1"
+            )->getRowArray();
+        } catch (\Throwable $e) {
+            $has = false;
+        }
+
+        return $has;
+    }
+
     private function _get_query_front_voidpo_apprv()
     {
         $builder = $this->_get_query_front_voidpo();
-        $builder->groupStart();
-        $builder->where('x.status_desc IS NULL', null, false);
-        $builder->orWhere('x.status_desc <>', 'APPROVED');
-        $builder->groupEnd();
+
+        /* Hanya dokumen yang masih menunggu approve (F). */
+        $builder->where("UPPER(BTRIM(COALESCE(x.status, ''))) = 'F'", null, false);
+
+        /* Filter mode hanya jika kolom voidmode sudah ada (belum ALTER -> tab kosong). */
+        if ($this->_voidpo_has_voidmode()) {
+            $builder->where("UPPER(BTRIM(COALESCE(x.voidmode, 'N'))) = 'O'", null, false);
+        } else {
+            $builder->where('1 = 0', null, false);
+        }
 
         return $builder;
     }
@@ -3612,6 +3642,61 @@ class M_Purchase extends Model
     {
         $builder = $this->_get_query_front_voidpo_apprv();
         return $builder->countAllResults();
+    }
+
+    /**
+     * Jumlah Void PO outstanding (FINAL USER + mode ajukan PP outstanding)
+     * untuk badge tab "Daftar Void PO Belum Approve".
+     */
+    public function count_pending_voidpo_apprv()
+    {
+        if (! $this->_voidpo_has_voidmode()) {
+            return 0;
+        }
+
+        $builder = $this->db->table($this->t_front_voidpo_view);
+        $builder->where("UPPER(BTRIM(COALESCE(x.status, ''))) = 'F'", null, false);
+        $builder->where("UPPER(BTRIM(COALESCE(x.voidmode, 'N'))) = 'O'", null, false);
+
+        return (int) $builder->countAllResults();
+    }
+
+    /**
+     * Ringkasan outstanding approval Void PO (menu I.P.A.4) untuk lonceng navbar.
+     *
+     * @return array{count:int, items:array}
+     */
+    public function get_voidpo_apprv_notif($limit = 5)
+    {
+        $limit = (int) $limit;
+        $count = $this->count_pending_voidpo_apprv();
+
+        $items = array();
+
+        if ($count <= 0) {
+            return array('count' => 0, 'items' => array());
+        }
+
+        $builder = $this->db->table($this->t_front_voidpo_view);
+        $builder->select('x.docno, x.docdate, x.kdsupplier, x.status_desc');
+        $builder->where("UPPER(BTRIM(COALESCE(x.status, ''))) = 'F'", null, false);
+        $builder->where("UPPER(BTRIM(COALESCE(x.voidmode, 'N'))) = 'O'", null, false);
+        $builder->orderBy('x.inputdate', 'desc');
+
+        if ($limit > 0) {
+            $builder->limit($limit);
+        }
+
+        foreach ($builder->get()->getResult() as $row) {
+            $items[] = array(
+                'docno'   => trim((string) ($row->docno ?? '')),
+                'docdate' => trim((string) ($row->docdate ?? '')),
+                'pemohon' => trim((string) ($row->kdsupplier ?? '')),
+                'status'  => trim((string) ($row->status_desc ?? '')),
+            );
+        }
+
+        return array('count' => $count, 'items' => $items);
     }
 
 

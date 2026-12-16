@@ -391,9 +391,53 @@ group by docno order by docno asc");
 
 
 
+    private function _voidpoHasVoidmode(): bool
+    {
+        static $has = null;
+
+        if ($has !== null) {
+            return $has;
+        }
+
+        try {
+            $has = (bool) $this->db->query(
+                "SELECT 1
+                   FROM information_schema.columns
+                  WHERE table_schema = 'sc_trx'
+                    AND table_name = 'voidpo'
+                    AND column_name = 'voidmode'
+                  LIMIT 1"
+            )->getRowArray();
+        } catch (\Throwable $e) {
+            $has = false;
+        }
+
+        return $has;
+    }
+
     function q_pp($param)
     {
-        /* tidak diubah karena ketika di load seluruhnya masih muncul */
+        /* Qty PO yang sudah di-void & DISETUJUI tidak dihitung sebagai pemakaian,
+           sehingga PP muncul kembali pada pilihan PO setelah Void PO di-approve. */
+        $modeFilter = $this->_voidpoHasVoidmode()
+            ? "AND UPPER(BTRIM(COALESCE(v.voidmode, 'N'))) = 'A'"
+            : '';
+
+        $p2Sql = "
+        LEFT JOIN LATERAL (
+            SELECT SUM(GREATEST(pod.qty - COALESCE((
+                        SELECT SUM(vd.qty)
+                          FROM sc_trx.voidpo_dtl vd
+                          JOIN sc_trx.voidpo v ON BTRIM(v.docno) = BTRIM(vd.docno)
+                         WHERE BTRIM(vd.docnopo) = BTRIM(pod.docno)
+                           AND BTRIM(vd.uniqueid) = BTRIM(pod.uniqueid)
+                           AND UPPER(BTRIM(v.status)) = 'A'
+                           {$modeFilter}
+                    ), 0), 0)) AS qty
+              FROM sc_trx.po_dtl pod
+             WHERE pod.uniqueid = ppd.uniqueid
+        ) p2 ON TRUE";
+
         return $this->db->query("
         SELECT DISTINCT
             pp.*,
@@ -406,11 +450,7 @@ group by docno order by docno asc");
             FROM sc_tmp.po_dtl
             WHERE uniqueid = ppd.uniqueid
         ) p1 ON TRUE
-        LEFT JOIN LATERAL (
-            SELECT SUM(qty) AS qty
-            FROM sc_trx.po_dtl
-            WHERE uniqueid = ppd.uniqueid
-        ) p2 ON TRUE
+        {$p2Sql}
         LEFT JOIN LATERAL (
             SELECT SUM(qty) AS qty
             FROM sc_trx.voidpp_dtl

@@ -78,8 +78,222 @@ function reload_tableVoidPOTrx()
 {
     var table = $('#tablevoidpoTrx');
     table.DataTable().ajax.reload(); //reload datatable ajax
+    reload_tableVoidPOApprvTrx();
+    loadPendingCountVoidPO();
     //console.log('HALO HALO BANDUNG');
 }
+
+/* ============================================================
+ * TAB "Daftar Void PO Belum Approve" (satu halaman dengan list)
+ * ============================================================ */
+function tableVoidPOApprvTrx(){
+    if ($('#tablevoidpoapprvTrx').length === 0) {
+        return;
+    }
+
+    $('#tablevoidpoapprvTrx').DataTable({
+        "processing": true,
+        "serverSide": true,
+        "order": [],
+        "language":  languageDatatable(),
+        "paging": true,
+        "lengthChange": false,
+        "searching": true,
+        "ordering": false,
+        "info": true,
+        "autoWidth": false,
+        "responsive": false,
+        "bFilter":true,
+        "lengthMenu": [
+            [ 10, 25, 50, -1 ],
+            [ '10 rows', '25 rows', '50 rows', 'Show all' ]
+        ],
+        "dom": 'Bfrtip',
+        "buttons": [
+            'pageLength','excel'
+        ],
+        "ajax": {
+            "url": HOST_URL + 'purchase/trans/list_voidpo_apprv',
+            "type": "POST",
+            "data": function(data) {
+                data.tglrange = $('#tglrange').val();
+                data.idbarang = $('#idbarang_filter').val();
+                data.namasupplier = $('#namasupplier').val();
+                data.status = $('#status_filter').val();
+            },
+            "dataFilter": function(data) {
+                var json = jQuery.parseJSON(data);
+                json.draw = json.dataTables.draw;
+                json.recordsTotal = json.dataTables.recordsTotal;
+                json.recordsFiltered = json.dataTables.recordsFiltered;
+                json.data = json.dataTables.data;
+                return JSON.stringify(json); // return JSON string
+            }
+        },
+        "columnDefs": [
+            {
+                "targets": [ 0, 1, 2, -1 ],
+                "orderable": false,
+            },
+        ],
+    });
+}
+
+function reload_tableVoidPOApprvTrx()
+{
+    if ($('#tablevoidpoapprvTrx').length === 0) {
+        return;
+    }
+
+    if ($.fn.DataTable.isDataTable('#tablevoidpoapprvTrx')) {
+        $('#tablevoidpoapprvTrx').DataTable().ajax.reload(null, false);
+    }
+}
+
+/* ===== BADGE + BULK APPROVE (pola sama dengan PO) ===== */
+function loadPendingCountVoidPO()
+{
+    if ($('#pending-count').length === 0) { return; }
+
+    $.ajax({
+        url: HOST_URL + 'purchase/trans/count_voidpo_apprv',
+        type: 'POST',
+        dataType: 'json',
+        success: function (res) {
+            var total = (res && res.count !== undefined) ? res.count : 0;
+            $('#pending-count').text(total || 0);
+        }
+    });
+}
+
+var VOIDPO_SEL = '#tablevoidpoapprvTrx .row-approve';
+
+function voidpoApprvSelected() {
+    var docnos = [];
+
+    jQuery(VOIDPO_SEL + ':checked').each(function () {
+        docnos.push(jQuery(this).val());
+    });
+
+    return docnos;
+}
+
+function voidpoApprvCounter() {
+    var n = jQuery(VOIDPO_SEL + ':checked').length;
+    jQuery('#count-selected-voidpo').text(n);
+    jQuery('#btn-approve-selected-voidpo').prop('disabled', n === 0);
+}
+
+function voidpoApprvSyncHeader() {
+    var $rows   = jQuery(VOIDPO_SEL);
+    var total   = $rows.length;
+    var checked = $rows.filter(':checked').length;
+
+    jQuery('#check-all-voidpo')
+        .prop('checked', total > 0 && checked === total)
+        .prop('indeterminate', checked > 0 && checked < total);
+}
+
+jQuery(document).on('change', VOIDPO_SEL, function () { voidpoApprvCounter(); voidpoApprvSyncHeader(); });
+jQuery(document).on('change', '#check-all-voidpo', function () {
+    jQuery(VOIDPO_SEL).prop('checked', jQuery(this).prop('checked'));
+    voidpoApprvCounter();
+    voidpoApprvSyncHeader();
+});
+jQuery(document).on('draw.dt', function (e, s) {
+    if (s && s.nTable && s.nTable.id === 'tablevoidpoapprvTrx') {
+        jQuery('#check-all-voidpo').prop('checked', false).prop('indeterminate', false);
+        voidpoApprvCounter();
+    }
+});
+
+jQuery(document).on('click', '#btn-approve-selected-voidpo', function () {
+    if (typeof guardPeriodeTutup === 'function' && !guardPeriodeTutup()) { return; }
+
+    var docnos = voidpoApprvSelected();
+    if (!docnos.length) { return; }
+
+    Swal.fire({
+        title: 'Approve ' + docnos.length + ' dokumen Void PO?',
+        text: 'Status dokumen terpilih akan diubah menjadi APPROVED dan komitmen PP dirilis.',
+        icon: 'question',
+        showCancelButton: true,
+        confirmButtonText: 'Ya, approve',
+        cancelButtonText: 'Batal'
+    }).then(function (r) {
+        if (!r.isConfirmed) { return; }
+
+        var btn = jQuery('#btn-approve-selected-voidpo');
+        btn.prop('disabled', true);
+
+        jQuery.ajax({
+            url: HOST_URL + '/purchase/trans/approveMultiVoidPO',
+            type: 'POST',
+            data: { docnos: docnos },
+            dataType: 'json',
+            success: function (res) {
+                btn.prop('disabled', false);
+
+                if (!res || !res.success) {
+                    Swal.fire('Gagal', (res && res.message) ? res.message : 'Terjadi kesalahan', 'error');
+                    voidpoApprvCounter();
+                    return;
+                }
+
+                var lines = [res.count_approved + ' dokumen berhasil di-approve.'];
+
+                (res.failed || []).forEach(function (f) {
+                    lines.push('GAGAL: ' + f.message);
+                });
+
+                Swal.fire({
+                    icon: res.count_failed === 0 ? 'success' : 'warning',
+                    title: res.count_failed === 0 ? 'Berhasil' : 'Sebagian berhasil',
+                    text: lines.join(' ; ')
+                }).then(function () {
+                    reload_tableVoidPOTrx();
+                    jQuery('#check-all-voidpo').prop('checked', false);
+                    voidpoApprvCounter();
+                    loadPendingCountVoidPO();
+                });
+            },
+            error: function () {
+                btn.prop('disabled', false);
+                voidpoApprvCounter();
+                Swal.fire('Error', 'Tidak dapat terhubung ke server', 'error');
+            }
+        });
+    });
+});
+
+/* rapikan lebar kolom + reload saat tab "Belum Approve" dibuka */
+$(function () {
+    var $pendingTab = $('#voidpo-pending-tab');
+
+    if (!$pendingTab.length) { return; }
+
+    $pendingTab.on('shown.bs.tab', function () {
+        if ($.fn.DataTable.isDataTable('#tablevoidpoapprvTrx')) {
+            $('#tablevoidpoapprvTrx').DataTable().columns.adjust();
+            $('#tablevoidpoapprvTrx').DataTable().ajax.reload(null, false);
+        }
+
+        loadPendingCountVoidPO();
+    });
+});
+
+/* buka tab Belum Approve bila URL memakai ?tab=pending (dari lonceng notifikasi) */
+jQuery(function () {
+    try {
+        var p = new URLSearchParams(window.location.search).get('tab');
+
+        if (p === 'pending') {
+            var el = document.getElementById('voidpo-pending-tab');
+
+            if (el) { el.click(); }
+        }
+    } catch (e) { }
+});
 
 $('#btn-filter-tx').click(function(){ //button filter event click
     var table = $('#tablevoidpoTrx');
@@ -1574,6 +1788,8 @@ $(document).ready(function() {
 
     tableVoidPOTrx();
     // tablePOApprvTrx();
+    tableVoidPOApprvTrx();
+    loadPendingCountVoidPO();
     tableVoidPODetail();
     //read_qrcode();
     $('#checkboxnik').change(function() {

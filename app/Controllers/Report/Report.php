@@ -4489,7 +4489,6 @@ ORDER BY
                 SELECT
                     COALESCE(TRIM(s.idbarang), '')     AS idbarang,
                     COALESCE(TRIM(s.idlocation), '')   AS idlocation,
-                    COALESCE(TRIM(s.idarea), '')       AS idarea,
                     COALESCE(TRIM(s.batch), '')        AS batch,
                     COALESCE(TRIM(ml.idbranchjob), '') AS cabang,
                     COALESCE(TRIM(ml.idbranchjob), '') AS idbranch,
@@ -4504,7 +4503,6 @@ ORDER BY
                 GROUP BY
                     COALESCE(TRIM(s.idbarang), ''),
                     COALESCE(TRIM(s.idlocation), ''),
-                    COALESCE(TRIM(s.idarea), ''),
                     COALESCE(TRIM(s.batch), ''),
                     COALESCE(TRIM(ml.idbranchjob), '')
             ),
@@ -4513,7 +4511,6 @@ ORDER BY
                 SELECT
                     COALESCE(TRIM(s.idbarang), '')     AS idbarang,
                     COALESCE(TRIM(s.idlocation), '')   AS idlocation,
-                    COALESCE(TRIM(s.idarea), '')       AS idarea,
                     COALESCE(TRIM(s.batch), '')        AS batch,
                     COALESCE(TRIM(ml.idbranchjob), '') AS cabang,
                     COALESCE(TRIM(ml.idbranchjob), '') AS idbranch,
@@ -4530,20 +4527,19 @@ ORDER BY
                 GROUP BY
                     COALESCE(TRIM(s.idbarang), ''),
                     COALESCE(TRIM(s.idlocation), ''),
-                    COALESCE(TRIM(s.idarea), ''),
                     COALESCE(TRIM(s.batch), ''),
                     COALESCE(TRIM(ml.idbranchjob), '')
             ),
 
             stock_list AS (
-                SELECT idbarang, idlocation, idarea, batch, cabang, idbranch FROM saldo_awal
+                SELECT idbarang, idlocation, batch, cabang, idbranch FROM saldo_awal
                 UNION
-                SELECT idbarang, idlocation, idarea, batch, cabang, idbranch FROM mutasi
+                SELECT idbarang, idlocation, batch, cabang, idbranch FROM mutasi
             ),
 
             final AS (
                 SELECT
-                    sl.idbarang, sl.idlocation, sl.idarea, sl.batch,
+                    sl.idbarang, sl.idlocation, sl.batch,
                     sl.cabang, sl.idbranch,
                     COALESCE(sa.saldo_awal, 0) AS saldo_awal,
                     COALESCE(m.debet, 0)       AS debet,
@@ -4553,14 +4549,12 @@ ORDER BY
                 LEFT JOIN saldo_awal sa
                     ON  sa.idbarang   = sl.idbarang
                     AND sa.idlocation = sl.idlocation
-                    AND sa.idarea     = sl.idarea
                     AND sa.batch      = sl.batch
                     AND sa.cabang     = sl.cabang
                     AND sa.idbranch   = sl.idbranch
                 LEFT JOIN mutasi m
                     ON  m.idbarang   = sl.idbarang
                     AND m.idlocation = sl.idlocation
-                    AND m.idarea     = sl.idarea
                     AND m.batch      = sl.batch
                     AND m.cabang     = sl.cabang
                     AND m.idbranch   = sl.idbranch

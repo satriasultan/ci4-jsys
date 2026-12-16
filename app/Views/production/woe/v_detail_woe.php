@@ -937,6 +937,36 @@
         color: rgba(255,255,255,0.55) !important;
     }
     .corp-form-container table tbody td { vertical-align: middle; }
+
+    /* ===== FOOTER ACTIONS (senada dengan section) ===== */
+    .corp-form-container .card-footer .corp-footer-actions {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        flex-wrap: wrap;
+    }
+    .corp-form-container .card-footer .corp-footer-actions-right {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        margin-left: auto;
+    }
+    .corp-form-container .card-footer .btn {
+        float: none !important;
+        margin: 0 !important;
+    }
+    .corp-form-container .card-footer .btn-primary {
+        box-shadow: 0 1px 2px rgba(30, 58, 95, 0.20);
+    }
+    .corp-form-container .card-footer .btn-primary:hover {
+        box-shadow: 0 2px 8px rgba(30, 58, 95, 0.30);
+    }
+    .corp-form-container .card-footer .btn:disabled,
+    .corp-form-container .card-footer .btn.disabled {
+        opacity: 0.55;
+        box-shadow: none;
+    }
 </style>
 <div class="corp-form-container">
 <div class="content-header">
@@ -1154,23 +1184,141 @@
                         </div>
                 </div>
                 <div class="card-footer bg-light">
-                    <a href="<?= base_url('production/trans/woe') ?>"
-                        class="btn btn-default btn-lg">
-                        <i class="fa fa-arrow-left mr-2"></i>
-                        Kembali
-                    </a>
+                    <div class="corp-footer-actions">
+                        <a href="<?= base_url('production/trans/woe') ?>"
+                            class="btn btn-default btn-lg">
+                            <i class="fa fa-arrow-left mr-2"></i>
+                            Kembali
+                        </a>
 
-                    <button type="button"
-                            id="btnDeleteWOEDoc"
-                            class="btn btn-danger btn-lg float-right"
-                            data-docno="<?= esc($docnoParam ?? '') ?>"
-                            data-url="<?= base_url('production/trans/delete_document_woe') ?>"
-                            data-back="<?= base_url('production/trans/woe') ?>"
-                            <?= !empty($canDelete) ? '' : 'disabled title="Hanya dokumen status FINAL USER (F) atau CANCEL (C) milik Anda yang dapat dihapus"' ?>>
-                        <i class="fa fa-trash"></i> Hapus WOE
-                    </button>
+                        <div class="corp-footer-actions-right">
+                            <?php if (!empty($canInputMR)): ?>
+                                <a href="<?= base_url('production/trans/add_materialrelease_from_woe') ?>?woe=<?= esc($mrWoeHex ?? '') ?>"
+                                   id="btnMRFromWOE"
+                                   class="btn btn-primary btn-lg"
+                                   data-woe="<?= esc(trim((string) ($dtldata['docno'] ?? ''))) ?>"
+                                   data-go-url="<?= base_url('production/trans/add_materialrelease_from_woe') ?>?woe=<?= esc($mrWoeHex ?? '') ?>"
+                                   data-check-url="<?= base_url('production/trans/check_tmp_materialrelease_draft') ?>"
+                                   data-review-url="<?= base_url('production/trans/add_materialrelease') ?>"
+                                   data-clear-url="<?= base_url('production/trans/clear_materialrelease_Tmp') ?>"
+                                   onclick="return startMRFromWOE(event, this);">
+                                    <i class="fa fa-cubes"></i> Material Release
+                                </a>
+                            <?php else: ?>
+                                <button type="button"
+                                        class="btn btn-primary btn-lg"
+                                        disabled
+                                        title="Hanya WOE status FINAL (F), WO status FINAL, dan user memiliki hak input Material Release">
+                                    <i class="fa fa-cubes"></i> Material Release
+                                </button>
+                            <?php endif; ?>
+
+                            <button type="button"
+                                    id="btnDeleteWOEDoc"
+                                    class="btn btn-danger btn-lg"
+                                    data-docno="<?= esc($docnoParam ?? '') ?>"
+                                    data-url="<?= base_url('production/trans/delete_document_woe') ?>"
+                                    data-back="<?= base_url('production/trans/woe') ?>"
+                                    <?= !empty($canDelete) ? '' : 'disabled title="Hanya dokumen status FINAL USER (F) atau CANCEL (C) milik Anda yang dapat dihapus"' ?>>
+                                <i class="fa fa-trash"></i> Hapus WOE
+                            </button>
+                        </div>
+                    </div>
 
                     <script type="application/javascript" src="<?= base_url('assets/pagejs/production/delete_document.js') ?>"></script>
+
+                    <script type="text/javascript">
+                        /**
+                         * Tombol Material Release di Detail WOE.
+                         * Validasi 1 draft / user: jika sudah ada draft lain, tampilkan 3 pilihan
+                         * (Batal / Tinjau Entrian / Buat MR dari WOE).
+                         */
+                        function startMRFromWOE(e, el) {
+                            if (e) { e.preventDefault(); }
+
+                            if (typeof guardPeriodeTutup === 'function') {
+                                var guard = guardPeriodeTutup(e);
+
+                                if (guard === false) {
+                                    return false;
+                                }
+                            }
+
+                            var $el     = $(el);
+                            var goUrl   = $el.attr('data-go-url');
+                            var selfWoe = String($el.attr('data-woe') || '').trim();
+
+                            $.getJSON($el.attr('data-check-url')).done(function (res) {
+                                if (!res || !res.exists) {
+                                    window.location.href = goUrl;
+                                    return;
+                                }
+
+                                var draftWoe = String(res.woeno || '').trim();
+
+                                /* draft untuk WOE yang sama -> lanjutkan di halaman bypass */
+                                if (selfWoe !== '' && draftWoe !== '' && draftWoe === selfWoe) {
+                                    window.location.href = goUrl;
+                                    return;
+                                }
+
+                                var docno      = String(res.docno || '-');
+                                var info       = draftWoe !== '' ? (' untuk WOE <b>' + draftWoe + '</b>') : '';
+                                var reviewUrl  = $el.attr('data-review-url');
+                                var clearUrl   = $el.attr('data-clear-url');
+                                var editInfo   = res.edit ? ' <span style="color:#b45309;">(draft edit dokumen final)</span>' : '';
+
+                                Swal.fire({
+                                    title: 'Masih Ada Entrian Material Release',
+                                    html: '<div style="text-align:left;font-size:13.5px;">'
+                                        + '<p>Anda masih memiliki draft Material Release <b>' + docno + '</b>' + info + '.' + editInfo + '</p>'
+                                        + '<p style="margin-bottom:0;">Satu user hanya boleh memiliki satu draft Material Release. Silakan pilih tindakan berikut:</p>'
+                                        + '</div>',
+                                    icon: 'warning',
+                                    showConfirmButton: false,
+                                    showCancelButton: false,
+                                    allowOutsideClick: false,
+                                    didOpen: function () {
+                                        var $box = $('.swal2-html-container');
+
+                                        $box.append(
+                                            '<div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap;margin-top:16px;">'
+                                            + '<button type="button" id="mrWoeBtnCancel" class="btn btn-secondary" style="min-width:90px;">Batal</button>'
+                                            + '<button type="button" id="mrWoeBtnReview" class="btn btn-primary" style="min-width:140px;">Tinjau Entrian</button>'
+                                            + '<button type="button" id="mrWoeBtnNew" class="btn btn-danger" style="min-width:170px;">Buat MR dari WOE</button>'
+                                            + '</div>'
+                                            + '<div style="margin-top:10px;font-size:11.5px;color:#64748b;text-align:left;">'
+                                            + '<b>Tinjau Entrian</b>: lanjutkan draft yang ada (nomor dokumen mengikuti aturan halaman Material Release). '
+                                            + '<b>Buat MR dari WOE</b>: draft lama dibatalkan, lalu dibuat draft baru dari WOE ini.'
+                                            + '</div>'
+                                        );
+
+                                        $('#mrWoeBtnCancel').on('click', function () {
+                                            Swal.close();
+                                        });
+
+                                        $('#mrWoeBtnReview').on('click', function () {
+                                            window.location.href = reviewUrl;
+                                        });
+
+                                        $('#mrWoeBtnNew').on('click', function () {
+                                            var $btn = $(this).prop('disabled', true).text('Memproses...');
+
+                                            $.get(clearUrl).always(function () {
+                                                window.location.href = goUrl;
+                                            });
+
+                                            return false;
+                                        });
+                                    }
+                                });
+                            }).fail(function () {
+                                window.location.href = goUrl;
+                            });
+
+                            return false;
+                        }
+                    </script>
                     
                 </div>
             </div>

@@ -417,10 +417,16 @@
                         Back
                     </a>
                     <?php if ($typeform != 'DETAIL'): ?>
+                        <input type="hidden" name="voidmode" id="voidmode" value="N">
                         <button type="submit"
-                                onclick="return confirm('Finish Entry?')"
+                                onclick="return setVoidMode('N')"
+                                class="btn btn-danger btn-lg float-right" style="margin-left:8px;">
+                            <i class="fa fa-ban"></i> Simpan Final (Void Permanen)
+                        </button>
+                        <button type="submit"
+                                onclick="return setVoidMode('O')"
                                 class="btn btn-success btn-lg float-right">
-                            <i class="fa fa-save"></i> Simpan Final Data
+                            <i class="fa fa-save"></i> Simpan Final (Ajukan PP Outstanding)
                         </button>
                     <?php endif; ?>
                 </div>
@@ -438,6 +444,23 @@
 </div>
 
 
+
+
+<script type="text/javascript">
+    /* ====== MODE VOID PO ======
+       N = Void Permanen (PP tidak dilanjutkan)
+       O = Ajukan PP Outstanding (menunggu approval) */
+    function setVoidMode(mode) {
+        var el = document.getElementById('voidmode');
+        if (el) { el.value = mode; }
+
+        if (mode === 'O') {
+            return confirm('Simpan Final dan AJUKAN PP OUTSTANDING?\n\nDokumen Void PO akan menunggu APPROVE. PP tetap terpakai sampai disetujui.');
+        }
+
+        return confirm('Simpan Final sebagai VOID PERMANEN?\n\nPP TIDAK akan digunakan kembali dan tidak memerlukan approval.');
+    }
+</script>
 
 
 <script type="application/javascript" src="<?= base_url('assets/pagejs/purchase/voidpo.js') ?>"></script>

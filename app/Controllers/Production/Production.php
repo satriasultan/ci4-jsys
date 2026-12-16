@@ -9693,6 +9693,9 @@ class Production extends BaseController
 
         }
 
+        /* flash message (mis. guard input Material Release dari WOE) */
+        $data['message'] = $this->prod_msg_html(session()->getFlashdata('prod_msg')) . $data['message'];
+
         $decoded_docno = hex2bin($docno); // Decode docno yang dikirim dalam bentuk hex
         $param = " and coalesce(docno,'') = " . $this->db->escape($decoded_docno);
         $pterror = " and userid='$nama'";
@@ -9701,6 +9704,19 @@ class Production extends BaseController
         $data['userlogin'] = $nama;
         $data['docnoParam'] = $decoded_docno;
         $data['dtldata'] = $this->m_production->q_woe_master($param)->getRowArray();
+
+        /* ===== AKSES INPUT MATERIAL RELEASE (bypass dari WOE, sama seperti tombol Input MR) ===== */
+        $aksesMR = $this->m_role
+            ->detail_user_akses(trim((string) $this->session->get('roleid')), 'I.R.A.8')
+            ->getRowArray();
+        $wonoWoe = trim((string) ($data['dtldata']['wono'] ?? ''));
+
+        $data['canInputMR'] = !empty($aksesMR)
+            && trim((string) ($aksesMR['a_input'] ?? '')) === 't'
+            && strtoupper(trim((string) ($data['dtldata']['status'] ?? ''))) === 'F'
+            && $wonoWoe !== ''
+            && $this->prod_cek_wo($wonoWoe) === '';
+        $data['mrWoeHex'] = bin2hex($decoded_docno);
 
         /* ===== AKSES HAPUS: a_delete + status F/C + inputby = login ===== */
         $aksesHapus = $this->m_role->detail_user_akses(trim((string) $this->session->get('roleid')), $kodemenu)->getRowArray();
@@ -11144,6 +11160,329 @@ class Production extends BaseController
         $pterror = " and userid='$nama'";
         $this->m_trxerror->q_deltrxerror($pterror);
         return $this->template->render('production/materialrelease/v_add_materialrelease',$data);
+    }
+
+    /**
+     * Cek apakah user masih punya draft Material Release di sc_tmp.
+     * Dipakai tombol Material Release di Detail WOE (validasi 1 draft / user).
+     */
+    public function check_tmp_materialrelease_draft()
+    {
+        $nama = trim((string) $this->session->get('nama'));
+
+        if ($nama === '') {
+            return $this->response->setJSON(['exists' => false]);
+        }
+
+        $row = $this->db->query(
+            "SELECT BTRIM(docno) AS docno,
+                    BTRIM(COALESCE(woeno, '')) AS woeno,
+                    UPPER(BTRIM(status)) AS status,
+                    BTRIM(COALESCE(docnotmp, '')) AS docnotmp
+               FROM sc_tmp.materialrelease_mst
+              WHERE coalesce(inputby, '') = ?
+              ORDER BY inputdate DESC
+              LIMIT 1",
+            [$nama]
+        )->getRowArray();
+
+        if (!$row) {
+            return $this->response->setJSON(['exists' => false]);
+        }
+
+        return $this->response->setJSON([
+            'exists' => true,
+            'docno'  => trim((string) $row['docno']),
+            'woeno'  => trim((string) $row['woeno']),
+            'status' => trim((string) $row['status']),
+            'edit'   => trim((string) $row['docnotmp']) !== '',
+        ]);
+    }
+
+    /**
+     * Input Material Release langsung dari Detail WOE (bypass).
+     * Hanya membuka halaman; draft ke sc_tmp dibuat saat user memilih gudang
+     * melalui endpoint existing save_materialrelease_from_wo.
+     */
+    public function add_materialrelease_from_woe()
+    {
+        $nama = trim((string) $this->session->get('nama'));
+        $kodemenu = 'I.R.A.8';
+
+        $woeHex   = trim((string) $this->request->getGet('woe'));
+        $woeDocno = '';
+
+        if ($woeHex !== '' && ctype_xdigit($woeHex) && (strlen($woeHex) % 2 === 0)) {
+            $decoded = @hex2bin($woeHex);
+
+            if ($decoded !== false) {
+                $woeDocno = trim($decoded);
+            }
+        }
+
+        $urlWoe = base_url('production/trans/woe');
+
+        if ($woeDocno === '') {
+            return redirect()->to($urlWoe)->with('prod_msg', $this->prod_msg('error', 'Nomor WOE tidak valid.'));
+        }
+
+        $data['backUrl'] = base_url('production/trans/detailWOE')
+            . '/?id=' . bin2hex($woeDocno) . '&docno=' . bin2hex($woeDocno);
+        $data['selfUrl'] = base_url('production/trans/add_materialrelease_from_woe')
+            . '?woe=' . bin2hex($woeDocno);
+
+        /* ===== AKSES INPUT (sama seperti tombol Input di list MR) ===== */
+        $akses = $this->m_role
+            ->detail_user_akses(trim((string) $this->session->get('roleid')), $kodemenu)
+            ->getRowArray();
+
+        if (empty($akses) || trim((string) ($akses['a_input'] ?? '')) !== 't') {
+            return redirect()->to($data['backUrl'])->with(
+                'prod_msg',
+                $this->prod_msg('error', 'Anda tidak memiliki hak input Material Release.')
+            );
+        }
+
+        /* ===== WOE HARUS FINAL (F) ===== */
+        $woe = $this->m_production
+            ->q_woe_master(" and trim(docno) = " . $this->db->escape($woeDocno))
+            ->getRowArray();
+
+        if (!$woe) {
+            return redirect()->to($urlWoe)->with('prod_msg', $this->prod_msg('error', 'WOE ' . $woeDocno . ' tidak ditemukan.'));
+        }
+
+        $statusWoe = strtoupper(trim((string) ($woe['status'] ?? '')));
+
+        if ($statusWoe !== 'F') {
+            return redirect()->to($data['backUrl'])->with(
+                'prod_msg',
+                $this->prod_msg('error', 'WOE ' . $woeDocno . ' berstatus ' . ($statusWoe !== '' ? $statusWoe : '-') . '. Hanya WOE FINAL (F) yang dapat dibuatkan Material Release.')
+            );
+        }
+
+        $wono    = trim((string) ($woe['wono'] ?? ''));
+        $pesanWo = $this->prod_cek_wo($wono);
+
+        if ($pesanWo !== '') {
+            return redirect()->to($data['backUrl'])->with('prod_msg', $this->prod_msg('error', $pesanWo));
+        }
+
+        /* ===== GUARD PERIODE TUTUP (sama seperti add_materialrelease) ===== */
+        $logindate  = trim((string) $this->session->get('logindate'));
+        $periode    = date('ym', strtotime($logindate));
+        $dtlPeriode = $this->m_production->q_cek_periode($periode)->getRowArray();
+
+        if ($dtlPeriode && strtoupper(trim($dtlPeriode['flagproses'])) === 'TUTUP') {
+            return redirect()->to($data['backUrl'])->with(
+                'prod_msg',
+                $this->prod_msg('error', 'Periode ' . $periode . ' sudah TUTUP. Tidak dapat melakukan input.')
+            );
+        }
+
+        /* ===== HEADER HALAMAN ===== */
+        $data['title'] = "Input Material Release";
+        $dtlbranch     = $this->m_global->q_branch()->getRowArray();
+        $branch        = $dtlbranch['branch'];
+        $versirelease  = 'I.R.A.8/01';
+        $releasedate   = date('2025-04-12 00:00:00');
+        $versidb       = $this->fiky_version->version($kodemenu, $versirelease, $releasedate, $nama);
+        $x             = $this->fiky_menu->menus($kodemenu, $versirelease, $releasedate);
+        $data['x'] = $x['rows']; $data['y'] = $x['res']; $data['t'] = $x['xn'];
+        $data['kodemenu'] = $kodemenu;
+        $data['version']  = $versidb;
+        $data['nama']     = $nama;
+
+        $data['message']    = $this->prod_msg_html(session()->getFlashdata('prod_msg'));
+        $data['typeform']   = 'INPUT';
+        $data['userlogin']  = $nama;
+        $data['dtldata']    = null;
+        $data['fromWOE']    = 1;
+        $data['mrConflict'] = 0;
+
+        /* normalisasi nilai char(n) agar tidak menampilkan spasi padding */
+        $woeView = $woe;
+
+        foreach (['docno', 'wono', 'bomno', 'idbarang_jadi', 'bagian'] as $kol) {
+            if (isset($woeView[$kol])) {
+                $woeView[$kol] = trim((string) $woeView[$kol]);
+            }
+        }
+
+        $data['woeData'] = $woeView;
+
+        /* ===== CEK DRAFT AKTIF (1 draft per user) ===== */
+        $paramDraft = " and coalesce(inputby,'') = " . $this->db->escape($nama);
+        $draft      = $this->m_production->q_tmp_materialrelease_mst($paramDraft)->getRowArray();
+
+        if (!empty($draft)) {
+            $draftWoeno  = trim((string) ($draft['woeno'] ?? ''));
+            $draftMode   = trim((string) ($draft['docnotmp'] ?? ''));
+            $draftStatus = strtoupper(trim((string) ($draft['status'] ?? '')));
+            $sameWoe     = strcasecmp($draftWoeno, $woeDocno) === 0;
+
+            if ($sameWoe && $draftStatus === 'E' && $draftMode === '') {
+                /* lanjutkan draft WOE yang sama (docno/tanggal/gudang boleh diubah) */
+                $data['dtldata'] = $draft;
+            } else {
+                $data['mrConflict']  = 1;
+                $data['draftDocno']  = trim((string) ($draft['docno'] ?? ''));
+                $data['draftWoeno']  = $draftWoeno;
+                $data['draftStatus'] = $draftStatus;
+            }
+        }
+
+        $this->m_trxerror->q_deltrxerror(" and userid='$nama'");
+
+        return $this->template->render('production/materialrelease/v_add_materialrelease_from_woe', $data);
+    }
+
+    /**
+     * Update HEADER draft Material Release dari halaman bypass WOE.
+     * Hanya menyentuh sc_tmp (status tetap E) sehingga trigger tidak bereaksi.
+     * Field opsional: docno, docdate, idlocation/nmlocation.
+     */
+    public function update_tmp_materialrelease_header()
+    {
+        $nama = trim((string) $this->session->get('nama'));
+
+        if ($nama === '') {
+            return $this->response->setJSON(['success' => false, 'message' => 'User login tidak ditemukan.']);
+        }
+
+        $docno   = strtoupper(trim((string) $this->request->getPost('docno')));
+        $docdate = strtoupper(trim((string) $this->request->getPost('docdate')));
+        $idloc   = strtoupper(trim((string) $this->request->getPost('idlocation')));
+        $nmloc   = strtoupper(trim((string) $this->request->getPost('nmlocation')));
+
+        if ($docno === '' && $docdate === '' && $idloc === '') {
+            return $this->response->setJSON(['success' => false, 'message' => 'Tidak ada perubahan yang dikirim.']);
+        }
+
+        $db = $this->db;
+        $db->transBegin();
+
+        try {
+            /* draft murni (bukan draft edit) milik user */
+            $hdr = $db->query(
+                "SELECT BTRIM(docno) AS docno
+                   FROM sc_tmp.materialrelease_mst
+                  WHERE coalesce(inputby, '') = ?
+                    AND status = 'E'
+                    AND coalesce(BTRIM(docnotmp), '') = ''
+                  ORDER BY inputdate DESC
+                  LIMIT 1
+                  FOR UPDATE",
+                [$nama]
+            )->getRowArray();
+
+            if (!$hdr) {
+                throw new \RuntimeException('Draft Material Release tidak ditemukan atau sudah difinalkan.');
+            }
+
+            $oldDocno = trim((string) $hdr['docno']);
+            $newDocno = $oldDocno;
+
+            /* ===== RENAME DOCNO (tmp-only) ===== */
+            if ($docno !== '' && strtoupper($oldDocno) !== $docno) {
+                if (strlen($docno) > 30) {
+                    throw new \RuntimeException('Nomor dokumen terlalu panjang (maksimal 30 karakter).');
+                }
+
+                if (!preg_match('/^[A-Z0-9]{1,3}\/[0-9]{4}\/[A-Z0-9]{0,2}[0-9]{4}$/', $docno)) {
+                    throw new \RuntimeException('Format nomor dokumen tidak valid. Gunakan PREFIX/YYMM/SUFFIX (contoh: MR3/2612/PB0001).');
+                }
+
+                $dupTmp = $db->query(
+                    "SELECT 1 FROM sc_tmp.materialrelease_mst
+                      WHERE UPPER(BTRIM(docno)) = UPPER(BTRIM(?))
+                      LIMIT 1",
+                    [$docno]
+                )->getRowArray();
+
+                if ($dupTmp) {
+                    throw new \RuntimeException('Nomor dokumen ' . $docno . ' sudah dipakai draft lain.');
+                }
+
+                $dupTrx = $db->query(
+                    "SELECT 1 FROM sc_trx.materialrelease_mst
+                      WHERE UPPER(BTRIM(docno)) = UPPER(BTRIM(?))
+                      LIMIT 1",
+                    [$docno]
+                )->getRowArray();
+
+                if ($dupTrx) {
+                    throw new \RuntimeException('Nomor dokumen ' . $docno . ' sudah dipakai dokumen Material Release lain.');
+                }
+
+                $db->table('sc_tmp.materialrelease_mst')
+                    ->where('docno', $oldDocno)
+                    ->where('inputby', $nama)
+                    ->update([
+                        'docno'      => $docno,
+                        'updateby'   => $nama,
+                        'updatedate' => date('Y-m-d H:i:s'),
+                    ]);
+
+                $db->table('sc_tmp.materialrelease_dtl')
+                    ->where('docno', $oldDocno)
+                    ->where('inputby', $nama)
+                    ->update([
+                        'docno'      => $docno,
+                        'updateby'   => $nama,
+                        'updatedate' => date('Y-m-d H:i:s'),
+                    ]);
+
+                $newDocno = $docno;
+            }
+
+            /* ===== UPDATE TANGGAL / GUDANG ===== */
+            $upd = ['updateby' => $nama, 'updatedate' => date('Y-m-d H:i:s')];
+
+            if ($docdate !== '') {
+                $d = \DateTime::createFromFormat('d-m-Y', $docdate);
+
+                if (!($d instanceof \DateTime) || $d->format('d-m-Y') !== $docdate) {
+                    throw new \RuntimeException('Format tanggal tidak valid (gunakan DD-MM-YYYY).');
+                }
+
+                $upd['docdate'] = $d->format('Y-m-d');
+            }
+
+            if ($idloc !== '') {
+                $upd['idlocation'] = $idloc;
+
+                if ($nmloc !== '') {
+                    $upd['nmlocation'] = $nmloc;
+                }
+            }
+
+            $db->table('sc_tmp.materialrelease_mst')
+                ->where('docno', $newDocno)
+                ->where('inputby', $nama)
+                ->update($upd);
+
+            if (isset($upd['docdate'])) {
+                $db->table('sc_tmp.materialrelease_dtl')
+                    ->where('docno', $newDocno)
+                    ->where('inputby', $nama)
+                    ->update(['docdate' => $upd['docdate']]);
+            }
+
+            $db->transCommit();
+
+            return $this->response->setJSON([
+                'success'    => true,
+                'docno'      => $newDocno,
+                'docdate'    => $upd['docdate'] ?? '',
+                'idlocation' => $upd['idlocation'] ?? '',
+                'nmlocation' => $upd['nmlocation'] ?? '',
+            ]);
+        } catch (\Throwable $e) {
+            $db->transRollback();
+
+            return $this->response->setJSON(['success' => false, 'message' => $e->getMessage()]);
+        }
     }
 
     function showing_tmp_materialrelease_mst(){

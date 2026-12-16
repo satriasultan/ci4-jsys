@@ -4736,6 +4736,8 @@ class Purchase extends BaseController
             // tetap terhitung seluruhnya.
             // ppd.qtypo tidak dipakai lagi karena nilainya = total
             // sc_trx.po_dtl (termasuk baris milik dokumen ini).
+            $p2Expr = $this->ppPoUsedExpr('pod');
+
             $qPPDetail = $db->query("
             SELECT
                 ppd.qty,
@@ -4758,10 +4760,10 @@ class Purchase extends BaseController
                   )
             ) p1 ON TRUE
             LEFT JOIN LATERAL (
-                SELECT SUM(qty) AS qty
-                FROM sc_trx.po_dtl
-                WHERE uniqueid = ppd.uniqueid
-                  AND rtrim(docno) != rtrim(?)
+                SELECT {$p2Expr} AS qty
+                FROM sc_trx.po_dtl pod
+                WHERE pod.uniqueid = ppd.uniqueid
+                  AND rtrim(pod.docno) != rtrim(?)
             ) p2 ON TRUE
             LEFT JOIN LATERAL (
                 SELECT SUM(qty) AS qty
@@ -4879,6 +4881,8 @@ class Purchase extends BaseController
             // Dijumlah (bukan COALESCE) supaya semua sumber pemakaian terhitung.
             // ppd.qtypo tidak dipakai lagi karena nilainya = total sc_trx.po_dtl
             // (termasuk baris milik dokumen ini).
+            $p2Expr = $this->ppPoUsedExpr('pod');
+
             $qPPDetails = $db->query("
         SELECT
             ppd.docno,
@@ -4907,10 +4911,10 @@ class Purchase extends BaseController
         ) p1 ON TRUE
 
         LEFT JOIN LATERAL (
-            SELECT SUM(qty) AS qty
-            FROM sc_trx.po_dtl
-            WHERE uniqueid = ppd.uniqueid
-              AND rtrim(docno) != rtrim(?)
+            SELECT {$p2Expr} AS qty
+            FROM sc_trx.po_dtl pod
+            WHERE pod.uniqueid = ppd.uniqueid
+              AND rtrim(pod.docno) != rtrim(?)
         ) p2 ON TRUE
 
         LEFT JOIN LATERAL (
@@ -6686,6 +6690,8 @@ class Purchase extends BaseController
         $kmenu = 'I.P.A.4';
         $role = trim($this->session->get('roleid'));
         $data['dtl_akses'] = $this->m_role->detail_user_akses($role, $kmenu)->getRowArray();
+        $data['pendingCount'] = (int) $this->m_purchase->count_pending_voidpo_apprv();
+        $data['openPending']  = strtolower(trim((string) $this->request->getGet('tab'))) === 'pending';
         //auto insert unit
         $pterror = " and userid='$nama'";
         $this->m_trxerror->q_deltrxerror($pterror);
@@ -6859,15 +6865,19 @@ class Purchase extends BaseController
             }
 
 
-            // if (trim($status) !== 'APPROVED' && trim($status) !== 'REVISION/EDITING') {
-            //         $approveBtn = '<a class="dropdown-item bg-success" href="#" onclick="setToApproved(\'' . trim($lm->docno) . '\');">
-            //             <i class="fa fa-check-circle"></i> Approve</a>';
-            // }
+            /* ===== APPROVE / DISAPPROVE (mode O = ajukan PP outstanding) ===== */
+            $voidmodeRow = strtoupper(trim((string) ($lm->voidmode ?? 'N')));
+            $statusRaw   = strtoupper(trim((string) ($lm->status ?? '')));
 
-            // if (trim($status) == 'APPROVED') {
-            //     $disapproveBtn = '<a class="dropdown-item bg-danger" href="#" onclick="setToDisapproved(\'' . trim($lm->docno) . '\');">
-            //         <i class="fa fa-times-circle"></i> Disapprove</a>';
-            // }
+            if ($statusRaw === 'F' && $voidmodeRow === 'O') {
+                $approveBtn = '<a class="dropdown-item bg-success" href="#" onclick="setToApproved(\'' . trim($lm->docno) . '\');">
+                    <i class="fa fa-check-circle"></i> Approve</a>';
+            }
+
+            if ($statusRaw === 'A' && $voidmodeRow === 'A') {
+                $disapproveBtn = '<a class="dropdown-item bg-danger" href="#" onclick="setToDisapproved(\'' . trim($lm->docno) . '\');">
+                    <i class="fa fa-times-circle"></i> Disapprove</a>';
+            }
 
 
             $menuContent = '';
@@ -7015,6 +7025,27 @@ class Purchase extends BaseController
             $status = strtoupper(trim($lm->status_desc));
             $docno  = trim($lm->docno);
             $docnoHex = bin2hex($docno);
+            $statusRaw   = strtoupper(trim((string) ($lm->status ?? '')));
+            $voidmodeRow = strtoupper(trim((string) ($lm->voidmode ?? 'N')));
+
+            /* checkbox approve (approver + outstanding F/mode O) */
+            $chkCell = '<div class="text-center"><input type="checkbox" disabled></div>';
+            if ($canApprove && $statusRaw === 'F' && $voidmodeRow === 'O') {
+                $chkCell = '<div class="text-center"><input type="checkbox" class="row-approve" value="'
+                    . htmlspecialchars($docno, ENT_QUOTES) . '" data-status="F"></div>';
+            }
+
+            /* ikon mata detail */
+            $eyeCell = '';
+            if ($canView) {
+                $dq = chr(34);
+                $eyeHref = base_url('purchase/trans/detailVoidPO') . '/?id=' . $docnoHex . '&docno=' . $docnoHex;
+                $eyeCell = '<div class=' . $dq . 'text-center' . $dq . '>'
+                    . '<a class=' . $dq . 'btn-detail-eye' . $dq
+                    . ' href=' . $dq . $eyeHref . $dq
+                    . ' title=' . $dq . 'Detail Void PO' . $dq . '>'
+                    . '<i class=' . $dq . 'fa fa-eye' . $dq . '></i></a></div>';
+            }
 
 
             $updateBtn = '';
@@ -7112,8 +7143,9 @@ class Purchase extends BaseController
                 $dropdownMenu = '';
             }
 
+            $row[] = $chkCell;
             $row[] = $no;
-            $row[] = $dropdownMenu;
+            $row[] = $eyeCell;
 
             $row[] = $lm->docno;
             $row[] = date(
@@ -7135,14 +7167,18 @@ class Purchase extends BaseController
                 $jatuhTempo = '';
             }
 
-            $row[] = $jatuhTempo;
-            $row[] = date(
-                'd-m-Y',
-                strtotime(trim($lm->senddate))
-            );
-            $row[] = $lm->keterangan;
+            /* kolom disamakan dengan grid list_voidpo */
             $row[] = $lm->kdsupplier;
             $row[] = $lm->nmsupplier;
+            $row[] = trim((string) ($lm->alamatsplr ?? ''));
+            $row[] = trim((string) ($lm->nmkota ?? ''));
+            $row[] = trim((string) ($lm->currcode ?? ''));
+            $row[] = $jatuhTempo;
+            $row[] = $lm->keterangan;
+            $row[] = $lm->nmbranch;
+            $row[] = trim((string) ($lm->inputby ?? ''));
+            $row[] = !empty($lm->inputdate) ? date('d-m-Y', strtotime($lm->inputdate)) : '';
+            $row[] = !empty($lm->updatedate) ? date('d-m-Y', strtotime($lm->updatedate)) : '';
             $status = $lm->status_desc ?? $lm->status;
             $badgeClass = 'badge-secondary'; // Default
 
@@ -7767,9 +7803,11 @@ class Purchase extends BaseController
 
     public function updateStatusVoidPO()
     {
-        $docno = $this->request->getPost('docno');
-        $status = $this->request->getPost('status');
-        if (!$docno || !$status) {
+        $nama   = trim((string) $this->session->get('nama'));
+        $docno  = trim((string) $this->request->getPost('docno'));
+        $status = strtoupper(trim((string) $this->request->getPost('status')));
+
+        if ($docno === '' || $status === '') {
             return $this->response->setJSON([
                 'success' => false,
                 'message' => 'Parameter tidak lengkap'
@@ -7777,41 +7815,337 @@ class Purchase extends BaseController
         }
 
         $db = \Config\Database::connect();
-        $builder = $db->table('sc_trx.voidpo');
-        $builder->where('docno', $docno);
-        /*tambahan sultan*/
-        $info = array('status' => $status);
-        $update = $builder->update($info);
+        $db->transBegin();
 
-        // Map status ke action (1 huruf)
-        $action = '';
-        switch ($status) {
-            case 'C': $action = 'C'; break;  // CANCEL
-            default:
-                $action = 'U';  // default update
-        }
+        try {
+            $modeExpr = $this->voidpoHasVoidmode()
+                ? "UPPER(BTRIM(COALESCE(voidmode, 'N')))"
+                : "'N'";
 
-        if ($update) {
-            // ===============================
-            // LOG MENGGUNAKAN FUNGSI HELPER
-            // ===============================
-            $this->m_global->insertlogtrans(
-                $docno,
-                $action,           // C / U (1 huruf)
-                'I.P',             // kode module dari menuprg
-                'I.P.A.4'          // kode menu untuk VOID PP
-            );
+            $hdr = $db->query(
+                "SELECT BTRIM(docno) AS docno,
+                        UPPER(BTRIM(status)) AS status,
+                        {$modeExpr} AS voidmode
+                   FROM sc_trx.voidpo
+                  WHERE BTRIM(docno) = BTRIM(?)
+                  FOR UPDATE",
+                [$docno]
+            )->getRowArray();
+
+            if (!$hdr) {
+                throw new \RuntimeException('Dokumen Void PO tidak ditemukan.');
+            }
+
+            /* IZIN APPROVAL: A (approve) / D / F (disapprove) wajib a_approve1 */
+            if (in_array($status, ['A', 'D', 'F'], true)) {
+                $akses = $this->m_role
+                    ->detail_user_akses(trim((string) $this->session->get('roleid')), 'I.P.A.4')
+                    ->getRowArray();
+
+                if (empty($akses) || trim((string) ($akses['a_approve1'] ?? '')) !== 't') {
+                    throw new \RuntimeException('Anda tidak memiliki hak approve untuk Void PO.');
+                }
+            }
+
+            $newMode = $hdr['voidmode'];
+
+            if ($status === 'A' && $hdr['status'] === 'F' && $hdr['voidmode'] === 'O') {
+                /* APPROVE mode O -> rilis komitmen PP (qtypo turun) */
+                $this->releasePpCommitmentForVoidPO($docno);
+                $newMode = 'A';
+            } elseif (in_array($status, ['D', 'F', 'C'], true) && $hdr['voidmode'] === 'A') {
+                /* DISAPPROVE -> kembalikan komitmen PP (qtypo naik) */
+                $this->restorePpCommitmentForVoidPO($docno);
+                $newMode = 'R';
+            }
+
+            $upd = ['status' => $status];
+            if ($this->voidpoHasVoidmode()) {
+                $upd['voidmode'] = $newMode;
+            }
+
+            $db->table('sc_trx.voidpo')
+               ->where('docno', $docno)
+               ->update($upd);
+
+            $db->transCommit();
+
+            $act = ['A' => 'APPROVE', 'D' => 'REJECT', 'F' => 'REJECT', 'C' => 'CANCEL'][$status] ?? 'UPDATE';
+            $this->logVoidPoStatus($docno, $act, $nama);
 
             return $this->response->setJSON(['success' => true]);
-        } else {
+        } catch (\Throwable $e) {
+            $db->transRollback();
+            log_message('error', 'updateStatusVoidPO [' . $docno . ']: ' . $e->getMessage());
+
             return $this->response->setJSON([
                 'success' => false,
-                'message' => 'Gagal update status'
+                'message' => $e->getMessage()
             ]);
         }
     }
 
+    /**
+     * Cek ketersediaan kolom sc_trx.voidpo.voidmode (fitur Void PO 2 skema).
+     * Jika belum di-ALTER, aplikasi tetap berjalan seperti sebelumnya.
+     */
+    private function voidpoHasVoidmode(): bool
+    {
+        static $has = null;
 
+        if ($has !== null) {
+            return $has;
+        }
+
+        try {
+            $has = (bool) $this->db->query(
+                "SELECT 1
+                   FROM information_schema.columns
+                  WHERE table_schema = 'sc_trx'
+                    AND table_name = 'voidpo'
+                    AND column_name = 'voidmode'
+                  LIMIT 1"
+            )->getRowArray();
+        } catch (\Throwable $e) {
+            $has = false;
+        }
+
+        return $has;
+    }
+
+    /**
+     * Ekspresi SUM qty PO final yang masih memakai PP.
+     * Qty PO yang sudah di-void DAN disetujui (status A + voidmode A) dikurangkan,
+     * sehingga PP kembali tersedia untuk ditarik PO baru. Void yang masih pending
+     * (F/O) atau ditolak (R) tetap dihitung sebagai pemakaian.
+     */
+    private function ppPoUsedExpr(string $alias = 'pod'): string
+    {
+        if (! $this->voidpoHasVoidmode()) {
+            return "SUM({$alias}.qty)";
+        }
+
+        return "SUM(GREATEST({$alias}.qty - COALESCE((
+                    SELECT SUM(vd.qty)
+                      FROM sc_trx.voidpo_dtl vd
+                      JOIN sc_trx.voidpo v ON BTRIM(v.docno) = BTRIM(vd.docno)
+                     WHERE BTRIM(vd.docnopo) = BTRIM({$alias}.docno)
+                       AND BTRIM(vd.uniqueid) = BTRIM({$alias}.uniqueid)
+                       AND UPPER(BTRIM(v.status)) = 'A'
+                       AND UPPER(BTRIM(COALESCE(v.voidmode, 'N'))) = 'A'
+                ), 0), 0))";
+    }
+
+    /**
+     * Rilis komitmen PP untuk Void PO mode O yang disetujui.
+     * qtypo dikurangi sebesar qty baris void (per uniqueid), status dihitung ulang.
+     */
+    private function releasePpCommitmentForVoidPO(string $docno): void
+    {
+        $this->db->query(
+            "UPDATE sc_trx.pp_dtl d
+                SET qtypo  = GREATEST(0, COALESCE(d.qtypo, 0) - x.qty_used),
+                    status = CASE
+                                 WHEN d.qty = GREATEST(0, COALESCE(d.qtypo, 0) - x.qty_used) THEN 'PO'
+                                 ELSE 'F'
+                             END
+               FROM (
+                    SELECT uniqueid, SUM(COALESCE(qty, 0)) AS qty_used
+                      FROM sc_trx.voidpo_dtl
+                     WHERE BTRIM(docno) = BTRIM(?)
+                       AND uniqueid IS NOT NULL
+                       AND BTRIM(uniqueid) <> ''
+                     GROUP BY uniqueid
+               ) x
+              WHERE d.uniqueid = x.uniqueid",
+            [$docno]
+        );
+
+        $this->refreshPpStatusForVoidPO($docno);
+    }
+
+    /**
+     * Kembalikan komitmen PP (dipakai saat disapprove / hapus / batal void / edit).
+     */
+    private function restorePpCommitmentForVoidPO(string $docno): void
+    {
+        $this->db->query(
+            "UPDATE sc_trx.pp_dtl d
+                SET qtypo  = GREATEST(0, COALESCE(d.qtypo, 0) + x.qty_used),
+                    status = CASE
+                                 WHEN d.qty = GREATEST(0, COALESCE(d.qtypo, 0) + x.qty_used) THEN 'PO'
+                                 ELSE 'F'
+                             END
+               FROM (
+                    SELECT uniqueid, SUM(COALESCE(qty, 0)) AS qty_used
+                      FROM sc_trx.voidpo_dtl
+                     WHERE BTRIM(docno) = BTRIM(?)
+                       AND uniqueid IS NOT NULL
+                       AND BTRIM(uniqueid) <> ''
+                     GROUP BY uniqueid
+               ) x
+              WHERE d.uniqueid = x.uniqueid",
+            [$docno]
+        );
+
+        $this->refreshPpStatusForVoidPO($docno);
+    }
+
+    /**
+     * Hitung ulang status header PP setelah qtypo berubah.
+     */
+    private function refreshPpStatusForVoidPO(string $docno): void
+    {
+        $this->db->query(
+            "UPDATE sc_trx.pp p
+                SET status = CASE
+                    WHEN EXISTS (SELECT 1 FROM sc_trx.pp_dtl d
+                                  WHERE BTRIM(d.docno) = BTRIM(p.docno)
+                                    AND COALESCE(d.qtypo, 0) > 0) THEN 'PO'
+                    WHEN EXISTS (SELECT 1 FROM sc_trx.pp_dtl d
+                                  WHERE BTRIM(d.docno) = BTRIM(p.docno)
+                                    AND UPPER(BTRIM(d.status)) = 'VP') THEN 'VP'
+                    ELSE 'P'
+                END
+              WHERE BTRIM(p.docno) IN (
+                    SELECT DISTINCT BTRIM(d.docno)
+                      FROM sc_trx.pp_dtl d
+                      JOIN (
+                            SELECT uniqueid
+                              FROM sc_trx.voidpo_dtl
+                             WHERE BTRIM(docno) = BTRIM(?)
+                               AND uniqueid IS NOT NULL
+                               AND BTRIM(uniqueid) <> ''
+                             GROUP BY uniqueid
+                      ) x ON d.uniqueid = x.uniqueid
+              )",
+            [$docno]
+        );
+    }
+
+    /**
+     * Log status Void PO ke sc_log.logtrans (action maksimal 10 karakter).
+     */
+    private function logVoidPoStatus(string $docno, string $action, string $nama): void
+    {
+        try {
+            $ip = '';
+
+            if (class_exists('\\App\\Libraries\\Fiky_encryption')) {
+                $enc = new \App\Libraries\Fiky_encryption();
+                $ip  = (string) $enc->getUserIP();
+            }
+
+            $this->db->query(
+                "INSERT INTO sc_log.logtrans
+                    (docno, uniqueid, modul, menu, action, inputby, inputdate, ip, username)
+                 VALUES (?, NULL, 'I.P', 'I.P.A.4', ?, ?, CURRENT_TIMESTAMP, ?, ?)",
+                [
+                    substr($docno, 0, 30),
+                    substr($action, 0, 10),
+                    substr($nama, 0, 50),
+                    $ip,
+                    substr($nama, 0, 50),
+                ]
+            );
+        } catch (\Throwable $e) {
+            log_message('error', 'logVoidPoStatus [' . $docno . ']: ' . $e->getMessage());
+        }
+    }
+
+
+
+
+    /** Jumlah Void PO outstanding untuk badge tab "Belum Approve". */
+    public function count_voidpo_apprv()
+    {
+        echo json_encode(['count' => (int) $this->m_purchase->count_pending_voidpo_apprv()]);
+    }
+
+    /** Approve banyak Void PO sekaligus (outstanding F + mode O). */
+    public function approveMultiVoidPO()
+    {
+        $docnos = $this->request->getPost('docnos');
+        $nama   = trim((string) $this->session->get('nama'));
+
+        if (! is_array($docnos) || empty($docnos)) {
+            return $this->response->setJSON(['success' => false, 'message' => 'Tidak ada dokumen yang dipilih']);
+        }
+
+        $akses = $this->m_role
+            ->detail_user_akses(trim((string) $this->session->get('roleid')), 'I.P.A.4')
+            ->getRowArray();
+
+        if (empty($akses) || trim((string) ($akses['a_approve1'] ?? '')) !== 't') {
+            return $this->response->setJSON(['success' => false, 'message' => 'Anda tidak berhak melakukan approval Void PO.']);
+        }
+
+        if (! $this->voidpoHasVoidmode()) {
+            return $this->response->setJSON([
+                'success' => false,
+                'message' => 'Kolom voidmode belum tersedia. Jalankan alter_voidpo_voidmode.sql terlebih dahulu.',
+            ]);
+        }
+
+        $db       = $this->db;
+        $approved = array();
+        $failed   = array();
+
+        foreach ($docnos as $docnoRaw) {
+            $docno = trim((string) $docnoRaw);
+
+            if ($docno === '') {
+                continue;
+            }
+
+            $db->transBegin();
+
+            try {
+                $hdr = $db->query(
+                    "SELECT BTRIM(docno) AS docno,
+                            UPPER(BTRIM(status)) AS status,
+                            UPPER(BTRIM(COALESCE(voidmode, 'N'))) AS voidmode
+                       FROM sc_trx.voidpo
+                      WHERE BTRIM(docno) = BTRIM(?)
+                      FOR UPDATE",
+                    [$docno]
+                )->getRowArray();
+
+                if (! $hdr) {
+                    throw new \RuntimeException('Dokumen Void PO ' . $docno . ' tidak ditemukan.');
+                }
+
+                if ($hdr['status'] !== 'F' || $hdr['voidmode'] !== 'O') {
+                    throw new \RuntimeException('Dokumen ' . $docno . ' bukan outstanding approval (status F / mode O).');
+                }
+
+                /* rilis komitmen PP lalu set APPROVED (mode A) */
+                $this->releasePpCommitmentForVoidPO($docno);
+
+                $db->table('sc_trx.voidpo')
+                    ->where('docno', $docno)
+                    ->update(['status' => 'A', 'voidmode' => 'A']);
+
+                $db->transCommit();
+
+                $this->logVoidPoStatus($docno, 'APPROVE', $nama);
+
+                $approved[] = $docno;
+            } catch (\Throwable $e) {
+                $db->transRollback();
+
+                $failed[] = array('docno' => $docno, 'message' => $e->getMessage());
+            }
+        }
+
+        return $this->response->setJSON(array(
+            'success'        => true,
+            'approved'       => $approved,
+            'failed'         => $failed,
+            'count_approved' => count($approved),
+            'count_failed'   => count($failed),
+        ));
+    }
 
     function updateVoidPO()
     {
@@ -7836,10 +8170,31 @@ class Purchase extends BaseController
         }
 
         if ($status === 'F' || $status === 'P') {
-            // Update hanya status di tabel sc_trx.standart_usage_mst
+            /* ===== MODE VOID PO saat edit =====
+               A (sudah approve) -> komitmen PP dikembalikan lalu mode direset
+               O -> mode direset (user pilih ulang saat simpan final)
+               N -> tetap N                                        */
+            $voidmode = 'N';
+            if ($this->voidpoHasVoidmode()) {
+                $modeRow  = $this->db->query(
+                    "SELECT UPPER(BTRIM(COALESCE(voidmode, 'N'))) AS voidmode
+                       FROM sc_trx.voidpo
+                      WHERE BTRIM(docno) = BTRIM(?)",
+                    [$docno]
+                )->getRowArray();
+                $voidmode = $modeRow['voidmode'] ?? 'N';
+            }
+
+            if ($voidmode === 'A') {
+                $this->restorePpCommitmentForVoidPO($docno);
+            }
+
             $info = array(
-                'status' => 'E',
+                'status'   => 'E',
             );
+            if ($this->voidpoHasVoidmode()) {
+                $info['voidmode'] = 'N';
+            }
             $builder = $this->db->table('sc_trx.voidpo');
             $builder->where('trim(docno)', $docno);
             $builder->update($info);
@@ -8158,7 +8513,9 @@ class Purchase extends BaseController
         $paramdtl2 = " and coalesce(inputby,'')='$nama'";
 
         $header = $this->m_purchase->q_voidpo_master_temp($param);
-        $status = trim($header->getRowArray()['status']);
+        $hdrTemp   = $header->getRowArray();
+        $status    = trim((string) ($hdrTemp['status'] ?? ''));
+        $tempDocno = trim((string) ($hdrTemp['docno'] ?? ''));
         $cek = $this->m_purchase->q_voidpo_dtl_temp($paramdtl);
         $cek2 = $this->m_purchase->q_voidpo_dtl_temp($paramdtl2);
 
@@ -8248,6 +8605,21 @@ class Purchase extends BaseController
             );
             $builder->where('inputby',$nama);
             if ($builder->update($info)) {
+
+                /* ===== MODE VOID PO =====
+                   N = void permanen (default)
+                   O = ajukan PP outstanding (menunggu approval) */
+                $voidmode = strtoupper(trim((string) $this->request->getPost('voidmode')));
+                if ($voidmode !== 'O') {
+                    $voidmode = 'N';
+                }
+
+                if ($tempDocno !== '' && $this->voidpoHasVoidmode()) {
+                    $this->db->table('sc_trx.voidpo')
+                             ->where('docno', $tempDocno)
+                             ->update(['voidmode' => $voidmode]);
+                }
+
                 $paramerror=" and userid='$nama' and modul='I.P.A.4'";
                 $dtlerror=$this->m_trxerror->q_trxerror($paramerror)->getRowArray();
                 $count_err=$this->m_trxerror->q_trxerror($paramerror)->getNumRows();
@@ -11539,10 +11911,32 @@ class Purchase extends BaseController
             $db->query("DELETE FROM {$dtlTable} WHERE BTRIM(docno) = BTRIM(?)", [$docno]);
             $db->query("DELETE FROM {$hdrTable} WHERE BTRIM(docno) = BTRIM(?)", [$docno]);
 
-            /* LOG */
-            $this->m_global->insertlogtrans($docno, 'D', 'I.P', $menu);
+            /* LOG dipindah setelah commit (action char(10); 'D' -> 'DELETE DATA' = 11 char) */
 
             $db->transCommit();
+
+            try {
+                $ipLog = '';
+                if (class_exists('\App\Libraries\Fiky_encryption')) {
+                    $enc   = new \App\Libraries\Fiky_encryption();
+                    $ipLog = (string) $enc->getUserIP();
+                }
+
+                $db->query(
+                    "INSERT INTO sc_log.logtrans
+                        (docno, uniqueid, modul, menu, action, inputby, inputdate, ip, username)
+                     VALUES (?, NULL, 'I.P', ?, 'DELETE', ?, CURRENT_TIMESTAMP, ?, ?)",
+                    [
+                        substr($docno, 0, 30),
+                        substr($menu, 0, 30),
+                        substr($nama, 0, 50),
+                        $ipLog,
+                        substr($nama, 0, 50),
+                    ]
+                );
+            } catch (\Throwable $e) {
+                log_message('error', 'log delete purchase [' . $menu . '][' . $docno . ']: ' . $e->getMessage());
+            }
 
             return $this->response->setJSON([
                 'success'      => true,
@@ -11737,6 +12131,17 @@ class Purchase extends BaseController
 
         if ($menu === 'I.P.A.4') {
             /* VOID PO -> po_dtl.qtyvoid dikurangi (trigger tr_voidpo_finalize menambah) */
+            $voidmode = 'N';
+            if ($this->voidpoHasVoidmode()) {
+                $modeRow  = $db->query(
+                    "SELECT UPPER(BTRIM(COALESCE(voidmode, 'N'))) AS voidmode
+                       FROM sc_trx.voidpo
+                      WHERE BTRIM(docno) = BTRIM(?)",
+                    [$docno]
+                )->getRowArray();
+                $voidmode = $modeRow['voidmode'] ?? 'N';
+            }
+
             $db->query(
                 "UPDATE sc_trx.po_dtl d
                     SET qtyvoid = GREATEST(0, COALESCE(d.qtyvoid, 0) - x.qty_used),
@@ -11782,6 +12187,11 @@ class Purchase extends BaseController
                     )",
                 [$docno]
             );
+
+            /* mode A (sudah approve) -> komitmen PP ikut dikembalikan */
+            if ($voidmode === 'A') {
+                $this->restorePpCommitmentForVoidPO($docno);
+            }
         }
     }
 

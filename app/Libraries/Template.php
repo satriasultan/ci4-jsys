@@ -96,21 +96,30 @@ class Template
         $purchaseModel = new M_Purchase();
         $groups        = array();
 
-        foreach (array('I.P.A.1' => 'PP', 'I.P.A.3' => 'PO') as $kodemenu => $type) {
+        $menus = array(
+            'I.P.A.1' => array('type' => 'PP',      'url' => 'purchase/trans/pp'),
+            'I.P.A.3' => array('type' => 'PO',      'url' => 'purchase/trans/po'),
+            'I.P.A.4' => array('type' => 'VOID PO', 'url' => 'purchase/trans/voidpo'),
+        );
+
+        foreach ($menus as $kodemenu => $menu) {
             $akses = $roleModel->detail_user_akses($role, $kodemenu)->getRowArray();
 
             if (! isset($akses['a_approve1']) || trim((string) $akses['a_approve1']) !== 't') {
                 continue;
             }
 
-            if ($type === 'PP') {
+            $type = $menu['type'];
+
+            if ($kodemenu === 'I.P.A.1') {
                 $notif = $purchaseModel->get_pp_apprv_notif(5);
-                $url   = base_url('purchase/trans/pp') . '?tab=pending';
-            } else {
+            } elseif ($kodemenu === 'I.P.A.3') {
                 $notif = $purchaseModel->get_po_apprv_notif(5);
-                $url   = base_url('purchase/trans/po') . '?tab=pending';
+            } else {
+                $notif = $purchaseModel->get_voidpo_apprv_notif(5);
             }
 
+            $url   = base_url($menu['url']) . '?tab=pending';
             $count = (int) ($notif['count'] ?? 0);
 
             if ($count <= 0) {

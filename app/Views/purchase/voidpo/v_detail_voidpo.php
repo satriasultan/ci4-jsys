@@ -97,6 +97,21 @@ $statusClass = $statusMap[$statusCode] ?? 'badge-secondary';
                         <span class="badge <?= $statusClass ?>" style="font-size:12px; padding:5px 8px;">
                             <?= esc($statusText) ?>
                         </span>
+                        <?php
+                        $vmode = strtoupper(trim((string) ($dtldata['voidmode'] ?? '')));
+                        $modeMap = [
+                            'N' => ['VOID PERMANEN', 'badge-dark'],
+                            'O' => ['AJUKAN PP OUTSTANDING', 'badge-warning'],
+                            'A' => ['PP OUTSTANDING (APPROVED)', 'badge-success'],
+                            'R' => ['PP OUTSTANDING (DITOLAK)', 'badge-secondary'],
+                        ];
+                        $modeInfo = $modeMap[$vmode] ?? null;
+                        ?>
+                        <?php if ($modeInfo): ?>
+                            <span class="badge <?= $modeInfo[1] ?>" style="font-size:12px; padding:5px 8px;">
+                                <?= esc($modeInfo[0]) ?>
+                            </span>
+                        <?php endif; ?>
                     </div>
                 </div>
                 <div class="card-body">
