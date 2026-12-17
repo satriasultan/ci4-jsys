@@ -235,6 +235,21 @@ class Dashboard extends BaseController
             log_message('error', 'logout: gagal membersihkan useronline - ' . $e->getMessage());
         }
 
+        // Catat log aktivitas LOGOUT sebelum session dihapus, karena payload
+        // butuh data session (nik, branch). Kegagalan log tidak menggagalkan logout.
+        if ($username !== '') {
+            $this->logingdata->write($username, 'G', 'AUTH', 'LOGIN', [
+                'event'       => 'LOGOUT',
+                'status'      => 'SUCCESS',
+                'username'    => $username,
+                'nik'         => trim((string) $this->session->get('nik')),
+                'level_akses' => trim((string) $this->session->get('lvl')),
+                'loccode'     => trim((string) $this->session->get('loccode')),
+                'idbranchjob' => trim((string) $this->session->get('idbranchjob')),
+                'branch_name' => trim((string) $this->session->get('nmbranchjob')),
+            ]);
+        }
+
         $this->session->destroy();
 
         // Langsung ke halaman login (tanpa lewat dashboard) agar tidak ada

@@ -133,6 +133,9 @@ class Coa extends BaseController
             ];
 
             $builder->insert($data);
+
+            /* LOG AKTIVITAS : INPUT COA */
+            $this->logingdata->insert($idcoa, 'I.M', 'I.M.B.5', $data);
         }
 
         if ($type === 'EDIT') {
@@ -151,6 +154,11 @@ class Coa extends BaseController
             ];
 
             $builder->where('idcoa', $idcoa)->update($data);
+
+            /* LOG AKTIVITAS : UPDATE COA */
+            $log_data = $data;
+            $log_data['idcoa'] = $idcoa;
+            $this->logingdata->update($idcoa, 'I.M', 'I.M.B.5', $log_data);
         }
 
         return $this->response->setJSON([
@@ -215,9 +223,11 @@ class Coa extends BaseController
         $deleted = $builder->where('idcoa', $idcoa)->delete();
 
         if ($deleted) {
-            // Optional: Log aktivitas
-            // $this->logActivity($nama, 'DELETE_COA', "Menghapus COA: $idcoa");
-            
+            /* LOG AKTIVITAS : DELETE COA */
+            $this->logingdata->delete($idcoa, 'I.M', 'I.M.B.5', [
+                'idcoa' => $idcoa,
+            ]);
+
             return $this->response->setJSON([
                 'status'  => 'success',
                 'message' => 'COA berhasil dihapus'
@@ -439,6 +449,14 @@ class Coa extends BaseController
             'updatedate' => date('Y-m-d H:i:s')
         ]);
 
+        /* LOG AKTIVITAS : DELETE COA (SOFT DELETE) */
+        $this->logingdata->delete(trim($coa['kdcoa']), 'I.M', 'I.M.B.5', [
+            'id'     => $id,
+            'kdcoa'  => trim($coa['kdcoa']),
+            'status' => 'D',
+            'mode'   => 'SOFT DELETE',
+        ]);
+
         return $this->response->setJSON([
             'success' => true,
             'message' => 'Data coa ' . trim($coa['kdcoa']) . ' berhasil dihapus'
@@ -454,8 +472,21 @@ class Coa extends BaseController
         $builder = $this->db->table('sc_mst.coa');
         $builder_trxerror = $this->db->table('sc_mst.trxerror');
 
+        $row_coa = $this->db->table('sc_mst.coa')
+            ->where('id', $id)
+            ->get()
+            ->getRowArray();
+
         $builder->where('id',$id);
         $builder->delete();
+
+        /* LOG AKTIVITAS : DELETE COA (HARD DELETE) */
+        $this->logingdata->delete(
+            $row_coa ? trim($row_coa['kdcoa']) : $id,
+            'I.M',
+            'I.M.B.5',
+            $row_coa ? $row_coa : ['id' => $id]
+        );
         //INSERT TRX ERROR
         $builder_trxerror->where('userid',$nama);
         $builder_trxerror->where('modul','I.M.B.5');
@@ -654,6 +685,9 @@ class Coa extends BaseController
                     'createddate'=> $createddate
                 ];
                 if ($builder->insert($info)) {
+                    /* LOG AKTIVITAS : INPUT COA */
+                    $this->logingdata->insert($kdcoa, 'I.M', 'I.M.B.5', $info);
+
                     // $inx = array('status' => 'F');
                     // $builder->where('docno',$nama);
                     // $builder->update($inx);
@@ -756,6 +790,12 @@ class Coa extends BaseController
 
                     $builder->where('id', $id);
                     if ($builder->update($info)) {
+                        /* LOG AKTIVITAS : UPDATE COA */
+                        $log_info = $info;
+                        $log_info['id']    = $id;
+                        $log_info['kdcoa'] = $kdcoa;
+                        $this->logingdata->update($kdcoa, 'I.M', 'I.M.B.5', $log_info);
+
                         $getResult = array('status' => true, 'messages' => 'Data processing'.' Code: '.$id);
                         echo json_encode($getResult);
                     } else {
@@ -772,6 +812,12 @@ class Coa extends BaseController
                 $builder = $this->db->table('sc_mst.coa');
                 $builder->where('id' , $id);
                 if ($builder->delete()) {
+                    /* LOG AKTIVITAS : DELETE COA */
+                    $this->logingdata->delete($kdcoa !== '' ? $kdcoa : $id, 'I.M', 'I.M.B.5', [
+                        'id'    => $id,
+                        'kdcoa' => $kdcoa,
+                    ]);
+
                     $getResult = array('status' => true, 'messages' => 'Data Deleting'.' Code: '.$id);
                     echo json_encode($getResult);
                 } else {

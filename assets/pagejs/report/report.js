@@ -200,7 +200,10 @@ function getMode() {
                             ? 'previewLaporanHistoryNotaPiutang'
                             : 'previewLaporanHistoryNotaHutang'),
             bodyId:     'tblPreviewHNBody',
-            colspan:    20        // No + 19 data (nota + riwayat pelunasan)
+            colspan:    18,       // No + 17 kolom (debet + kredit + saldo; AR/AP arah berlawanan)
+            /* AP (hutang): Kode & Nama Supplier diletakkan di kiri tabel
+               karena laporan memang grouping per supplier. */
+            partyLeft:  (jenis === 'historynotahutang')
         };
     }
 
@@ -209,7 +212,7 @@ function getMode() {
             type: 'PSH',
             previewUrl: HOST_URL + 'report/trans/previewLaporanPosisiHutang',
             bodyId: 'tblPreviewPSHBody',
-            colspan: 9
+            colspan: 12
         };
     }
     if (jenis === 'posisipiutang') {
@@ -480,6 +483,7 @@ function renderPreview(rows, page, perpage, mode) {
     var pbNo    = startNo - 1;   // nomor baris posisi barang (baris TOTAL tidak bernomor)
     var amNo    = startNo - 1;   // nomor baris analisa mutasi (baris TOTAL tidak bernomor)
     var ksNo    = startNo - 1;   // nomor baris kartu stock (baris TOTAL tidak bernomor)
+    var hnNo    = startNo - 1;   // nomor baris history nota (baris TOTAL tidak bernomor)
     var html = '';
 
     rows.forEach(function (r, i) {
@@ -1113,38 +1117,105 @@ function renderPreview(rows, page, perpage, mode) {
                 '<td>' + escapeHtml(r.nmsalesman) + '</td>' +
             '</tr>';
         } else if (mode.type === 'HN') {
-            /* ---------- HISTORY NOTA (AR/AP): nota + riwayat pelunasan ---------- */
-            var stHN = (r.status_nota || '').toUpperCase();
-            var rowClsHN = '';
-            if (stHN === 'LUNAS') rowClsHN = 'hn-row-lunas';
-            else if (stHN === 'BELUM') rowClsHN = 'hn-row-belum';
+            /* ---------- HISTORY NOTA (AR/AP): baris nota + pelunasan ----------
+               AR : nota = debet, pelunasan = kredit
+               AP : nota = kredit, pelunasan = debet
+               Baris TOTAL per supplier (is_total = 1) & GRAND TOTAL (2). */
+            var isTotalHN = parseInt(r.is_total, 10);
+            if (isNaN(isTotalHN)) isTotalHN = 0;
+
+            if (isTotalHN > 0) {
+                var lblTotalHN = (isTotalHN === 2) ? 'GRAND TOTAL' : 'TOTAL';
+                var kdTotalHN  = (isTotalHN === 2) ? '' : $.trim(r.kdparty || '');
+                var nmTotalHN  = (isTotalHN === 2) ? '' : $.trim(r.nmparty || '');
+
+                if (mode.partyLeft) {
+                    /* AP: supplier di kolom kiri (grouping per supplier) */
+                    html += '<tr class="hn-row-total">' +
+                        '<td class="text-center">-</td>' +
+                        '<td>' + escapeHtml(kdTotalHN) + '</td>' +
+                        '<td>' + escapeHtml(nmTotalHN) + '</td>' +
+                        '<td></td>' +
+                        '<td>' + lblTotalHN + '</td>' +
+                        '<td></td><td></td><td></td><td></td><td></td>' +
+                        '<td class="text-right">' + fmtNum(r.debet) + '</td>' +
+                        '<td class="text-right">' + fmtNum(r.kredit) + '</td>' +
+                        '<td class="text-right hn-saldo"><b>' + fmtNum(r.saldo) + '</b></td>' +
+                        '<td></td><td></td><td></td><td></td><td></td>' +
+                    '</tr>';
+                    return;   // baris total tidak menambah nomor urut
+                }
+
+                html += '<tr class="hn-row-total">' +
+                    '<td class="text-center">-</td>' +
+                    '<td></td>' +
+                    '<td>' + lblTotalHN + '</td>' +
+                    '<td></td>' +
+                    '<td>' + escapeHtml(kdTotalHN) + '</td>' +
+                    '<td>' + escapeHtml(nmTotalHN) + '</td>' +
+                    '<td></td><td></td><td></td><td></td>' +
+                    '<td class="text-right">' + fmtNum(r.debet) + '</td>' +
+                    '<td class="text-right">' + fmtNum(r.kredit) + '</td>' +
+                    '<td class="text-right hn-saldo"><b>' + fmtNum(r.saldo) + '</b></td>' +
+                    '<td></td><td></td><td></td><td></td><td></td>' +
+                '</tr>';
+                return;   // baris total tidak menambah nomor urut
+            }
+
+            var isNotaHN = (String(r.jenis_baris || '').toUpperCase() === 'NOTA');
+            var stHN = isNotaHN ? String(r.status_nota || '').toUpperCase() : '';
+
+            var clsHN = isNotaHN ? 'hn-row-nota' : 'hn-row-bayar';
+            if (stHN === 'LUNAS')      clsHN += ' hn-row-lunas';
+            else if (stHN === 'BELUM') clsHN += ' hn-row-belum';
 
             var badgeHN = 'uh-badge uh-badge-secondary';
             if (stHN === 'LUNAS')         badgeHN = 'uh-badge uh-badge-success';
             else if (stHN === 'SEBAGIAN') badgeHN = 'uh-badge uh-badge-info';
             else if (stHN === 'BELUM')    badgeHN = 'uh-badge uh-badge-danger';
 
-            html += '<tr' + (rowClsHN ? ' class="' + rowClsHN + '"' : '') + '>' +
-                '<td>' + (startNo + i) + '</td>' +
-                '<td>' + escapeHtml(r.nobukti) + '</td>' +
-                '<td>' + escapeHtml(uhDate(r.tgl_nota)) + '</td>' +
-                '<td>' + escapeHtml(r.nofaktur) + '</td>' +
-                '<td>' + escapeHtml(r.kdparty) + '</td>' +
-                '<td>' + escapeHtml(r.nmparty) + '</td>' +
+            var saldoHN = parseFloat(r.saldo || 0);
+            if (isNaN(saldoHN)) saldoHN = 0;
+
+            var debetHN = parseFloat(r.debet || 0);
+            if (isNaN(debetHN)) debetHN = 0;
+
+            var kreditHN = parseFloat(r.kredit || 0);
+            if (isNaN(kreditHN)) kreditHN = 0;
+
+            var noNotaHN = isNotaHN
+                ? escapeHtml(r.nobukti)
+                : '&#8627; ' + escapeHtml(r.bukti_pelunasan || '');
+
+            html += '<tr class="' + clsHN + '">' +
+                '<td>' + (++hnNo) + '</td>' +
+                (mode.partyLeft
+                    ? '<td>' + escapeHtml(r.kdparty) + '</td>' +
+                      '<td>' + escapeHtml(r.nmparty) + '</td>'
+                    : '') +
+                '<td>' + escapeHtml(uhDate(r.tgl)) + '</td>' +
+                '<td' + (isNotaHN ? '' : ' class="hn-no-nota"') + '>' + noNotaHN + '</td>' +
+                '<td>' + (isNotaHN ? '' : escapeHtml(r.no_bukti_bank || '')) + '</td>' +
+                (mode.partyLeft
+                    ? ''
+                    : '<td>' + escapeHtml(r.kdparty) + '</td>' +
+                      '<td>' + escapeHtml(r.nmparty) + '</td>') +
                 '<td>' + escapeHtml(r.kdprk) + '</td>' +
                 '<td>' + escapeHtml(r.nmprk) + '</td>' +
-                '<td class="text-center">' + escapeHtml(r.currcode) + '</td>' +
-                '<td class="text-right">' + fmtNum(r.kurs) + '</td>' +
-                '<td class="text-right">' + fmtNum(r.nilai_nota) + '</td>' +
-                '<td class="text-right">' + fmtNum(r.nilai_bayar) + '</td>' +
-                '<td class="text-right"><b>' + fmtNum(r.sisa) + '</b></td>' +
-                '<td>' + escapeHtml(uhDate(r.tgl_jt)) + '</td>' +
-                '<td class="text-right">' + escapeHtml(r.umur) + '</td>' +
-                '<td class="text-center"><span class="' + badgeHN + '">' + escapeHtml(r.status_nota) + '</span></td>' +
-                '<td>' + escapeHtml(uhDate(r.tgl_bayar)) + '</td>' +
-                '<td>' + escapeHtml(r.bukti_bayar) + '</td>' +
-                '<td>' + escapeHtml(r.cabang) + '</td>' +
-                '<td>' + escapeHtml(r.namajob) + '</td>' +
+                '<td class="text-center">' + (isNotaHN ? escapeHtml(r.currcode) : '') + '</td>' +
+                '<td class="text-right">' + (isNotaHN ? fmtNum(r.kurs) : '') + '</td>' +
+                '<td class="text-right">' + (debetHN > 0.004 ? fmtNum(debetHN) : '') + '</td>' +
+                '<td class="text-right">' + (kreditHN > 0.004 ? fmtNum(kreditHN) : '') + '</td>' +
+                '<td class="text-right hn-saldo' + (saldoHN <= 0.005 ? ' text-success' : '') + '"><b>' +
+                    fmtNum(saldoHN) + '</b></td>' +
+                '<td>' + (isNotaHN ? escapeHtml(uhDate(r.tgl_jt)) : '') + '</td>' +
+                '<td class="text-right">' + (isNotaHN ? escapeHtml(r.umur) : '') + '</td>' +
+                '<td class="text-center">' +
+                    (isNotaHN
+                        ? '<span class="' + badgeHN + '">' + escapeHtml(r.status_nota) + '</span>'
+                        : '') + '</td>' +
+                '<td>' + (isNotaHN ? escapeHtml(r.cabang) : '') + '</td>' +
+                '<td>' + (isNotaHN ? escapeHtml(r.namajob) : '') + '</td>' +
             '</tr>';
         } else if (mode.type === 'UPG') {
             /* ---------- UMUR PIUTANG GLOBAL: per customer (IDR) ---------- */
@@ -1170,16 +1241,20 @@ function renderPreview(rows, page, perpage, mode) {
                 '<td class="text-right">' + fmtNum(r.pct_total) + '%</td>' +
             '</tr>';
         } else if (mode.type === 'PSH') {
+            /* ---------- POSISI HUTANG: rekap per supplier (sumber Daftar Hutang) ---------- */
             html += '<tr>' +
                 '<td>' + (startNo + i) + '</td>' +
                 '<td>' + escapeHtml(r.kdprk) + '</td>' +
                 '<td>' + escapeHtml(r.nmprk) + '</td>' +
                 '<td>' + escapeHtml(r.kdsupplier) + '</td>' +
                 '<td>' + escapeHtml(r.nmsupplier) + '</td>' +
+                '<td class="text-right">' + uhInt(r.jml_nota) + '</td>' +
+                '<td class="text-center">' + escapeHtml(uhDate(r.tgl_nota_terakhir)) + '</td>' +
+                '<td class="text-center">' + escapeHtml(uhDate(r.tgl_jt_terdekat)) + '</td>' +
                 '<td class="text-right">' + fmtNum(r.saldo_awal) + '</td>' +
                 '<td class="text-right">' + fmtNum(r.debet) + '</td>' +
                 '<td class="text-right">' + fmtNum(r.kredit) + '</td>' +
-                '<td class="text-right">' + fmtNum(r.saldo_akhir) + '</td>' +
+                '<td class="text-right"><b>' + fmtNum(r.saldo_akhir) + '</b></td>' +
             '</tr>';
         } else if (mode.type === 'PRJ') {
             /* ---------- PROYEKSI HUTANG: jadwal bayar per periode ---------- */

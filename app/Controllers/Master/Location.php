@@ -135,6 +135,11 @@ class Location extends BaseController
                         'inputdate' => $inputdate,
                     );
                     if ($builder->insert($info)) {
+                        /* LOG AKTIVITAS : INPUT WAREHOUSE */
+                        $log_info = $info;
+                        $log_info['idlocation'] = $idlocation;
+                        $this->logingdata->insert($idlocation, 'I.M', 'I.M.B.7', $log_info);
+
                         //$paramerror=" and userid='$nama' and modul='I.M.A.13'";
                         //$dtlerror=$this->m_trxerror->q_trxerror($paramerror)->getRowArray();
                         $getResult = array('status' => true, 'messages' => 'Data processing'.' Code: '.$idlocation);
@@ -161,6 +166,12 @@ class Location extends BaseController
                     );
                     $builder->where('id',$id);
                     if ($builder->update($info)) {
+                        /* LOG AKTIVITAS : UPDATE WAREHOUSE */
+                        $log_info = $info;
+                        $log_info['id']         = $id;
+                        $log_info['idlocation'] = $idlocation;
+                        $this->logingdata->update($idlocation, 'I.M', 'I.M.B.7', $log_info);
+
                         $getResult = array('status' => true, 'messages' => 'Data processing'.' Code: '.$idlocation);
                         echo json_encode($getResult);
                     } else {
@@ -177,6 +188,13 @@ class Location extends BaseController
                 $builder = $this->db->table('sc_mst.mlocation');
                 $builder->where('id' , $id);
                 if ($builder->delete()) {
+                    /* LOG AKTIVITAS : DELETE WAREHOUSE */
+                    $this->logingdata->delete($idlocation, 'I.M', 'I.M.B.7', [
+                        'id'         => $id,
+                        'idlocation' => $idlocation,
+                        'nmlocation' => $nmlocation,
+                    ]);
+
                     //$paramerror=" and userid='$nama' and modul='I.M.A.13'";
                     //$dtlerror=$this->m_trxerror->q_trxerror($paramerror)->getRowArray();
                     $getResult = array('status' => true, 'messages' => 'Data Deleting'.' Code: '.$idlocation);
@@ -319,6 +337,11 @@ class Location extends BaseController
                         'inputdate' => $inputdate,
                     );
                     if ($builder->insert($info)) {
+                        /* LOG AKTIVITAS : INPUT SUB LOCATION */
+                        $log_info = $info;
+                        $log_info['idarea'] = $idarea;
+                        $this->logingdata->insert($idlocation . '-' . $idarea, 'I.M', 'I.M.B.8', $log_info);
+
                         //$paramerror=" and userid='$nama' and modul='I.M.A.13'";
                         //$dtlerror=$this->m_trxerror->q_trxerror($paramerror)->getRowArray();
                         $getResult = array('status' => true, 'messages' => 'Data processing'.' Code: '.$nmarea);
@@ -343,6 +366,13 @@ class Location extends BaseController
                     );
                     $builder->where('id',$id);
                     if ($builder->update($info)) {
+                        /* LOG AKTIVITAS : UPDATE SUB LOCATION */
+                        $log_info = $info;
+                        $log_info['id']         = $id;
+                        $log_info['idlocation'] = $idlocation;
+                        $log_info['idarea']     = $idarea;
+                        $this->logingdata->update($idlocation . '-' . $idarea, 'I.M', 'I.M.B.8', $log_info);
+
                         $getResult = array('status' => true, 'messages' => 'Data processing'.' Code: '.$nmarea);
                         echo json_encode($getResult);
                     } else {
@@ -359,6 +389,14 @@ class Location extends BaseController
                 $builder = $this->db->table('sc_mst.marea');
                 $builder->where('id' , $id);
                 if ($builder->delete()) {
+                    /* LOG AKTIVITAS : DELETE SUB LOCATION */
+                    $this->logingdata->delete($idlocation . '-' . $idarea, 'I.M', 'I.M.B.8', [
+                        'id'         => $id,
+                        'idlocation' => $idlocation,
+                        'idarea'     => $idarea,
+                        'nmarea'     => $nmarea,
+                    ]);
+
                     $getResult = array('status' => true, 'messages' => 'Data Deleting'.' Code: '.$idlocation);
                     echo json_encode($getResult);
                 } else {
@@ -793,6 +831,11 @@ class Location extends BaseController
                         'inputdate' => $inputdate,
                     );
                     if ($builder->insert($info)) {
+                        /* LOG AKTIVITAS : INPUT COST CENTER */
+                        $log_info = $info;
+                        $log_info['idcostcenter'] = $idcostcenter;
+                        $this->logingdata->insert($idcostcenter, 'I.M', 'I.M.B.9', $log_info);
+
                         $getResult = array('status' => true, 'messages' => 'Data processing'.' Code: '.$idcostcenter);
                         echo json_encode($getResult);
                     } else {
@@ -815,6 +858,11 @@ class Location extends BaseController
                     );
                     $builder->where('idcostcenter',$idcostcenter);
                     if ($builder->update($info)) {
+                        /* LOG AKTIVITAS : UPDATE COST CENTER */
+                        $log_info = $info;
+                        $log_info['idcostcenter'] = $idcostcenter;
+                        $this->logingdata->update($idcostcenter, 'I.M', 'I.M.B.9', $log_info);
+
                         $getResult = array('status' => true, 'messages' => 'Data processing'.' Code: '.$idcostcenter);
                         echo json_encode($getResult);
                     } else {
@@ -830,6 +878,12 @@ class Location extends BaseController
                 $builder = $this->db->table('sc_mst.costcenter');
                 $builder->where('idcostcenter' , $idcostcenter);
                 if ($builder->delete()) {
+                    /* LOG AKTIVITAS : DELETE COST CENTER */
+                    $this->logingdata->delete($idcostcenter, 'I.M', 'I.M.B.9', [
+                        'idcostcenter' => $idcostcenter,
+                        'nmcostcenter' => $nmcostcenter,
+                    ]);
+
                     $getResult = array('status' => true, 'messages' => 'Data Deleting'.' Code: '.$idcostcenter);
                     echo json_encode($getResult);
                 } else {

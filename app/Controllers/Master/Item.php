@@ -308,6 +308,12 @@ class Item extends BaseController
         }
         $idbarang = trim($row['idbarang']);
 
+        // Snapshot data sebelum dihapus (untuk audit log)
+        $snapshot = $this->db->table('sc_mst.mbarang')
+            ->where('id', $id)
+            ->get()
+            ->getRowArray();
+
         // =====================================================
         // BLOCKING: cek apakah barang sudah dipakai transaksi
         // =====================================================
@@ -331,6 +337,12 @@ class Item extends BaseController
                 ->delete();
 
             $this->db->transCommit();
+
+            /* LOG AKTIVITAS : DELETE BARANG */
+            $this->logingdata->delete($idbarang, 'I.M', 'I.M.B.10', $snapshot ? $snapshot : [
+                'id'       => $id,
+                'idbarang' => $idbarang,
+            ]);
         } catch (\Throwable $e) {
             $this->db->transRollback();
             log_message('error', 'del_item: ' . $e->getMessage());
@@ -678,6 +690,16 @@ class Item extends BaseController
             ]);
 
             $this->db->transCommit();
+
+            /* LOG AKTIVITAS : SIMPAN BARANG */
+            $log_data = $payload;
+            $log_data['idbarang'] = $idbarang;
+            if ($type === 'INPUT') {
+                $this->logingdata->insert($idbarang, 'I.M', 'I.M.B.10', $log_data);
+            } else {
+                $log_data['id'] = $id;
+                $this->logingdata->update($idbarang, 'I.M', 'I.M.B.10', $log_data);
+            }
         } catch (\Throwable $e) {
             $this->db->transRollback();
             log_message('error', 'saveDataItem: ' . $e->getMessage());
@@ -1145,6 +1167,9 @@ class Item extends BaseController
                         'inputdate' => $inputdate,
                     );
                     if ($builder->insert($info)) {
+                        /* LOG AKTIVITAS : INPUT UNIT */
+                        $this->logingdata->insert($idunit, 'I.M', 'I.M.B.10', $info);
+
                         $getResult = array('status' => true, 'messages' => 'Data processing'.' Code: '.$idunit);
                         echo json_encode($getResult);
                     } else {
@@ -1168,6 +1193,12 @@ class Item extends BaseController
                     );
                     $builder->where('id',$id);
                     if ($builder->update($info)) {
+                        /* LOG AKTIVITAS : UPDATE UNIT */
+                        $log_info = $info;
+                        $log_info['id']     = $id;
+                        $log_info['idunit'] = $idunit;
+                        $this->logingdata->update($idunit, 'I.M', 'I.M.B.10', $log_info);
+
                         $getResult = array('status' => true, 'messages' => 'Data processing'.' Code: '.$idunit);
                         echo json_encode($getResult);
                     } else {
@@ -1182,6 +1213,12 @@ class Item extends BaseController
             } else if ($type==='DELETE') {
                 $builder->where('id' , $id);
                 if ($builder->delete()) {
+                    /* LOG AKTIVITAS : DELETE UNIT */
+                    $this->logingdata->delete($idunit, 'I.M', 'I.M.B.10', [
+                        'id'     => $id,
+                        'idunit' => $idunit,
+                    ]);
+
                     $getResult = array('status' => true, 'messages' => 'Data Deleting'.' Code: '.$id);
                     echo json_encode($getResult);
                 } else {
@@ -1600,6 +1637,9 @@ class Item extends BaseController
                         'inputdate' => $inputdate,
                     );
                     if ($builder->insert($info)) {
+                        /* LOG AKTIVITAS : INPUT ITEM GROUP */
+                        $this->logingdata->insert($idgroup, 'I.M', 'I.M.B.10', $info);
+
                         $getResult = array('status' => true, 'messages' => 'Data processing'.' Code: '.$idgroup);
                         echo json_encode($getResult);
                     } else {
@@ -1623,6 +1663,12 @@ class Item extends BaseController
                     );
                     $builder->where('id',$id);
                     if ($builder->update($info)) {
+                        /* LOG AKTIVITAS : UPDATE ITEM GROUP */
+                        $log_info = $info;
+                        $log_info['id']      = $id;
+                        $log_info['idgroup'] = $idgroup;
+                        $this->logingdata->update($idgroup, 'I.M', 'I.M.B.10', $log_info);
+
                         $getResult = array('status' => true, 'messages' => 'Data processing'.' Code: '.$idgroup);
                         echo json_encode($getResult);
                     } else {
@@ -1639,6 +1685,13 @@ class Item extends BaseController
                 $builder = $this->db->table('sc_mst.mgroup');
                 $builder->where('id' , $id);
                 if ($builder->delete()) {
+                    /* LOG AKTIVITAS : DELETE ITEM GROUP */
+                    $this->logingdata->delete($idgroup, 'I.M', 'I.M.B.10', [
+                        'id'      => $id,
+                        'idgroup' => $idgroup,
+                        'nmgroup' => $nmgroup,
+                    ]);
+
                     $getResult = array('status' => true, 'messages' => 'Data Deleting'.' Code: '.$idgroup);
                     echo json_encode($getResult);
                 } else {
@@ -1748,6 +1801,13 @@ class Item extends BaseController
         $builder = $this->db->table('sc_mst.stkgdw');
         $builder->whereIn('id', $id[0]);
         $builder->delete();
+
+        /* LOG AKTIVITAS : DELETE BATCH / STOCK DETAIL BARANG */
+        $this->logingdata->delete(is_array($id[0]) ? implode(',', $id[0]) : (string) $id[0], 'I.M', 'I.M.B.10', [
+            'id'      => $id[0],
+            'tabel'   => 'sc_mst.stkgdw',
+        ]);
+
         echo json_encode(array(
             'id' => $id,
             'messages' => 'Data Sukses Di Hapus ID: ',
@@ -1972,6 +2032,19 @@ class Item extends BaseController
             ]);
         }
 
+        /* LOG AKTIVITAS : INPUT SATUAN BARANG */
+        $this->logingdata->insert($idbarang . '-' . $idunit, 'I.M', 'I.M.B.10', [
+            'idbarang'    => $idbarang,
+            'idunit'      => $idunit,
+            'idunit_tax'  => $idunit_tax,
+            'basic_value' => $basic_value,
+            'conv_value'  => $conv_value,
+            'cdefault'    => $cdefault,
+            'chold'       => 'NO',
+            'inputby'     => $nama,
+            'inputdate'   => date('Y-m-d H:i:s'),
+        ]);
+
 
         return $this->response->setJSON([
             'success' => true,
@@ -2144,6 +2217,12 @@ not in (select trim(idbarang)||trim(idunit) from sc_mst.mbarang_unit));");
             ->where('idbarang', $idbarang)
             ->where('idunit', $idunit)
             ->delete();
+
+        /* LOG AKTIVITAS : DELETE SATUAN BARANG */
+        $this->logingdata->delete($idbarang . '-' . $idunit, 'I.M', 'I.M.B.10', [
+            'idbarang' => $idbarang,
+            'idunit'   => $idunit,
+        ]);
 
 
         // ==========================================

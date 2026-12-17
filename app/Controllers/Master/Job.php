@@ -154,6 +154,11 @@ class Job extends BaseController
             ];
 
             $builder->where('idbranch', $idbranch)->update($data);
+
+            /* LOG AKTIVITAS : UPDATE JOB */
+            $log_data = $data;
+            $log_data['idbranch'] = $idbranch;
+            $this->logingdata->update($idbranch, 'I.M', 'I.M.B.6', $log_data);
         }
 
         return $this->response->setJSON([
@@ -192,9 +197,11 @@ class Job extends BaseController
         $deleted = $builder->where('idbranch', $idbranch)->delete();
 
         if ($deleted) {
-            // Optional: Log aktivitas
-            // $this->logActivity($nama, 'DELETE_Job', "Menghapus Job: $idbranch");
-            
+            /* LOG AKTIVITAS : DELETE JOB */
+            $this->logingdata->delete($idbranch, 'I.M', 'I.M.B.6', [
+                'idbranch' => $idbranch,
+            ]);
+
             return $this->response->setJSON([
                 'status'  => 'success',
                 'message' => 'Job berhasil dihapus'

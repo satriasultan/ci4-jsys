@@ -252,6 +252,10 @@ function documentReadable(){
             // $('[name="isinclusive"]').val(json.dataTables.items[0].isinclusive);
             $('[name="keterangan"]').val(json.dataTables.items[0].keterangan).prop('readonly',true);;
             $('[name="np"]').val(json.dataTables.items[0].np).prop('readonly',true);
+
+            // User pemohon / penginput transaksi
+            $('#pemohonView').val($.trim(json.dataTables.items[0].pemohon || '').toUpperCase());
+            $('#inputbyView').val($.trim(json.dataTables.items[0].inputby || '').toUpperCase());
             
             // $('[name="syarat"]').val(json.dataTables.items[0].syarat);
 

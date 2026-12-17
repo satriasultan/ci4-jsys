@@ -243,6 +243,12 @@ class Tax extends BaseController
 
             $db->transCommit();
 
+            /* LOG AKTIVITAS : DELETE MASTER TAX */
+            $this->logingdata->delete($idtax, 'I.M', 'I.M.B.3', [
+                'id'    => $id,
+                'idtax' => $idtax,
+            ]);
+
             return $this->response->setJSON([
                 'status'  => true,
                 'message' => 'Master Tax dan seluruh Detail Tax berhasil dihapus'
@@ -420,6 +426,7 @@ class Tax extends BaseController
 
                 $newId   = $row->id;
                 $message = 'Master Tax berhasil diupdate';
+                $logAction = 'update';
 
             } else {
                 // INSERT
@@ -434,6 +441,7 @@ class Tax extends BaseController
 
                 $newId   = $db->insertID();
                 $message = 'Master Tax berhasil disimpan';
+                $logAction = 'insert';
             }
 
             if ($db->transStatus() === false) {
@@ -446,6 +454,15 @@ class Tax extends BaseController
             }
 
             $db->transCommit();
+
+            /* LOG AKTIVITAS : SIMPAN MASTER TAX */
+            $log_data = [
+                'idtax' => $idtax,
+                'nmtax' => $nmtax,
+                'id'    => $newId,
+                'type'  => $type,
+            ];
+            $this->logingdata->{$logAction}($idtax, 'I.M', 'I.M.B.3', $log_data);
 
             return $this->response->setJSON([
                 'status'  => true,
@@ -575,6 +592,10 @@ class Tax extends BaseController
             'chold'           => strtoupper(trim((string) $request->getPost('chold'))) ?: 'NO',
         ];
 
+        // Data untuk log aktivitas (idtax tidak berubah saat update)
+        $idtax_log = $data['idtax'];
+        $logAction = ($iddtl !== '') ? 'update' : 'insert';
+
         // ===============================
         // VALIDASI MINIMAL
         // ===============================
@@ -643,6 +664,7 @@ class Tax extends BaseController
 
                     $message = 'Data Tax Detail berhasil diupdate';
                     $newId   = (int) $exists['id'];
+                    $logAction = 'update';
 
                 } else {
                     // ===============================
@@ -668,6 +690,11 @@ class Tax extends BaseController
             }
 
             $db->transCommit();
+
+            /* LOG AKTIVITAS : SIMPAN TAX DETAIL */
+            $log_data = $data;
+            $log_data['id'] = $newId;
+            $this->logingdata->{$logAction}($idtax_log, 'I.M', 'I.M.B.3', $log_data);
 
             return $this->response->setJSON([
                 'status'  => true,
@@ -747,6 +774,11 @@ class Tax extends BaseController
             }
 
             $db->transCommit();
+
+            /* LOG AKTIVITAS : DELETE TAX DETAIL */
+            $this->logingdata->delete(implode(',', $ids), 'I.M', 'I.M.B.3', [
+                'ids' => $ids,
+            ]);
 
             return $this->response->setJSON([
                 'status'  => true,

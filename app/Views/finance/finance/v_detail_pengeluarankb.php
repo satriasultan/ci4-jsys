@@ -488,6 +488,25 @@
 
                 <div class="card-footer bg-light d-flex align-items-center gap-2">
 
+                    <?php
+                    $hapusDisabled = empty($canDelete);
+                    $hapusReason   = trim((string) ($deleteBlockedReason ?? ''));
+                    $hapusTitle    = $hapusDisabled
+                        ? ($hapusReason !== '' ? $hapusReason : 'Transaksi ini tidak dapat dihapus.')
+                        : 'Hapus transaksi Pengeluaran Kas/Bank ini';
+                    ?>
+                    <button type="button"
+                            id="btnHapusPengeluaranKB"
+                            class="btn btn-danger btn-lg"
+                            <?= $hapusDisabled ? 'disabled' : '' ?>
+                            title="<?= esc($hapusTitle) ?>"
+                            onclick="if (confirm('Hapus transaksi Pengeluaran Kas/Bank ini? Header, detail, dan jurnal terkait akan dihapus.')) { document.getElementById('formHapusPengeluaranKB').submit(); } return false;">
+                        <i class="fa fa-trash"></i> Hapus Transaksi
+                    </button>
+                    <?php if ($hapusDisabled && $hapusReason !== ''): ?>
+                        <div class="small text-muted"><?= esc($hapusReason) ?></div>
+                    <?php endif; ?>
+
                     <a href="<?= base_url('ka/finance/pengeluarankb') ?>"
                        class="btn btn-default btn-lg">
                         <i class="fa fa-arrow-left mr-2"></i>
@@ -506,6 +525,12 @@
 
             </div>
         </div>
+    </form>
+    <form id="formHapusPengeluaranKB"
+          method="post"
+          action="<?= base_url('ka/finance/hapusPengeluaranKB') ?>"
+          class="d-none">
+        <input type="hidden" name="docno" value="<?= esc($docnoParam) ?>">
     </form>
         <!-- /.card -->
     <!--/.col (left) -->

@@ -1494,7 +1494,7 @@ class Production extends BaseController
             return redirect()->to($redirect)->with(
                 'error',
                 'Periode sudah ditutup untuk dokumen: ' . implode(', ', array_slice($list, 0, 10))
-                    . (count($list) > 10 ? ', ...' : '') . '. Import standart cost tidak dapat dilakukan.'
+                . (count($list) > 10 ? ', ...' : '') . '. Import standart cost tidak dapat dilakukan.'
             );
         }
 
@@ -1613,8 +1613,8 @@ class Production extends BaseController
         return redirect()->to($redirect)->with(
             'success',
             'Upload berhasil: ' . count($batchGroups) . ' dokumen / ' . count($detailRows)
-                . ' baris masuk staging sesuai No.Bukti pada file. Contoh: ' . implode('; ', $contoh)
-                . (count($batchGroups) > 3 ? '; ...' : '') . '. Periksa hasil kroscek sebelum simpan final.'
+            . ' baris masuk staging sesuai No.Bukti pada file. Contoh: ' . implode('; ', $contoh)
+            . (count($batchGroups) > 3 ? '; ...' : '') . '. Periksa hasil kroscek sebelum simpan final.'
         );
     }
 
@@ -1791,7 +1791,7 @@ class Production extends BaseController
             return redirect()->to($redirect)->with(
                 'error',
                 'Periode sudah ditutup untuk dokumen: ' . implode(', ', array_slice($periodeTutup, 0, 10))
-                    . (count($periodeTutup) > 10 ? ', ...' : '') . '. Simpan final dibatalkan.'
+                . (count($periodeTutup) > 10 ? ', ...' : '') . '. Simpan final dibatalkan.'
             );
         }
 
@@ -1864,6 +1864,20 @@ class Production extends BaseController
             log_message('error', 'simpanFinalImportStandartCost gagal: {pesan}', ['pesan' => $e->getMessage()]);
 
             return redirect()->to($redirect)->with('error', 'Simpan final gagal: ' . $e->getMessage());
+        }
+
+        foreach ($dokumen as $info) {
+            $menuImport = (($info['target'] ?? '') === 'BIAYA_STANDART') ? 'I.R.A.2' : 'I.R.A.1';
+            $docImport  = trim((string) ($info['docno'] ?? ''));
+
+            $this->productionLogWrite($docImport, 'I', $menuImport, array_merge(
+                $this->productionLogSnapshot($menuImport, $docImport, array(
+                    'event'        => 'IMPORT_FINAL',
+                    'menu_import'  => 'IMPORT STANDART COST',
+                    'jumlah_import' => (int) ($info['item'] ?? 0),
+                )),
+                array('status' => 'F', 'event' => 'IMPORT_FINAL')
+            ));
         }
 
         $this->session->remove('stdcost_import_batch');
@@ -1948,7 +1962,7 @@ class Production extends BaseController
         return redirect()->to($redirect)->with(
             'success',
             'Staging import dibatalkan dan dibersihkan: ' . count($docnos) . ' dokumen ('
-                . implode(', ', $contoh) . (count($docnos) > 5 ? ', ...' : '') . ').'
+            . implode(', ', $contoh) . (count($docnos) > 5 ? ', ...' : '') . ').'
         );
     }
 
@@ -3117,8 +3131,8 @@ class Production extends BaseController
         return redirect()->to($redirect)->with(
             'success',
             'Upload berhasil: ' . count($batchDocs) . ' dokumen / ' . count($detailRows)
-                . ' baris masuk staging. Contoh: ' . implode('; ', $contoh)
-                . (count($batchDocs) > 3 ? '; ...' : '') . '. Periksa kroscek sebelum simpan final.'
+            . ' baris masuk staging. Contoh: ' . implode('; ', $contoh)
+            . (count($batchDocs) > 3 ? '; ...' : '') . '. Periksa kroscek sebelum simpan final.'
         );
     }
 
@@ -3297,6 +3311,21 @@ class Production extends BaseController
             }
 
             $db->transCommit();
+
+            foreach ($hasil as $rowImport) {
+                $docImport = trim((string) ($rowImport['final'] ?? ''));
+
+                $this->productionLogWrite($docImport, 'I', 'I.R.A.3', array_merge(
+                    $this->productionLogSnapshot('I.R.A.3', $docImport, array(
+                        'event'         => 'IMPORT_FINAL',
+                        'menu_import'   => 'IMPORT BOM',
+                        'docno_asal'    => trim((string) ($rowImport['asal'] ?? '')),
+                        'jumlah_import' => (int) ($rowImport['item'] ?? 0),
+                    )),
+                    array('status' => 'F', 'event' => 'IMPORT_FINAL')
+                ));
+            }
+
         } catch (\Throwable $e) {
             $db->transRollback();
             $dbDetail = $this->bomImportDbMessage();
@@ -3570,6 +3599,8 @@ class Production extends BaseController
         }
 
         $row = $dtl->getRowArray();
+        $logDocno = trim((string) ($row['docno'] ?? ''));
+        $logSnapshot = $this->productionLogSnapshot('I.R.A.1', $logDocno, array('event' => 'CLEAR'));
 
         // JIKA DOCNO ATAU DATA TIDAK ADA
         // ... existing code ...
@@ -3603,6 +3634,11 @@ class Production extends BaseController
                 ->where('inputby', $nama)
                 ->delete();
 
+            $this->productionLogWrite($logDocno, 'D', 'I.R.A.1', array_merge($logSnapshot, array(
+                'status' => 'DELETED',
+                'event'  => 'CLEAR_DRAFT',
+            )));
+
             return redirect()->to(base_url('production/trans/standart_cost'));
 
         } elseif ($status === 'E') {
@@ -3616,6 +3652,11 @@ class Production extends BaseController
                 $builder_dtl
                     ->where('inputby', $nama)
                     ->delete();
+
+                $this->productionLogWrite($logDocno, 'C', 'I.R.A.1', array_merge($logSnapshot, array(
+                    'status' => 'C',
+                    'event'  => 'CLEAR_EDIT',
+                )));
 
                 return redirect()->to(base_url('production/trans/standart_cost'));
 
@@ -3740,6 +3781,11 @@ class Production extends BaseController
         $cek = $this->m_production->q_tmp_standart_cost_mst($paramdtl);
         $cek2 = $this->m_production->q_tmp_standart_cost_mst($paramdtl2);
 
+        $logRow      = $header->getRowArray();
+        $logDocno    = trim((string) ($logRow['docno'] ?? ''));
+        $logSnapshot = $this->productionLogSnapshot('I.R.A.1', $logDocno, array('event' => 'FINALIZE'));
+        $logAction   = $this->productionLogExists('sc_mst.standart_cost_mst', $logDocno) ? 'U' : 'I';
+
 
         $builder = $this->db->table('sc_tmp.standart_cost_mst');
 
@@ -3791,6 +3837,10 @@ class Production extends BaseController
                 $count_err=$this->m_trxerror->q_trxerror($paramerror)->getNumRows();
 
                 // $docno = trim(bin2hex(trim($dtlerror['nomorakhir1'])));
+                $this->productionLogWrite($logDocno, $logAction, 'I.R.A.1', array_merge($logSnapshot, array(
+                    'status' => 'F',
+                    'event'  => 'FINALIZE',
+                )));
 
                 return redirect()->to(base_url('/production/trans/standart_cost'));
             } else {
@@ -3871,6 +3921,17 @@ class Production extends BaseController
             // kumpulkan docno unik
             $docnoList = array_unique(array_column($detailRows, 'docno'));
 
+            $logDeleted   = $this->productionLogRowsByIds('sc_tmp.standart_cost_dtl', 'uniqueid', $ids);
+            $logSnapshots = array();
+
+            foreach ($docnoList as $logDoc) {
+                $logSnapshots[$logDoc] = $this->productionLogSnapshot('I.R.A.1', $logDoc, array(
+                    'event'        => 'DELETE_DETAIL',
+                    'ids'          => $ids,
+                    'deleted_data' => $logDeleted,
+                ));
+            }
+
             // =========================
             // 2. HAPUS DETAIL YANG DIPILIH SAJA
             // =========================
@@ -3907,6 +3968,14 @@ class Production extends BaseController
             }
 
             $db->transCommit();
+
+            foreach ($logSnapshots as $logDoc => $logData) {
+                $this->productionLogWrite($logDoc, 'D', 'I.R.A.1', array_merge($logData, array(
+                    'status' => 'DELETED_DETAIL',
+                    'event'  => 'DELETE_DETAIL',
+                )));
+            }
+
             // setelah transCommit, sebelum return
             $sisaDetail = $db->table('sc_tmp.standart_cost_dtl')
                 ->where('inputby', $nama)
@@ -3989,6 +4058,7 @@ class Production extends BaseController
         // STATUS
         // =====================================
         $status = strtoupper(trim($dtl['status']));
+        $logSnapshot = $this->productionLogSnapshot('I.R.A.1', trim($docno), array('event' => 'OPEN_EDIT'));
 
         // =====================================
         // VALIDASI STATUS
@@ -4015,6 +4085,10 @@ class Production extends BaseController
             // SUCCESS
             // =====================================
             if ($update) {
+                $this->productionLogWrite(trim($docno), 'E', 'I.R.A.1', array_merge($logSnapshot, array(
+                    'status' => 'E',
+                    'event'  => 'OPEN_EDIT',
+                )));
 
                 return redirect()->to(
                     base_url('production/trans/add_standart_cost')
@@ -4173,6 +4247,7 @@ class Production extends BaseController
         // STATUS
         // =====================================
         $status = strtoupper(trim($dtl['status']));
+        $logSnapshot = $this->productionLogSnapshot('I.R.A.1', trim($docno), array('event' => 'CANCEL'));
 
         // =====================================
         // VALIDASI STATUS
@@ -4218,6 +4293,11 @@ class Production extends BaseController
             if ($this->db->transStatus() === false) {
                 return redirect()->to(base_url('production/trans/standart_cost'))->with('prod_msg', $this->prod_msg('error', 'Gagal cancel document.'));
             }
+
+            $this->productionLogWrite(trim($docno), 'C', 'I.R.A.1', array_merge($logSnapshot, array(
+                'status' => 'C',
+                'event'  => 'CANCEL',
+            )));
 
             return redirect()->to(base_url('production/trans/standart_cost'))->with('prod_msg', $this->prod_msg('success', 'Standart Cost ' . trim($docno) . ' berhasil dicancel.'));
         }
@@ -4930,6 +5010,9 @@ class Production extends BaseController
         //     return redirect()->to(base_url('production/trans/pp'));
         // }
         $status = trim($dtl->getRowArray()['status']);
+        $logRow = $dtl->getRowArray();
+        $logDocno = trim((string) ($logRow['docno'] ?? ''));
+        $logSnapshot = $this->productionLogSnapshot('I.R.A.2', $logDocno, array('event' => 'CLEAR'));
         $builder = $this->db->table('sc_tmp.biaya_standart_mst');
         $builder_dtl = $this->db->table('sc_tmp.biaya_standart_dtl');
 
@@ -4937,6 +5020,11 @@ class Production extends BaseController
             // $builder= $this->db->table('sc_tmp.standart_usage_mst');
             $builder->where('inputby',$nama);
             $builder->delete();
+
+            $this->productionLogWrite($logDocno, 'D', 'I.R.A.2', array_merge($logSnapshot, array(
+                'status' => 'DELETED',
+                'event'  => 'CLEAR_DRAFT',
+            )));
 
             return redirect()->to(base_url('production/trans/biaya_standart'));
         } else if ($status==='E') {
@@ -4947,6 +5035,11 @@ class Production extends BaseController
                 $builder->delete();
                 $builder_dtl->where('inputby',$nama);
                 $builder_dtl->delete();
+
+                $this->productionLogWrite($logDocno, 'C', 'I.R.A.2', array_merge($logSnapshot, array(
+                    'status' => 'C',
+                    'event'  => 'CLEAR_EDIT',
+                )));
 
                 $result = array('status' => true, 'messages' => 'Sukses Di Proses');
                 echo json_encode($result);
@@ -5074,6 +5167,11 @@ class Production extends BaseController
         $cek = $this->m_production->q_tmp_biaya_standart_mst($paramdtl);
         $cek2 = $this->m_production->q_tmp_biaya_standart_mst($paramdtl2);
 
+        $logRow      = $header->getRowArray();
+        $logDocno    = trim((string) ($logRow['docno'] ?? ''));
+        $logSnapshot = $this->productionLogSnapshot('I.R.A.2', $logDocno, array('event' => 'FINALIZE'));
+        $logAction   = $this->productionLogExists('sc_mst.biaya_standart_mst', $logDocno) ? 'U' : 'I';
+
 
         $builder = $this->db->table('sc_tmp.biaya_standart_mst');
 
@@ -5125,6 +5223,10 @@ class Production extends BaseController
                 $count_err=$this->m_trxerror->q_trxerror($paramerror)->getNumRows();
 
                 // $docno = trim(bin2hex(trim($dtlerror['nomorakhir1'])));
+                $this->productionLogWrite($logDocno, $logAction, 'I.R.A.2', array_merge($logSnapshot, array(
+                    'status' => 'F',
+                    'event'  => 'FINALIZE',
+                )));
 
                 return redirect()->to(base_url('/production/trans/biaya_standart'));
             } else {
@@ -5206,6 +5308,17 @@ class Production extends BaseController
             // kumpulkan docno unik
             $docnoList = array_unique(array_column($detailRows, 'docno'));
 
+            $logDeleted   = $this->productionLogRowsByIds('sc_tmp.biaya_standart_dtl', 'uniqueid', $ids);
+            $logSnapshots = array();
+
+            foreach ($docnoList as $logDoc) {
+                $logSnapshots[$logDoc] = $this->productionLogSnapshot('I.R.A.2', $logDoc, array(
+                    'event'        => 'DELETE_DETAIL',
+                    'ids'          => $ids,
+                    'deleted_data' => $logDeleted,
+                ));
+            }
+
             // =========================
             // 2. HAPUS DETAIL YANG DIPILIH SAJA
             // =========================
@@ -5242,6 +5355,14 @@ class Production extends BaseController
             }
 
             $db->transCommit();
+
+            foreach ($logSnapshots as $logDoc => $logData) {
+                $this->productionLogWrite($logDoc, 'D', 'I.R.A.2', array_merge($logData, array(
+                    'status' => 'DELETED_DETAIL',
+                    'event'  => 'DELETE_DETAIL',
+                )));
+            }
+
             // setelah transCommit, sebelum return
             $sisaDetail = $db->table('sc_tmp.biaya_standart_dtl')
                 ->where('inputby', $nama)
@@ -5324,6 +5445,7 @@ class Production extends BaseController
         // STATUS
         // =====================================
         $status = strtoupper(trim($dtl['status']));
+        $logSnapshot = $this->productionLogSnapshot('I.R.A.2', trim($docno), array('event' => 'OPEN_EDIT'));
 
         // =====================================
         // VALIDASI STATUS
@@ -5350,6 +5472,10 @@ class Production extends BaseController
             // SUCCESS
             // =====================================
             if ($update) {
+                $this->productionLogWrite(trim($docno), 'E', 'I.R.A.2', array_merge($logSnapshot, array(
+                    'status' => 'E',
+                    'event'  => 'OPEN_EDIT',
+                )));
 
                 return redirect()->to(
                     base_url('production/trans/add_biaya_standart')
@@ -5508,6 +5634,8 @@ class Production extends BaseController
         // STATUS
         // =====================================
         $status = strtoupper(trim($dtl['status']));
+        $logSnapshot = $this->productionLogSnapshot('I.R.A.2', trim($docno), array('event' => 'CANCEL'));
+
 
         // =====================================
         // VALIDASI STATUS
@@ -5553,6 +5681,11 @@ class Production extends BaseController
             if ($this->db->transStatus() === false) {
                 return redirect()->to(base_url('production/trans/biaya_standart'))->with('prod_msg', $this->prod_msg('error', 'Gagal cancel document.'));
             }
+
+            $this->productionLogWrite(trim($docno), 'C', 'I.R.A.2', array_merge($logSnapshot, array(
+                'status' => 'C',
+                'event'  => 'CANCEL',
+            )));
 
             return redirect()->to(base_url('production/trans/biaya_standart'))->with('prod_msg', $this->prod_msg('success', 'Biaya Standart ' . trim($docno) . ' berhasil dicancel.'));
         }
@@ -5975,6 +6108,11 @@ class Production extends BaseController
             }
         }
 
+        $logSnapshot = $this->productionLogSnapshot('I.R.A.3', $docno, array(
+            'event'         => 'APPROVAL',
+            'target_status' => $status,
+        ));
+
         $builder = $db->table('sc_trx.bom_mst');
         $builder->where('docno', $docno);
         $info = array('status' => $status);
@@ -5993,15 +6131,10 @@ class Production extends BaseController
         }
 
         if ($update) {
-            // ===============================
-            // LOG MENGGUNAKAN FUNGSI HELPER
-            // ===============================
-            $this->m_global->insertlogtrans(
-                $docno,
-                $action,           // A / R / C (1 huruf)
-                'I.R',             // kode module dari menuprg
-                'I.R.A.3'          // kode menu untuk BOM
-            );
+            $this->productionLogWrite($docno, $action, 'I.R.A.3', array_merge($logSnapshot, array(
+                'status' => $status,
+                'event'  => 'APPROVAL',
+            )));
 
             return $this->response->setJSON(['success' => true]);
         } else {
@@ -6463,6 +6596,9 @@ class Production extends BaseController
         //     return redirect()->to(base_url('production/trans/pp'));
         // }
         $status = trim($dtl->getRowArray()['status']);
+        $logRow = $dtl->getRowArray();
+        $logDocno = trim((string) ($logRow['docno'] ?? ''));
+        $logSnapshot = $this->productionLogSnapshot('I.R.A.3', $logDocno, array('event' => 'CLEAR'));
         $builder = $this->db->table('sc_tmp.bom_mst');
         $builder_dtl = $this->db->table('sc_tmp.bom_dtl');
 
@@ -6470,6 +6606,11 @@ class Production extends BaseController
             // $builder= $this->db->table('sc_tmp.standart_usage_mst');
             $builder->where('inputby',$nama);
             $builder->delete();
+
+            $this->productionLogWrite($logDocno, 'D', 'I.R.A.3', array_merge($logSnapshot, array(
+                'status' => 'DELETED',
+                'event'  => 'CLEAR_DRAFT',
+            )));
 
             return redirect()->to(base_url('production/trans/bom'));
         } else if ($status==='E') {
@@ -6480,6 +6621,11 @@ class Production extends BaseController
                 $builder->delete();
                 $builder_dtl->where('inputby',$nama);
                 $builder_dtl->delete();
+
+                $this->productionLogWrite($logDocno, 'C', 'I.R.A.3', array_merge($logSnapshot, array(
+                    'status' => 'C',
+                    'event'  => 'CLEAR_EDIT',
+                )));
 
                 $result = array('status' => true, 'messages' => 'Sukses Di Proses');
                 echo json_encode($result);
@@ -6695,6 +6841,9 @@ class Production extends BaseController
         $cek = $this->m_production->q_tmp_bom_mst($paramdtl);
         $cek2 = $this->m_production->q_tmp_bom_mst($paramdtl2);
 
+        $logSnapshot = $this->productionLogSnapshot('I.R.A.3', $docno, array('event' => 'FINALIZE'));
+        $logAction   = $this->productionLogExists('sc_trx.bom_mst', $docno) ? 'U' : 'I';
+
 
         $builder = $this->db->table('sc_tmp.bom_mst');
 
@@ -6760,6 +6909,11 @@ class Production extends BaseController
             }
 
             if ($this->prod_hitungStatus('sc_trx.bom_mst', $docno, null, 'F') > 0) {
+                $this->productionLogWrite($docno, $logAction, 'I.R.A.3', array_merge($logSnapshot, array(
+                    'status' => 'F',
+                    'event'  => 'FINALIZE',
+                )));
+
                 return redirect()->to(base_url('/production/trans/bom'))->with('prod_msg', $this->prod_msg('success', 'BOM ' . $docno . ' berhasil di-final.'));
             }
 
@@ -6886,6 +7040,12 @@ class Production extends BaseController
 
             $docno = $row->docno;
 
+            $logSnapshot = $this->productionLogSnapshot('I.R.A.3', $docno, array(
+                'event'        => 'DELETE_DETAIL',
+                'ids'          => $ids,
+                'deleted_data' => $this->productionLogRowsByIds('sc_tmp.bom_dtl', 'idurut', $ids),
+            ));
+
             $builder
                 ->whereIn('idurut', $ids)
                 ->delete();
@@ -6926,6 +7086,11 @@ class Production extends BaseController
                 ]);
 
             $db->transCommit();
+
+            $this->productionLogWrite($docno, 'D', 'I.R.A.3', array_merge($logSnapshot, array(
+                'status' => 'DELETED_DETAIL',
+                'event'  => 'DELETE_DETAIL',
+            )));
 
             return $this->response->setJSON([
                 'status'  => true,
@@ -6998,6 +7163,7 @@ class Production extends BaseController
         }
 
         $status = strtoupper(trim($dtl['status']));
+        $logSnapshot = $this->productionLogSnapshot('I.R.A.3', trim($docno), array('event' => 'OPEN_EDIT'));
 
         if ($status === 'F' || $status === 'P') {
 
@@ -7017,6 +7183,11 @@ class Production extends BaseController
             }
 
             if ($this->prod_hitungStatus('sc_trx.bom_mst', $docno, null, 'E') > 0) {
+                $this->productionLogWrite(trim($docno), 'E', 'I.R.A.3', array_merge($logSnapshot, array(
+                    'status' => 'E',
+                    'event'  => 'OPEN_EDIT',
+                )));
+
                 return redirect()->to(base_url('production/trans/add_bom'))->with('prod_msg', $this->prod_msg('success', 'BOM ' . trim($docno) . ' berhasil dibuka untuk edit.'));
             }
 
@@ -7144,6 +7315,7 @@ class Production extends BaseController
         }
 
         $status = strtoupper(trim($dtl['status']));
+        $logSnapshot = $this->productionLogSnapshot('I.R.A.3', trim($docno), array('event' => 'CANCEL'));
 
         if ($status === 'F' || $status === 'P') {
             $info = ['status' => 'C', 'updatedate' => date('Y-m-d H:i:s'), 'updateby' => $nama];
@@ -7182,6 +7354,11 @@ class Production extends BaseController
             if ($this->db->transStatus() === false) {
                 return redirect()->to(base_url('production/trans/bom'))->with('prod_msg', $this->prod_msg('error', 'Gagal cancel document.'));
             }
+
+            $this->productionLogWrite(trim($docno), 'C', 'I.R.A.3', array_merge($logSnapshot, array(
+                'status' => 'C',
+                'event'  => 'CANCEL',
+            )));
 
             return redirect()->to(base_url('production/trans/bom'))->with('prod_msg', $this->prod_msg('success', 'BOM ' . trim($docno) . ' berhasil dicancel.'));
         }
@@ -7541,6 +7718,11 @@ class Production extends BaseController
             }
         }
 
+        $logSnapshot = $this->productionLogSnapshot('I.R.A.4', $docno, array(
+            'event'         => 'APPROVAL',
+            'target_status' => $status,
+        ));
+
         $builder = $db->table('sc_trx.workingorder_mst');
         $builder->where('docno', $docno);
         $info = array('status' => $status);
@@ -7559,15 +7741,10 @@ class Production extends BaseController
         }
 
         if ($update) {
-            // ===============================
-            // LOG MENGGUNAKAN FUNGSI HELPER
-            // ===============================
-            $this->m_global->insertlogtrans(
-                $docno,
-                $action,           // A / R / C (1 huruf)
-                'I.R',             // kode module dari menuprg
-                'I.R.A.4'          // kode menu untuk BOM
-            );
+            $this->productionLogWrite($docno, $action, 'I.R.A.4', array_merge($logSnapshot, array(
+                'status' => $status,
+                'event'  => 'APPROVAL',
+            )));
 
             return $this->response->setJSON(['success' => true]);
         } else {
@@ -8045,6 +8222,9 @@ class Production extends BaseController
         //     return redirect()->to(base_url('production/trans/pp'));
         // }
         $status = trim($dtl->getRowArray()['status']);
+        $logRow = $dtl->getRowArray();
+        $logDocno = trim((string) ($logRow['docno'] ?? ''));
+        $logSnapshot = $this->productionLogSnapshot('I.R.A.4', $logDocno, array('event' => 'CLEAR'));
         $builder = $this->db->table('sc_tmp.workingorder_mst');
         $builder_dtl = $this->db->table('sc_tmp.workingorder_bom_dtl');
 
@@ -8052,6 +8232,11 @@ class Production extends BaseController
             // $builder= $this->db->table('sc_tmp.standart_usage_mst');
             $builder->where('inputby',$nama);
             $builder->delete();
+
+            $this->productionLogWrite($logDocno, 'D', 'I.R.A.4', array_merge($logSnapshot, array(
+                'status' => 'DELETED',
+                'event'  => 'CLEAR_DRAFT',
+            )));
 
             return redirect()->to(base_url('production/trans/workingorder'));
         } else if ($status==='E') {
@@ -8078,6 +8263,11 @@ class Production extends BaseController
                 $builder->delete();
                 $builder_dtl->where('inputby',$nama);
                 $builder_dtl->delete();
+
+                $this->productionLogWrite($logDocno, 'C', 'I.R.A.4', array_merge($logSnapshot, array(
+                    'status' => 'C',
+                    'event'  => 'CLEAR_EDIT',
+                )));
 
                 $result = array('status' => true, 'messages' => 'Sukses Di Proses');
                 echo json_encode($result);
@@ -8401,6 +8591,9 @@ class Production extends BaseController
         $cek = $this->m_production->q_tmp_workingorder_mst($paramdtl);
         $cek2 = $this->m_production->q_tmp_workingorder_mst($paramdtl2);
 
+        $logSnapshot = $this->productionLogSnapshot('I.R.A.4', $docno, array('event' => 'FINALIZE'));
+        $logAction   = $this->productionLogExists('sc_trx.workingorder_mst', $docno) ? 'U' : 'I';
+
 
         $builder = $this->db->table('sc_tmp.workingorder_mst');
 
@@ -8585,6 +8778,11 @@ class Production extends BaseController
                 $db->transCommit();
 
                 if ($this->prod_hitungStatus('sc_trx.workingorder_mst', $docno, null, 'F') > 0) {
+                    $this->productionLogWrite($docno, $logAction, 'I.R.A.4', array_merge($logSnapshot, array(
+                        'status' => 'F',
+                        'event'  => 'FINALIZE',
+                    )));
+
                     return redirect()->to(base_url('/production/trans/workingorder'))->with('prod_msg', $this->prod_msg('success', 'Working Order ' . $docno . ' berhasil di-final.'));
                 }
 
@@ -9112,6 +9310,19 @@ class Production extends BaseController
 
             $db->transCommit();
 
+            $logWo = $wono !== '' ? $wono : $docref;
+
+            $this->productionLogWrite($logWo, 'U', 'I.R.A.4', array_merge(
+                $this->productionLogSnapshot('I.R.A.4', $logWo, array(
+                    'event'         => 'CHANGE_BOM_BUILDFOR',
+                    'bomno'         => $docno,
+                    'buildfor_lama' => $buildforLama,
+                    'buildfor_baru' => $buildforBaru,
+                    'keterangan'    => $ket,
+                )),
+                array('event' => 'CHANGE_BOM_BUILDFOR')
+            ));
+
             return $this->response->setJSON([
                 'status'=>true
             ]);
@@ -9196,6 +9407,13 @@ class Production extends BaseController
             $bomIds = array_map(function ($r) {
                 return trim((string) $r['docno']);
             }, $rows);
+
+            $logSnapshot = $this->productionLogSnapshot('I.R.A.4', $wono, array(
+                'event'        => 'DELETE_DETAIL',
+                'bom_ids'      => $bomIds,
+                'keterangan'   => $keterangan,
+                'deleted_data' => $rows,
+            ));
 
             // Status WO draft (mode edit bila docnotmp terisi)
             $wo = $db->query("
@@ -9294,6 +9512,11 @@ class Production extends BaseController
 
             $db->transCommit();
 
+            $this->productionLogWrite($wono, 'D', 'I.R.A.4', array_merge($logSnapshot, array(
+                'status' => 'DELETED_DETAIL',
+                'event'  => 'DELETE_DETAIL',
+            )));
+
             return $this->response->setJSON([
                 'status'  => true,
                 'message' => 'Data WO Detail berhasil dihapus'
@@ -9365,6 +9588,7 @@ class Production extends BaseController
         }
 
         $status = strtoupper(trim($dtl['status']));
+        $logSnapshot = $this->productionLogSnapshot('I.R.A.4', trim($docno), array('event' => 'OPEN_EDIT'));
 
         if ($status === 'F' || $status === 'P') {
 
@@ -9384,6 +9608,11 @@ class Production extends BaseController
             }
 
             if ($this->prod_hitungStatus('sc_trx.workingorder_mst', $docno, null, 'E') > 0) {
+                $this->productionLogWrite(trim($docno), 'E', 'I.R.A.4', array_merge($logSnapshot, array(
+                    'status' => 'E',
+                    'event'  => 'OPEN_EDIT',
+                )));
+
                 return redirect()->to(base_url('production/trans/add_workingorder'))->with('prod_msg', $this->prod_msg('success', 'Working Order ' . trim($docno) . ' berhasil dibuka untuk edit.'));
             }
 
@@ -9520,6 +9749,7 @@ class Production extends BaseController
         }
 
         $status = strtoupper(trim($dtl['status']));
+        $logSnapshot = $this->productionLogSnapshot('I.R.A.4', trim($docno), array('event' => 'CANCEL'));
 
         if ($status === 'F' || $status === 'P') {
             $info = ['status' => 'C', 'updatedate' => date('Y-m-d H:i:s'), 'updateby' => $nama];
@@ -9558,6 +9788,11 @@ class Production extends BaseController
             if ($this->db->transStatus() === false) {
                 return redirect()->to(base_url('production/trans/workingorder'))->with('prod_msg', $this->prod_msg('error', 'Gagal cancel document.'));
             }
+
+            $this->productionLogWrite(trim($docno), 'C', 'I.R.A.4', array_merge($logSnapshot, array(
+                'status' => 'C',
+                'event'  => 'CANCEL',
+            )));
 
             return redirect()->to(base_url('production/trans/workingorder'))->with('prod_msg', $this->prod_msg('success', 'Working Order ' . trim($docno) . ' berhasil dicancel.'));
         }
@@ -9918,6 +10153,9 @@ class Production extends BaseController
         //     return redirect()->to(base_url('production/trans/pp'));
         // }
         $status = trim($dtl->getRowArray()['status']);
+        $logRow = $dtl->getRowArray();
+        $logDocno = trim((string) ($logRow['docno'] ?? ''));
+        $logSnapshot = $this->productionLogSnapshot('I.R.A.5', $logDocno, array('event' => 'CLEAR'));
         $builder = $this->db->table('sc_tmp.woe');
 
         if ($status==='I') {
@@ -9927,10 +10165,20 @@ class Production extends BaseController
             // $builderDtl= $this->db->table('sc_tmp.pp');
             // $builderDtl->where('inputby',$nama);
             // $builderDtl->delete();
+            $this->productionLogWrite($logDocno, 'D', 'I.R.A.5', array_merge($logSnapshot, array(
+                'status' => 'DELETED',
+                'event'  => 'CLEAR_DRAFT',
+            )));
+
             return redirect()->to(base_url('production/trans/woe'));
         } else if ($status==='E') {
             $builder->where('inputby',$nama);
             if ($builder->update(array('status' => 'C'))) {
+                $this->productionLogWrite($logDocno, 'C', 'I.R.A.5', array_merge($logSnapshot, array(
+                    'status' => 'C',
+                    'event'  => 'CLEAR_EDIT',
+                )));
+
                 $result = array('status' => true, 'messages' => 'Sukses Di Proses');
                 echo json_encode($result);
                 return redirect()->to(base_url('production/trans/woe'));
@@ -10421,6 +10669,22 @@ class Production extends BaseController
         }
 
         $db = \Config\Database::connect();
+        $logSnapshot = $this->productionLogSnapshot('I.R.A.5', $docno, array(
+            'event'         => 'UPDATE_STATUS',
+            'target_status' => $status,
+        ));
+        $logAction = 'U';
+
+        if ($status === 'A') {
+            $logAction = 'A';
+        } elseif ($status === 'R' || $status === 'F') {
+            $logAction = 'R';
+        } elseif ($status === 'C') {
+            $logAction = 'C';
+        } elseif ($status === 'P') {
+            $logAction = 'P';
+        }
+
         $builder = $db->table('sc_trx.woe');
         $builder->where('docno', $docno);
         /*tambahan sultan*/
@@ -10428,6 +10692,11 @@ class Production extends BaseController
         $update = $builder->update($info);
 
         if ($update) {
+            $this->productionLogWrite($docno, $logAction, 'I.R.A.5', array_merge($logSnapshot, array(
+                'status' => $status,
+                'event'  => 'UPDATE_STATUS',
+            )));
+
             return $this->response->setJSON(['success' => true]);
         } else {
             return $this->response->setJSON(['success' => false, 'message' => 'Gagal update status']);
@@ -10443,6 +10712,7 @@ class Production extends BaseController
         $param = " and coalesce(docno,'')='$docno'";
         $dtl = $this->m_production->q_woe_master($param)->getRowArray();
         $status = trim($dtl['status']);
+        $logSnapshot = $this->productionLogSnapshot('I.R.A.5', $docno, array('event' => 'OPEN_EDIT'));
         $logindate = trim($this->session->get('logindate'));
 
         /* ====== GUARD PERIODE TUTUP ====== */
@@ -10465,6 +10735,11 @@ class Production extends BaseController
             $builder = $this->db->table('sc_trx.woe');
             $builder->where('trim(docno)', $docno);
             $builder->update($info);
+
+            $this->productionLogWrite($docno, 'E', 'I.R.A.5', array_merge($logSnapshot, array(
+                'status' => 'E',
+                'event'  => 'OPEN_EDIT',
+            )));
 
             // Redirect ke halaman addStdUsage
             return redirect()->to(base_url('production/trans/addWOE'));
@@ -10513,6 +10788,8 @@ class Production extends BaseController
     function finalEntryWOE() {
         $nama = trim($this->session->get('nama'));
         $docno = trim($this->request->getPost('docno'));
+        $logSnapshot = $this->productionLogSnapshot('I.R.A.5', $docno, array('event' => 'FINALIZE'));
+        $logAction   = $this->productionLogExists('sc_trx.woe', $docno) ? 'U' : 'I';
 
         // Hapus data error sebelumnya
         $builder_trxerror = $this->db->table('sc_mst.trxerror');
@@ -10620,6 +10897,10 @@ class Production extends BaseController
             $count_err=$this->m_trxerror->q_trxerror($paramerror)->getNumRows();
 
             // $docno = trim(bin2hex(trim($dtlerror['nomorakhir1'])));
+            $this->productionLogWrite($docno, $logAction, 'I.R.A.5', array_merge($logSnapshot, array(
+                'status' => 'F',
+                'event'  => 'FINALIZE',
+            )));
 
             return redirect()->to(base_url('/production/trans/woe'));
         } else {
@@ -10651,6 +10932,7 @@ class Production extends BaseController
         $nama = trim($this->session->get('nama'));
         // $docno = hex2bin($this->request->getGet('docno'));
         $docno = hex2bin($docno);
+        $logSnapshot = $this->productionLogSnapshot('I.R.A.5', $docno, array('event' => 'PRINT'));
         $builder = $this->db->table('sc_trx.woe');
 
         $builder = $builder
@@ -10660,6 +10942,11 @@ class Production extends BaseController
                 'printby' => $nama,
                 'printdate' => date('Y-m-d H:i:s')
             ]);
+
+        $this->productionLogWrite($docno, 'P', 'I.R.A.5', array_merge($logSnapshot, array(
+            'status' => 'P',
+            'event'  => 'PRINT',
+        )));
 
 
         $enc_docno = $this->fiky_encryption->sealed($docno);
@@ -12114,6 +12401,9 @@ class Production extends BaseController
         //     return redirect()->to(base_url('production/trans/pp'));
         // }
         $status = trim($dtl->getRowArray()['status']);
+        $logRow = $dtl->getRowArray();
+        $logDocno = trim((string) ($logRow['docno'] ?? ''));
+        $logSnapshot = $this->productionLogSnapshot('I.R.A.8', $logDocno, array('event' => 'CLEAR'));
         $builder = $this->db->table('sc_tmp.materialrelease_mst');
         $builder_dtl = $this->db->table('sc_tmp.materialrelease_dtl');
 
@@ -12121,6 +12411,11 @@ class Production extends BaseController
             // $builder= $this->db->table('sc_tmp.standart_usage_mst');
             $builder->where('inputby',$nama);
             $builder->delete();
+
+            $this->productionLogWrite($logDocno, 'D', 'I.R.A.8', array_merge($logSnapshot, array(
+                'status' => 'DELETED',
+                'event'  => 'CLEAR_DRAFT',
+            )));
 
             return redirect()->to(base_url('production/trans/materialrelease'));
         } else if ($status==='E') {
@@ -12131,6 +12426,11 @@ class Production extends BaseController
                 $builder->delete();
                 $builder_dtl->where('inputby',$nama);
                 $builder_dtl->delete();
+
+                $this->productionLogWrite($logDocno, 'C', 'I.R.A.8', array_merge($logSnapshot, array(
+                    'status' => 'C',
+                    'event'  => 'CLEAR_EDIT',
+                )));
 
                 $result = array('status' => true, 'messages' => 'Sukses Di Proses');
                 echo json_encode($result);
@@ -12905,6 +13205,17 @@ class Production extends BaseController
             return 'Jurnal tidak balance, proses dibatalkan. ' . $pesan;
         }
 
+        if (stripos($pesan, 'belum menghasilkan nilai accounting') !== false) {
+            return 'Jurnal accounting belum dapat dibentuk karena nilai accounting nol. '
+                . 'Periksa mapping COA journal type dokumen ini. ' . $pesan;
+        }
+
+        if (stripos($pesan, 'COA tidak ter-resolve') !== false
+            || stripos($pesan, 'tidak ditemukan. account_role') !== false
+        ) {
+            return 'COA barang belum lengkap. Periksa mapping COA persediaan/jasa barang pada dokumen ini. ' . $pesan;
+        }
+
         if (stripos($pesan, 'duplicate key') !== false) {
             return 'Data sudah ada (duplikat). Silakan muat ulang halaman.';
         }
@@ -12937,6 +13248,8 @@ class Production extends BaseController
         }
 
         $docno = $draft['docno'];
+        $logSnapshot = $this->productionLogSnapshot('I.R.A.8', $docno, array('event' => 'FINALIZE'));
+        $logAction   = $this->productionLogExists('sc_trx.materialrelease_mst', $docno) ? 'U' : 'I';
 
         // =====================================
         // VALIDASI STATUS DRAFT
@@ -13057,6 +13370,11 @@ class Production extends BaseController
             ->where('modul', 'I.R.A.8')
             ->delete();
 
+        $this->productionLogWrite($docno, $logAction, 'I.R.A.8', array_merge($logSnapshot, array(
+            'status' => 'F',
+            'event'  => 'FINALIZE',
+        )));
+
         return redirect()->to($url_list)->with(
             'prod_msg',
             $this->prod_msg('success', 'Material Release ' . $docno . ' berhasil di-final.')
@@ -13165,6 +13483,12 @@ class Production extends BaseController
                 ]);
             }
 
+            $logSnapshot = $this->productionLogSnapshot('I.R.A.8', $docno, array(
+                'event'        => 'DELETE_DETAIL',
+                'ids'          => $ids,
+                'deleted_data' => $this->productionLogRowsByIds('sc_tmp.materialrelease_dtl', 'uniqueid', $ids),
+            ));
+
             $builder
                 ->whereIn('uniqueid', $ids)
                 ->where('inputby', $nama)
@@ -13205,6 +13529,11 @@ class Production extends BaseController
             //     ]);
 
             $db->transCommit();
+
+            $this->productionLogWrite($docno, 'D', 'I.R.A.8', array_merge($logSnapshot, array(
+                'status' => 'DELETED_DETAIL',
+                'event'  => 'DELETE_DETAIL',
+            )));
 
             return $this->response->setJSON([
                 'status'  => true,
@@ -13281,6 +13610,7 @@ class Production extends BaseController
         // STATUS
         // =====================================
         $status = strtoupper(trim($dtl['status']));
+        $logSnapshot = $this->productionLogSnapshot('I.R.A.8', trim($docno), array('event' => 'OPEN_EDIT'));
 
         // =====================================
         // VALIDASI PEMILIK DOKUMEN
@@ -13346,6 +13676,10 @@ class Production extends BaseController
                 );
             }
             if ($this->prod_hitungStatus('sc_trx.materialrelease_mst', $docno, null, 'E') > 0) {
+                $this->productionLogWrite(trim($docno), 'E', 'I.R.A.8', array_merge($logSnapshot, array(
+                    'status' => 'E',
+                    'event'  => 'OPEN_EDIT',
+                )));
 
                 return redirect()->to(
                     base_url('production/trans/add_materialrelease')
@@ -13532,6 +13866,8 @@ class Production extends BaseController
         // STATUS
         // =====================================
         $status = strtoupper(trim($dtl['status']));
+        $logSnapshot = $this->productionLogSnapshot('I.R.A.8', trim($docno), array('event' => 'CANCEL'));
+
 
         // =====================================
         // VALIDASI STATUS
@@ -13610,6 +13946,11 @@ class Production extends BaseController
                     $this->prod_msg('error', 'Gagal cancel document.')
                 );
             }
+
+            $this->productionLogWrite(trim($docno), 'C', 'I.R.A.8', array_merge($logSnapshot, array(
+                'status' => 'C',
+                'event'  => 'CANCEL',
+            )));
 
             return redirect()->to($url_list)->with(
                 'prod_msg',
@@ -14702,6 +15043,9 @@ class Production extends BaseController
         //     return redirect()->to(base_url('production/trans/pp'));
         // }
         $status = trim($dtl->getRowArray()['status']);
+        $logRow = $dtl->getRowArray();
+        $logDocno = trim((string) ($logRow['docno'] ?? ''));
+        $logSnapshot = $this->productionLogSnapshot('I.R.A.9', $logDocno, array('event' => 'CLEAR'));
         $builder = $this->db->table('sc_tmp.penerimaanbp_mst');
         $builder_dtl = $this->db->table('sc_tmp.penerimaanbp_dtl');
 
@@ -14709,6 +15053,11 @@ class Production extends BaseController
             // $builder= $this->db->table('sc_tmp.standart_usage_mst');
             $builder->where('inputby',$nama);
             $builder->delete();
+
+            $this->productionLogWrite($logDocno, 'D', 'I.R.A.9', array_merge($logSnapshot, array(
+                'status' => 'DELETED',
+                'event'  => 'CLEAR_DRAFT',
+            )));
 
             return redirect()->to(base_url('production/trans/penerimaanbp'));
         } else if ($status==='E') {
@@ -14719,6 +15068,11 @@ class Production extends BaseController
                 $builder->delete();
                 $builder_dtl->where('inputby',$nama);
                 $builder_dtl->delete();
+
+                $this->productionLogWrite($logDocno, 'C', 'I.R.A.9', array_merge($logSnapshot, array(
+                    'status' => 'C',
+                    'event'  => 'CLEAR_EDIT',
+                )));
 
                 $result = array('status' => true, 'messages' => 'Sukses Di Proses');
                 echo json_encode($result);
@@ -14878,6 +15232,8 @@ class Production extends BaseController
         }
 
         $docno = $draft['docno'];
+        $logSnapshot = $this->productionLogSnapshot('I.R.A.9', $docno, array('event' => 'FINALIZE'));
+        $logAction   = $this->productionLogExists('sc_trx.penerimaanbp_mst', $docno) ? 'U' : 'I';
 
         if (strtoupper(trim($draft['row']['status'])) !== 'E') {
             return redirect()->to($url_list)->with(
@@ -14955,22 +15311,34 @@ class Production extends BaseController
 //                'estpakai' => $estpakaiph,
             ];
 
-            $builder->where('docno', $docno);
-            $builder->where('inputby', $nama);
-            $builder->where('status', 'E');
-            $builder->update($updateHeader);
+            /* Update header + set status F memicu trigger DB
+               (sc_tmp.tr_tmp_penerimaanbp_mst -> sc_trx.penerimaanbp_dtl ->
+                transaction_dt -> jurnal). Bila trigger gagal, driver Postgre
+               CI4 melempar ErrorException; error ditangkap di sini agar user
+               menerima pesan yang bisa dibaca, bukan halaman error 500. */
+            try {
+                $builder->where('docno', $docno);
+                $builder->where('inputby', $nama);
+                $builder->where('status', 'E');
+                $builder->update($updateHeader);
 
-            $info = array(
-                'status' => 'F',
-                'updatedate' => date('Y-m-d H:i:s'),
-                'updateby' => $nama
-            );
-            $builder->where('docno', $docno);
-            $builder->where('inputby',$nama);
-            $builder->where('status', 'E');
-            $builder->update($info);
+                $info = array(
+                    'status' => 'F',
+                    'updatedate' => date('Y-m-d H:i:s'),
+                    'updateby' => $nama
+                );
+                $builder->where('docno', $docno);
+                $builder->where('inputby',$nama);
+                $builder->where('status', 'E');
+                $builder->update($info);
 
-            $errDb = $this->prod_errorDb();
+                $errDb = $this->prod_errorDb();
+            } catch (\Throwable $e) {
+                return redirect()->to($url_list)->with(
+                    'prod_msg',
+                    $this->prod_msg('error', $this->prod_pesan_db($e))
+                );
+            }
 
             if ($errDb !== '') {
                 $this->db->transRollback();
@@ -14986,6 +15354,10 @@ class Production extends BaseController
                 $count_err=$this->m_trxerror->q_trxerror($paramerror)->getNumRows();
 
                 // $docno = trim(bin2hex(trim($dtlerror['nomorakhir1'])));
+                $this->productionLogWrite($docno, $logAction, 'I.R.A.9', array_merge($logSnapshot, array(
+                    'status' => 'F',
+                    'event'  => 'FINALIZE',
+                )));
 
                 return redirect()->to(base_url('/production/trans/penerimaanbp'));
             } else {
@@ -15128,6 +15500,12 @@ class Production extends BaseController
                 ]);
             }
 
+            $logSnapshot = $this->productionLogSnapshot('I.R.A.9', $docno, array(
+                'event'        => 'DELETE_DETAIL',
+                'ids'          => $ids,
+                'deleted_data' => $this->productionLogRowsByIds('sc_tmp.penerimaanbp_dtl', 'uniqueid', $ids),
+            ));
+
             // Hapus detail
             $db->table('sc_tmp.penerimaanbp_dtl')
                 ->whereIn('uniqueid', $ids)
@@ -15201,6 +15579,11 @@ class Production extends BaseController
             }
 
             $db->transCommit();
+
+            $this->productionLogWrite($docno, 'D', 'I.R.A.9', array_merge($logSnapshot, array(
+                'status' => 'DELETED_DETAIL',
+                'event'  => 'DELETE_DETAIL',
+            )));
 
             return $this->response->setJSON([
                 'status'  => true,
@@ -15314,6 +15697,7 @@ class Production extends BaseController
         // STATUS
         // =====================================
         $status = strtoupper(trim($dtl['status']));
+        $logSnapshot = $this->productionLogSnapshot('I.R.A.9', trim($docno), array('event' => 'OPEN_EDIT'));
 
         // =====================================
         // VALIDASI STATUS
@@ -15350,6 +15734,10 @@ class Production extends BaseController
             }
 
             if ($this->prod_hitungStatus('sc_trx.penerimaanbp_mst', $docno, null, 'E') > 0) {
+                $this->productionLogWrite(trim($docno), 'E', 'I.R.A.9', array_merge($logSnapshot, array(
+                    'status' => 'E',
+                    'event'  => 'OPEN_EDIT',
+                )));
 
                 return redirect()->to(
                     base_url('production/trans/add_penerimaanbp')
@@ -15531,6 +15919,8 @@ class Production extends BaseController
         // STATUS
         // =====================================
         $status = strtoupper(trim($dtl['status']));
+        $logSnapshot = $this->productionLogSnapshot('I.R.A.9', trim($docno), array('event' => 'CANCEL'));
+
 
         // =====================================
         // VALIDASI STATUS
@@ -15602,6 +15992,11 @@ class Production extends BaseController
                     $this->prod_msg('error', 'Gagal cancel document.')
                 );
             }
+
+            $this->productionLogWrite(trim($docno), 'C', 'I.R.A.9', array_merge($logSnapshot, array(
+                'status' => 'C',
+                'event'  => 'CANCEL',
+            )));
 
             return redirect()->to(
                 base_url('production/trans/penerimaanbp')
@@ -16700,6 +17095,9 @@ class Production extends BaseController
         //     return redirect()->to(base_url('production/trans/pp'));
         // }
         $status = trim($dtl->getRowArray()['status']);
+        $logRow = $dtl->getRowArray();
+        $logDocno = trim((string) ($logRow['docno'] ?? ''));
+        $logSnapshot = $this->productionLogSnapshot('I.R.A.10', $logDocno, array('event' => 'CLEAR'));
         $builder = $this->db->table('sc_tmp.bpnm_mst');
         $builder_dtl = $this->db->table('sc_tmp.bpnm_dtl');
 
@@ -16707,6 +17105,11 @@ class Production extends BaseController
             // $builder= $this->db->table('sc_tmp.standart_usage_mst');
             $builder->where('inputby',$nama);
             $builder->delete();
+
+            $this->productionLogWrite($logDocno, 'D', 'I.R.A.10', array_merge($logSnapshot, array(
+                'status' => 'DELETED',
+                'event'  => 'CLEAR_DRAFT',
+            )));
 
             return redirect()->to(base_url('production/trans/biaya_produksi_non_material'));
         } else if ($status==='E') {
@@ -16717,6 +17120,11 @@ class Production extends BaseController
                 $builder->delete();
                 $builder_dtl->where('inputby',$nama);
                 $builder_dtl->delete();
+
+                $this->productionLogWrite($logDocno, 'C', 'I.R.A.10', array_merge($logSnapshot, array(
+                    'status' => 'C',
+                    'event'  => 'CLEAR_EDIT',
+                )));
 
                 $result = array('status' => true, 'messages' => 'Sukses Di Proses');
                 echo json_encode($result);
@@ -16876,6 +17284,8 @@ class Production extends BaseController
         }
 
         $docno = $draft['docno'];
+        $logSnapshot = $this->productionLogSnapshot('I.R.A.10', $docno, array('event' => 'FINALIZE'));
+        $logAction   = $this->productionLogExists('sc_trx.bpnm_mst', $docno) ? 'U' : 'I';
 
         if (strtoupper(trim($draft['row']['status'])) !== 'E') {
             return redirect()->to($url_list)->with(
@@ -16982,6 +17392,10 @@ class Production extends BaseController
                 $count_err=$this->m_trxerror->q_trxerror($paramerror)->getNumRows();
 
                 // $docno = trim(bin2hex(trim($dtlerror['nomorakhir1'])));
+                $this->productionLogWrite($docno, $logAction, 'I.R.A.10', array_merge($logSnapshot, array(
+                    'status' => 'F',
+                    'event'  => 'FINALIZE',
+                )));
 
                 return redirect()->to(base_url('/production/trans/biaya_produksi_non_material'));
             } else {
@@ -17103,6 +17517,12 @@ class Production extends BaseController
                 ]);
             }
 
+            $logSnapshot = $this->productionLogSnapshot('I.R.A.10', $docno, array(
+                'event'        => 'DELETE_DETAIL',
+                'ids'          => $ids,
+                'deleted_data' => $this->productionLogRowsByIds('sc_tmp.bpnm_dtl', 'uniqueid', $ids),
+            ));
+
             $builder
                 ->whereIn('uniqueid', $ids)
                 ->where('inputby', $nama)
@@ -17143,6 +17563,11 @@ class Production extends BaseController
             //     ]);
 
             $db->transCommit();
+
+            $this->productionLogWrite($docno, 'D', 'I.R.A.10', array_merge($logSnapshot, array(
+                'status' => 'DELETED_DETAIL',
+                'event'  => 'DELETE_DETAIL',
+            )));
 
             return $this->response->setJSON([
                 'status'  => true,
@@ -17247,6 +17672,7 @@ class Production extends BaseController
         // STATUS
         // =====================================
         $status = strtoupper(trim($dtl['status']));
+        $logSnapshot = $this->productionLogSnapshot('I.R.A.10', trim($docno), array('event' => 'OPEN_EDIT'));
 
         // =====================================
         // VALIDASI STATUS
@@ -17283,6 +17709,10 @@ class Production extends BaseController
             }
 
             if ($this->prod_hitungStatus('sc_trx.bpnm_mst', $docno, null, 'E') > 0) {
+                $this->productionLogWrite(trim($docno), 'E', 'I.R.A.10', array_merge($logSnapshot, array(
+                    'status' => 'E',
+                    'event'  => 'OPEN_EDIT',
+                )));
 
                 return redirect()->to(
                     base_url('production/trans/add_bpnm')
@@ -17464,6 +17894,8 @@ class Production extends BaseController
         // STATUS
         // =====================================
         $status = strtoupper(trim($dtl['status']));
+        $logSnapshot = $this->productionLogSnapshot('I.R.A.10', trim($docno), array('event' => 'CANCEL'));
+
 
         // =====================================
         // VALIDASI STATUS
@@ -17535,6 +17967,11 @@ class Production extends BaseController
                     $this->prod_msg('error', 'Gagal cancel document.')
                 );
             }
+
+            $this->productionLogWrite(trim($docno), 'C', 'I.R.A.10', array_merge($logSnapshot, array(
+                'status' => 'C',
+                'event'  => 'CANCEL',
+            )));
 
             return redirect()->to(
                 base_url('production/trans/biaya_produksi_non_material')
@@ -17766,6 +18203,8 @@ class Production extends BaseController
             /* VALIDASI DEPENDENSI */
             $this->productionDeleteGuard($menu, $docno, $hdr);
 
+            $logSnapshot = $this->productionLogSnapshot($menu, $docno, array('event' => 'DELETE_DOCUMENT'));
+
             /* ARSIP + HARD DELETE (anak dulu, header terakhir) */
             for ($i = count($tables) - 1; $i >= 0; $i--) {
                 $t = $tables[$i];
@@ -17774,12 +18213,10 @@ class Production extends BaseController
             }
 
             /* LOG — dilakukan SETELAH commit agar kegagalan log tidak membatalkan hapus.
-               Catatan: sc_mst.action memetakan 'D' -> 'DELETE DATA' (11 char) yang
-               tidak muat di sc_log.logtrans.action character(10), sehingga log ditulis
-               langsung dengan action 'DELETE'. */
+               Snapshot header/detail sudah diambil sebelum arsip + hard delete. */
             $db->transCommit();
 
-            $this->logProductionDelete($docno, $menu, $nama);
+            $this->logProductionDelete($docno, $menu, $nama, $logSnapshot);
 
             return $this->response->setJSON([
                 'success'      => true,
@@ -17893,13 +18330,23 @@ class Production extends BaseController
     /**
      * Log hapus dokumen produksi ke sc_log.logtrans.
      *
-     * sc_log.fn_log_transaction() memakai sc_mst.action untuk menerjemahkan
-     * kode aksi; kode 'D' -> 'DELETE DATA' (11 karakter) sedangkan kolom
-     * sc_log.logtrans.action bertipe character(10), sehingga fungsi tersebut
-     * error "value too long". Di sini log ditulis langsung dengan 'DELETE'.
+     * Utamanya memakai library Logingdata (action 'DELETE' + snapshot JSON).
+     * Bila library gagal, fallback insert langsung agar aktivitas hapus tetap
+     * tercatat. Fallback sengaja memakai aksi 'DELETE' agar kompatibel dengan
+     * skema sc_log.logtrans lama maupun baru.
      */
-    private function logProductionDelete(string $docno, string $menu, string $nama): void
+    private function logProductionDelete(string $docno, string $menu, string $nama, array $data = []): void
     {
+        $payload = array_merge($data, array(
+            'docno'  => $docno,
+            'status' => 'DELETED',
+            'event'  => 'DELETE_DOCUMENT',
+        ));
+
+        if ($this->productionLogWrite($docno, 'DELETE', $menu, $payload)) {
+            return;
+        }
+
         try {
             $ip = '';
 
@@ -17964,6 +18411,292 @@ class Production extends BaseController
         );
 
         return (int) $this->db->affectedRows();
+    }
+
+    /* =====================================================================
+     * LOG AKTIVITAS PRODUKSI (library Logingdata)
+     * Modul I.R, menu I.R.A.1 s/d I.R.A.10.
+     * Kegagalan menulis log tidak boleh menggagalkan proses bisnis.
+     * ===================================================================== */
+
+    private function productionLogWrite($docno, $action, $menu, array $data = [])
+    {
+        $docno = trim((string) $docno);
+
+        try {
+            return $this->logingdata->write(
+                $docno !== '' ? $docno : '-',
+                $action,
+                'I.R',
+                $menu,
+                $data
+            );
+        } catch (\Throwable $e) {
+            log_message('error', 'productionLogWrite [' . $menu . '][' . $docno . '] : ' . $e->getMessage());
+
+            return false;
+        }
+    }
+
+    private function productionLogHeaderFields()
+    {
+        return array(
+            'doctype', 'docdate', 'activedate', 'docref', 'cabang', 'pemohon',
+            'woeno', 'wono', 'bomno', 'desc_bom', 'idbarang_jadi', 'nmbarang_jadi',
+            'buildfor', 'buildunit', 'minimumqty', 'batchno', 'bagian', 'tabno',
+            'idlocation', 'nmlocation', 'keterangan', 'description',
+            'ttlmaterial', 'ttlcost', 'ttlwip', 'ttlprice',
+            'ajustment', 'dari_bagian', 'penyesuaian_a', 'penyesuaian_b',
+            'printby', 'printdate', 'status', 'inputby', 'inputdate',
+            'updateby', 'updatedate',
+        );
+    }
+
+    private function productionLogItemFields()
+    {
+        return array(
+            'idurut', 'uniqueid', 'docno', 'docref', 'doctype', 'doctype_detail',
+            'cabang', 'pemohon', 'docdate', 'idbarang', 'nmbarang',
+            'idbarang_bom', 'nmbarang_bom', 'description', 'idbagian', 'nmbagian',
+            'qty', 'unit', 'standartcost', 'actualcost', 'lastcost', 'newcost',
+            'totalcost', 'nilai', 'harga', 'currcode', 'spec', 'issub',
+            'status', 'inputby', 'inputdate', 'updateby', 'updatedate',
+        );
+    }
+
+    /**
+     * Snapshot header (baris tunggal) dari tabel draft/transaksi.
+     */
+    private function productionLogHeader($table, $docno, $key = 'docno')
+    {
+        $docno = trim((string) $docno);
+
+        if ($table === '' || $docno === '') {
+            return array();
+        }
+
+        try {
+            $row = $this->db->query(
+                "SELECT * FROM {$table} WHERE BTRIM({$key}) = BTRIM(?) LIMIT 1",
+                array($docno)
+            )->getRowArray();
+        } catch (\Throwable $e) {
+            log_message('error', 'Logingdata snapshot header ' . $table . ' : ' . $e->getMessage());
+
+            return array();
+        }
+
+        return empty($row) ? array() : $this->productionLogFilterHeaderRow($row);
+    }
+
+    private function productionLogFilterHeaderRow(array $row)
+    {
+        $out = array('docno' => trim((string) ($row['docno'] ?? '')));
+
+        foreach ($this->productionLogHeaderFields() as $field) {
+            if (array_key_exists($field, $row) && $row[$field] !== null && $row[$field] !== '') {
+                $out[$field] = $row[$field];
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * Snapshot detail. Untuk tabel WO/BOM anak, $key = docref.
+     */
+    private function productionLogItems($table, $docno, $key = 'docno')
+    {
+        $docno = trim((string) $docno);
+
+        if ($table === '' || $docno === '') {
+            return array();
+        }
+
+        try {
+            $rows = $this->db->query(
+                "SELECT * FROM {$table} WHERE BTRIM({$key}) = BTRIM(?) ORDER BY idurut ASC",
+                array($docno)
+            )->getResultArray();
+        } catch (\Throwable $e) {
+            log_message('error', 'Logingdata snapshot detail ' . $table . ' : ' . $e->getMessage());
+
+            return array();
+        }
+
+        return $this->productionLogFilterItemRows($rows);
+    }
+
+    private function productionLogRowsByIds($table, $column, array $ids)
+    {
+        if ($table === '' || $column === '' || empty($ids)) {
+            return array();
+        }
+
+        try {
+            $rows = $this->db->table($table)
+                ->whereIn($column, array_values($ids))
+                ->get()
+                ->getResultArray();
+        } catch (\Throwable $e) {
+            log_message('error', 'Logingdata snapshot baris ' . $table . ' : ' . $e->getMessage());
+
+            return array();
+        }
+
+        return $this->productionLogFilterItemRows($rows);
+    }
+
+    private function productionLogFilterItemRows(array $rows)
+    {
+        $items = array();
+
+        foreach ($rows as $row) {
+            if (!is_array($row)) {
+                continue;
+            }
+
+            $item = array();
+
+            foreach ($this->productionLogItemFields() as $field) {
+                if (array_key_exists($field, $row)) {
+                    $item[$field] = $row[$field];
+                }
+            }
+
+            $items[] = $item;
+        }
+
+        return $items;
+    }
+
+    private function productionLogExists($table, $docno)
+    {
+        $docno = trim((string) $docno);
+
+        if ($table === '' || $docno === '') {
+            return false;
+        }
+
+        try {
+            $row = $this->db->query(
+                "SELECT COUNT(*) AS n FROM {$table} WHERE BTRIM(docno) = BTRIM(?)",
+                array($docno)
+            )->getRowArray();
+
+            return (int) ($row['n'] ?? 0) > 0;
+        } catch (\Throwable $e) {
+            log_message('error', 'Logingdata cek dokumen ' . $table . ' : ' . $e->getMessage());
+
+            return false;
+        }
+    }
+
+    private function productionLogTables()
+    {
+        return array(
+            'I.R.A.1' => array(
+                'trx_h' => 'sc_mst.standart_cost_mst', 'trx_d' => 'sc_mst.standart_cost_dtl',
+                'tmp_h' => 'sc_tmp.standart_cost_mst', 'tmp_d' => 'sc_tmp.standart_cost_dtl',
+            ),
+            'I.R.A.2' => array(
+                'trx_h' => 'sc_mst.biaya_standart_mst', 'trx_d' => 'sc_mst.biaya_standart_dtl',
+                'tmp_h' => 'sc_tmp.biaya_standart_mst', 'tmp_d' => 'sc_tmp.biaya_standart_dtl',
+            ),
+            'I.R.A.3' => array(
+                'trx_h' => 'sc_trx.bom_mst', 'trx_d' => 'sc_trx.bom_dtl',
+                'tmp_h' => 'sc_tmp.bom_mst', 'tmp_d' => 'sc_tmp.bom_dtl',
+            ),
+            'I.R.A.4' => array(
+                'trx_h' => 'sc_trx.workingorder_mst', 'trx_d' => 'sc_trx.workingorder_bom_dtl',
+                'tmp_h' => 'sc_tmp.workingorder_mst', 'tmp_d' => 'sc_tmp.workingorder_bom_dtl',
+                'trx_key' => 'docref', 'tmp_key' => 'docref',
+            ),
+            'I.R.A.5' => array(
+                'trx_h' => 'sc_trx.woe', 'trx_d' => '',
+                'tmp_h' => 'sc_tmp.woe', 'tmp_d' => '',
+            ),
+            'I.R.A.8' => array(
+                'trx_h' => 'sc_trx.materialrelease_mst', 'trx_d' => 'sc_trx.materialrelease_dtl',
+                'tmp_h' => 'sc_tmp.materialrelease_mst', 'tmp_d' => 'sc_tmp.materialrelease_dtl',
+            ),
+            'I.R.A.9' => array(
+                'trx_h' => 'sc_trx.penerimaanbp_mst', 'trx_d' => 'sc_trx.penerimaanbp_dtl',
+                'tmp_h' => 'sc_tmp.penerimaanbp_mst', 'tmp_d' => 'sc_tmp.penerimaanbp_dtl',
+            ),
+            'I.R.A.10' => array(
+                'trx_h' => 'sc_trx.bpnm_mst', 'trx_d' => 'sc_trx.bpnm_dtl',
+                'tmp_h' => 'sc_tmp.bpnm_mst', 'tmp_d' => 'sc_tmp.bpnm_dtl',
+            ),
+        );
+    }
+
+    /**
+     * Snapshot lengkap dokumen produksi (header + item + total).
+     * Urutan sumber: draft dulu (perubahan edit), lalu transaksi.
+     */
+    private function productionLogSnapshot($menu, $docno, array $extra = [])
+    {
+        $docno = trim((string) $docno);
+        $map   = $this->productionLogTables();
+
+        if (!isset($map[$menu]) || $docno === '') {
+            return array_merge(array('docno' => $docno), $extra);
+        }
+
+        $cfg = $map[$menu];
+
+        $sources = array(
+            array(
+                'source' => 'TMP',
+                'header' => $cfg['tmp_h'] ?? '',
+                'detail' => $cfg['tmp_d'] ?? '',
+                'key'    => $cfg['tmp_key'] ?? 'docno',
+            ),
+            array(
+                'source' => 'TRX',
+                'header' => $cfg['trx_h'] ?? '',
+                'detail' => $cfg['trx_d'] ?? '',
+                'key'    => $cfg['trx_key'] ?? 'docno',
+            ),
+        );
+
+        foreach ($sources as $src) {
+            if ($src['header'] === '') {
+                continue;
+            }
+
+            $header = $this->productionLogHeader($src['header'], $docno);
+
+            if (empty($header)) {
+                continue;
+            }
+
+            $items = $src['detail'] !== ''
+                ? $this->productionLogItems($src['detail'], $docno, $src['key'])
+                : array();
+
+            $totalQty   = 0.0;
+            $totalNilai = 0.0;
+
+            foreach ($items as $item) {
+                $totalQty   += (float) ($item['qty'] ?? 0);
+                $totalNilai += (float) ($item['totalcost'] ?? $item['nilai'] ?? 0);
+            }
+
+            $data = array_merge($header, array(
+                'docno'       => $docno,
+                'source'      => $src['source'],
+                'jumlah_item' => count($items),
+                'total_qty'   => $totalQty,
+                'total_nilai' => $totalNilai,
+                'items'       => $items,
+            ));
+
+            return array_merge($data, $extra);
+        }
+
+        return array_merge(array('docno' => $docno, 'status' => 'NOT_FOUND'), $extra);
     }
 
 

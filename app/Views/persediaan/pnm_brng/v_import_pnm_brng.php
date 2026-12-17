@@ -73,7 +73,7 @@ $jumlahError   = count($importErrors);
                 <a href="<?= base_url('persediaan/trans/templateImportPenerimaanBrg') ?>" class="btn btn-light btn-sm px-3">
                     <i class="fa fa-download me-1"></i> Unduh Template
                 </a>
-                <span class="badge bg-light text-dark border pnmimp-mono d-none d-lg-inline">inq_penerimaan_brg_lengkap.xls</span>
+                <span class="badge bg-light text-dark border pnmimp-mono d-none d-lg-inline">inq_penerimaan_brg_lengkap_ok.xlsx</span>
                 <a href="<?= base_url('persediaan/trans/pnm_barang') ?>" class="btn btn-outline-light btn-sm px-3">
                     <i class="fa fa-list me-1"></i> Daftar Penerimaan
                 </a>

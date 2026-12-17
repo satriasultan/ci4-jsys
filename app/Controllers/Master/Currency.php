@@ -220,6 +220,11 @@ class Currency extends BaseController
             // Get the last inserted ID
             $inserted_id = $this->db->insertID();
 
+            /* LOG AKTIVITAS : INPUT CURRENCY */
+            $log_data = $data_insert;
+            $log_data['id'] = $inserted_id;
+            $this->logingdata->insert($currcode, 'I.M', 'I.M.B.4', $log_data);
+
             // Encrypt ID dan currname untuk redirect
             $enc_id = $this->fiky_encryption->sealed(trim($inserted_id));
             $enc_currname = $this->fiky_encryption->sealed(trim($currname));
@@ -242,6 +247,11 @@ class Currency extends BaseController
             ];
 
             $builder->where('id', $id)->update($data_update);
+
+            /* LOG AKTIVITAS : UPDATE CURRENCY */
+            $log_data = $data_update;
+            $log_data['id'] = $id;
+            $this->logingdata->update($currcode, 'I.M', 'I.M.B.4', $log_data);
 
             return $this->response->setJSON([
                 'status' => true,
@@ -313,6 +323,11 @@ class Currency extends BaseController
         $this->db->table('sc_mst.currency')
             ->where('id', $id)
             ->update($data_update);
+
+        /* LOG AKTIVITAS : UPDATE CURRENCY (MAPPING COA) */
+        $log_data = $data_update;
+        $log_data['id'] = $id;
+        $this->logingdata->update($currcode, 'I.M', 'I.M.B.4', $log_data);
 
         return $this->response->setJSON([
             'status' => true,
@@ -559,6 +574,14 @@ class Currency extends BaseController
             // Proses hapus
             try {
                 $this->db->table('sc_mst.currency')->where('id', $idcurrency)->delete();
+
+                /* LOG AKTIVITAS : DELETE CURRENCY */
+                $this->logingdata->delete(trim($cek->currcode), 'I.M', 'I.M.B.4', [
+                    'id'       => $idcurrency,
+                    'currcode' => trim($cek->currcode),
+                    'currname' => trim($cek->currname),
+                ]);
+
                 return redirect()->to(base_url('master/currency/master/currency'))->with('success', 'Data Currency berhasil dihapus.');
             } catch (\Exception $e) {
                 return redirect()->to(base_url('master/currency/master/currency'))->with('error', 'Gagal menghapus data Currency: ' . $e->getMessage());
@@ -632,6 +655,11 @@ class Currency extends BaseController
 
         // Cek apakah berhasil insert
         if ($insert) {
+            /* LOG AKTIVITAS : INPUT EXCHANGE RATE */
+            $log_data = $data_insert;
+            $log_data['id'] = $this->db->insertID();
+            $this->logingdata->insert($idcurrency, 'I.M', 'I.M.B.4', $log_data);
+
             return $this->response->setJSON([
                 'status' => true,
                 'message' => 'Exchange rate successfully created!',
@@ -774,6 +802,12 @@ class Currency extends BaseController
                 $builder->where('idcurr', $idcurrency);
 
                 if ($builder->update($infoupdate)) {
+                    /* LOG AKTIVITAS : UPDATE EXCHANGE RATE */
+                    $log_data = $infoupdate;
+                    $log_data['id']    = $idurut;
+                    $log_data['idcurr'] = $idcurrency;
+                    $this->logingdata->update($idcurrency, 'I.M', 'I.M.B.4', $log_data);
+
                     $response[] = [
                         'idurut' => $idurut,
                         'status' => true,
@@ -828,6 +862,12 @@ class Currency extends BaseController
         $builderDtl->where('idcurr', $idcurrency)
             ->whereIn('id', $id)
             ->delete();
+
+        /* LOG AKTIVITAS : DELETE EXCHANGE RATE */
+        $this->logingdata->delete($idcurrency, 'I.M', 'I.M.B.4', [
+            'idcurr' => $idcurrency,
+            'ids'    => $id,
+        ]);
 
         echo json_encode(['status' => true, 'messages' => 'Data Deleted Successfully']);
     }
@@ -1131,6 +1171,14 @@ class Currency extends BaseController
             ]);
         }
 
+        /* LOG AKTIVITAS : INPUT EXCHANGE RATE (API) */
+        $this->logingdata->insert($idcurrency . '-' . $rateDate, 'I.M', 'I.M.B.4', [
+            'idcurr'       => $idcurrency,
+            'exchangedate' => $exchangedate,
+            'nilai'        => $nilai_rate,
+            'source'       => 'API FETCH',
+        ]);
+
         return $this->response->setJSON([
             'status'     => true,
             'messages'   => 'Exchange rate ' . $result['from'] . ' -> ' . $result['to'] . ' ('
@@ -1231,6 +1279,17 @@ class Currency extends BaseController
                 $failed++;
                 $details[] = ['currcode' => $currcode, 'status' => 'FAILED', 'message' => 'Insert gagal.'];
             }
+        }
+
+        /* LOG AKTIVITAS : SINKRONISASI EXCHANGE RATE (SEMUA CURRENCY) */
+        if ($success > 0) {
+            $this->logingdata->insert('SYNC-' . date('Ymd'), 'I.M', 'I.M.B.4', [
+                'mode'    => 'SYNC ALL',
+                'success' => $success,
+                'skipped' => $skipped,
+                'failed'  => $failed,
+                'details' => $details,
+            ]);
         }
 
         return $this->response->setJSON([
@@ -1385,6 +1444,17 @@ class Currency extends BaseController
         /* Catat pembacaan harian (kecuali seluruh target gagal, agar bisa dicoba lagi). */
         if (!($failed > 0 && $success === 0 && $skipped === 0)) {
             $this->m_currency->markExchangeAutoSync($today, $processed);
+        }
+
+        /* LOG AKTIVITAS : AUTO DAILY EXCHANGE RATE */
+        if ($success > 0) {
+            $this->logingdata->insert('AUTO-' . date('Ymd'), 'I.M', 'I.M.B.4', [
+                'mode'      => 'AUTO DAILY',
+                'success'   => $success,
+                'skipped'   => $skipped,
+                'failed'    => $failed,
+                'processed' => $processed,
+            ]);
         }
 
         return $this->response->setJSON([

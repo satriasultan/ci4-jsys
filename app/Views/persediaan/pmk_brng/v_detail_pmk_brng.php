@@ -42,6 +42,17 @@ $vLockMsg = $vClosing !== ''
     echo is_file(FCPATH . $pmkThemeRelV) ? filemtime(FCPATH . $pmkThemeRelV) : date('YmdHis');
 ?>">
 
+<style>
+    /* Kolom Harga, Nilai, dan Stok Tersedia TIDAK ditampilkan pada halaman
+       detail (read-only) agar tampilannya sama dengan halaman input
+       Pemakaian Barang. Nilai total (tfoot) tetap dihitung oleh
+       pmk_brng_detail_grid.js. */
+    #pmkGrid .pmk-col-money,
+    #pmkGrid .pmk-col-stock {
+        display: none !important;
+    }
+</style>
+
 <div class="corp-form-container">
 
     <div class="content-header">
@@ -177,9 +188,9 @@ $vLockMsg = $vClosing !== ''
                                     <th class="pmk-sortable" data-key="batch" style="min-width:150px;">Batch / Spec</th>
                                     <th class="pmk-sortable" data-key="unit" style="min-width:90px;">Satuan</th>
                                     <th class="pmk-sortable text-end" data-key="qty" style="min-width:100px;">Qty</th>
-                                    <th class="pmk-sortable text-end" data-key="val" style="min-width:120px;">Harga</th>
-                                    <th class="pmk-sortable text-end" data-key="valsum" style="min-width:140px;">Nilai</th>
-                                    <th class="pmk-sortable text-end" data-key="qtystock" style="min-width:120px;">Stok Tersedia</th>
+                                    <th class="pmk-sortable text-end pmk-col-money" data-key="val" style="min-width:120px;">Harga</th>
+                                    <th class="pmk-sortable text-end pmk-col-money" data-key="valsum" style="min-width:140px;">Nilai</th>
+                                    <th class="pmk-sortable text-end pmk-col-stock" data-key="qtystock" style="min-width:120px;">Stok Tersedia</th>
                                     <th class="pmk-sortable" data-key="description" style="min-width:220px;">Keterangan</th>
                                 </tr>
                                 </thead>
@@ -189,9 +200,9 @@ $vLockMsg = $vClosing !== ''
                                 <tr>
                                     <td colspan="5" class="text-right">GRAND TOTAL :</td>
                                     <td class="text-end" id="totalQty">0</td>
-                                    <td></td>
-                                    <td class="text-end" id="totalNilai">0</td>
-                                    <td></td>
+                                    <td class="pmk-col-money"></td>
+                                    <td class="text-end pmk-col-money" id="totalNilai">0</td>
+                                    <td class="pmk-col-stock"></td>
                                     <td></td>
                                 </tr>
                                 </tfoot>

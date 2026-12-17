@@ -93,6 +93,12 @@
             </div>
 
             <div class="card-body" id="previewWrapper" style="display:none;">
+                <div class="alert mb-2" style="background:#eef6ff;border-left:4px solid #3b82f6;color:#1e3a8a;font-size:12.5px;">
+                    <b>Sumber data : Daftar Hutang (AP outstanding).</b>
+                    Data per supplier diambil dari nota terbaru yang masih outstanding.
+                    <b>Kredit</b> = nota hutang (LPB / saldo awal AP), <b>Debet</b> = pelunasan hutang,
+                    <b>Saldo Akhir</b> = Saldo Awal + Kredit - Debet.
+                </div>
                 <div id="tblPreviewPSH_wrapper">
                     <table id="tblPreviewPSH" class="table table-bordered table-striped table-hover" style="width:100%">
                         <thead>
@@ -102,6 +108,9 @@
                                 <th>Nama Prk</th>
                                 <th>Kode Supplier</th>
                                 <th>Nama Supplier</th>
+                                <th title="Jumlah nota yang masih outstanding s/d tanggal laporan">Jml Nota</th>
+                                <th title="Tanggal nota terbaru yang masih outstanding">Tgl Nota Terakhir</th>
+                                <th title="Jatuh tempo terdekat dari nota outstanding">Jatuh Tempo</th>
                                 <th>Saldo Awal</th>
                                 <th title="Pelunasan / pemakaian hutang">Debet</th>
                                 <th title="Hutang baru dari LPB (jurnal GRNREC)">Kredit</th>
@@ -109,7 +118,7 @@
                             </tr>
                         </thead>
                         <tbody id="tblPreviewPSHBody">
-                            <tr><td colspan="9" class="text-center text-muted">Belum ada data.</td></tr>
+                            <tr><td colspan="12" class="text-center text-muted">Belum ada data.</td></tr>
                         </tbody>
                     </table>
                 </div>

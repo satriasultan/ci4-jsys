@@ -144,6 +144,23 @@ order by msession);");
         );
 
         if (!$gu || $gu->getNumRows() !== 1) {
+            /* LOG AKTIVITAS : LOGIN GAGAL (username / password salah) */
+            $this->logingdata->write(
+                $username,
+                'LOGIN GAGAL',
+                'AUTH',
+                'LOGIN',
+                [
+                    'event'    => 'LOGIN',
+                    'status'   => 'FAILED',
+                    'reason'   => 'USERNAME ATAU PASSWORD SALAH',
+                    'username' => $username,
+                    'ip'       => $ip,
+                ],
+                null,
+                $username
+            );
+
             return $this->response->setJSON([
                 'status'   => false,
                 'messages' => 'Username atau Password Salah.',
@@ -206,15 +223,24 @@ order by msession);");
         $this->session->set($newdata);
 
         // ==========================================
-        // LOGIN TRANSACTION LOG
+        // LOGIN TRANSACTION LOG (logtrans + snapshot JSON)
+        // Menggantikan sc_log.fn_log_transaction() agar payload
+        // aktivitas ikut tercatat pada kolom json.
         // ==========================================
 
-        $this->m_global->insertlogtrans(
-            trim($dtl['username']),
-            'L',
-            'AUTH',
-            'LOGIN'
-        );
+        $this->logingdata->write(trim($dtl['username']), 'L', 'AUTH', 'LOGIN', [
+            'event'       => 'LOGIN',
+            'status'      => 'SUCCESS',
+            'username'    => trim($dtl['username']),
+            'nik'         => trim($dtl['nik'] ?? ''),
+            'nama'        => trim($dtl['nmlengkap'] ?? ''),
+            'level_akses' => trim($dtl['level_akses'] ?? ''),
+            'loccode'     => trim($dtl['loccode'] ?? ''),
+            'idbranchjob' => $finalBranch,
+            'branch_name' => $finalBranchName,
+            'login_date'  => $logindate,
+            'ip'          => $ip,
+        ]);
 
         // ==========================================
         // LOGIN LOG

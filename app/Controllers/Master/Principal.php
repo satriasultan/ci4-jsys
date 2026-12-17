@@ -121,6 +121,11 @@ class Principal extends BaseController{
                         'inputdate' => $inputdate,
                     );
                     if ($builder->insert($info)) {
+                        /* LOG AKTIVITAS : INPUT PRINCIPAL */
+                        $log_info = $info;
+                        $log_info['idprincipal'] = $idprincipal;
+                        $this->logingdata->insert($idprincipal, 'I.M', 'I.M.B.14', $log_info);
+
                         $getResult = array('status' => true, 'messages' => 'Data processing'.' Code: '.$idprincipal);
                         echo json_encode($getResult);
                     } else {
@@ -145,6 +150,11 @@ class Principal extends BaseController{
                     );
                     $builder->where('idprincipal',$idprincipal);
                     if ($builder->update($info)) {
+                        /* LOG AKTIVITAS : UPDATE PRINCIPAL */
+                        $log_info = $info;
+                        $log_info['idprincipal'] = $idprincipal;
+                        $this->logingdata->update($idprincipal, 'I.M', 'I.M.B.14', $log_info);
+
                         $getResult = array('status' => true, 'messages' => 'Data processing'.' Code: '.$idprincipal);
                         echo json_encode($getResult);
                     } else {
@@ -160,6 +170,12 @@ class Principal extends BaseController{
                 $builder = $this->db->table('sc_mst.principal');
                 $builder->where('idprincipal' , $idprincipal);
                 if ($builder->delete()) {
+                    /* LOG AKTIVITAS : DELETE PRINCIPAL */
+                    $this->logingdata->delete($idprincipal, 'I.M', 'I.M.B.14', [
+                        'idprincipal' => $idprincipal,
+                        'nmprincipal' => $nmprincipal,
+                    ]);
+
                     $getResult = array('status' => true, 'messages' => 'Data Deleting'.' Code: '.$idprincipal);
                     echo json_encode($getResult);
                 } else {

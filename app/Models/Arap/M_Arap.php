@@ -1321,4 +1321,966 @@ class M_Arap extends Model
 
         return $this->db->query($sql);
     }
+
+    /* =====================================================================
+       DAFTAR HUTANG (AP OUTSTANDING) - menu I.L.A.3
+       Sumber data: sc_trx.v_ap_outstanding (READ ONLY).
+       Sinkronisasi sc_trx.ap_hd dari GRNREC dipanggil saat halaman dibuka
+       (sc_trx.sp_ap_sync_lpb, idempotent).
+       ===================================================================== */
+
+    /**
+     * Whitelist kolom yang bisa difilter dari header tabel (ala Excel).
+     * expr dipakai baik untuk WHERE IN maupun DISTINCT.
+     */
+    private function _ap_outstanding_col_filter_map()
+    {
+        return array(
+            'source_docno'   => array('expr' => "COALESCE(TRIM(source_docno), '')"),
+            'docdate'        => array('expr' => "COALESCE(TO_CHAR(docdate, 'DD-MM-YYYY'), '')"),
+            'kdsupplier'     => array('expr' => "COALESCE(TRIM(kdsupplier), '')"),
+            'nsupplier'      => array('expr' => "COALESCE(TRIM(nsupplier), '')"),
+            'currcode'       => array('expr' => "COALESCE(TRIM(currcode), '')"),
+            'payment_status' => array('expr' => "COALESCE(TRIM(payment_status), '')"),
+        );
+    }
+
+    /**
+     * Kolom filter header yang diizinkan (dipakai controller).
+     */
+    public function ap_outstanding_col_filter_columns()
+    {
+        return $this->_ap_outstanding_col_filter_map();
+    }
+
+    /**
+     * Susun klausa WHERE + bind untuk Daftar Hutang.
+     *
+     * @param array  $filter tgl_awal, tgl_akhir, supplier, status, col_filters
+     * @param string $search keyword pencarian datatable
+     * @return array [string $where, array $binds]
+     */
+    private function _ap_outstanding_where(array $filter = array(), $search = '')
+    {
+        $where = " WHERE 1=1 ";
+        $binds = array();
+
+        $tglAwal = trim((string) ($filter['tgl_awal'] ?? ''));
+        if ($tglAwal !== '') {
+            $where .= " AND docdate >= ? ";
+            $binds[] = $tglAwal;
+        }
+
+        $tglAkhir = trim((string) ($filter['tgl_akhir'] ?? ''));
+        if ($tglAkhir !== '') {
+            $where .= " AND docdate <= ? ";
+            $binds[] = $tglAkhir;
+        }
+
+        $supplier = trim((string) ($filter['supplier'] ?? ''));
+        if ($supplier !== '') {
+            $like = '%' . strtoupper($supplier) . '%';
+            $where .= " AND (UPPER(TRIM(kdsupplier)) LIKE ? OR UPPER(COALESCE(nsupplier, '')) LIKE ?) ";
+            $binds[] = $like;
+            $binds[] = $like;
+        }
+
+        $status = strtoupper(trim((string) ($filter['status'] ?? 'ALL')));
+        $statusIsExplicit = in_array($status, array('OPEN', 'PARTIAL', 'OVERDUE', 'PAID', 'VOID'), true);
+        if ($statusIsExplicit) {
+            $where .= " AND UPPER(payment_status) = ? ";
+            $binds[] = $status;
+        }
+
+        $colFilters = is_array($filter['col_filters'] ?? null) ? $filter['col_filters'] : array();
+        $colMap     = $this->_ap_outstanding_col_filter_map();
+
+        /*
+         * Default: hutang yang sudah lunas (PAID) disembunyikan supaya daftar
+         * hanya memuat hutang yang masih berjalan.
+         * PAID tetap bisa ditampilkan bila diminta secara eksplisit melalui:
+         *   - filter Status = PAID / filter kolom Status,
+         *   - opsi "Tampilkan yang sudah lunas" (filter['hide_paid'] = false).
+         */
+        if (!empty($filter['hide_paid']) && !$statusIsExplicit && !isset($colFilters['payment_status'])) {
+            $where .= " AND UPPER(COALESCE(payment_status, '')) <> 'PAID' ";
+        }
+
+        foreach ($colFilters as $col => $values) {
+            if (!isset($colMap[$col]) || !is_array($values)) {
+                continue;
+            }
+
+            $clean = array();
+            foreach ($values as $value) {
+                if (is_scalar($value)) {
+                    $clean[] = (string) $value;
+                }
+            }
+            $clean = array_values(array_unique($clean));
+
+            if (empty($clean)) {
+                continue;
+            }
+
+            $placeholders = implode(',', array_fill(0, count($clean), '?'));
+            $where .= " AND {$colMap[$col]['expr']} IN ($placeholders) ";
+            foreach ($clean as $value) {
+                $binds[] = $value;
+            }
+        }
+
+        $search = trim((string) $search);
+        if ($search !== '') {
+            $like = '%' . strtoupper($search) . '%';
+            $where .= " AND (UPPER(TRIM(source_docno)) LIKE ?
+                        OR UPPER(TRIM(kdsupplier)) LIKE ?
+                        OR UPPER(COALESCE(nsupplier, '')) LIKE ?
+                        OR UPPER(COALESCE(currcode, '')) LIKE ?
+                        OR UPPER(COALESCE(payment_status, '')) LIKE ?) ";
+            $binds[] = $like;
+            $binds[] = $like;
+            $binds[] = $like;
+            $binds[] = $like;
+            $binds[] = $like;
+        }
+
+        return array($where, $binds);
+    }
+
+    /**
+     * Order aman (whitelist) untuk Daftar Hutang.
+     */
+    private function _ap_outstanding_order($orderBy, $orderDir)
+    {
+        $allowed = array(
+            'source_docno'   => 'source_docno',
+            'docdate'        => 'docdate',
+            'duedate'        => 'duedate',
+            'kdsupplier'     => 'kdsupplier',
+            'nsupplier'      => 'nsupplier',
+            'currcode'       => 'currcode',
+            'nilai_hutang'   => 'nilai_hutang',
+            'total_bayar'    => 'total_bayar',
+            'outstanding'    => 'outstanding',
+            'aging_days'     => 'aging_days',
+            'payment_status' => 'payment_status',
+            'tgl_bayar_last' => 'tgl_bayar_last',
+        );
+
+        $orderBy  = $allowed[trim((string) $orderBy)] ?? 'docdate';
+        $orderDir = strtoupper(trim((string) $orderDir)) === 'DESC' ? 'DESC' : 'ASC';
+
+        return $orderBy . ' ' . $orderDir . ', source_docno ASC';
+    }
+
+    /**
+     * Tanggal pembayaran efektif satu baris penggunaan BKK.
+     * sc_trx.pengeluarankb.docdate bertipe karakter 'DD-MM-YYYY',
+     * sehingga dikonversi manual dengan fallback inputdate.
+     */
+    private function _ap_payment_date_expr($kbAlias = 'kb', $uAlias = 'u')
+    {
+        return "COALESCE(
+                    CASE WHEN TRIM(COALESCE($kbAlias.docdate, ''))
+                              ~ '^[0-9]{2}-[0-9]{2}-[0-9]{4}$'
+                         THEN TO_DATE(TRIM($kbAlias.docdate), 'DD-MM-YYYY')
+                    END,
+                    $uAlias.inputdate::date,
+                    CURRENT_DATE
+                )";
+    }
+
+    /**
+     * Syarat baris penggunaan BKK yang masih berlaku (bukan batal).
+     */
+    private function _ap_usage_valid_sql($alias = 'u')
+    {
+        return "COALESCE(TRIM($alias.nobukti), '') <> ''
+                AND UPPER(TRIM(COALESCE($alias.status, 'P')))
+                    NOT IN ('C', 'CANCEL', 'CANCELLED')";
+    }
+
+    /**
+     * Query dasar Daftar Hutang + pelunasan dari Bukti Kas/Bank Keluar
+     * (sc_trx.jurnal_hd_penggunaan, ditulis modul Pengeluaran Kas/Bank).
+     *
+     * Relasi: jurnal_hd_penggunaan.nobukti = ap_hd.source_docno (no LPB/GRNREC).
+     *
+     * Status & sisa dihitung ulang dari pelunasan riil, sehingga begitu BKK
+     * di-final, status hutang pada Daftar Hutang langsung berubah
+     * (OPEN/PARTIAL/OVERDUE/PAID). Bila belum ada baris penggunaan, nilai
+     * alokasi dari view (ap_allocation) tetap dipakai sebagai fallback.
+     */
+    private function _ap_outstanding_base_sql()
+    {
+        $payDate = $this->_ap_payment_date_expr('kb', 'u');
+        $valid   = $this->_ap_usage_valid_sql('u');
+
+        return "
+            SELECT
+                v.ap_uniqueid,
+                v.source_doctype,
+                v.source_docno,
+                v.kdsupplier,
+                v.nsupplier,
+                v.docdate,
+                v.duedate,
+                v.currcode,
+                v.kurs,
+                v.nilai_hutang,
+                COALESCE(v.total_bayar, 0) AS bayar_alokasi,
+                COALESCE(pb.total_bayar_jurnal, v.total_bayar, 0) AS total_bayar,
+                GREATEST(
+                    v.nilai_hutang - COALESCE(pb.total_bayar_jurnal, v.total_bayar, 0),
+                    0
+                ) AS outstanding,
+                v.aging_days,
+                COALESCE(pb.jml_bukti_bayar, 0) AS jml_bukti_bayar,
+                TRIM(COALESCE(pb.daftar_bukti, '')) AS daftar_bukti_bayar,
+                TRIM(COALESCE(pl.bukti_last, '')) AS bukti_bayar_last,
+                pl.tgl_bayar_last,
+                TRIM(COALESCE(pl.prkkas_last, '')) AS prkkas_bayar,
+                TRIM(COALESCE(cb.nmcoa, '')) AS nm_prkkas_bayar,
+                CASE
+                    WHEN UPPER(COALESCE(v.payment_status, '')) = 'VOID' THEN 'VOID'
+                    WHEN v.nilai_hutang - COALESCE(pb.total_bayar_jurnal, v.total_bayar, 0) <= 0.005 THEN 'PAID'
+                    WHEN CURRENT_DATE > v.duedate THEN 'OVERDUE'
+                    WHEN COALESCE(pb.total_bayar_jurnal, v.total_bayar, 0) > 0 THEN 'PARTIAL'
+                    ELSE 'OPEN'
+                END AS payment_status
+            FROM sc_trx.v_ap_outstanding v
+            LEFT JOIN (
+                SELECT
+                    TRIM(u.nobukti) AS source_docno,
+                    SUM(CASE WHEN UPPER(TRIM(u.dk)) = 'K'
+                             THEN -COALESCE(u.nilai, 0)
+                             ELSE COALESCE(u.nilai, 0) END) AS total_bayar_jurnal,
+                    COUNT(DISTINCT TRIM(u.docno)) AS jml_bukti_bayar,
+                    STRING_AGG(DISTINCT TRIM(u.docno), ', ' ORDER BY TRIM(u.docno)) AS daftar_bukti
+                FROM sc_trx.jurnal_hd_penggunaan u
+                WHERE $valid
+                GROUP BY TRIM(u.nobukti)
+            ) pb ON pb.source_docno = TRIM(v.source_docno)
+            LEFT JOIN (
+                SELECT DISTINCT ON (TRIM(u.nobukti))
+                    TRIM(u.nobukti) AS source_docno,
+                    TRIM(u.docno) AS bukti_last,
+                    $payDate AS tgl_bayar_last,
+                    TRIM(COALESCE(kb.prkkas, '')) AS prkkas_last
+                FROM sc_trx.jurnal_hd_penggunaan u
+                LEFT JOIN sc_trx.pengeluarankb kb
+                    ON TRIM(kb.docno) = TRIM(u.docno)
+                WHERE $valid
+                ORDER BY TRIM(u.nobukti), $payDate DESC, TRIM(u.docno) DESC
+            ) pl ON pl.source_docno = TRIM(v.source_docno)
+            LEFT JOIN sc_mst.coa cb
+                ON TRIM(cb.idcoa) = TRIM(pl.prkkas_last)";
+    }
+
+    public function q_ap_outstanding(array $filter = array(), $search = '', $orderBy = 'docdate', $orderDir = 'ASC', $limit = null, $offset = 0)
+    {
+        list($where, $binds) = $this->_ap_outstanding_where($filter, $search);
+
+        $sql = "
+            SELECT t.*
+            FROM (" . $this->_ap_outstanding_base_sql() . ") t
+            $where
+            ORDER BY " . $this->_ap_outstanding_order($orderBy, $orderDir);
+
+        if ($limit !== null && (int) $limit > 0) {
+            $sql .= " LIMIT " . (int) $limit . " OFFSET " . max(0, (int) $offset);
+        }
+
+        return $this->db->query($sql, $binds);
+    }
+
+    public function q_ap_outstanding_count(array $filter = array(), $search = '')
+    {
+        list($where, $binds) = $this->_ap_outstanding_where($filter, $search);
+
+        $row = $this->db->query(
+            "SELECT COUNT(*) AS total
+             FROM (" . $this->_ap_outstanding_base_sql() . ") t
+             $where",
+            $binds
+        )->getRowArray();
+
+        return (int) ($row['total'] ?? 0);
+    }
+
+    /**
+     * Total keseluruhan (mengikuti filter + pencarian) untuk footer grid.
+     */
+    public function q_ap_outstanding_summary_total(array $filter = array(), $search = '')
+    {
+        list($where, $binds) = $this->_ap_outstanding_where($filter, $search);
+
+        $row = $this->db->query(
+            "SELECT COUNT(*)                          AS total_dokumen,
+                    COALESCE(SUM(nilai_hutang), 0)    AS total_hutang,
+                    COALESCE(SUM(total_bayar), 0)     AS total_bayar,
+                    COALESCE(SUM(outstanding), 0)     AS total_outstanding
+             FROM (" . $this->_ap_outstanding_base_sql() . ") t
+             $where",
+            $binds
+        )->getRowArray();
+
+        return array(
+            'total_dokumen'     => (int) ($row['total_dokumen'] ?? 0),
+            'total_hutang'      => (float) ($row['total_hutang'] ?? 0),
+            'total_bayar'       => (float) ($row['total_bayar'] ?? 0),
+            'total_outstanding' => (float) ($row['total_outstanding'] ?? 0),
+        );
+    }
+
+    /**
+     * Nilai DISTINCT satu kolom untuk filter header (maks 500 nilai).
+     */
+    public function q_ap_outstanding_distinct(array $filter = array(), $column = '')
+    {
+        $map    = $this->_ap_outstanding_col_filter_map();
+        $column = trim((string) $column);
+
+        if (!isset($map[$column])) {
+            return array('options' => array(), 'truncated' => false);
+        }
+
+        list($where, $binds) = $this->_ap_outstanding_where($filter, '');
+
+        $expr = $map[$column]['expr'];
+        $rows = $this->db->query(
+            "SELECT DISTINCT $expr AS val
+             FROM (" . $this->_ap_outstanding_base_sql() . ") t
+             $where
+             ORDER BY val
+             LIMIT 501",
+            $binds
+        )->getResultArray();
+
+        $options = array();
+        foreach ($rows as $row) {
+            $options[] = (string) ($row['val'] ?? '');
+        }
+
+        $truncated = count($options) > 500;
+        if ($truncated) {
+            $options = array_slice($options, 0, 500);
+        }
+
+        return array('options' => $options, 'truncated' => $truncated);
+    }
+
+    /* ---------------------------------------------------------------------
+       SINKRONISASI + DETAIL JURNAL (menu I.L.A.3)
+       --------------------------------------------------------------------- */
+
+    /**
+     * Tarik data LPB/GRNREC ke sc_trx.ap_hd.
+     *
+     * Prosedur sc_trx.sp_ap_sync_lpb() bersifat idempotent:
+     * INSERT ... ON CONFLICT (source_doctype, source_docno) DO UPDATE
+     * + pg_advisory_xact_lock, sehingga pemanggilan berulang TIDAK membuat
+     * baris hutang ganda.
+     */
+    public function call_ap_sync_lpb()
+    {
+        $this->db->query('CALL sc_trx.sp_ap_sync_lpb()');
+
+        return true;
+    }
+
+    /**
+     * Header hutang satu dokumen sumber (Daftar Hutang + pelunasan BKK).
+     */
+    public function q_ap_outstanding_by_doc($docno)
+    {
+        return $this->db->query(
+            "SELECT t.*
+             FROM (" . $this->_ap_outstanding_base_sql() . ") t
+             WHERE TRIM(t.source_docno) = ?
+             LIMIT 1",
+            array(trim((string) $docno))
+        )->getRowArray();
+    }
+
+    /**
+     * Daftar Bukti Kas/Bank Keluar (BKK/BKT) yang melunasi satu dokumen AP.
+     * Sumber: sc_trx.jurnal_hd_penggunaan (nobukti = no LPB) + header BKK.
+     */
+    public function q_ap_payment_list($docno)
+    {
+        $payDate = $this->_ap_payment_date_expr('kb', 'u');
+
+        return $this->db->query(
+            "SELECT
+                x.bukti,
+                x.tgl_bayar,
+                x.prkkas,
+                x.nm_prkkas,
+                x.keterangan,
+                x.status,
+                SUM(x.nilai) AS nilai_bayar,
+                COUNT(*)     AS jml_baris
+             FROM (
+                SELECT
+                    TRIM(u.docno) AS bukti,
+                    $payDate AS tgl_bayar,
+                    TRIM(COALESCE(kb.prkkas, ''))     AS prkkas,
+                    TRIM(COALESCE(cb.nmcoa, ''))      AS nm_prkkas,
+                    TRIM(COALESCE(kb.keterangan, '')) AS keterangan,
+                    TRIM(COALESCE(kb.status, ''))     AS status,
+                    CASE WHEN UPPER(TRIM(u.dk)) = 'K'
+                         THEN -COALESCE(u.nilai, 0)
+                         ELSE COALESCE(u.nilai, 0) END AS nilai
+                FROM sc_trx.jurnal_hd_penggunaan u
+                LEFT JOIN sc_trx.pengeluarankb kb
+                    ON TRIM(kb.docno) = TRIM(u.docno)
+                LEFT JOIN sc_mst.coa cb
+                    ON TRIM(cb.idcoa) = TRIM(kb.prkkas)
+                WHERE TRIM(u.nobukti) = ?
+                  AND UPPER(TRIM(COALESCE(u.status, 'P'))) NOT IN ('C', 'CANCEL', 'CANCELLED')
+             ) x
+             GROUP BY x.bukti, x.tgl_bayar, x.prkkas, x.nm_prkkas, x.keterangan, x.status
+             ORDER BY x.tgl_bayar, x.bukti",
+            array(trim((string) $docno))
+        )->getResultArray();
+    }
+
+    /**
+     * Rincian COA per baris penggunaan BKK untuk satu dokumen AP.
+     */
+    public function q_ap_payment_lines($docno)
+    {
+        return $this->db->query(
+            "SELECT
+                TRIM(u.docno)                        AS bukti,
+                TRIM(u.noperkiraan)                  AS idcoa,
+                TRIM(COALESCE(u.namaperkiraan, ''))  AS nmcoa,
+                TRIM(u.dk)                           AS dk,
+                COALESCE(u.nilai, 0)                 AS nilai,
+                TRIM(COALESCE(u.keterangan, ''))     AS keterangan
+             FROM sc_trx.jurnal_hd_penggunaan u
+             WHERE TRIM(u.nobukti) = ?
+               AND UPPER(TRIM(COALESCE(u.status, 'P'))) NOT IN ('C', 'CANCEL', 'CANCELLED')
+             ORDER BY TRIM(u.docno), TRIM(u.noperkiraan)",
+            array(trim((string) $docno))
+        )->getResultArray();
+    }
+
+    /**
+     * Jurnal pembayaran (sc_trx.jurnal_hd + jurnal_dt, status POSTED)
+     * milik Bukti Kas/Bank Keluar yang melunasi satu dokumen AP.
+     */
+    public function q_ap_payment_journal($docno)
+    {
+        return $this->db->query(
+            "SELECT
+                TRIM(jh.docno)                        AS bukti,
+                jh.trxdate,
+                TRIM(COALESCE(jh.journal_type, ''))   AS journal_type,
+                TRIM(COALESCE(jd.account_role, ''))   AS account_role,
+                TRIM(jd.idcoa)                        AS idcoa,
+                TRIM(COALESCE(c.nmcoa, ''))           AS nmcoa,
+                COALESCE(jd.debet, 0)                 AS debet,
+                COALESCE(jd.kredit, 0)                AS kredit,
+                TRIM(COALESCE(jd.keterangan, ''))     AS keterangan
+             FROM sc_trx.jurnal_dt jd
+             INNER JOIN sc_trx.jurnal_hd jh
+                 ON jh.id = jd.jurnal_id
+             LEFT JOIN sc_mst.coa c
+                 ON TRIM(c.idcoa) = TRIM(jd.idcoa)
+             WHERE UPPER(TRIM(jh.status)) = 'POSTED'
+               AND UPPER(TRIM(COALESCE(jd.status, 'POSTED'))) = 'POSTED'
+               AND TRIM(jh.docno) IN (
+                   SELECT DISTINCT TRIM(u.docno)
+                   FROM sc_trx.jurnal_hd_penggunaan u
+                   WHERE TRIM(u.nobukti) = ?
+                     AND UPPER(TRIM(COALESCE(u.status, 'P'))) NOT IN ('C', 'CANCEL', 'CANCELLED')
+               )
+             ORDER BY jh.trxdate, TRIM(jh.docno), jd.id",
+            array(trim((string) $docno))
+        )->getResultArray();
+    }
+
+    /**
+     * Baris jurnal GRNREC (sc_trx.transaction_dt) untuk satu dokumen LPB.
+     */
+    public function q_lpb_journal($docno)
+    {
+        return $this->db->query(
+            "SELECT line_no, TRIM(idcoa) AS idcoa, TRIM(idbarang) AS idbarang,
+                    TRIM(namabarang) AS namabarang, qty, harga, nilai,
+                    TRIM(currcode) AS currcode, kurs, debet, kredit,
+                    TRIM(keterangan) AS keterangan, TRIM(accounting_effect) AS accounting_effect
+             FROM sc_trx.transaction_dt
+             WHERE journal_type = 'GRNREC'
+               AND TRIM(docno) = ?
+             ORDER BY line_no",
+            array(trim((string) $docno))
+        )->getResultArray();
+    }
+
+    /* =====================================================================
+       DAFTAR PIUTANG (AR OUTSTANDING) - menu I.L.A.4
+       Sumber data: sc_trx.ar_hd + sc_trx.ar_allocation (READ ONLY).
+       Piutang dari invoice penjualan disinkronkan modul Penjualan
+       (sc_trx.fn_ar_sync_penjualan) di luar modul ini; saldo awal piutang
+       diinput melalui menu Import Data (source_doctype OPENING_AR).
+       ===================================================================== */
+
+    /**
+     * Whitelist kolom yang bisa difilter dari header tabel (ala Excel).
+     * expr dipakai baik untuk WHERE IN maupun DISTINCT.
+     */
+    private function _ar_outstanding_col_filter_map()
+    {
+        return array(
+            'source_docno'   => array('expr' => "COALESCE(TRIM(source_docno), '')"),
+            'docdate'        => array('expr' => "COALESCE(TO_CHAR(docdate, 'DD-MM-YYYY'), '')"),
+            'kdcustomer'     => array('expr' => "COALESCE(TRIM(kdcustomer), '')"),
+            'ncustomer'      => array('expr' => "COALESCE(TRIM(ncustomer), '')"),
+            'currcode'       => array('expr' => "COALESCE(TRIM(currcode), '')"),
+            'payment_status' => array('expr' => "COALESCE(TRIM(payment_status), '')"),
+        );
+    }
+
+    /**
+     * Kolom filter header yang diizinkan (dipakai controller).
+     */
+    public function ar_outstanding_col_filter_columns()
+    {
+        return $this->_ar_outstanding_col_filter_map();
+    }
+
+    /**
+     * Susun klausa WHERE + bind untuk Daftar Piutang.
+     *
+     * @param array  $filter tgl_awal, tgl_akhir, customer, status, hide_paid, col_filters
+     * @param string $search keyword pencarian datatable
+     * @return array [string $where, array $binds]
+     */
+    private function _ar_outstanding_where(array $filter = array(), $search = '')
+    {
+        $where = " WHERE 1=1 ";
+        $binds = array();
+
+        $tglAwal = trim((string) ($filter['tgl_awal'] ?? ''));
+        if ($tglAwal !== '') {
+            $where .= " AND docdate >= ? ";
+            $binds[] = $tglAwal;
+        }
+
+        $tglAkhir = trim((string) ($filter['tgl_akhir'] ?? ''));
+        if ($tglAkhir !== '') {
+            $where .= " AND docdate <= ? ";
+            $binds[] = $tglAkhir;
+        }
+
+        $customer = trim((string) ($filter['customer'] ?? ''));
+        if ($customer !== '') {
+            $like = '%' . strtoupper($customer) . '%';
+            $where .= " AND (UPPER(TRIM(kdcustomer)) LIKE ? OR UPPER(COALESCE(ncustomer, '')) LIKE ?) ";
+            $binds[] = $like;
+            $binds[] = $like;
+        }
+
+        $status = strtoupper(trim((string) ($filter['status'] ?? 'ALL')));
+        $statusIsExplicit = in_array($status, array('OPEN', 'PARTIAL', 'OVERDUE', 'PAID', 'VOID'), true);
+        if ($statusIsExplicit) {
+            $where .= " AND UPPER(payment_status) = ? ";
+            $binds[] = $status;
+        }
+
+        $colFilters = is_array($filter['col_filters'] ?? null) ? $filter['col_filters'] : array();
+        $colMap     = $this->_ar_outstanding_col_filter_map();
+
+        /*
+         * Default: piutang lunas (PAID) dan piutang void (VOID) disembunyikan
+         * supaya daftar hanya memuat piutang yang masih berjalan. Keduanya
+         * tetap bisa ditampilkan melalui filter Status / filter kolom Status,
+         * atau opsi "Tampilkan yang sudah lunas / VOID".
+         */
+        if (!empty($filter['hide_paid']) && !$statusIsExplicit && !isset($colFilters['payment_status'])) {
+            $where .= " AND UPPER(COALESCE(payment_status, '')) NOT IN ('PAID', 'VOID') ";
+        }
+
+        foreach ($colFilters as $col => $values) {
+            if (!isset($colMap[$col]) || !is_array($values)) {
+                continue;
+            }
+
+            $clean = array();
+            foreach ($values as $value) {
+                if (is_scalar($value)) {
+                    $clean[] = (string) $value;
+                }
+            }
+            $clean = array_values(array_unique($clean));
+
+            if (empty($clean)) {
+                continue;
+            }
+
+            $placeholders = implode(',', array_fill(0, count($clean), '?'));
+            $where .= " AND {$colMap[$col]['expr']} IN ($placeholders) ";
+            foreach ($clean as $value) {
+                $binds[] = $value;
+            }
+        }
+
+        $search = trim((string) $search);
+        if ($search !== '') {
+            $like = '%' . strtoupper($search) . '%';
+            $where .= " AND (UPPER(TRIM(source_docno)) LIKE ?
+                        OR UPPER(TRIM(kdcustomer)) LIKE ?
+                        OR UPPER(COALESCE(ncustomer, '')) LIKE ?
+                        OR UPPER(COALESCE(currcode, '')) LIKE ?
+                        OR UPPER(COALESCE(payment_status, '')) LIKE ?) ";
+            $binds[] = $like;
+            $binds[] = $like;
+            $binds[] = $like;
+            $binds[] = $like;
+            $binds[] = $like;
+        }
+
+        return array($where, $binds);
+    }
+
+    /**
+     * Order aman (whitelist) untuk Daftar Piutang.
+     */
+    private function _ar_outstanding_order($orderBy, $orderDir)
+    {
+        $allowed = array(
+            'source_docno'   => 'source_docno',
+            'docdate'        => 'docdate',
+            'duedate'        => 'duedate',
+            'kdcustomer'     => 'kdcustomer',
+            'ncustomer'      => 'ncustomer',
+            'currcode'       => 'currcode',
+            'nilai_piutang'  => 'nilai_piutang',
+            'total_bayar'    => 'total_bayar',
+            'outstanding'    => 'outstanding',
+            'aging_days'     => 'aging_days',
+            'payment_status' => 'payment_status',
+            'tgl_bayar_last' => 'tgl_bayar_last',
+        );
+
+        $orderBy  = $allowed[trim((string) $orderBy)] ?? 'docdate';
+        $orderDir = strtoupper(trim((string) $orderDir)) === 'DESC' ? 'DESC' : 'ASC';
+
+        return $orderBy . ' ' . $orderDir . ', source_docno ASC';
+    }
+
+    /**
+     * Query dasar Daftar Piutang.
+     *
+     * Subledger: sc_trx.ar_hd (satu baris = satu invoice/saldo awal).
+     * Pelunasan: sc_trx.ar_allocation (status A) yang menunjuk dokumen
+     * penerimaan kas/bank (sc_trx.penerimaankb) sebagai bukti bayar.
+     * Status & sisa piutang dihitung ulang dari alokasi riil sehingga
+     * langsung berubah saat alokasi penerimaan dibuat/dibatalkan.
+     */
+    private function _ar_outstanding_base_sql()
+    {
+        return "
+            SELECT
+                h.ar_uniqueid,
+                h.source_doctype,
+                h.source_docno,
+                h.cabang,
+                h.kdcustomer,
+                h.ncustomer,
+                h.docdate,
+                h.duedate,
+                h.currcode,
+                h.kurs,
+                h.nilai_piutang,
+                COALESCE(al.total_bayar, 0) AS total_bayar,
+                GREATEST(h.nilai_piutang - COALESCE(al.total_bayar, 0), 0) AS outstanding,
+                GREATEST(CURRENT_DATE - h.duedate, 0) AS aging_days,
+                COALESCE(al.jml_bukti_bayar, 0) AS jml_bukti_bayar,
+                TRIM(COALESCE(al.daftar_bukti, '')) AS daftar_bukti_bayar,
+                TRIM(COALESCE(pl.bukti_last, '')) AS bukti_bayar_last,
+                pl.tgl_bayar_last,
+                TRIM(COALESCE(pl.prkkas_last, '')) AS prkkas_bayar,
+                TRIM(COALESCE(pl.nm_prkkas_last, '')) AS nm_prkkas_bayar,
+                CASE
+                    WHEN UPPER(TRIM(COALESCE(h.status, 'A'))) = 'V' THEN 'VOID'
+                    WHEN h.nilai_piutang - COALESCE(al.total_bayar, 0) <= 0.005 THEN 'PAID'
+                    WHEN CURRENT_DATE > h.duedate THEN 'OVERDUE'
+                    WHEN COALESCE(al.total_bayar, 0) > 0 THEN 'PARTIAL'
+                    ELSE 'OPEN'
+                END AS payment_status
+            FROM sc_trx.ar_hd h
+            LEFT JOIN (
+                SELECT
+                    a.ar_uniqueid,
+                    SUM(COALESCE(a.nilai_alokasi, 0)) AS total_bayar,
+                    COUNT(DISTINCT TRIM(a.receipt_docno)) AS jml_bukti_bayar,
+                    STRING_AGG(DISTINCT TRIM(a.receipt_docno), ', '
+                               ORDER BY TRIM(a.receipt_docno)) AS daftar_bukti
+                FROM sc_trx.ar_allocation a
+                WHERE UPPER(TRIM(COALESCE(a.status, 'A'))) = 'A'
+                GROUP BY a.ar_uniqueid
+            ) al ON al.ar_uniqueid = h.ar_uniqueid
+            LEFT JOIN (
+                SELECT DISTINCT ON (a.ar_uniqueid)
+                    a.ar_uniqueid,
+                    TRIM(a.receipt_docno) AS bukti_last,
+                    a.payment_date AS tgl_bayar_last,
+                    TRIM(COALESCE(kb.prkkas, '')) AS prkkas_last,
+                    TRIM(COALESCE(NULLIF(kb.nmprkkas, ''), cb.nmcoa, '')) AS nm_prkkas_last
+                FROM sc_trx.ar_allocation a
+                LEFT JOIN sc_trx.penerimaankb kb
+                    ON TRIM(kb.docno) = TRIM(a.receipt_docno)
+                LEFT JOIN sc_mst.coa cb
+                    ON TRIM(cb.idcoa) = TRIM(kb.prkkas)
+                WHERE UPPER(TRIM(COALESCE(a.status, 'A'))) = 'A'
+                ORDER BY a.ar_uniqueid, a.payment_date DESC, TRIM(a.receipt_docno) DESC
+            ) pl ON pl.ar_uniqueid = h.ar_uniqueid";
+    }
+
+    public function q_ar_outstanding(array $filter = array(), $search = '', $orderBy = 'docdate', $orderDir = 'ASC', $limit = null, $offset = 0)
+    {
+        list($where, $binds) = $this->_ar_outstanding_where($filter, $search);
+
+        $sql = "
+            SELECT t.*
+            FROM (" . $this->_ar_outstanding_base_sql() . ") t
+            $where
+            ORDER BY " . $this->_ar_outstanding_order($orderBy, $orderDir);
+
+        if ($limit !== null && (int) $limit > 0) {
+            $sql .= " LIMIT " . (int) $limit . " OFFSET " . max(0, (int) $offset);
+        }
+
+        return $this->db->query($sql, $binds);
+    }
+
+    public function q_ar_outstanding_count(array $filter = array(), $search = '')
+    {
+        list($where, $binds) = $this->_ar_outstanding_where($filter, $search);
+
+        $row = $this->db->query(
+            "SELECT COUNT(*) AS total
+             FROM (" . $this->_ar_outstanding_base_sql() . ") t
+             $where",
+            $binds
+        )->getRowArray();
+
+        return (int) ($row['total'] ?? 0);
+    }
+
+    /**
+     * Total keseluruhan (mengikuti filter + pencarian) untuk footer grid.
+     */
+    public function q_ar_outstanding_summary_total(array $filter = array(), $search = '')
+    {
+        list($where, $binds) = $this->_ar_outstanding_where($filter, $search);
+
+        $row = $this->db->query(
+            "SELECT COUNT(*)                          AS total_dokumen,
+                    COALESCE(SUM(nilai_piutang), 0)   AS total_piutang,
+                    COALESCE(SUM(total_bayar), 0)     AS total_bayar,
+                    COALESCE(SUM(outstanding), 0)     AS total_outstanding
+             FROM (" . $this->_ar_outstanding_base_sql() . ") t
+             $where",
+            $binds
+        )->getRowArray();
+
+        return array(
+            'total_dokumen'     => (int) ($row['total_dokumen'] ?? 0),
+            'total_piutang'     => (float) ($row['total_piutang'] ?? 0),
+            'total_bayar'       => (float) ($row['total_bayar'] ?? 0),
+            'total_outstanding' => (float) ($row['total_outstanding'] ?? 0),
+        );
+    }
+
+    /**
+     * Nilai DISTINCT satu kolom untuk filter header (maks 500 nilai).
+     */
+    public function q_ar_outstanding_distinct(array $filter = array(), $column = '')
+    {
+        $map    = $this->_ar_outstanding_col_filter_map();
+        $column = trim((string) $column);
+
+        if (!isset($map[$column])) {
+            return array('options' => array(), 'truncated' => false);
+        }
+
+        list($where, $binds) = $this->_ar_outstanding_where($filter, '');
+
+        $expr = $map[$column]['expr'];
+        $rows = $this->db->query(
+            "SELECT DISTINCT $expr AS val
+             FROM (" . $this->_ar_outstanding_base_sql() . ") t
+             $where
+             ORDER BY val
+             LIMIT 501",
+            $binds
+        )->getResultArray();
+
+        $options = array();
+        foreach ($rows as $row) {
+            $options[] = (string) ($row['val'] ?? '');
+        }
+
+        $truncated = count($options) > 500;
+        if ($truncated) {
+            $options = array_slice($options, 0, 500);
+        }
+
+        return array('options' => $options, 'truncated' => $truncated);
+    }
+
+    /* ---------------------------------------------------------------------
+       DETAIL PIUTANG (menu I.L.A.4)
+       --------------------------------------------------------------------- */
+
+    /**
+     * Header piutang satu dokumen sumber (Daftar Piutang + pelunasan).
+     */
+    public function q_ar_outstanding_by_doc($docno)
+    {
+        return $this->db->query(
+            "SELECT t.*
+             FROM (" . $this->_ar_outstanding_base_sql() . ") t
+             WHERE TRIM(t.source_docno) = ?
+             LIMIT 1",
+            array(trim((string) $docno))
+        )->getRowArray();
+    }
+
+    /**
+     * Daftar bukti penerimaan kas/bank (sc_trx.penerimaankb) yang
+     * mengalokasikan pelunasan ke satu dokumen piutang.
+     */
+    public function q_ar_payment_list($docno)
+    {
+        return $this->db->query(
+            "SELECT
+                x.bukti,
+                x.tgl_bayar,
+                x.prkkas,
+                x.nm_prkkas,
+                x.keterangan,
+                x.status,
+                SUM(x.nilai) AS nilai_bayar,
+                COUNT(*)     AS jml_baris
+             FROM (
+                SELECT
+                    TRIM(a.receipt_docno) AS bukti,
+                    a.payment_date AS tgl_bayar,
+                    TRIM(COALESCE(kb.prkkas, '')) AS prkkas,
+                    TRIM(COALESCE(NULLIF(kb.nmprkkas, ''), cb.nmcoa, '')) AS nm_prkkas,
+                    TRIM(COALESCE(kb.keterangan, '')) AS keterangan,
+                    TRIM(COALESCE(kb.status, '')) AS status,
+                    COALESCE(a.nilai_alokasi, 0) AS nilai
+                FROM sc_trx.ar_allocation a
+                INNER JOIN sc_trx.ar_hd h
+                    ON h.ar_uniqueid = a.ar_uniqueid
+                LEFT JOIN sc_trx.penerimaankb kb
+                    ON TRIM(kb.docno) = TRIM(a.receipt_docno)
+                LEFT JOIN sc_mst.coa cb
+                    ON TRIM(cb.idcoa) = TRIM(kb.prkkas)
+                WHERE TRIM(h.source_docno) = ?
+                  AND UPPER(TRIM(COALESCE(a.status, 'A'))) = 'A'
+             ) x
+             GROUP BY x.bukti, x.tgl_bayar, x.prkkas, x.nm_prkkas, x.keterangan, x.status
+             ORDER BY x.tgl_bayar, x.bukti",
+            array(trim((string) $docno))
+        )->getResultArray();
+    }
+
+    /**
+     * Rincian COA per baris penerimaan kas/bank yang melunasi satu piutang.
+     */
+    public function q_ar_payment_lines($docno)
+    {
+        return $this->db->query(
+            "SELECT
+                TRIM(d.docno)                        AS bukti,
+                TRIM(d.idcoa)                        AS idcoa,
+                TRIM(COALESCE(d.nmcoa, ''))          AS nmcoa,
+                TRIM(d.dk)                           AS dk,
+                COALESCE(d.nilaiakhir, d.nilai, 0)   AS nilai,
+                TRIM(COALESCE(d.remarks, ''))        AS keterangan
+             FROM sc_trx.penerimaankb_dtl d
+             WHERE TRIM(d.docno) IN (
+                 SELECT DISTINCT TRIM(a.receipt_docno)
+                 FROM sc_trx.ar_allocation a
+                 INNER JOIN sc_trx.ar_hd h
+                     ON h.ar_uniqueid = a.ar_uniqueid
+                 WHERE TRIM(h.source_docno) = ?
+                   AND UPPER(TRIM(COALESCE(a.status, 'A'))) = 'A'
+             )
+             ORDER BY TRIM(d.docno), TRIM(d.idcoa)",
+            array(trim((string) $docno))
+        )->getResultArray();
+    }
+
+    /**
+     * Jurnal pembayaran (sc_trx.jurnal_hd + jurnal_dt, status POSTED)
+     * milik penerimaan kas/bank yang melunasi satu piutang.
+     */
+    public function q_ar_payment_journal($docno)
+    {
+        return $this->db->query(
+            "SELECT
+                TRIM(jh.docno)                        AS bukti,
+                jh.trxdate,
+                TRIM(COALESCE(jh.journal_type, ''))   AS journal_type,
+                TRIM(COALESCE(jd.account_role, ''))   AS account_role,
+                TRIM(jd.idcoa)                        AS idcoa,
+                TRIM(COALESCE(c.nmcoa, ''))           AS nmcoa,
+                COALESCE(jd.debet, 0)                 AS debet,
+                COALESCE(jd.kredit, 0)                AS kredit,
+                TRIM(COALESCE(jd.keterangan, ''))     AS keterangan
+             FROM sc_trx.jurnal_dt jd
+             INNER JOIN sc_trx.jurnal_hd jh
+                 ON jh.id = jd.jurnal_id
+             LEFT JOIN sc_mst.coa c
+                 ON TRIM(c.idcoa) = TRIM(jd.idcoa)
+             WHERE UPPER(TRIM(jh.status)) = 'POSTED'
+               AND UPPER(TRIM(COALESCE(jd.status, 'POSTED'))) = 'POSTED'
+               AND TRIM(jh.docno) IN (
+                   SELECT DISTINCT TRIM(a.receipt_docno)
+                   FROM sc_trx.ar_allocation a
+                   INNER JOIN sc_trx.ar_hd h
+                       ON h.ar_uniqueid = a.ar_uniqueid
+                   WHERE TRIM(h.source_docno) = ?
+                     AND UPPER(TRIM(COALESCE(a.status, 'A'))) = 'A'
+               )
+             ORDER BY jh.trxdate, TRIM(jh.docno), jd.id",
+            array(trim((string) $docno))
+        )->getResultArray();
+    }
+
+    /**
+     * Baris jurnal piutang (sc_trx.transaction_dt) untuk satu dokumen AR.
+     *
+     * Untuk invoice penjualan baris jurnal dijumpai pada docno invoice atau
+     * pada ref_docno invoice (mis. jurnal pajak/HPP). Untuk saldo awal piutang
+     * (OPENING_AR) nomor jurnal berada pada docno dan referensi lama pada
+     * ref_docno.
+     */
+    public function q_ar_journal($docno)
+    {
+        return $this->db->query(
+            "SELECT line_no, TRIM(journal_type) AS journal_type, TRIM(doctype) AS doctype,
+                    TRIM(docno) AS docno, TRIM(ref_docno) AS ref_docno,
+                    TRIM(idcoa) AS idcoa, TRIM(idbarang) AS idbarang,
+                    TRIM(namabarang) AS namabarang, qty, harga, nilai,
+                    TRIM(currcode) AS currcode, kurs, debet, kredit,
+                    TRIM(keterangan) AS keterangan, TRIM(accounting_effect) AS accounting_effect
+             FROM sc_trx.transaction_dt
+             WHERE BTRIM(docno) = ? OR BTRIM(ref_docno) = ?
+             ORDER BY
+                 CASE WHEN BTRIM(docno) = ? THEN 0 ELSE 1 END,
+                 docdate, TRIM(journal_type), line_no",
+            array(trim((string) $docno), trim((string) $docno), trim((string) $docno))
+        )->getResultArray();
+    }
 }

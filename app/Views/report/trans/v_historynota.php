@@ -29,16 +29,30 @@
         color: #fff;
     }
     #tblPreviewHN tbody td { white-space: nowrap; }
-    #tblPreviewHN tbody tr.hn-row-lunas { background: #f0fdf4; }
-    #tblPreviewHN tbody tr.hn-row-belum { background: #fef2f2; }
+    #tblPreviewHN tbody tr.hn-row-nota td { background: #f8fafc; font-weight: 600; }
+    #tblPreviewHN tbody tr.hn-row-nota.hn-row-lunas td { background: #f0fdf4; }
+    #tblPreviewHN tbody tr.hn-row-nota.hn-row-belum td { background: #fef2f2; }
+    #tblPreviewHN tbody tr.hn-row-bayar td { font-size: 12px; color: #334155; background: #ffffff; }
+    #tblPreviewHN tbody tr.hn-row-bayar td.hn-no-nota { padding-left: 22px; color: #94a3b8; }
+    #tblPreviewHN tbody tr.hn-row-total td {
+        background: #fffbeb !important; font-weight: 700;
+        border-top: 2px solid #fbbf24;
+    }
+    #tblPreviewHN tbody td.hn-saldo { font-variant-numeric: tabular-nums; }
 
     .hn-summary { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
     .hn-summary-item {
-        flex: 1 1 160px; border: 1px solid #e2e8f0; border-radius: 8px;
-        padding: 8px 12px; background: #f8fafc;
+        flex: 1 1 170px; border: 1px solid #e2e8f0; border-radius: 8px;
+        padding: 10px 14px; background: #f8fafc;
     }
-    .hn-summary-item span { display: block; font-size: 11px; color: #64748b; text-transform: uppercase; }
-    .hn-summary-item b { display: block; font-size: 14px; font-variant-numeric: tabular-nums; }
+    .hn-summary-item span {
+        display: block; font-size: 12.5px; font-weight: 700; color: #475569;
+        text-transform: uppercase; letter-spacing: .3px;
+    }
+    .hn-summary-item b {
+        display: block; font-size: 20px; font-weight: 800; line-height: 1.25;
+        font-variant-numeric: tabular-nums;
+    }
     .hn-summary-item.blue   { border-color:#bfdbfe; background:#eff6ff; }
     .hn-summary-item.green  { border-color:#bbf7d0; background:#f0fdf4; }
     .hn-summary-item.orange { border-color:#fde68a; background:#fffbeb; }
@@ -130,20 +144,6 @@
                             </div>
                         </div>
 
-                    <div class="alert alert-info py-2 mb-0" style="font-size:12.5px;">
-                        <i class="fa fa-history"></i>
-                        <b>History Nota <?= $isP ? 'Piutang (menu I.H.F.6)' : 'Hutang (menu I.H.E.5)' ?>.</b>
-                        <?php if ($isP) { ?>
-                            Riwayat nota penjualan (invoice final dengan jurnal AR <code>SALESX</code> POSTED)
-                            beserta penerimaan kas/bank yang dialokasikan ke nomor nota
-                            (<code>penerimaankb_dtl</code> status F, dk KREDIT).
-                        <?php } else { ?>
-                            Riwayat nota hutang (LPB dengan jurnal AP <code>GRNREC</code> POSTED)
-                            beserta pelunasan dari pemakaian hutang / jurnal AP debet.
-                        <?php } ?>
-                        <b>Nilai Nota &minus; Sudah <?= $isP ? 'Diterima' : 'Dibayar' ?> = Sisa</b>
-                        (status LUNAS jika sisa &le; 0).
-                    </div>
                 </form>
             </div>
 
@@ -185,29 +185,35 @@
                         <thead>
                         <tr>
                             <th>No</th>
-                            <th>No. Nota</th>
-                            <th>Tanggal Nota</th>
-                            <th>No. PO / Faktur</th>
-                            <th>Kode <?= $isP ? 'Customer' : 'Supplier' ?></th>
-                            <th>Nama <?= $isP ? 'Customer' : 'Supplier' ?></th>
+<?php if ($isP) { ?>
+                            <th>Tanggal</th>
+                            <th>No. Nota / No. Bukti</th>
+                            <th>No. Bukti Bank</th>
+                            <th>Kode Customer</th>
+                            <th>Nama Customer</th>
+<?php } else { ?>
+                            <th title="Grouping laporan per supplier">Kode Supplier</th>
+                            <th title="Grouping laporan per supplier">Nama Supplier</th>
+                            <th>Tanggal</th>
+                            <th>No. Nota / No. Bukti</th>
+                            <th>No. Bukti Keluar Bank</th>
+<?php } ?>
                             <th>Kode Prk</th>
                             <th>Nama Prk</th>
                             <th>Mata Uang</th>
                             <th>Kurs</th>
-                            <th>Nilai Nota</th>
-                            <th>Sudah <?= $isP ? 'Diterima' : 'Dibayar' ?></th>
-                            <th>Sisa</th>
+                            <th title="<?= $isP ? 'Nilai nota / invoice (debet)' : 'Pelunasan hutang (debet)' ?>"><?= $isP ? 'Debet' : 'Pembayaran' ?></th>
+                            <th title="<?= $isP ? 'Penerimaan pembayaran (kredit)' : 'Nota / penambahan hutang (kredit)' ?>"><?= $isP ? 'Kredit' : 'Penambahan' ?></th>
+                            <th>Saldo</th>
                             <th>Tgl JT</th>
                             <th>Umur (Hari)</th>
                             <th>Status</th>
-                            <th>Tgl <?= $isP ? 'Terima' : 'Bayar' ?></th>
-                            <th>No. Bukti <?= $isP ? 'Terima' : 'Bayar' ?></th>
                             <th>Cabang</th>
                             <th>Nama Job</th>
                         </tr>
                         </thead>
                         <tbody id="tblPreviewHNBody">
-                        <tr><td colspan="20" class="text-center text-muted">Belum ada data.</td></tr>
+                        <tr><td colspan="18" class="text-center text-muted">Belum ada data.</td></tr>
                         </tbody>
                     </table>
                 </div>

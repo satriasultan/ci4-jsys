@@ -643,12 +643,10 @@ class Purchase extends BaseController
             // ===============================
             // LOG MENGGUNAKAN FUNGSI HELPER
             // ===============================
-            $this->m_global->insertlogtrans(
-                $docno,
-                $action,           // A / R / C (1 huruf)
-                'I.P',             // kode module dari menuprg
-                'I.P.A.1'          // kode menu untuk PP
-            );
+            $this->purchaseLogWrite($docno, $action, 'I.P.A.1', $this->purchaseLogSnapshot('I.P.A.1', $docno, array(
+                'event'       => 'STATUS',
+                'status_baru' => $status,
+            )));
 
             return $this->response->setJSON(['success' => true]);
         } else {
@@ -725,7 +723,11 @@ class Purchase extends BaseController
                 continue;
             }
 
-            $this->m_global->insertlogtrans($docno, 'A', 'I.P', 'I.P.A.1');
+            $this->purchaseLogWrite($docno, 'A', 'I.P.A.1', $this->purchaseLogSnapshot('I.P.A.1', $docno, array(
+                'event'       => 'APPROVE_MULTI',
+                'status_lama' => $expect,
+                'status_baru' => 'A',
+            )));
             $db->transCommit();
             $approved[] = $docno;
         }
@@ -807,20 +809,33 @@ class Purchase extends BaseController
         //     return redirect()->to(base_url('purchase/trans/pp'));
         // }
         $status = trim($dtl->getRowArray()['status']);
+        $logDraft = trim((string) ($dtl->getRowArray()['docno'] ?? ''));
         $builder = $this->db->table('sc_tmp.pp');
         $builder_dtl = $this->db->table('sc_tmp.pp_dtl');
 
         if ($status==='I') {
             // $builder= $this->db->table('sc_tmp.standart_usage_mst');
+            $logPayload = $this->purchaseLogSnapshot('I.P.A.1', $logDraft, array(
+                'event'       => 'CLEAR_DRAFT',
+                'status_lama' => $status,
+                'status_baru' => 'DELETED',
+            ));
             $builder->where('inputby',$nama);
             $builder->delete();
             // $builderDtl= $this->db->table('sc_tmp.pp');
             // $builderDtl->where('inputby',$nama);
             // $builderDtl->delete();
+            $this->purchaseLogWrite($logDraft, 'D', 'I.P.A.1', $logPayload);
             return redirect()->to(base_url('purchase/trans/pp'));
         } else if ($status==='E') {
+            $logPayload = $this->purchaseLogSnapshot('I.P.A.1', $logDraft, array(
+                'event'       => 'CLEAR_EDIT',
+                'status_lama' => $status,
+                'status_baru' => 'C',
+            ));
             $builder->where('inputby',$nama);
             if ($builder->update(array('status' => 'C'))) {
+                $this->purchaseLogWrite($logDraft, 'C', 'I.P.A.1', $logPayload);
                 $result = array('status' => true, 'messages' => 'Sukses Di Proses');
                 echo json_encode($result);
                 return redirect()->to(base_url('purchase/trans/pp'));
@@ -1054,11 +1069,17 @@ class Purchase extends BaseController
             'inputdate'  => date('Y-m-d H:i:s')
         ]);
 
+        /* LOG INPUT HEADER */
+        $this->purchaseLogWrite($docno, 'I', 'I.P.A.1', $this->purchaseLogSnapshot('I.P.A.1', $docno, array(
+            'event' => 'INPUT_HEADER',
+        )));
         return $this->response->setJSON([
             'success' => true,
             'reload'  => true   // ⬅ PENTING
         ]);
     }
+
+
 
 
 
@@ -1288,9 +1309,15 @@ class Purchase extends BaseController
             $info = array(
                 'status' => 'E',
             );
+            $logPayload = $this->purchaseLogSnapshot('I.P.A.1', $docno, array(
+                'event'       => 'OPEN_EDIT',
+                'status_lama' => $status,
+                'status_baru' => 'E',
+            ));
             $builder = $this->db->table('sc_trx.pp');
             $builder->where('trim(docno)', $docno);
             $builder->update($info);
+            $this->purchaseLogWrite($docno, 'E', 'I.P.A.1', $logPayload);
 
             // Redirect ke halaman addStdUsage
             return redirect()->to(base_url('purchase/trans/addPP'));
@@ -1380,6 +1407,17 @@ class Purchase extends BaseController
             $ids = [$ids];
         }
 
+        /* Snapshot baris yang akan dihapus (log DELETE_DETAIL) */
+        $logRows    = $this->purchaseLogRowsByIds('sc_tmp.pp_dtl', 'idurut', $ids);
+        $logDocno   = trim((string) ($logRows[0]['docno'] ?? ''));
+        $logPayload = $this->purchaseLogSnapshot('I.P.A.1', $logDocno, array(
+            'event'       => 'DELETE_DETAIL',
+            'table'       => 'sc_tmp.pp_dtl',
+            'deleted_ids' => array_values($ids),
+            'jumlah'      => count($logRows),
+            'items'       => $logRows,
+        ));
+
         $db->transBegin();
 
         try {
@@ -1397,6 +1435,8 @@ class Purchase extends BaseController
             }
 
             $db->transCommit();
+
+            $this->purchaseLogWrite($logDocno, 'D', 'I.P.A.1', $logPayload);
 
             return $this->response->setJSON([
                 'status'  => true,
@@ -1942,8 +1982,25 @@ class Purchase extends BaseController
         $builder
             ->where('inputby', $nama);
 
+        /* LOG FINALISASI PP — snapshot diambil dari draft (sebelum trigger
+           memindahkan data ke sc_trx.pp) */
+        $logDocno = trim((string) ($headerRow['docno'] ?? ''));
+
+        if ($logDocno === '') {
+            $logDocno = $this->purchaseLogDraftDocno('I.P.A.1', $nama);
+        }
+
+        $logAction  = ($logDocno !== '' && $this->purchaseLogExists('sc_trx.pp', $logDocno)) ? 'U' : 'I';
+        $logPayload = $this->purchaseLogSnapshot('I.P.A.1', $logDocno, array(
+            'event'       => 'FINALIZE',
+            'status_lama' => $status,
+            'status_baru' => 'F',
+        ));
+
 
         if ($builder->update($info)) {
+
+            $this->purchaseLogWrite($logDocno, $logAction, 'I.P.A.1', $logPayload);
 
             return redirect()->to(
                 base_url('/purchase/trans/pp')
@@ -2031,6 +2088,11 @@ class Purchase extends BaseController
 
         // if($formheader==="HEADER"){
         $datamrt =  base_url("assets/mrt/report_pp.mrt") ;
+
+        /* LOG PRINT PP */
+        $this->purchaseLogWrite($docno, 'P', 'I.P.A.1', $this->purchaseLogSnapshot('I.P.A.1', $docno, array(
+            'event' => 'PRINT',
+        )));
         // } else {
         //     $datamrt =  base_url("assets/mrt/report_pp_non_header.mrt") ;
         // }
@@ -2461,20 +2523,33 @@ class Purchase extends BaseController
         //     return redirect()->to(base_url('purchase/trans/pp'));
         // }
         $status = trim($dtl->getRowArray()['status']);
+        $logDraft = trim((string) ($dtl->getRowArray()['docno'] ?? ''));
         $builder = $this->db->table('sc_tmp.voidpp');
         $builder_dtl = $this->db->table('sc_tmp.voidpp_dtl');
 
         if ($status==='I') {
             // $builder= $this->db->table('sc_tmp.standart_usage_mst');
+            $logPayload = $this->purchaseLogSnapshot('I.P.A.2', $logDraft, array(
+                'event'       => 'CLEAR_DRAFT',
+                'status_lama' => $status,
+                'status_baru' => 'DELETED',
+            ));
             $builder->where('inputby',$nama);
             $builder->delete();
             // $builderDtl= $this->db->table('sc_tmp.pp');
             // $builderDtl->where('inputby',$nama);
             // $builderDtl->delete();
+            $this->purchaseLogWrite($logDraft, 'D', 'I.P.A.2', $logPayload);
             return redirect()->to(base_url('purchase/trans/voidpp'));
         } else if ($status==='E') {
+            $logPayload = $this->purchaseLogSnapshot('I.P.A.2', $logDraft, array(
+                'event'       => 'CLEAR_EDIT',
+                'status_lama' => $status,
+                'status_baru' => 'C',
+            ));
             $builder->where('inputby',$nama);
             if ($builder->update(array('status' => 'C'))) {
+                $this->purchaseLogWrite($logDraft, 'C', 'I.P.A.2', $logPayload);
                 $result = array('status' => true, 'messages' => 'Sukses Di Proses');
                 echo json_encode($result);
                 return redirect()->to(base_url('purchase/trans/voidpp'));
@@ -2694,6 +2769,11 @@ class Purchase extends BaseController
             'inputby'    => $nama,
             'inputdate'  => date('Y-m-d H:i:s')
         ]);
+
+        /* LOG INPUT HEADER */
+        $this->purchaseLogWrite($docno, 'I', 'I.P.A.2', $this->purchaseLogSnapshot('I.P.A.2', $docno, array(
+            'event' => 'INPUT_HEADER',
+        )));
 
         return $this->response->setJSON([
             'success' => true,
@@ -2922,12 +3002,10 @@ class Purchase extends BaseController
             // ===============================
             // LOG MENGGUNAKAN FUNGSI HELPER
             // ===============================
-            $this->m_global->insertlogtrans(
-                $docno,
-                $action,           // C / U (1 huruf)
-                'I.P',             // kode module dari menuprg
-                'I.P.A.2'          // kode menu untuk VOID PP
-            );
+            $this->purchaseLogWrite($docno, $action, 'I.P.A.2', $this->purchaseLogSnapshot('I.P.A.2', $docno, array(
+                'event'       => 'STATUS',
+                'status_baru' => $status,
+            )));
 
             return $this->response->setJSON(['success' => true]);
         } else {
@@ -2966,9 +3044,15 @@ class Purchase extends BaseController
             $info = array(
                 'status' => 'E',
             );
+            $logPayload = $this->purchaseLogSnapshot('I.P.A.2', $docno, array(
+                'event'       => 'OPEN_EDIT',
+                'status_lama' => $status,
+                'status_baru' => 'E',
+            ));
             $builder = $this->db->table('sc_trx.voidpp');
             $builder->where('trim(docno)', $docno);
             $builder->update($info);
+            $this->purchaseLogWrite($docno, 'E', 'I.P.A.2', $logPayload);
 
             // Redirect ke halaman addStdUsage
             return redirect()->to(base_url('purchase/trans/addVoidPP'));
@@ -3058,6 +3142,17 @@ class Purchase extends BaseController
             $ids = [$ids];
         }
 
+        /* Snapshot baris yang akan dihapus (log DELETE_DETAIL) */
+        $logRows    = $this->purchaseLogRowsByIds('sc_tmp.voidpp_dtl', 'idurut', $ids);
+        $logDocno   = trim((string) ($logRows[0]['docno'] ?? ''));
+        $logPayload = $this->purchaseLogSnapshot('I.P.A.2', $logDocno, array(
+            'event'       => 'DELETE_DETAIL',
+            'table'       => 'sc_tmp.voidpp_dtl',
+            'deleted_ids' => array_values($ids),
+            'jumlah'      => count($logRows),
+            'items'       => $logRows,
+        ));
+
         $db->transBegin();
 
         try {
@@ -3075,6 +3170,8 @@ class Purchase extends BaseController
             }
 
             $db->transCommit();
+
+            $this->purchaseLogWrite($logDocno, 'D', 'I.P.A.2', $logPayload);
 
             return $this->response->setJSON([
                 'status'  => true,
@@ -3190,7 +3287,9 @@ class Purchase extends BaseController
         $paramdtl2 = " and coalesce(inputby,'')='$nama'";
 
         $header = $this->m_purchase->q_voidpp_master_temp($param);
-        $status = trim($header->getRowArray()['status']);
+        $hdrTemp   = $header->getRowArray() ?: [];
+        $status    = trim((string) ($hdrTemp['status'] ?? ''));
+        $tempDocno = trim((string) ($hdrTemp['docno'] ?? ''));
         $cek = $this->m_purchase->q_voidpp_dtl_temp($paramdtl);
         $cek2 = $this->m_purchase->q_voidpp_dtl_temp($paramdtl2);
 
@@ -3241,7 +3340,25 @@ class Purchase extends BaseController
                 'status' => 'F'
             );
             $builder->where('inputby',$nama);
+
+            /* LOG FINALISASI VOID PP — snapshot dari draft sebelum trigger */
+            $logDocno = $tempDocno;
+
+            if ($logDocno === '') {
+                $logDocno = $this->purchaseLogDraftDocno('I.P.A.2', $nama);
+            }
+
+            $logAction  = ($logDocno !== '' && $this->purchaseLogExists('sc_trx.voidpp', $logDocno)) ? 'U' : 'I';
+            $logPayload = $this->purchaseLogSnapshot('I.P.A.2', $logDocno, array(
+                'event'       => 'FINALIZE',
+                'status_lama' => $status,
+                'status_baru' => 'F',
+            ));
+
             if ($builder->update($info)) {
+
+                $this->purchaseLogWrite($logDocno, $logAction, 'I.P.A.2', $logPayload);
+
                 $paramerror=" and userid='$nama' and modul='I.P.A.2'";
                 $dtlerror=$this->m_trxerror->q_trxerror($paramerror)->getRowArray();
                 $count_err=$this->m_trxerror->q_trxerror($paramerror)->getNumRows();
@@ -3318,6 +3435,11 @@ class Purchase extends BaseController
 
         // if($formheader==="HEADER"){
         $datamrt =  base_url("assets/mrt/report_voidpp.mrt") ;
+
+        /* LOG PRINT VOID PP */
+        $this->purchaseLogWrite($docno, 'P', 'I.P.A.2', $this->purchaseLogSnapshot('I.P.A.2', $docno, array(
+            'event' => 'PRINT',
+        )));
         // } else {
         //     $datamrt =  base_url("assets/mrt/report_pp_non_header.mrt") ;
         // }
@@ -4227,20 +4349,33 @@ class Purchase extends BaseController
             return redirect()->to(base_url('purchase/trans/po'));
         }
         $status = trim($dtl->getRowArray()['status']);
+        $logDraft = trim((string) ($dtl->getRowArray()['docno'] ?? ''));
         $builder = $this->db->table('sc_tmp.po');
         $builder_dtl = $this->db->table('sc_tmp.po_dtl');
 
         if ($status==='I') {
             // $builder= $this->db->table('sc_tmp.standart_usage_mst');
+            $logPayload = $this->purchaseLogSnapshot('I.P.A.3', $logDraft, array(
+                'event'       => 'CLEAR_DRAFT',
+                'status_lama' => $status,
+                'status_baru' => 'DELETED',
+            ));
             $builder->where('inputby',$nama);
             $builder->delete();
             // $builderDtl= $this->db->table('sc_tmp.pp');
             // $builderDtl->where('inputby',$nama);
             // $builderDtl->delete();
+            $this->purchaseLogWrite($logDraft, 'D', 'I.P.A.3', $logPayload);
             return redirect()->to(base_url('purchase/trans/po'));
         } else if ($status==='E') {
+            $logPayload = $this->purchaseLogSnapshot('I.P.A.3', $logDraft, array(
+                'event'       => 'CLEAR_EDIT',
+                'status_lama' => $status,
+                'status_baru' => 'C',
+            ));
             $builder->where('inputby',$nama);
             if ($builder->update(array('status' => 'C'))) {
+                $this->purchaseLogWrite($logDraft, 'C', 'I.P.A.3', $logPayload);
                 $result = array('status' => true, 'messages' => 'Sukses Di Proses');
                 echo json_encode($result);
                 return redirect()->to(base_url('purchase/trans/po'));
@@ -4521,6 +4656,11 @@ class Purchase extends BaseController
             'inputby'    => $nama,
             'inputdate'  => date('Y-m-d H:i:s')
         ]);
+
+        /* LOG INPUT HEADER */
+        $this->purchaseLogWrite($docno, 'I', 'I.P.A.3', $this->purchaseLogSnapshot('I.P.A.3', $docno, array(
+            'event' => 'INPUT_HEADER',
+        )));
 
         return $this->response->setJSON([
             'success' => true,
@@ -5163,7 +5303,11 @@ class Purchase extends BaseController
                 continue;
             }
 
-            $this->m_global->insertlogtrans($docno, 'A', 'I.P', 'I.P.A.3');
+            $this->purchaseLogWrite($docno, 'A', 'I.P.A.3', $this->purchaseLogSnapshot('I.P.A.3', $docno, array(
+                'event'       => 'APPROVE_MULTI',
+                'status_lama' => $expect,
+                'status_baru' => 'A',
+            )));
             $db->transCommit();
             $approved[] = $docno;
         }
@@ -5211,12 +5355,10 @@ class Purchase extends BaseController
             // ===============================
             // LOG MENGGUNAKAN FUNGSI HELPER
             // ===============================
-            $this->m_global->insertlogtrans(
-                $docno,
-                $action,           // A / R / C (1 huruf)
-                'I.P',             // kode module dari menuprg
-                'I.P.A.3'          // kode menu untuk PO
-            );
+            $this->purchaseLogWrite($docno, $action, 'I.P.A.3', $this->purchaseLogSnapshot('I.P.A.3', $docno, array(
+                'event'       => 'STATUS',
+                'status_baru' => $status,
+            )));
 
             return $this->response->setJSON(['success' => true]);
         } else {
@@ -5256,9 +5398,15 @@ class Purchase extends BaseController
             $info = array(
                 'status' => 'E',
             );
+            $logPayload = $this->purchaseLogSnapshot('I.P.A.3', $docno, array(
+                'event'       => 'OPEN_EDIT',
+                'status_lama' => $status,
+                'status_baru' => 'E',
+            ));
             $builder = $this->db->table('sc_trx.po');
             $builder->where('trim(docno)', $docno);
             $builder->update($info);
+            $this->purchaseLogWrite($docno, 'E', 'I.P.A.3', $logPayload);
 
             // Redirect ke halaman addStdUsage
             return redirect()->to(base_url('purchase/trans/addPO'));
@@ -5387,6 +5535,17 @@ class Purchase extends BaseController
             $ids = [$ids];
         }
 
+        /* Snapshot baris yang akan dihapus (log DELETE_DETAIL) */
+        $logRows    = $this->purchaseLogRowsByIds('sc_tmp.po_dtl', 'uniqueidpo', $ids);
+        $logDocno   = trim((string) ($logRows[0]['docno'] ?? ''));
+        $logPayload = $this->purchaseLogSnapshot('I.P.A.3', $logDocno, array(
+            'event'       => 'DELETE_DETAIL',
+            'table'       => 'sc_tmp.po_dtl',
+            'deleted_ids' => array_values($ids),
+            'jumlah'      => count($logRows),
+            'items'       => $logRows,
+        ));
+
         $db->transBegin();
 
         try {
@@ -5420,6 +5579,8 @@ class Purchase extends BaseController
             }
 
             $db->transCommit();
+
+            $this->purchaseLogWrite($logDocno, 'D', 'I.P.A.3', $logPayload);
 
             return $this->response->setJSON([
                 'status'  => true,
@@ -5807,7 +5968,9 @@ class Purchase extends BaseController
         $paramdtl2 = " and coalesce(inputby,'')='$nama'";
 
         $header = $this->m_purchase->q_po_master_temp($param);
-        $status = trim($header->getRowArray()['status']);
+        $hdrTemp   = $header->getRowArray() ?: [];
+        $status    = trim((string) ($hdrTemp['status'] ?? ''));
+        $tempDocno = trim((string) ($hdrTemp['docno'] ?? ''));
         $cek = $this->m_purchase->q_po_dtl_temp($paramdtl);
         $cek2 = $this->m_purchase->q_po_dtl_temp($paramdtl2);
 
@@ -5928,10 +6091,23 @@ class Purchase extends BaseController
             );
             $builder->where('inputby',$nama);
 
+            /* LOG FINALISASI PO — snapshot dari draft sebelum trigger */
+            $logDocno = $tempDocno;
+
+            if ($logDocno === '') {
+                $logDocno = $this->purchaseLogDraftDocno('I.P.A.3', $nama);
+            }
+
+            $logAction  = ($logDocno !== '' && $this->purchaseLogExists('sc_trx.po', $logDocno)) ? 'U' : 'I';
+            $logPayload = $this->purchaseLogSnapshot('I.P.A.3', $logDocno, array(
+                'event'       => 'FINALIZE',
+                'status_lama' => $status,
+                'status_baru' => 'F',
+            ));
 
             // =====================================================
-// VALIDASI QTY DAN HARGA
-// =====================================================
+            // VALIDASI QTY DAN HARGA
+            // =====================================================
 
             if ($cekQtyHargaKosong > 0) {
 
@@ -5949,6 +6125,8 @@ class Purchase extends BaseController
             } else {
 
                 if ($builder->update($info)) {
+
+                    $this->purchaseLogWrite($logDocno, $logAction, 'I.P.A.3', $logPayload);
 
                     $paramerror = " and userid='$nama' and modul='I.P.A.3'";
 
@@ -6359,6 +6537,11 @@ class Purchase extends BaseController
         } else {
             $datamrt =  base_url("assets/mrt/report_po.mrt") ;
         }
+
+        /* LOG PRINT PO */
+        $this->purchaseLogWrite($docno, 'P', 'I.P.A.3', $this->purchaseLogSnapshot('I.P.A.3', $docno, array(
+            'event' => 'PRINT',
+        )));
         // } else {
         //     $datamrt =  base_url("assets/mrt/report_pp_non_header.mrt") ;
         // }
@@ -7230,20 +7413,33 @@ class Purchase extends BaseController
         //     return redirect()->to(base_url('purchase/trans/pp'));
         // }
         $status = trim($dtl->getRowArray()['status']);
+        $logDraft = trim((string) ($dtl->getRowArray()['docno'] ?? ''));
         $builder = $this->db->table('sc_tmp.voidpo');
         $builder_dtl = $this->db->table('sc_tmp.voidpo_dtl');
 
         if ($status==='I') {
             // $builder= $this->db->table('sc_tmp.standart_usage_mst');
+            $logPayload = $this->purchaseLogSnapshot('I.P.A.4', $logDraft, array(
+                'event'       => 'CLEAR_DRAFT',
+                'status_lama' => $status,
+                'status_baru' => 'DELETED',
+            ));
             $builder->where('inputby',$nama);
             $builder->delete();
             // $builderDtl= $this->db->table('sc_tmp.pp');
             // $builderDtl->where('inputby',$nama);
             // $builderDtl->delete();
+            $this->purchaseLogWrite($logDraft, 'D', 'I.P.A.4', $logPayload);
             return redirect()->to(base_url('purchase/trans/voidpo'));
         } else if ($status==='E') {
+            $logPayload = $this->purchaseLogSnapshot('I.P.A.4', $logDraft, array(
+                'event'       => 'CLEAR_EDIT',
+                'status_lama' => $status,
+                'status_baru' => 'C',
+            ));
             $builder->where('inputby',$nama);
             if ($builder->update(array('status' => 'C'))) {
+                $this->purchaseLogWrite($logDraft, 'C', 'I.P.A.4', $logPayload);
                 $result = array('status' => true, 'messages' => 'Sukses Di Proses');
                 echo json_encode($result);
                 return redirect()->to(base_url('purchase/trans/voidpo'));
@@ -7462,6 +7658,11 @@ class Purchase extends BaseController
             'inputby'    => $nama,
             'inputdate'  => date('Y-m-d H:i:s')
         ]);
+
+        /* LOG INPUT HEADER */
+        $this->purchaseLogWrite($docno, 'I', 'I.P.A.4', $this->purchaseLogSnapshot('I.P.A.4', $docno, array(
+            'event' => 'INPUT_HEADER',
+        )));
 
         return $this->response->setJSON([
             'success' => true,
@@ -7865,8 +8066,8 @@ class Purchase extends BaseController
             }
 
             $db->table('sc_trx.voidpo')
-               ->where('docno', $docno)
-               ->update($upd);
+                ->where('docno', $docno)
+                ->update($upd);
 
             $db->transCommit();
 
@@ -8024,7 +8225,7 @@ class Purchase extends BaseController
     }
 
     /**
-     * Log status Void PO ke sc_log.logtrans (action maksimal 10 karakter).
+     * Log status Void PO ke sc_log.logtrans (1 kode aksi + snapshot dokumen).
      */
     private function logVoidPoStatus(string $docno, string $action, string $nama): void
     {
@@ -8036,18 +8237,21 @@ class Purchase extends BaseController
                 $ip  = (string) $enc->getUserIP();
             }
 
-            $this->db->query(
-                "INSERT INTO sc_log.logtrans
-                    (docno, uniqueid, modul, menu, action, inputby, inputdate, ip, username)
-                 VALUES (?, NULL, 'I.P', 'I.P.A.4', ?, ?, CURRENT_TIMESTAMP, ?, ?)",
-                [
-                    substr($docno, 0, 30),
-                    substr($action, 0, 10),
-                    substr($nama, 0, 50),
-                    $ip,
-                    substr($nama, 0, 50),
-                ]
+            $event = strtoupper(trim((string) $action));
+            $code  = array(
+                'APPROVE'  => 'A',
+                'APPROVED' => 'A',
+                'REJECT'   => 'R',
+                'CANCEL'   => 'C',
+                'DELETE'   => 'D',
             );
+
+            $code = $code[$event] ?? ($event !== '' ? substr($event, 0, 1) : 'U');
+
+            $this->purchaseLogWrite($docno, $code, 'I.P.A.4', $this->purchaseLogSnapshot('I.P.A.4', $docno, array(
+                'event'    => $event,
+                'log_user' => trim((string) $nama),
+            )));
         } catch (\Throwable $e) {
             log_message('error', 'logVoidPoStatus [' . $docno . ']: ' . $e->getMessage());
         }
@@ -8195,9 +8399,15 @@ class Purchase extends BaseController
             if ($this->voidpoHasVoidmode()) {
                 $info['voidmode'] = 'N';
             }
+            $logPayload = $this->purchaseLogSnapshot('I.P.A.4', $docno, array(
+                'event'       => 'OPEN_EDIT',
+                'status_lama' => $status,
+                'status_baru' => 'E',
+            ));
             $builder = $this->db->table('sc_trx.voidpo');
             $builder->where('trim(docno)', $docno);
             $builder->update($info);
+            $this->purchaseLogWrite($docno, 'E', 'I.P.A.4', $logPayload);
 
             // Redirect ke halaman addStdUsage
             return redirect()->to(base_url('purchase/trans/addVoidPO'));
@@ -8321,6 +8531,17 @@ class Purchase extends BaseController
                 }
             }
 
+            /* Snapshot baris yang akan dihapus (log DELETE_DETAIL) */
+            $logRows    = $this->purchaseLogRowsByIds('sc_tmp.voidpo_dtl', 'idurut', $ids);
+            $logPayload = $this->purchaseLogSnapshot('I.P.A.4', $docno, array(
+                'event'       => 'DELETE_DETAIL',
+                'table'       => 'sc_tmp.voidpo_dtl',
+                'deleted_ids' => array_values($ids),
+                'jumlah'      => count($logRows),
+                'items'       => $logRows,
+            ));
+
+
             // ======================================
             // DELETE DETAIL
             // ======================================
@@ -8388,6 +8609,9 @@ class Purchase extends BaseController
                 ]);
 
             $db->transCommit();
+            $this->purchaseLogWrite($docno, 'D', 'I.P.A.4', $logPayload);
+
+
 
             return $this->response->setJSON([
                 'status'  => true,
@@ -8604,7 +8828,24 @@ class Purchase extends BaseController
                 'status' => 'F'
             );
             $builder->where('inputby',$nama);
+
+            /* LOG FINALISASI VOID PO — snapshot dari draft sebelum trigger */
+            $logDocno = $tempDocno;
+
+            if ($logDocno === '') {
+                $logDocno = $this->purchaseLogDraftDocno('I.P.A.4', $nama);
+            }
+
+            $logAction  = ($logDocno !== '' && $this->purchaseLogExists('sc_trx.voidpo', $logDocno)) ? 'U' : 'I';
+            $logPayload = $this->purchaseLogSnapshot('I.P.A.4', $logDocno, array(
+                'event'       => 'FINALIZE',
+                'status_lama' => $status,
+                'status_baru' => 'F',
+            ));
+
             if ($builder->update($info)) {
+
+                $this->purchaseLogWrite($logDocno, $logAction, 'I.P.A.4', $logPayload);
 
                 /* ===== MODE VOID PO =====
                    N = void permanen (default)
@@ -8616,8 +8857,8 @@ class Purchase extends BaseController
 
                 if ($tempDocno !== '' && $this->voidpoHasVoidmode()) {
                     $this->db->table('sc_trx.voidpo')
-                             ->where('docno', $tempDocno)
-                             ->update(['voidmode' => $voidmode]);
+                        ->where('docno', $tempDocno)
+                        ->update(['voidmode' => $voidmode]);
                 }
 
                 $paramerror=" and userid='$nama' and modul='I.P.A.4'";
@@ -8696,6 +8937,11 @@ class Purchase extends BaseController
 
         // if($formheader==="HEADER"){
         $datamrt =  base_url("assets/mrt/report_voidpo.mrt") ;
+
+        /* LOG PRINT VOID PO */
+        $this->purchaseLogWrite($docno, 'P', 'I.P.A.4', $this->purchaseLogSnapshot('I.P.A.4', $docno, array(
+            'event' => 'PRINT',
+        )));
         // } else {
         //     $datamrt =  base_url("assets/mrt/report_pp_non_header.mrt") ;
         // }
@@ -9117,19 +9363,32 @@ class Purchase extends BaseController
         //     return redirect()->to(base_url('purchase/trans/pp'));
         // }
         $status = trim($dtl->getRowArray()['status']);
+        $logDraft = trim((string) ($dtl->getRowArray()['docno'] ?? ''));
         $builder = $this->db->table('sc_tmp.umb');
 
         if ($status==='I') {
             // $builder= $this->db->table('sc_tmp.standart_usage_mst');
+            $logPayload = $this->purchaseLogSnapshot('I.P.A.5', $logDraft, array(
+                'event'       => 'CLEAR_DRAFT',
+                'status_lama' => $status,
+                'status_baru' => 'DELETED',
+            ));
             $builder->where('inputby',$nama);
             $builder->delete();
             // $builderDtl= $this->db->table('sc_tmp.pp');
             // $builderDtl->where('inputby',$nama);
             // $builderDtl->delete();
+            $this->purchaseLogWrite($logDraft, 'D', 'I.P.A.5', $logPayload);
             return redirect()->to(base_url('purchase/trans/umb'));
         } else if ($status==='E') {
+            $logPayload = $this->purchaseLogSnapshot('I.P.A.5', $logDraft, array(
+                'event'       => 'CLEAR_EDIT',
+                'status_lama' => $status,
+                'status_baru' => 'C',
+            ));
             $builder->where('inputby',$nama);
             if ($builder->update(array('status' => 'C'))) {
+                $this->purchaseLogWrite($logDraft, 'C', 'I.P.A.5', $logPayload);
                 $result = array('status' => true, 'messages' => 'Sukses Di Proses');
                 echo json_encode($result);
                 return redirect()->to(base_url('purchase/trans/umb'));
@@ -9346,6 +9605,11 @@ class Purchase extends BaseController
             'inputby'    => $nama,
             'inputdate'  => date('Y-m-d H:i:s')
         ]);
+
+        /* LOG INPUT HEADER */
+        $this->purchaseLogWrite($docno, 'I', 'I.P.A.5', $this->purchaseLogSnapshot('I.P.A.5', $docno, array(
+            'event' => 'INPUT_HEADER',
+        )));
 
         return $this->response->setJSON([
             'success' => true,
@@ -9633,12 +9897,10 @@ class Purchase extends BaseController
             // ===============================
             // LOG MENGGUNAKAN FUNGSI HELPER
             // ===============================
-            $this->m_global->insertlogtrans(
-                $docno,
-                $action,           // C / U (1 huruf)
-                'I.P',             // kode module dari menuprg
-                'I.P.A.5'          // kode menu untuk VOID PP
-            );
+            $this->purchaseLogWrite($docno, $action, 'I.P.A.5', $this->purchaseLogSnapshot('I.P.A.5', $docno, array(
+                'event'       => 'STATUS',
+                'status_baru' => $status,
+            )));
 
             return $this->response->setJSON(['success' => true]);
         } else {
@@ -9679,9 +9941,15 @@ class Purchase extends BaseController
             $info = array(
                 'status' => 'E',
             );
+            $logPayload = $this->purchaseLogSnapshot('I.P.A.5', $docno, array(
+                'event'       => 'OPEN_EDIT',
+                'status_lama' => $status,
+                'status_baru' => 'E',
+            ));
             $builder = $this->db->table('sc_trx.umb');
             $builder->where('trim(docno)', $docno);
             $builder->update($info);
+            $this->purchaseLogWrite($docno, 'E', 'I.P.A.5', $logPayload);
 
             // Redirect ke halaman addStdUsage
             return redirect()->to(base_url('purchase/trans/addUMB'));
@@ -9826,6 +10094,14 @@ class Purchase extends BaseController
         }
 
         // **UPDATE STATUS MENJADI F** (untuk trigger)
+        /* LOG FINALISASI UMB — snapshot dari draft sebelum trigger */
+        $logDocno   = trim((string) $docno);
+        $logAction  = ($logDocno !== '' && $this->purchaseLogExists('sc_trx.umb', $logDocno)) ? 'U' : 'I';
+        $logPayload = $this->purchaseLogSnapshot('I.P.A.5', $logDocno, array(
+            'event'       => 'FINALIZE',
+            'status_baru' => 'F',
+        ));
+
         $updateStatus = $builder
             ->where('inputby', $nama)
             ->where('docno', $docno)
@@ -9833,6 +10109,7 @@ class Purchase extends BaseController
 
         if ($updateStatus) {
             // Berhasil update status
+            $this->purchaseLogWrite($logDocno, $logAction, 'I.P.A.5', $logPayload);
             $paramerror=" and userid='$nama' and modul='I.P.A.5'";
             $dtlerror=$this->m_trxerror->q_trxerror($paramerror)->getRowArray();
             $count_err=$this->m_trxerror->q_trxerror($paramerror)->getNumRows();
@@ -9909,6 +10186,11 @@ class Purchase extends BaseController
 
         // if($formheader==="HEADER"){
         $datamrt =  base_url("assets/mrt/report_umb.mrt") ;
+
+        /* LOG PRINT UMB */
+        $this->purchaseLogWrite($docno, 'P', 'I.P.A.5', $this->purchaseLogSnapshot('I.P.A.5', $docno, array(
+            'event' => 'PRINT',
+        )));
         // } else {
         //     $datamrt =  base_url("assets/mrt/report_pp_non_header.mrt") ;
         // }
@@ -10616,11 +10898,18 @@ class Purchase extends BaseController
         }
 
         $status = trim($row['status'] ?? '');
+        $logDraft = trim((string) ($row['docno'] ?? ''));
 
         $builder = $this->db->table('sc_tmp.lpb');
         $builder_dtl = $this->db->table('sc_tmp.lpb_dtl');
 
         if ($status === 'I') {
+
+            $logPayload = $this->purchaseLogSnapshot('I.P.A.6', $logDraft, array(
+                'event'       => 'CLEAR_DRAFT',
+                'status_lama' => $status,
+                'status_baru' => 'DELETED',
+            ));
 
             $builder
                 ->where('inputby', $nama)
@@ -10630,15 +10919,25 @@ class Purchase extends BaseController
                 ->where('inputby', $nama)
                 ->delete();
 
+            $this->purchaseLogWrite($logDraft, 'D', 'I.P.A.6', $logPayload);
+
             return redirect()->to(base_url('purchase/trans/lpb'));
 
         } elseif ($status === 'E') {
+
+            $logPayload = $this->purchaseLogSnapshot('I.P.A.6', $logDraft, array(
+                'event'       => 'CLEAR_EDIT',
+                'status_lama' => $status,
+                'status_baru' => 'C',
+            ));
 
             $builder->where('inputby', $nama);
 
             if ($builder->update([
                 'status' => 'C'
             ])) {
+
+                $this->purchaseLogWrite($logDraft, 'C', 'I.P.A.6', $logPayload);
 
                 return redirect()->to(base_url('purchase/trans/lpb'));
 
@@ -10853,6 +11152,11 @@ class Purchase extends BaseController
             'inputby'    => $nama,
             'inputdate'  => date('Y-m-d H:i:s')
         ]);
+
+        /* LOG INPUT HEADER */
+        $this->purchaseLogWrite($docno, 'I', 'I.P.A.6', $this->purchaseLogSnapshot('I.P.A.6', $docno, array(
+            'event' => 'INPUT_HEADER',
+        )));
 
         return $this->response->setJSON([
             'success' => true,
@@ -11473,12 +11777,10 @@ class Purchase extends BaseController
             // ===============================
             // LOG MENGGUNAKAN FUNGSI HELPER
             // ===============================
-            $this->m_global->insertlogtrans(
-                $docno,
-                $action,           // C / U (1 huruf)
-                'I.P',             // kode module dari menuprg
-                'I.P.A.6'          // kode menu untuk VOID PP
-            );
+            $this->purchaseLogWrite($docno, $action, 'I.P.A.6', $this->purchaseLogSnapshot('I.P.A.6', $docno, array(
+                'event'       => 'STATUS',
+                'status_baru' => $status,
+            )));
 
             return $this->response->setJSON(['success' => true]);
         } else {
@@ -11518,9 +11820,15 @@ class Purchase extends BaseController
             $info = array(
                 'status' => 'E',
             );
+            $logPayload = $this->purchaseLogSnapshot('I.P.A.6', $docno, array(
+                'event'       => 'OPEN_EDIT',
+                'status_lama' => $status,
+                'status_baru' => 'E',
+            ));
             $builder = $this->db->table('sc_trx.lpb');
             $builder->where('trim(docno)', $docno);
             $builder->update($info);
+            $this->purchaseLogWrite($docno, 'E', 'I.P.A.6', $logPayload);
 
             /* Kolom paymenttype & polokal belum ikut disalin oleh fungsi trigger
                sc_trx.tr_lpb(), jadi disalin manual ke header temporary. */
@@ -11650,6 +11958,11 @@ class Purchase extends BaseController
             }
 
 
+            /* Snapshot dokumen sebelum dihapus (log DELETE_DOCUMENT) */
+            $logPayload = $this->purchaseLogSnapshot('I.P.A.6', $docno, array(
+                'event' => 'DELETE_DOCUMENT',
+            ));
+
             // =====================================================
             // PANGGIL POSTGRESQL FUNCTION
             // SELECT sc_trx.sp_delete_lpb('DOCNO', 'USERNAME');
@@ -11716,6 +12029,8 @@ class Purchase extends BaseController
             // =====================================================
             // SUCCESS
             // =====================================================
+            $this->purchaseLogWrite($docno, 'D', 'I.P.A.6', $logPayload);
+
             return $this->response->setJSON([
                 'success'      => true,
                 'message'      => $response['message']
@@ -11903,6 +12218,13 @@ class Purchase extends BaseController
             /* REVERT QTY (per menu) */
             $this->purchaseDeleteRevert($menu, $docno);
 
+            /* SNAPSHOT LOG — wajib diambil sebelum data dihapus */
+            $logPayload = $this->purchaseLogSnapshot($menu, $docno, array(
+                'event'       => 'DELETE',
+                'status_lama' => $status,
+                'status_baru' => 'DELETED',
+            ));
+
             /* ARSIP (header + detail) */
             $this->archivePurchaseDoc($hdrTable, $archHdr, $docno, $nama);
             $this->archivePurchaseDoc($dtlTable, $archDtl, $docno, $nama);
@@ -11922,18 +12244,7 @@ class Purchase extends BaseController
                     $ipLog = (string) $enc->getUserIP();
                 }
 
-                $db->query(
-                    "INSERT INTO sc_log.logtrans
-                        (docno, uniqueid, modul, menu, action, inputby, inputdate, ip, username)
-                     VALUES (?, NULL, 'I.P', ?, 'DELETE', ?, CURRENT_TIMESTAMP, ?, ?)",
-                    [
-                        substr($docno, 0, 30),
-                        substr($menu, 0, 30),
-                        substr($nama, 0, 50),
-                        $ipLog,
-                        substr($nama, 0, 50),
-                    ]
-                );
+                $this->purchaseLogWrite($docno, 'D', $menu, $logPayload);
             } catch (\Throwable $e) {
                 log_message('error', 'log delete purchase [' . $menu . '][' . $docno . ']: ' . $e->getMessage());
             }
@@ -12294,6 +12605,17 @@ class Purchase extends BaseController
                 }
             }
 
+            /* Snapshot baris yang akan dihapus (log DELETE_DETAIL) */
+            $logRows    = $this->purchaseLogRowsByIds('sc_tmp.lpb_dtl', 'idurut', $ids);
+            $logPayload = $this->purchaseLogSnapshot('I.P.A.6', $docno, array(
+                'event'       => 'DELETE_DETAIL',
+                'table'       => 'sc_tmp.lpb_dtl',
+                'deleted_ids' => array_values($ids),
+                'jumlah'      => count($logRows),
+                'items'       => $logRows,
+            ));
+
+
             // ======================================
             // DELETE DETAIL
             // ======================================
@@ -12361,6 +12683,9 @@ class Purchase extends BaseController
                 ]);
 
             $db->transCommit();
+            $this->purchaseLogWrite($docno, 'D', 'I.P.A.6', $logPayload);
+
+
 
             return $this->response->setJSON([
                 'status'  => true,
@@ -12790,7 +13115,24 @@ class Purchase extends BaseController
                 'status' => 'F'
             );
             $builder->where('inputby',$nama);
+
+            /* LOG FINALISASI LPB — snapshot dari draft sebelum trigger */
+            $logDocno = trim((string) ($headerRow['docno'] ?? ''));
+
+            if ($logDocno === '') {
+                $logDocno = $this->purchaseLogDraftDocno('I.P.A.6', $nama);
+            }
+
+            $logAction  = ($logDocno !== '' && $this->purchaseLogExists('sc_trx.lpb', $logDocno)) ? 'U' : 'I';
+            $logPayload = $this->purchaseLogSnapshot('I.P.A.6', $logDocno, array(
+                'event'       => 'FINALIZE',
+                'status_lama' => $status,
+                'status_baru' => 'F',
+            ));
+
             if ($builder->update($info)) {
+                $this->purchaseLogWrite($logDocno, $logAction, 'I.P.A.6', $logPayload);
+
                 /* Kolom paymenttype & polokal belum ikut dipindahkan oleh fungsi
                    trigger sc_tmp.tr_lpb_finalize(), jadi disimpan langsung ke
                    header transaksi memakai idurut yang sama. */
@@ -13904,7 +14246,7 @@ class Purchase extends BaseController
         return redirect()->to($redirect)->with(
             'success',
             'Upload berhasil: ' . count($docnos) . ' dokumen / ' . $jumlahDetail
-                . ' baris detail masuk ke staging. Periksa hasil kroscek sebelum simpan final.'
+            . ' baris detail masuk ke staging. Periksa hasil kroscek sebelum simpan final.'
         );
     }
 
@@ -14155,7 +14497,7 @@ class Purchase extends BaseController
                 if (!$header) {
                     throw new \RuntimeException(
                         'Dokumen ' . $doc['docno'] . ' tidak terbentuk pada transaksi LPB. '
-                            . 'Kemungkinan nomor dokumen sudah dipakai sehingga sistem membuat nomor baru.'
+                        . 'Kemungkinan nomor dokumen sudah dipakai sehingga sistem membuat nomor baru.'
                     );
                 }
 
@@ -14168,7 +14510,7 @@ class Purchase extends BaseController
                 if ((int) ($cekDetail['jml'] ?? 0) !== $jumlahDetail) {
                     throw new \RuntimeException(
                         'Jumlah detail dokumen ' . $doc['docno'] . ' pada transaksi LPB tidak sesuai (seharusnya '
-                            . $jumlahDetail . ' baris).'
+                        . $jumlahDetail . ' baris).'
                     );
                 }
             }
@@ -14268,6 +14610,11 @@ class Purchase extends BaseController
 
         // if($formheader==="HEADER"){
         $datamrt =  base_url("assets/mrt/report_lpb.mrt") ;
+
+        /* LOG PRINT LPB */
+        $this->purchaseLogWrite($docno, 'P', 'I.P.A.6', $this->purchaseLogSnapshot('I.P.A.6', $docno, array(
+            'event' => 'PRINT',
+        )));
         // } else {
         //     $datamrt =  base_url("assets/mrt/report_pp_non_header.mrt") ;
         // }
@@ -14942,6 +15289,12 @@ class Purchase extends BaseController
         if ($status === 'I') {
 
             /* Belum pernah disimpan detail -> hapus header & detail */
+            $logPayload = $this->purchaseLogSnapshot('I.P.A.7', $docno, array(
+                'event'       => 'CLEAR_DRAFT',
+                'status_lama' => $status,
+                'status_baru' => 'DELETED',
+            ));
+
             $this->db->query("
                 DELETE FROM sc_tmp.returbeli
                  WHERE COALESCE(inputby, '') = ?
@@ -14954,10 +15307,18 @@ class Purchase extends BaseController
                    AND TRIM(docno) = ?
             ", [$nama, $docno]);
 
+            $this->purchaseLogWrite($docno, 'D', 'I.P.A.7', $logPayload);
+
         } elseif ($status === 'E') {
 
             /* Draft E -> C (pola LPB), detail draft ikut dibersihkan
                supaya tidak muncul lagi di grid halaman input. */
+            $logPayload = $this->purchaseLogSnapshot('I.P.A.7', $docno, array(
+                'event'       => 'CLEAR_EDIT',
+                'status_lama' => $status,
+                'status_baru' => 'C',
+            ));
+
             $this->db->query("
                 UPDATE sc_tmp.returbeli
                    SET status = 'C'
@@ -14970,6 +15331,8 @@ class Purchase extends BaseController
                  WHERE COALESCE(inputby, '') = ?
                    AND TRIM(docno) = ?
             ", [$nama, $docno]);
+
+            $this->purchaseLogWrite($docno, 'C', 'I.P.A.7', $logPayload);
         }
 
         return redirect()->to(base_url('purchase/trans/returbeli'));
@@ -15178,6 +15541,11 @@ class Purchase extends BaseController
             'inputby'    => $nama,
             'inputdate'  => date('Y-m-d H:i:s')
         ]);
+
+        /* LOG INPUT HEADER */
+        $this->purchaseLogWrite($docno, 'I', 'I.P.A.7', $this->purchaseLogSnapshot('I.P.A.7', $docno, array(
+            'event' => 'INPUT_HEADER',
+        )));
 
         return $this->response->setJSON([
             'success' => true,
@@ -15592,12 +15960,10 @@ class Purchase extends BaseController
             // ===============================
             // LOG MENGGUNAKAN FUNGSI HELPER
             // ===============================
-            $this->m_global->insertlogtrans(
-                $docno,
-                $action,           // C / U (1 huruf)
-                'I.P',             // kode module dari menuprg
-                'I.P.A.7'          // kode menu untuk VOID PP
-            );
+            $this->purchaseLogWrite($docno, $action, 'I.P.A.7', $this->purchaseLogSnapshot('I.P.A.7', $docno, array(
+                'event'       => 'STATUS',
+                'status_baru' => $status,
+            )));
 
             return $this->response->setJSON(['success' => true]);
         } else {
@@ -15637,9 +16003,15 @@ class Purchase extends BaseController
             $info = array(
                 'status' => 'E',
             );
+            $logPayload = $this->purchaseLogSnapshot('I.P.A.7', $docno, array(
+                'event'       => 'OPEN_EDIT',
+                'status_lama' => $status,
+                'status_baru' => 'E',
+            ));
             $builder = $this->db->table('sc_trx.returbeli');
             $builder->where('trim(docno)', $docno);
             $builder->update($info);
+            $this->purchaseLogWrite($docno, 'E', 'I.P.A.7', $logPayload);
 
             // Redirect ke halaman addStdUsage
             return redirect()->to(base_url('purchase/trans/addReturBeli'));
@@ -15763,6 +16135,17 @@ class Purchase extends BaseController
                 }
             }
 
+            /* Snapshot baris yang akan dihapus (log DELETE_DETAIL) */
+            $logRows    = $this->purchaseLogRowsByIds('sc_tmp.returbeli_dtl', 'idurut', $ids);
+            $logPayload = $this->purchaseLogSnapshot('I.P.A.7', $docno, array(
+                'event'       => 'DELETE_DETAIL',
+                'table'       => 'sc_tmp.returbeli_dtl',
+                'deleted_ids' => array_values($ids),
+                'jumlah'      => count($logRows),
+                'items'       => $logRows,
+            ));
+
+
             // ======================================
             // DELETE DETAIL
             // ======================================
@@ -15830,6 +16213,8 @@ class Purchase extends BaseController
                 ]);
 
             $db->transCommit();
+
+            $this->purchaseLogWrite($docno, 'D', 'I.P.A.7', $logPayload);
 
             return $this->response->setJSON([
                 'status'  => true,
@@ -16153,7 +16538,25 @@ class Purchase extends BaseController
                 'status' => 'F'
             );
             $builder->where('inputby',$nama);
+
+            /* LOG FINALISASI RETUR BELI — snapshot dari draft sebelum trigger */
+            $logDocno = trim((string) ($headerRow['docno'] ?? ''));
+
+            if ($logDocno === '') {
+                $logDocno = $this->purchaseLogDraftDocno('I.P.A.7', $nama);
+            }
+
+            $logAction  = ($logDocno !== '' && $this->purchaseLogExists('sc_trx.returbeli', $logDocno)) ? 'U' : 'I';
+            $logPayload = $this->purchaseLogSnapshot('I.P.A.7', $logDocno, array(
+                'event'       => 'FINALIZE',
+                'status_lama' => $status,
+                'status_baru' => 'F',
+            ));
+
             if ($builder->update($info)) {
+
+                $this->purchaseLogWrite($logDocno, $logAction, 'I.P.A.7', $logPayload);
+
                 $paramerror=" and userid='$nama' and modul='I.P.A.7'";
                 $dtlerror=$this->m_trxerror->q_trxerror($paramerror)->getRowArray();
                 $count_err=$this->m_trxerror->q_trxerror($paramerror)->getNumRows();
@@ -16230,6 +16633,11 @@ class Purchase extends BaseController
 
         // if($formheader==="HEADER"){
         $datamrt =  base_url("assets/mrt/report_returbeli.mrt") ;
+
+        /* LOG PRINT RETUR BELI */
+        $this->purchaseLogWrite($docno, 'P', 'I.P.A.7', $this->purchaseLogSnapshot('I.P.A.7', $docno, array(
+            'event' => 'PRINT',
+        )));
         // } else {
         //     $datamrt =  base_url("assets/mrt/report_pp_non_header.mrt") ;
         // }
@@ -16800,6 +17208,324 @@ class Purchase extends BaseController
             return false;
         }
     }
+
+
+    /* =====================================================================
+     * LOG AKTIVITAS PEMBELIAN (library Logingdata)
+     * Modul I.P, menu I.P.A.1 s/d I.P.A.7.
+     * Kegagalan menulis log tidak boleh menggagalkan proses bisnis.
+     * ===================================================================== */
+
+    private function purchaseLogWrite($docno, $action, $menu, array $data = [])
+    {
+        $docno = trim((string) $docno);
+
+        try {
+            return $this->logingdata->write(
+                $docno !== '' ? $docno : '-',
+                $action,
+                'I.P',
+                $menu,
+                $data
+            );
+        } catch (\Throwable $e) {
+            log_message('error', 'purchaseLogWrite [' . $menu . '][' . $docno . '] : ' . $e->getMessage());
+
+            return false;
+        }
+    }
+
+    private function purchaseLogHeaderFields()
+    {
+        return array(
+            'doctype', 'docdate', 'jthtempo', 'senddate', 'docref', 'cabang', 'pemohon',
+            'bagian', 'kdsupplier', 'nmsupplier', 'alamatsupplier', 'alamatkirim',
+            'keterangan', 'description', 'currcode', 'kurs', 'isinclusive', 'idtax',
+            'syarat', 'paymenttype', 'polokal', 'dk', 'prkarap',
+            'dpp', 'jumlahpajak', 'total', 'complain', 'nosj', 'nofaktur',
+            'docnoumb', 'voidmode', 'printby', 'printdate', 'status',
+            'inputby', 'inputdate', 'updateby', 'updatedate',
+        );
+    }
+
+    private function purchaseLogItemFields()
+    {
+        return array(
+            'idurut', 'uniqueid', 'docno', 'docref', 'docnopo', 'docnolpb', 'docnoumb',
+            'idbarang', 'nmbarang', 'idbarang_jadi', 'nmbarang_jadi',
+            'description', 'descriptionpo', 'descriptionpp', 'batch', 'capexno',
+            'idgudang', 'nmgudang', 'idlocation', 'nmlocation', 'idbagian', 'nmbagian',
+            'unit', 'qty', 'qtypo', 'qtylpb', 'qtyretur',
+            'harga', 'nilai', 'nilaipajak', 'nilaikonversi', 'total',
+            'idtax', 'currcode', 'kurs', 'etd', 'etdnotes',
+            'status', 'inputby', 'inputdate', 'updateby', 'updatedate',
+        );
+    }
+
+    /**
+     * Snapshot header (baris tunggal) dari tabel draft / transaksi.
+     */
+    private function purchaseLogHeader($table, $docno, $key = 'docno')
+    {
+        $docno = trim((string) $docno);
+
+        if ($table === '' || $docno === '') {
+            return array();
+        }
+
+        try {
+            $row = $this->db->query(
+                "SELECT * FROM {$table} WHERE BTRIM({$key}) = BTRIM(?) LIMIT 1",
+                array($docno)
+            )->getRowArray();
+        } catch (\Throwable $e) {
+            log_message('error', 'Logingdata snapshot header ' . $table . ' : ' . $e->getMessage());
+
+            return array();
+        }
+
+        return empty($row) ? array() : $this->purchaseLogFilterHeaderRow($row);
+    }
+
+    private function purchaseLogFilterHeaderRow(array $row)
+    {
+        $out = array('docno' => trim((string) ($row['docno'] ?? '')));
+
+        foreach ($this->purchaseLogHeaderFields() as $field) {
+            if (array_key_exists($field, $row) && $row[$field] !== null && $row[$field] !== '') {
+                $out[$field] = $row[$field];
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * Snapshot detail dokumen (semua baris, urut idurut).
+     */
+    private function purchaseLogItems($table, $docno, $key = 'docno')
+    {
+        $docno = trim((string) $docno);
+
+        if ($table === '' || $docno === '') {
+            return array();
+        }
+
+        try {
+            $rows = $this->db->query(
+                "SELECT * FROM {$table} WHERE BTRIM({$key}) = BTRIM(?) ORDER BY idurut ASC",
+                array($docno)
+            )->getResultArray();
+        } catch (\Throwable $e) {
+            log_message('error', 'Logingdata snapshot detail ' . $table . ' : ' . $e->getMessage());
+
+            return array();
+        }
+
+        return $this->purchaseLogFilterItemRows($rows);
+    }
+
+    private function purchaseLogRowsByIds($table, $column, array $ids)
+    {
+        if ($table === '' || $column === '' || empty($ids)) {
+            return array();
+        }
+
+        try {
+            $rows = $this->db->table($table)
+                ->whereIn($column, array_values($ids))
+                ->get()
+                ->getResultArray();
+        } catch (\Throwable $e) {
+            log_message('error', 'Logingdata snapshot baris ' . $table . ' : ' . $e->getMessage());
+
+            return array();
+        }
+
+        return $this->purchaseLogFilterItemRows($rows);
+    }
+
+    private function purchaseLogFilterItemRows(array $rows)
+    {
+        $items = array();
+
+        foreach ($rows as $row) {
+            if (!is_array($row)) {
+                continue;
+            }
+
+            $item = array();
+
+            foreach ($this->purchaseLogItemFields() as $field) {
+                if (array_key_exists($field, $row)) {
+                    $item[$field] = $row[$field];
+                }
+            }
+
+            $items[] = $item;
+        }
+
+        return $items;
+    }
+
+    private function purchaseLogExists($table, $docno)
+    {
+        $docno = trim((string) $docno);
+
+        if ($table === '' || $docno === '') {
+            return false;
+        }
+
+        try {
+            $row = $this->db->query(
+                "SELECT COUNT(*) AS n FROM {$table} WHERE BTRIM(docno) = BTRIM(?)",
+                array($docno)
+            )->getRowArray();
+
+            return (int) ($row['n'] ?? 0) > 0;
+        } catch (\Throwable $e) {
+            log_message('error', 'Logingdata cek dokumen ' . $table . ' : ' . $e->getMessage());
+
+            return false;
+        }
+    }
+
+    private function purchaseLogTables()
+    {
+        return array(
+            'I.P.A.1' => array(
+                'trx_h' => 'sc_trx.pp', 'trx_d' => 'sc_trx.pp_dtl',
+                'tmp_h' => 'sc_tmp.pp', 'tmp_d' => 'sc_tmp.pp_dtl',
+            ),
+            'I.P.A.2' => array(
+                'trx_h' => 'sc_trx.voidpp', 'trx_d' => 'sc_trx.voidpp_dtl',
+                'tmp_h' => 'sc_tmp.voidpp', 'tmp_d' => 'sc_tmp.voidpp_dtl',
+            ),
+            'I.P.A.3' => array(
+                'trx_h' => 'sc_trx.po', 'trx_d' => 'sc_trx.po_dtl',
+                'tmp_h' => 'sc_tmp.po', 'tmp_d' => 'sc_tmp.po_dtl',
+            ),
+            'I.P.A.4' => array(
+                'trx_h' => 'sc_trx.voidpo', 'trx_d' => 'sc_trx.voidpo_dtl',
+                'tmp_h' => 'sc_tmp.voidpo', 'tmp_d' => 'sc_tmp.voidpo_dtl',
+            ),
+            'I.P.A.5' => array(
+                'trx_h' => 'sc_trx.umb', 'trx_d' => '',
+                'tmp_h' => 'sc_tmp.umb', 'tmp_d' => '',
+            ),
+            'I.P.A.6' => array(
+                'trx_h' => 'sc_trx.lpb', 'trx_d' => 'sc_trx.lpb_dtl',
+                'tmp_h' => 'sc_tmp.lpb', 'tmp_d' => 'sc_tmp.lpb_dtl',
+            ),
+            'I.P.A.7' => array(
+                'trx_h' => 'sc_trx.returbeli', 'trx_d' => 'sc_trx.returbeli_dtl',
+                'tmp_h' => 'sc_tmp.returbeli', 'tmp_d' => 'sc_tmp.returbeli_dtl',
+            ),
+        );
+    }
+
+    /**
+     * Docno draft milik user pada menu tertentu (dipakai bila docno tidak tersedia).
+     */
+    private function purchaseLogDraftDocno($menu, $nama)
+    {
+        $map  = $this->purchaseLogTables();
+        $nama = trim((string) $nama);
+
+        if (!isset($map[$menu]) || $nama === '') {
+            return '';
+        }
+
+        $table = $map[$menu]['tmp_h'] ?? '';
+
+        if ($table === '') {
+            return '';
+        }
+
+        try {
+            $row = $this->db->query(
+                "SELECT TRIM(docno) AS docno FROM {$table}
+                  WHERE COALESCE(inputby, '') = ?
+                  ORDER BY inputdate DESC NULLS LAST
+                  LIMIT 1",
+                array($nama)
+            )->getRowArray();
+        } catch (\Throwable $e) {
+            log_message('error', 'purchaseLogDraftDocno ' . $table . ' : ' . $e->getMessage());
+
+            return '';
+        }
+
+        return trim((string) ($row['docno'] ?? ''));
+    }
+
+    /**
+     * Snapshot lengkap dokumen pembelian (header + item + total).
+     * Urutan sumber: draft dulu (perubahan edit), lalu transaksi.
+     */
+    private function purchaseLogSnapshot($menu, $docno, array $extra = [])
+    {
+        $docno = trim((string) $docno);
+        $map   = $this->purchaseLogTables();
+
+        if (!isset($map[$menu]) || $docno === '') {
+            return array_merge(array('docno' => $docno), $extra);
+        }
+
+        $cfg = $map[$menu];
+
+        $sources = array(
+            array(
+                'source' => 'TMP',
+                'header' => $cfg['tmp_h'] ?? '',
+                'detail' => $cfg['tmp_d'] ?? '',
+            ),
+            array(
+                'source' => 'TRX',
+                'header' => $cfg['trx_h'] ?? '',
+                'detail' => $cfg['trx_d'] ?? '',
+            ),
+        );
+
+        foreach ($sources as $src) {
+            if ($src['header'] === '') {
+                continue;
+            }
+
+            $header = $this->purchaseLogHeader($src['header'], $docno);
+
+            if (empty($header)) {
+                continue;
+            }
+
+            $items = $src['detail'] !== ''
+                ? $this->purchaseLogItems($src['detail'], $docno)
+                : array();
+
+            $totalQty   = 0.0;
+            $totalNilai = 0.0;
+
+            foreach ($items as $item) {
+                $totalQty   += (float) ($item['qty'] ?? 0);
+                $totalNilai += (float) ($item['nilai'] ?? $item['total'] ?? 0);
+            }
+
+            $data = array_merge($header, array(
+                'docno'       => $docno,
+                'source'      => $src['source'],
+                'jumlah_item' => count($items),
+                'total_qty'   => $totalQty,
+                'total_nilai' => $totalNilai,
+                'items'       => $items,
+            ));
+
+            return array_merge($data, $extra);
+        }
+
+        return array_merge(array('docno' => $docno, 'status' => 'NOT_FOUND'), $extra);
+    }
+
+
 
 
 }

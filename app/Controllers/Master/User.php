@@ -87,6 +87,16 @@ class User extends BaseController
                     $build =  $this->db->table('sc_mst.user');
                     $build->where('username',$nama);
                     $build->update($info_edit2);
+
+                    /* LOG AKTIVITAS : UBAH PASSWORD (PROFILE) */
+                    $this->logingdata->update($nama, 'I.M', 'I.M.A.5', [
+                        'source'           => 'EDIT PROFILE',
+                        'nik'              => $nik,
+                        'username'         => $nama,
+                        'password_changed' => true,
+                        'editby'           => trim($this->session->get('nama')),
+                    ]);
+
                     //$builder->update();
                     $this->session->setFlashdata('message', 'Success Data Update');
                     return redirect()->to(base_url("user/editprofile/$enc_nik/$enc_username"));
@@ -172,7 +182,23 @@ class User extends BaseController
         $builder = $this->db->table('sc_mst.user');
         $builder->where('iduser',$iduser);
         $builder->where('username',$username);
-        $builder->delete();
+
+        /* SNAPSHOT DATA SEBELUM DIHAPUS (UNTUK LOG) */
+        $row_user = $this->db->table('sc_mst.user')
+            ->select('iduser, username, level_id, level_akses, expdate, hold_id, loccode, roleid, lang, image')
+            ->where('iduser',$iduser)
+            ->where('username',$username)
+            ->get()->getRowArray();
+
+        if ($builder->delete()) {
+            /* LOG AKTIVITAS : DELETE USER */
+            $this->logingdata->delete($username, 'I.M', 'I.M.A.5', [
+                'iduser'       => $iduser,
+                'username'     => $username,
+                'deleted_data' => $row_user ?: [],
+            ]);
+        }
+
         $this->session->setFlashdata('message', $username.' '.'Success Data Deleted');
         return redirect()->to(base_url('user'));
     }
@@ -216,7 +242,14 @@ class User extends BaseController
                     'inputdate'=>date('Y-m-d'),
                     'inputby'=>$this->session->get('nama')
                 );
-                $builder->insert($info_input);
+                if ($builder->insert($info_input)) {
+                    /* LOG AKTIVITAS : INPUT USER */
+                    $log_input = $info_input;
+                    unset($log_input['passwordweb']);
+                    $log_input['password_set'] = true;
+
+                    $this->logingdata->insert($username, 'I.M', 'I.M.A.5', $log_input);
+                }
 
                 $this->session->setFlashdata('message', 'Data Success Add !!!');
                 return redirect()->to(base_url('user'));
@@ -237,6 +270,21 @@ class User extends BaseController
                 $builder->where('iduser',$iduser);
                 $builder->where('username',$username);
                 $builder->update($info_edit1);
+
+                /* LOG AKTIVITAS : UPDATE USER (TANPA UBAH PASSWORD) */
+                $this->logingdata->update($username, 'I.M', 'I.M.A.5', [
+                    'iduser'           => $iduser,
+                    'username'         => $username,
+                    'password_changed' => false,
+                    'expdate'          => $info_edit1['expdate'],
+                    'hold_id'          => $hold,
+                    'level_id'         => $lvlid,
+                    'level_akses'      => $lvlakses,
+                    'loccode'          => $loccode,
+                    'roleid'           => $roleid,
+                    'editby'           => trim($this->session->get('nama')),
+                ]);
+
                 $this->session->setFlashdata('message', 'Data Success Update !!!');
                 $enc_iduser = $this->fiky_encryption->sealed($iduser);
                 $enc_username = $this->fiky_encryption->sealed($username);
@@ -258,6 +306,20 @@ class User extends BaseController
                 $builder->where('iduser',$iduser);
                 $builder->where('username',$username);
                 $builder->update($info_edit2);
+
+                /* LOG AKTIVITAS : UPDATE USER (DENGAN UBAH PASSWORD) */
+                $this->logingdata->update($username, 'I.M', 'I.M.A.5', [
+                    'iduser'           => $iduser,
+                    'username'         => $username,
+                    'password_changed' => true,
+                    'expdate'          => $info_edit2['expdate'],
+                    'hold_id'          => $hold,
+                    'level_id'         => $lvlid,
+                    'level_akses'      => $lvlakses,
+                    'loccode'          => $loccode,
+                    'roleid'           => $roleid,
+                    'editby'           => trim($this->session->get('nik')),
+                ]);
 
                 $this->session->setFlashdata('message', 'Data Success Update !!!');
                 $enc_iduser = $this->fiky_encryption->sealed($iduser);

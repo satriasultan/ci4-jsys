@@ -502,7 +502,10 @@ class Persediaan extends BaseController
         // if(isEmpty($dtl->getRowArray()['status'])){
         //     return redirect()->to(base_url('persediaan/trans/pp'));
         // }
-        $status = trim($dtl->getRowArray()['status']);
+        $logRow    = $dtl->getRowArray();
+        $status    = trim((string) ($logRow['status'] ?? ''));
+        $docnoLog  = trim((string) ($logRow['docno'] ?? ''));
+        $logItems  = $this->inventoryLogItems('sc_tmp.transfer_spk_dtl', $docnoLog);
         $builder = $this->db->table('sc_tmp.transfer_spk_mst');
         $builder_dtl = $this->db->table('sc_tmp.transfer_spk_dtl');
 
@@ -510,6 +513,15 @@ class Persediaan extends BaseController
             // $builder= $this->db->table('sc_tmp.standart_usage_mst');
             $builder->where('inputby',$nama);
             $builder->delete();
+
+            /* LOG AKTIVITAS : HAPUS DRAFT PERINTAH TRANSFER LOKASI (I.Q.A.1) */
+            $this->inventoryLogWrite($docnoLog, 'D', 'I.Q.A.1', array(
+                'docno'        => $docnoLog,
+                'status_lama'  => $status,
+                'jumlah_item'  => count($logItems),
+                'items'        => $logItems,
+                'mode'         => 'HAPUS DRAFT PERINTAH TRANSFER LOKASI',
+            ));
             // $builderDtl= $this->db->table('sc_tmp.pp');
             // $builderDtl->where('inputby',$nama);
             // $builderDtl->delete();
@@ -517,6 +529,16 @@ class Persediaan extends BaseController
         } else if ($status==='E') {
             $builder->where('inputby',$nama);
             if ($builder->update(array('status' => 'C'))) {
+
+                /* LOG AKTIVITAS : BATAL DRAFT PERINTAH TRANSFER LOKASI (I.Q.A.1) */
+                $this->inventoryLogWrite($docnoLog, 'C', 'I.Q.A.1', array(
+                    'docno'        => $docnoLog,
+                    'status_lama'  => $status,
+                    'status_baru'  => 'C',
+                    'jumlah_item'  => count($logItems),
+                    'mode'         => 'BATAL DRAFT PERINTAH TRANSFER LOKASI',
+                ));
+
                 $result = array('status' => true, 'messages' => 'Sukses Di Proses');
                 echo json_encode($result);
                 return redirect()->to(base_url('persediaan/trans/perintah_transfer'));
@@ -547,6 +569,9 @@ class Persediaan extends BaseController
         $db = \Config\Database::connect();
         $builder = $db->table('sc_tmp.transfer_spk_dtl');
 
+        /* SNAPSHOT LOG AKTIVITAS (SEBELUM HAPUS DETAIL) */
+        $deletedRows = $this->inventoryLogRowsByIds('sc_tmp.transfer_spk_dtl', 'idurut', $ids);
+
         try {
 
             $db->transBegin(); // START TRANSACTION
@@ -563,6 +588,23 @@ class Persediaan extends BaseController
             }
 
             $db->transCommit(); // COMMIT jika sukses semua
+
+            /* LOG AKTIVITAS : HAPUS DETAIL DRAFT PERINTAH TRANSFER LOKASI (I.Q.A.1) */
+            $docnoLog = '';
+            foreach ($deletedRows as $dr) {
+                if (trim((string) ($dr['docno'] ?? '')) !== '') {
+                    $docnoLog = trim((string) $dr['docno']);
+                    break;
+                }
+            }
+
+            $this->inventoryLogWrite($docnoLog, 'D', 'I.Q.A.1', array(
+                'docno'        => $docnoLog,
+                'ids'          => array_values($ids),
+                'jumlah'       => count($deletedRows),
+                'deleted_data' => $deletedRows,
+                'mode'         => 'HAPUS DETAIL DRAFT PERINTAH TRANSFER LOKASI',
+            ));
 
             return $this->response->setJSON([
                 'success' => true,
@@ -589,7 +631,8 @@ class Persediaan extends BaseController
         $paramdtl2 = " and coalesce(inputby,'')='$nama'";
 
         $header = $this->m_persediaan->q_tmp_transfer_spk_mst($param);
-        $status = trim($header->getRowArray()['status']);
+        $tmpHeader = $header->getRowArray();
+        $status = trim((string) ($tmpHeader['status'] ?? ''));
         $cek = $this->m_persediaan->q_tmp_transfer_spk_dtl($paramdtl);
         $cek2 = $this->m_persediaan->q_tmp_transfer_spk_dtl($paramdtl2);
 
@@ -632,6 +675,23 @@ class Persediaan extends BaseController
             $builder->where('inputby', $nama);
             $builder->update($updateHeader);
 
+            /* SNAPSHOT LOG AKTIVITAS (SEBELUM FINALISASI) */
+            $logDocno    = trim((string) ($tmpHeader['docno'] ?? ''));
+            $logData     = null;
+            $logIsUpdate = false;
+
+            if ($logDocno !== '') {
+                $logIsUpdate = $this->inventoryLogExists('sc_trx.transfer_spk_mst', $logDocno);
+
+                list($logData, $logIsUpdate) = $this->inventoryLogFinalData(
+                    'sc_tmp.transfer_spk_mst',
+                    'sc_tmp.transfer_spk_dtl',
+                    'sc_trx.transfer_spk_mst',
+                    $logDocno,
+                    $logIsUpdate ? 'FINALISASI ULANG (EDIT)' : 'FINALISASI BARU'
+                );
+            }
+
             $info = array(
                 'status' => 'F',
                 'updatedate' => date('Y-m-d H:i:s'),
@@ -639,6 +699,12 @@ class Persediaan extends BaseController
             );
             $builder->where('inputby',$nama);
             if ($builder->update($info)) {
+
+                /* LOG AKTIVITAS : FINALISASI PERINTAH TRANSFER LOKASI (I.Q.A.1) */
+                if ($logData !== null) {
+                    $this->inventoryLogWrite($logDocno, $logIsUpdate ? 'U' : 'I', 'I.Q.A.1', $logData);
+                }
+
                 $paramerror=" and userid='$nama' and modul='I.Q.A.1'";
                 $dtlerror=$this->m_trxerror->q_trxerror($paramerror)->getRowArray();
                 $count_err=$this->m_trxerror->q_trxerror($paramerror)->getNumRows();
@@ -869,6 +935,15 @@ $data[] = $row;
             $builder = $this->db->table('sc_trx.transfer_spk_mst');
             $builder->where('trim(docno)', $docno);
             $builder->update($info);
+
+            /* LOG AKTIVITAS : BUKA PERINTAH TRANSFER LOKASI UNTUK EDIT (I.Q.A.1) */
+            $logData = $this->inventoryLogFilterHeaderRow(is_array($dtl) ? $dtl : array());
+            $logData['docno']       = $docno;
+            $logData['status_lama'] = $status;
+            $logData['status_baru'] = 'E';
+            $logData['mode']        = 'EDIT ULANG PERINTAH TRANSFER LOKASI';
+
+            $this->inventoryLogWrite($docno, 'E', 'I.Q.A.1', $logData);
 
             // Redirect ke halaman addStdUsage
             return redirect()->to(base_url('persediaan/trans/addSPKtransfers'));
@@ -1744,6 +1819,24 @@ $data[] = $row;
             $builder->where('inputby', $nama);
             $builder->update($updateHeader);
 
+            /* SNAPSHOT LOG AKTIVITAS (SEBELUM FINALISASI) */
+            $logDocno    = trim((string) ($tmpHeader['docno'] ?? ''));
+            $logData     = null;
+            $logIsUpdate = false;
+
+            if ($logDocno !== '') {
+                $logIsUpdate = $this->inventoryLogExists('sc_trx.transfer_location_mst', $logDocno);
+
+                list($logData, $logIsUpdate) = $this->inventoryLogFinalData(
+                    'sc_tmp.transfer_location_mst',
+                    'sc_tmp.transfer_location_dtl',
+                    'sc_trx.transfer_location_mst',
+                    $logDocno,
+                    $logIsUpdate ? 'FINALISASI ULANG (EDIT)' : 'FINALISASI BARU'
+                );
+            }
+
+
             $info = array(
                 'status' => 'F',
                 'updatedate' => date('Y-m-d H:i:s'),
@@ -1754,6 +1847,12 @@ $data[] = $row;
                 $paramerror=" and userid='$nama' and modul='I.Q.A.1'";
                 $dtlerror=$this->m_trxerror->q_trxerror($paramerror)->getRowArray();
                 $count_err=$this->m_trxerror->q_trxerror($paramerror)->getNumRows();
+
+                /* LOG AKTIVITAS : FINALISASI TRANSFER ANTAR LOKASI (I.Q.A.2) */
+                if ($logData !== null) {
+                    $this->inventoryLogWrite($logDocno, $logIsUpdate ? 'U' : 'I', 'I.Q.A.2', $logData);
+                }
+
 
                 // $docno = trim(bin2hex(trim($dtlerror['nomorakhir1'])));
 
@@ -2136,6 +2235,15 @@ $data[] = $row;
             $builder->where('trim(docno)', $docno);
             $builder->update($info);
 
+            /* LOG AKTIVITAS : BUKA TRANSFER ANTAR LOKASI UNTUK EDIT (I.Q.A.2) */
+            $logData = $this->inventoryLogFilterHeaderRow(is_array($dtl) ? $dtl : array());
+            $logData['docno']       = $docno;
+            $logData['status_lama'] = $status;
+            $logData['status_baru'] = 'E';
+            $logData['mode']        = 'EDIT ULANG TRANSFER ANTAR LOKASI';
+
+            $this->inventoryLogWrite($docno, 'E', 'I.Q.A.2', $logData);
+
             // Redirect ke halaman addStdUsage
             return redirect()->to(base_url('persediaan/trans/addTransferLokasi'));
         } else {
@@ -2420,6 +2528,9 @@ $data[] = $row;
         $db      = \Config\Database::connect();
         $builder = $db->table('sc_tmp.transfer_location_dtl');
 
+        /* SNAPSHOT LOG AKTIVITAS (SEBELUM HAPUS DETAIL) */
+        $deletedRows = $this->inventoryLogRowsByIds('sc_tmp.transfer_location_dtl', 'iduniq', $cleanIds);
+
         try {
 
             $db->transBegin();
@@ -2442,6 +2553,23 @@ $data[] = $row;
             }
 
             $db->transCommit();
+
+            /* LOG AKTIVITAS : HAPUS DETAIL DRAFT TRANSFER ANTAR LOKASI (I.Q.A.2) */
+            $docnoLog = '';
+            foreach ($deletedRows as $dr) {
+                if (trim((string) ($dr['docno'] ?? '')) !== '') {
+                    $docnoLog = trim((string) $dr['docno']);
+                    break;
+                }
+            }
+
+            $this->inventoryLogWrite($docnoLog, 'D', 'I.Q.A.2', array(
+                'docno'        => $docnoLog,
+                'ids'          => array_values($cleanIds),
+                'jumlah'       => count($deletedRows),
+                'deleted_data' => $deletedRows,
+                'mode'         => 'HAPUS DETAIL DRAFT TRANSFER ANTAR LOKASI',
+            ));
 
             return $this->response->setJSON([
                 'success'  => true,
@@ -2778,6 +2906,11 @@ $data[] = $row;
             ]);
         }
 
+        /* SNAPSHOT LOG AKTIVITAS (SEBELUM HAPUS PERMANEN) */
+        $logHeader = $this->inventoryLogHeader('sc_trx.transfer_location_mst', $docno);
+        $logItems  = $this->inventoryLogItems('sc_trx.transfer_location_dtl', $docno);
+
+
         $db->transBegin();
 
         try {
@@ -2825,12 +2958,16 @@ $data[] = $row;
             ]);
         }
 
-        /* LOG transaksi (audit trail) */
-        try {
-            $this->m_global->insertlogtrans($docno, 'D', 'I.Q', 'I.Q.A.2');
-        } catch (\Throwable $e) {
-            log_message('error', 'delete_trx_transfer_location log: ' . $e->getMessage());
-        }
+        /* LOG AKTIVITAS : HAPUS PERMANEN TRANSFER ANTAR LOKASI (I.Q.A.2) */
+        $logData = $logHeader;
+        $logData['docno']       = $docno;
+        $logData['jumlah_item'] = count($logItems);
+        $logData['items']       = $logItems;
+        $logData['deleted_data'] = $logItems;
+        $logData['status_lama'] = trim((string) ($header['status'] ?? ''));
+        $logData['mode']        = 'HAPUS PERMANEN TRANSFER ANTAR LOKASI';
+
+        $this->inventoryLogWrite($docno, 'D', 'I.Q.A.2', $logData);
 
         return $this->response->setJSON([
             'status'   => true,
@@ -2876,6 +3013,23 @@ $data[] = $row;
                 $docnos[] = $docno;
             }
         }
+
+        /* SNAPSHOT LOG AKTIVITAS (SEBELUM CLEAR) */
+        $logRows = [];
+        foreach ($rows as $row) {
+            $rowDocno = trim((string) ($row['docno'] ?? ''));
+            if ($rowDocno === '') {
+                continue;
+            }
+
+            $logRows[] = [
+                'docno'  => $rowDocno,
+                'status' => trim((string) ($row['status'] ?? '')),
+                'header' => $this->inventoryLogFilterHeaderRow($row),
+                'items'  => $this->inventoryLogItems('sc_tmp.transfer_location_dtl', $rowDocno),
+            ];
+        }
+
 
         // -------------------------------------------------
         // Koneksi DB & transaksi
@@ -2954,6 +3108,23 @@ $data[] = $row;
             }
 
             $db->transCommit();
+
+            /* LOG AKTIVITAS : CLEAR TRANSFER ANTAR LOKASI (I.Q.A.2) */
+            foreach ($logRows as $lr) {
+                $actionLog = ($lr['status'] === 'E') ? 'C' : 'D';
+                $logData   = $lr['header'];
+                $logData['docno']        = $lr['docno'];
+                $logData['status_lama']  = $lr['status'];
+                $logData['status_baru']  = ($actionLog === 'C') ? 'F' : '';
+                $logData['jumlah_item']  = count($lr['items']);
+                $logData['items']        = $lr['items'];
+                $logData['deleted_data'] = ($actionLog === 'D') ? $lr['items'] : [];
+                $logData['mode']         = ($actionLog === 'C')
+                    ? 'BATAL EDIT TRANSFER ANTAR LOKASI (STATUS KEMBALI F)'
+                    : 'HAPUS DRAFT TRANSFER ANTAR LOKASI';
+
+                $this->inventoryLogWrite($lr['docno'], $actionLog, 'I.Q.A.2', $logData);
+            }
 
             $countTmp = count($rows);
             $msg = array();
@@ -3668,7 +3839,8 @@ $data[] = $row;
         $paramdtl2 = " and coalesce(inputby,'')='$nama'";
 
         $header = $this->m_persediaan->q_tmp_ajustment_stock_mst($param);
-        $status = trim($header->getRowArray()['status']);
+        $tmpHeader = $header->getRowArray();
+        $status = trim((string) ($tmpHeader['status'] ?? ''));
         $cek = $this->m_persediaan->q_tmp_ajustment_stock_mst($paramdtl);
         $cek2 = $this->m_persediaan->q_tmp_ajustment_stock_mst($paramdtl2);
 
@@ -3711,6 +3883,24 @@ $data[] = $row;
             $builder->where('inputby', $nama);
             $builder->update($updateHeader);
 
+            /* SNAPSHOT LOG AKTIVITAS (SEBELUM FINALISASI) */
+            $logDocno    = trim((string) ($tmpHeader['docno'] ?? ''));
+            $logData     = null;
+            $logIsUpdate = false;
+
+            if ($logDocno !== '') {
+                $logIsUpdate = $this->inventoryLogExists('sc_trx.ajustment_stock_mst', $logDocno);
+
+                list($logData, $logIsUpdate) = $this->inventoryLogFinalData(
+                    'sc_tmp.ajustment_stock_mst',
+                    'sc_tmp.ajustment_stock_dtl',
+                    'sc_trx.ajustment_stock_mst',
+                    $logDocno,
+                    $logIsUpdate ? 'FINALISASI ULANG (EDIT)' : 'FINALISASI BARU'
+                );
+            }
+
+
             $info = array(
                 'status' => 'F',
                 'updatedate' => date('Y-m-d H:i:s'),
@@ -3718,6 +3908,12 @@ $data[] = $row;
             );
             $builder->where('inputby',$nama);
             if ($builder->update($info)) {
+                /* LOG AKTIVITAS : FINALISASI AJUSTMENT STOCK (I.Q.A.3) */
+                if ($logData !== null) {
+                    $this->inventoryLogWrite($logDocno, $logIsUpdate ? 'U' : 'I', 'I.Q.A.3', $logData);
+                }
+
+
                 $paramerror=" and userid='$nama' and modul='I.Q.A.1'";
                 $dtlerror=$this->m_trxerror->q_trxerror($paramerror)->getRowArray();
                 $count_err=$this->m_trxerror->q_trxerror($paramerror)->getNumRows();
@@ -3830,6 +4026,15 @@ $data[] = $row;
             $builder->where('trim(docno)', $docno);
             $builder->update($info);
 
+            /* LOG AKTIVITAS : BUKA AJUSTMENT STOCK UNTUK EDIT (I.Q.A.3) */
+            $logData = $this->inventoryLogFilterHeaderRow(is_array($dtl) ? $dtl : array());
+            $logData['docno']       = $docno;
+            $logData['status_lama'] = $status;
+            $logData['status_baru'] = 'E';
+            $logData['mode']        = 'EDIT ULANG AJUSTMENT STOCK';
+
+            $this->inventoryLogWrite($docno, 'E', 'I.Q.A.3', $logData);
+
             // Redirect ke halaman addStdUsage
             return redirect()->to(base_url('persediaan/trans/add_ajustment_stock_mst'));
         } else {
@@ -3870,6 +4075,15 @@ $data[] = $row;
             $builder = $this->db->table('sc_trx.ajustment_stock_mst');
             $builder->where('trim(docno)', $docno);
             $builder->update($info);
+
+            /* LOG AKTIVITAS : CANCEL / BATAL AJUSTMENT STOCK (I.Q.A.3) */
+            $logData = $this->inventoryLogFilterHeaderRow(is_array($dtl) ? $dtl : array());
+            $logData['docno']       = $docno;
+            $logData['status_lama'] = $status;
+            $logData['status_baru'] = 'C';
+            $logData['mode']        = 'CANCEL AJUSTMENT STOCK';
+
+            $this->inventoryLogWrite($docno, 'C', 'I.Q.A.3', $logData);
 
             // Redirect ke halaman addStdUsage
             return redirect()->to(base_url('persediaan/trans/ajustment_stock'));
@@ -4033,7 +4247,10 @@ $data[] = $row;
         // if(isEmpty($dtl->getRowArray()['status'])){
         //     return redirect()->to(base_url('persediaan/trans/pp'));
         // }
-        $status = trim($dtl->getRowArray()['status']);
+        $logRow    = $dtl->getRowArray();
+        $status    = trim((string) ($logRow['status'] ?? ''));
+        $docnoLog  = trim((string) ($logRow['docno'] ?? ''));
+        $logItems  = $this->inventoryLogItems('sc_tmp.ajustment_stock_dtl', $docnoLog);
         $builder = $this->db->table('sc_tmp.ajustment_stock_mst');
         $builder_dtl = $this->db->table('sc_tmp.transfer_location_dtl_mst');
 
@@ -4041,6 +4258,15 @@ $data[] = $row;
             // $builder= $this->db->table('sc_tmp.standart_usage_mst');
             $builder->where('inputby',$nama);
             $builder->delete();
+
+            /* LOG AKTIVITAS : HAPUS DRAFT AJUSTMENT STOCK (I.Q.A.3) */
+            $this->inventoryLogWrite($docnoLog, 'D', 'I.Q.A.3', array(
+                'docno'        => $docnoLog,
+                'status_lama'  => $status,
+                'jumlah_item'  => count($logItems),
+                'items'        => $logItems,
+                'mode'         => 'HAPUS DRAFT AJUSTMENT STOCK',
+            ));
             // $builderDtl= $this->db->table('sc_tmp.pp');
             // $builderDtl->where('inputby',$nama);
             // $builderDtl->delete();
@@ -4048,6 +4274,16 @@ $data[] = $row;
         } else if ($status==='E') {
             $builder->where('inputby',$nama);
             if ($builder->update(array('status' => 'C'))) {
+
+                /* LOG AKTIVITAS : BATAL DRAFT AJUSTMENT STOCK (I.Q.A.3) */
+                $this->inventoryLogWrite($docnoLog, 'C', 'I.Q.A.3', array(
+                    'docno'       => $docnoLog,
+                    'status_lama' => $status,
+                    'status_baru' => 'C',
+                    'jumlah_item' => count($logItems),
+                    'mode'        => 'BATAL DRAFT AJUSTMENT STOCK',
+                ));
+
                 $result = array('status' => true, 'messages' => 'Sukses Di Proses');
                 echo json_encode($result);
                 return redirect()->to(base_url('persediaan/trans/ajustment_stock'));
@@ -4086,6 +4322,9 @@ $data[] = $row;
 
         $db = \Config\Database::connect();
         $builder = $db->table('sc_tmp.ajustment_stock_dtl');
+
+        /* SNAPSHOT LOG AKTIVITAS (SEBELUM HAPUS DETAIL) */
+        $deletedRows = $this->inventoryLogRowsByIds('sc_tmp.ajustment_stock_dtl', 'iduniq', $ids);
 
         try {
             $db->transBegin();
@@ -4129,6 +4368,17 @@ $data[] = $row;
             }
 
             $db->transCommit();
+
+            /* LOG AKTIVITAS : HAPUS DETAIL DRAFT AJUSTMENT STOCK (I.Q.A.3) */
+            $docnoLog = trim((string) ($docnos[0] ?? ''));
+
+            $this->inventoryLogWrite($docnoLog, 'D', 'I.Q.A.3', array(
+                'docno'        => $docnoLog,
+                'ids'          => array_values($foundIds),
+                'jumlah'       => count($deletedRows),
+                'deleted_data' => $deletedRows,
+                'mode'         => 'HAPUS DETAIL DRAFT AJUSTMENT STOCK',
+            ));
 
             return $this->response->setJSON([
                 'success' => true,
@@ -4780,6 +5030,11 @@ $data[] = $row;
             ]);
         }
 
+        /* Barang JSA / JASA tidak memiliki kartu stok: Qty tidak divalidasi
+           terhadap stok dan nilainya boleh 0 (diposting ke jurnal oleh
+           trigger accounting), sehingga baris tetap bisa disimpan. */
+        $isJasa = $this->_pmkBrngIsJasa($idbarang);
+
         if ($idlocation === '') {
             $db->transRollback();
 
@@ -4798,8 +5053,55 @@ $data[] = $row;
             ]);
         }
 
+        /* Tanggal dokumen dipakai avg cost renewal (moving average s.d.
+           tanggal dokumen). Header baru dibuat pada penyimpanan baris
+           pertama -> urutan: tanggal kiriman form, tanggal header draft,
+           lalu hari ini (lihat _pmk_avgcost_norm_date). */
+        $docdatePmk = trim((string) $this->request->getPost('docdate'));
+
+        if ($docdatePmk === '') {
+            $docdatePmk = (string) $this->m_persediaan->q_pmk_brng_docdate($docno, $nama);
+        }
+
+        /* =========================
+           HARGA BARIS (READ ONLY DI GRID)
+           Grid detail mengisi Harga dari harga rata-rata kartu stok
+           (sc_trx.fn_avgcost_stkblc, fallback sc_trx.stkblc_avgcost) via
+           get_stock_pmk_brng. Bila AJAX tersebut
+           gagal / belum jalan, harga terkirim 0. Hitung ulang di server agar
+           baris tidak tersimpan bernilai 0: baris bernilai 0 membuat
+           transaction_dt.nilai = 0 sehingga jurnal STKOUT kosong dan Simpan
+           Final ditolak trigger fn_post_accounting_transaction
+           ("Journal type STKOUT belum menghasilkan nilai accounting").
+           ========================= */
+        if ($val <= 0) {
+            if ($valsum > 0 && $qty > 0) {
+                /* Nilai sudah ada (mis. dikirim langsung) -> turunkan harga
+                   satuan agar Harga dan Nilai tetap konsisten. */
+                $val = round($valsum / $qty, 2);
+            } else {
+                $val = round((float) $this->m_persediaan->q_avgcost_pmk($idlocation, $idbarang, $batch, $unit, $docdatePmk), 2);
+            }
+        }
+
         if ($valsum <= 0) {
             $valsum = round($qty * $val, 2);
+        }
+
+        /* Barang JSA / JASA tanpa harga rata-rata tetap boleh disimpan:
+           nilainya diposting ke jurnal oleh trigger accounting. */
+        if ($valsum <= 0 && !$isJasa) {
+            $db->transRollback();
+
+            return $this->response->setJSON([
+                'success' => false,
+                'code'    => 'NILAI',
+                'message' => 'Nilai pemakaian barang ' . $idbarang . ' belum tersedia: harga rata-rata '
+                    . 'kartu stok satuan ' . ($unit !== '' ? $unit : '-')
+                    . ($batch !== '' ? ' batch ' . $batch : '')
+                    . ' s.d. tanggal dokumen masih 0. Pastikan nilai penerimaan (totalcost) barang '
+                    . 'tersebut sudah ada pada kartu stok, atau pilih batch / satuan lain, lalu simpan ulang baris ini.'
+            ]);
         }
 
         // =========================
@@ -4807,6 +5109,9 @@ $data[] = $row;
         // Tidak mengurangi stok: pengurangan dilakukan trigger saat Simpan Final.
         // Qty tidak boleh melebihi stok tersedia, yaitu stok fisik dikurangi
         // qty baris draft LAIN pada kombinasi gudang + barang + batch yang sama.
+        //
+        // BARANG JSA / JASA : tidak punya kartu stok dan nilainya masuk jurnal
+        // (trigger accounting), sehingga pengecekan stok DILEWATI.
         //
         // SESI EDIT DOKUMEN FINAL (F -> E): qty dokumen sudah memotong stok
         // fisik (sc_trx.stkblc) ketika Simpan Final. Agar baris yang qty-nya
@@ -4817,40 +5122,47 @@ $data[] = $row;
         // TIDAK bisa naik sendiri saat qty diperbesar lalu disimpan berulang.
         // Dokumen baru (tanpa docnotmp) -> qty asal = 0 -> murni stok fisik.
         // =========================
-        $stokOnhandDb = (float) $this->m_persediaan->q_stock_onhand_pmk($idlocation, $idbarang, $batch);
-        $stokLain     = (float) $this->m_persediaan->q_stock_booked_pmk($nama, $idlocation, $idbarang, $batch, $idurut);
+        $qtystock = 0.0;
+        $stokOnhand = 0.0;
+        $stokSedia = 0.0;
 
-        $stokDocnotmp = $this->_pmk_brng_active_docnotmp($nama, $docno);
-        $stokOrigin   = $stokDocnotmp !== ''
-            ? (float) $this->m_persediaan->q_stock_origin_posted_pmk($stokDocnotmp, $idlocation, $idbarang, $batch)
-            : 0.0;
+        if (!$isJasa) {
 
-        $stokOnhand = $stokOnhandDb + $stokOrigin;
+            $stokOnhandDb = (float) $this->m_persediaan->q_stock_onhand_pmk($idlocation, $idbarang, $batch);
+            $stokLain     = (float) $this->m_persediaan->q_stock_booked_pmk($nama, $idlocation, $idbarang, $batch, $idurut);
 
-        /* qtystock disimpan dari hasil hitung server (bukan nilai kiriman
-           client), agar stok pada detail pemakaian selalu sama dengan
-           kartu stock / ledger sc_trx.stkblc. */
-        $qtystock = $stokOnhand;
+            $stokDocnotmp = $this->_pmk_brng_active_docnotmp($nama, $docno);
+            $stokOrigin   = $stokDocnotmp !== ''
+                ? (float) $this->m_persediaan->q_stock_origin_posted_pmk($stokDocnotmp, $idlocation, $idbarang, $batch)
+                : 0.0;
 
-        $stokSedia  = $stokOnhand - $stokLain;
+            $stokOnhand = $stokOnhandDb + $stokOrigin;
 
-        if ($stokSedia < 0) {
-            $stokSedia = 0;
-        }
+            /* qtystock disimpan dari hasil hitung server (bukan nilai kiriman
+               client), agar stok pada detail pemakaian selalu sama dengan
+               kartu stock / ledger sc_trx.stkblc. */
+            $qtystock = $stokOnhand;
 
-        if ($qty > $stokSedia) {
-            $db->transRollback();
+            $stokSedia  = $stokOnhand - $stokLain;
 
-            return $this->response->setJSON([
-                'success'   => false,
-                'code'      => 'STOK',
-                'message'   => 'Qty melebihi stok tersedia. Stok tersedia: '
-                    . number_format($stokSedia, 2, '.', ',')
-                    . ' (stok fisik ' . number_format($stokOnhand, 2, '.', ',')
-                    . ' - draft lain ' . number_format($stokLain, 2, '.', ',') . ').',
-                'stok'          => $stokOnhand,
-                'stok_tersedia' => $stokSedia
-            ]);
+            if ($stokSedia < 0) {
+                $stokSedia = 0;
+            }
+
+            if ($qty > $stokSedia) {
+                $db->transRollback();
+
+                return $this->response->setJSON([
+                    'success'   => false,
+                    'code'      => 'STOK',
+                    'message'   => 'Qty melebihi stok tersedia. Stok tersedia: '
+                        . number_format($stokSedia, 2, '.', ',')
+                        . ' (stok fisik ' . number_format($stokOnhand, 2, '.', ',')
+                        . ' - draft lain ' . number_format($stokLain, 2, '.', ',') . ').',
+                    'stok'          => $stokOnhand,
+                    'stok_tersedia' => $stokSedia
+                ]);
+            }
         }
 
         $builderDetail = $db->table('sc_tmp.pmk_brng_dtl');
@@ -5093,6 +5405,31 @@ $data[] = $row;
                 ? $bookedTotal[$keyItem] : 0) + $qtyRow;
         }
 
+        /* Tipe barang (idgroup / grouptype) tiap baris draft.
+           Barang JSA / JASA tidak memakai stok (nilainya masuk jurnal),
+           sehingga grid tidak boleh memblokir Qty-nya saat stok = 0. */
+        $groupMap = array();
+
+        if (count($idbarangs) > 0) {
+            $groupRows = $this->db->query(
+                "SELECT BTRIM(idbarang) AS idbarang,
+                        UPPER(BTRIM(COALESCE(idgroup,''))) AS idgroup,
+                        UPPER(BTRIM(COALESCE(grouptype,''))) AS grouptype
+                   FROM sc_mst.mbarang
+                  WHERE BTRIM(idbarang) IN ("
+                    . implode(',', array_fill(0, count($idbarangs), '?')) . ")",
+                array_values($idbarangs)
+            )->getResultArray();
+
+            foreach ($groupRows as $gr) {
+                $idb = trim((string) ($gr['idbarang'] ?? ''));
+
+                if ($idb !== '') {
+                    $groupMap[$idb] = $gr;
+                }
+            }
+        }
+
         foreach ($rows as $r) {
             $qty    = (float) ($r['qty'] ?? 0);
             $val    = (float) ($r['val'] ?? 0);
@@ -5155,6 +5492,8 @@ $data[] = $row;
                 'stok_fisik'  => $stokFisik,
                 'stok_max'    => $stokMax,
                 'qtystock'    => (float) ($r['qtystock'] ?? 0),
+                'idgroup'     => (string) ($groupMap[$idbarang]['idgroup'] ?? ''),
+                'grouptype'   => (string) ($groupMap[$idbarang]['grouptype'] ?? ''),
                 'description' => trim((string) ($r['description'] ?? '')),
             );
 
@@ -5394,6 +5733,87 @@ $data[] = $row;
     }
 
     /**
+     * Cek apakah barang bertipe JASA (JSA / JASA).
+     *
+     * Barang JSA / JASA tidak memiliki kartu stok (sc_trx.stkblc) sehingga
+     * Qty-nya TIDAK boleh divalidasi terhadap stok. Nilainya masuk jurnal
+     * lewat trigger accounting (idgroup = 'JSA' / grouptype = 'JASA'),
+     * jadi baris tetap boleh disimpan walau stok gudang = 0.
+     *
+     * @param string $idbarang
+     *
+     * @return bool
+     */
+    private function _pmkBrngIsJasa($idbarang)
+    {
+        $idbarang = trim((string) $idbarang);
+
+        if ($idbarang === '') {
+            return false;
+        }
+
+        $row = $this->db->query(
+            "SELECT 1 AS jasa
+               FROM sc_mst.mbarang
+              WHERE BTRIM(idbarang) = BTRIM(?)
+                AND (UPPER(BTRIM(COALESCE(idgroup, '')))   IN ('JSA', 'JASA')
+                  OR UPPER(BTRIM(COALESCE(grouptype, ''))) IN ('JSA', 'JASA'))
+              LIMIT 1",
+            array($idbarang)
+        )->getRowArray();
+
+        return ! empty($row);
+    }
+
+    /**
+     * Versi batch dari _pmkBrngIsJasa untuk validasi Simpan Final.
+     *
+     * @param array $idbarangs daftar idbarang pada dokumen
+     *
+     * @return array [idbarang => true] khusus barang JSA / JASA
+     */
+    private function _pmkBrngJasaSet(array $idbarangs)
+    {
+        $ids = array();
+
+        foreach ($idbarangs as $idb) {
+            $idb = trim((string) $idb);
+
+            if ($idb !== '') {
+                $ids[$idb] = $idb;
+            }
+        }
+
+        if (count($ids) === 0) {
+            return array();
+        }
+
+        $params  = array_values($ids);
+        $inMarks = implode(',', array_fill(0, count($params), '?'));
+
+        $rows = $this->db->query(
+            "SELECT BTRIM(idbarang) AS idbarang
+               FROM sc_mst.mbarang
+              WHERE BTRIM(idbarang) IN ($inMarks)
+                AND (UPPER(BTRIM(COALESCE(idgroup, '')))   IN ('JSA', 'JASA')
+                  OR UPPER(BTRIM(COALESCE(grouptype, ''))) IN ('JSA', 'JASA'))",
+            $params
+        )->getResultArray();
+
+        $set = array();
+
+        foreach ($rows as $r) {
+            $idb = trim((string) ($r['idbarang'] ?? ''));
+
+            if ($idb !== '') {
+                $set[$idb] = true;
+            }
+        }
+
+        return $set;
+    }
+
+    /**
      * Master gudang untuk dropdown grid detail (read-only).
      * Sumber: sc_mst.mlocation.
      */
@@ -5452,7 +5872,9 @@ $data[] = $row;
         $sql = "SELECT TRIM(idbarang) AS idbarang,
                        TRIM(nmbarang) AS nmbarang,
                        TRIM(COALESCE(unit,'')) AS unit,
-                       COALESCE(lastprice,0) AS lastprice
+                       COALESCE(lastprice,0) AS lastprice,
+                       UPPER(BTRIM(COALESCE(idgroup,''))) AS idgroup,
+                       UPPER(BTRIM(COALESCE(grouptype,''))) AS grouptype
                   FROM sc_mst.mbarang
                  WHERE COALESCE(chold,'NO') <> 'YES'";
 
@@ -5495,7 +5917,9 @@ $data[] = $row;
             "SELECT TRIM(idbarang) AS idbarang,
                     TRIM(nmbarang) AS nmbarang,
                     TRIM(COALESCE(unit,'')) AS unit,
-                    COALESCE(lastprice,0) AS lastprice
+                    COALESCE(lastprice,0) AS lastprice,
+                    UPPER(BTRIM(COALESCE(idgroup,''))) AS idgroup,
+                    UPPER(BTRIM(COALESCE(grouptype,''))) AS grouptype
                FROM sc_mst.mbarang
               WHERE TRIM(idbarang) = ?
               LIMIT 1",
@@ -5719,21 +6143,27 @@ $data[] = $row;
 
     /**
      * STOK TERSEDIA untuk PMK (read-only).
-     * Sumber on-hand: sc_trx.stkblc, harga rata-rata: sc_trx.stkblc_avgcost.
+     * Sumber on-hand: sc_trx.stkblc | harga: sc_trx.fn_avgcost_stkblc (avg cost renewal, fallback stkblc_avgcost lalu lastprice).
      */
     public function get_stock_pmk_brng()
     {
         $idbarang   = trim((string) $this->request->getPost('idbarang'));
         $idlocation = trim((string) $this->request->getPost('idlocation'));
         $batch      = trim((string) $this->request->getPost('batch'));
+        $unit       = strtoupper(trim((string) $this->request->getPost('unit')));
         $idurut     = trim((string) $this->request->getPost('idurut'));
         $docno      = trim((string) $this->request->getPost('docno'));
+        $docdate    = trim((string) $this->request->getPost('docdate'));
         $nama       = trim((string) $this->session->get('nama'));
 
-        if ($idbarang === '' || $idlocation === '') {
+        /* Harga rata-rata bersumber pada ITEM (barang + batch + satuan s.d.
+           tanggal dokumen), bukan pada gudang. Karena itu endpoint ini tetap
+           memberi harga walau gudang belum dipilih; stok baru dihitung bila
+           gudang sudah ada. */
+        if ($idbarang === '') {
             return $this->response->setJSON(array(
                 'success'       => false,
-                'message'       => 'Barang dan gudang wajib dipilih',
+                'message'       => 'Barang wajib dipilih',
                 'stok'          => 0,
                 'stok_fisik'    => 0,
                 'stok_tmp'      => 0,
@@ -5749,21 +6179,29 @@ $data[] = $row;
                            sc_tmp.pmk_brng_dtl (user + gudang + barang + batch)
            'stok_max' = batas Qty baris ini (idurut) = fisik - draft baris LAIN.
            ============================================================ */
-        $stokFisikDb = (float) $this->m_persediaan->q_stock_onhand_pmk($idlocation, $idbarang, $batch);
-        $stokTmp     = (float) $this->m_persediaan->q_stock_booked_pmk($nama, $idlocation, $idbarang, $batch);
+        $stokFisikDb = 0.0;
+        $stokTmp     = 0.0;
+        $docnotmp    = '';
+        $stokOrigin  = 0.0;
 
-        /* Sesi edit dokumen final: stok fisik efektif = fisik (sc_trx.stkblc)
-           + qty yang BENAR-BENAR sudah terposting untuk dokumen asal
-           (sc_trx.pmk_brng_dtl via docnotmp). BUKAN total draft aktif, karena
-           draft bisa terus bertambah tiap kali qty diperbesar lalu disimpan
-           sehingga batas stok ikut naik (menyebabkan stok bisa bertambah).
-           Qty dokumen asal bersifat TETAP sehingga batas = posisi stok
-           sebelum dokumen diposting.
-           Dokumen baru (tanpa docnotmp) -> qty asal = 0 -> murni stok fisik. */
-        $docnotmp   = $this->_pmk_brng_active_docnotmp($nama, $docno);
-        $stokOrigin = $docnotmp !== ''
-            ? (float) $this->m_persediaan->q_stock_origin_posted_pmk($docnotmp, $idlocation, $idbarang, $batch)
-            : 0.0;
+        /* Stok tersedia hanya bermakna bila gudang sudah dipilih. */
+        if ($idlocation !== '') {
+            $stokFisikDb = (float) $this->m_persediaan->q_stock_onhand_pmk($idlocation, $idbarang, $batch);
+            $stokTmp     = (float) $this->m_persediaan->q_stock_booked_pmk($nama, $idlocation, $idbarang, $batch);
+
+            /* Sesi edit dokumen final: stok fisik efektif = fisik (sc_trx.stkblc)
+               + qty yang BENAR-BENAR sudah terposting untuk dokumen asal
+               (sc_trx.pmk_brng_dtl via docnotmp). BUKAN total draft aktif, karena
+               draft bisa terus bertambah tiap kali qty diperbesar lalu disimpan
+               sehingga batas stok ikut naik (menyebabkan stok bisa bertambah).
+               Qty dokumen asal bersifat TETAP sehingga batas = posisi stok
+               sebelum dokumen diposting.
+               Dokumen baru (tanpa docnotmp) -> qty asal = 0 -> murni stok fisik. */
+            $docnotmp   = $this->_pmk_brng_active_docnotmp($nama, $docno);
+            $stokOrigin = $docnotmp !== ''
+                ? (float) $this->m_persediaan->q_stock_origin_posted_pmk($docnotmp, $idlocation, $idbarang, $batch)
+                : 0.0;
+        }
 
         $stokFisik = $stokFisikDb + $stokOrigin;
 
@@ -5775,7 +6213,7 @@ $data[] = $row;
 
         $stokMax = null;
 
-        if ($idurut !== '') {
+        if ($idurut !== '' && $idlocation !== '') {
             $stokLain = (float) $this->m_persediaan->q_stock_booked_pmk($nama, $idlocation, $idbarang, $batch, $idurut);
             $stokMax  = $stokFisik - $stokLain;
 
@@ -5784,7 +6222,15 @@ $data[] = $row;
             }
         }
 
-        $avgcost = (float) $this->m_persediaan->q_avgcost_pmk($idlocation, $idbarang, $batch);
+        /* Harga rata-rata: moving average kartu stok
+           (sc_trx.fn_avgcost_stkblc) per barang + batch + satuan s.d.
+           tanggal dokumen PMK. Bila header draft belum ada (baris pertama
+           belum disimpan) dipakai tanggal kiriman grid, lalu hari ini. */
+        if ($docdate === '' && $docno !== '') {
+            $docdate = (string) $this->m_persediaan->q_pmk_brng_docdate($docno, $nama);
+        }
+
+        $avgcost = (float) $this->m_persediaan->q_avgcost_pmk($idlocation, $idbarang, $batch, $unit, $docdate);
 
         return $this->response->setJSON(array(
             'success'       => true,
@@ -5904,10 +6350,13 @@ $data[] = $row;
             // =========================
             $details = $db->query("
                 SELECT TRIM(idbarang)            AS idbarang,
+                       TRIM(nmbarang)            AS nmbarang,
                        TRIM(idlocation)          AS idlocation,
                        TRIM(COALESCE(batch,''))  AS batch,
                        COALESCE(qty,0)           AS qty,
-                       COALESCE(qtystock,0)      AS qtystock
+                       COALESCE(qtystock,0)      AS qtystock,
+                       COALESCE(val,0)           AS val,
+                       COALESCE(valsum,0)        AS valsum
                   FROM sc_tmp.pmk_brng_dtl
                  WHERE TRIM(docno) = ?
                    AND TRIM(inputby) = ?
@@ -5918,9 +6367,19 @@ $data[] = $row;
                 throw new \Exception('Detail barang belum ada, tidak dapat disimpan final');
             }
 
+            /* Daftar barang JSA / JASA pada dokumen ini. Barang jasa tidak
+               memakai stok sehingga validasi Qtystock & nilai dilewati. */
+            $jasaItems = $this->_pmkBrngJasaSet(array_column($details, 'idbarang'));
+
             foreach ($details as $d) {
                 $qty      = (float) $d['qty'];
                 $qtystock = (float) $d['qtystock'];
+
+                /* Barang JSA / JASA tidak punya kartu stok -> Qty tidak
+                   dibandingkan dengan Qtystock (nilainya masuk jurnal). */
+                if (isset($jasaItems[trim((string) $d['idbarang'])])) {
+                    continue;
+                }
 
                 if ($qty > $qtystock) {
                     throw new \Exception(
@@ -5930,6 +6389,48 @@ $data[] = $row;
                         . ' > qtystock ' . number_format($qtystock, 2, '.', ',') . '.'
                     );
                 }
+            }
+
+            // =========================
+            // 🔥 VALIDASI NILAI (ANTI JURNAL STKOUT KOSONG)
+            // Nilai baris dipakai trigger sc_trx.fn_pmk_dtl_to_transaction untuk
+            // mengisi transaction_dt.nilai (journal_type STKOUT). Jurnal STKOUT
+            // memakai value_source NILAI, sehingga baris bernilai 0 membuat
+            // seluruh baris jurnal dilewati dan trigger menolak dengan pesan
+            // "Journal type STKOUT belum menghasilkan nilai accounting".
+            // Tolak lebih awal dengan pesan yang bisa ditindaklanjuti user.
+            // =========================
+            $barisTanpaNilai = [];
+
+            foreach ($details as $d) {
+                if ((float) $d['valsum'] > 0) {
+                    continue;
+                }
+
+                /* Barang JSA / JASA boleh bernilai 0: nilainya dibentuk dari
+                   jurnal / master jasa, bukan dari kartu stok. */
+                if (isset($jasaItems[trim((string) $d['idbarang'])])) {
+                    continue;
+                }
+
+                $nmbarang = trim((string) ($d['nmbarang'] ?? ''));
+
+                $barisTanpaNilai[] = 'barang ' . trim((string) $d['idbarang'])
+                    . ($nmbarang !== '' ? ' - ' . $nmbarang : '')
+                    . ' (gudang ' . trim((string) $d['idlocation'])
+                    . ((string) $d['batch'] !== '' ? ', batch ' . $d['batch'] : '')
+                    . ', qty ' . number_format((float) $d['qty'], 2, '.', ',') . ')';
+            }
+
+            if (!empty($barisTanpaNilai)) {
+                throw new \Exception(
+                    'Nilai pemakaian belum terbentuk (harga rata-rata kartu stok / last price barang = 0) untuk: '
+                    . implode('; ', $barisTanpaNilai)
+                    . '. Harga baris diambil dari average cost kartu stok (sc_trx.fn_avgcost_stkblc) '
+                    . 'per barang + batch + satuan s.d. tanggal dokumen, fallback harga rata-rata gudang '
+                    . '(sc_trx.stkblc_avgcost) lalu last price barang. Perbaiki data harga rata-rata barang '
+                    . 'tersebut atau pilih gudang / batch lain, lalu simpan ulang baris detail sebelum Simpan Final.'
+                );
             }
 
             // =========================
@@ -5990,6 +6491,17 @@ $data[] = $row;
                 ]
             );
 
+            /* SNAPSHOT LOG AKTIVITAS (SEBELUM FINALISASI) */
+            $logIsUpdate = $this->inventoryLogExists('sc_trx.pmk_brng_mst', $docno);
+            list($logData, $logIsUpdate) = $this->inventoryLogFinalData(
+                'sc_tmp.pmk_brng_mst',
+                'sc_tmp.pmk_brng_dtl',
+                'sc_trx.pmk_brng_mst',
+                $docno,
+                $logIsUpdate ? 'FINALISASI ULANG (EDIT)' : 'FINALISASI BARU'
+            );
+
+
             // =========================
             // 🔥 FINAL (INI YANG MEMICU TRIGGER)
             // =========================
@@ -6010,6 +6522,12 @@ $data[] = $row;
             if ($db->transStatus() === false) {
                 throw new \Exception('Gagal final');
             }
+
+            /* LOG AKTIVITAS : FINALISASI PEMAKAIAN BARANG (I.Q.A.5) */
+            if ($logData !== null) {
+                $this->inventoryLogWrite($docno, $logIsUpdate ? 'U' : 'I', 'I.Q.A.5', $logData);
+            }
+
 
             return redirect()->to(base_url('/persediaan/trans/pmk_brng'))
                 ->with('success', 'Data berhasil di FINAL');
@@ -6164,6 +6682,15 @@ $data[] = $row;
                   WHERE TRIM(docno) = ?",
                 [$nama, date('Y-m-d H:i:s'), $docno]
             );
+
+            /* LOG AKTIVITAS : BUKA PEMAKAIAN BARANG UNTUK EDIT (I.Q.A.5) */
+            $logData = $this->inventoryLogFilterHeaderRow($dtl);
+            $logData['docno']       = $docno;
+            $logData['status_lama'] = $status;
+            $logData['status_baru'] = 'E';
+            $logData['mode']        = 'EDIT ULANG PEMAKAIAN BARANG';
+
+            $this->inventoryLogWrite($docno, 'E', 'I.Q.A.5', $logData);
 
             // Redirect ke halaman input Pemakaian Barang
             return redirect()->to(base_url('persediaan/trans/add_pmk_brng_mst'));
@@ -6652,6 +7179,13 @@ $data[] = $row;
         $isTmp   = ($source === 'tmp');
         $builder = $db->table($isTmp ? 'sc_tmp.pmk_brng_dtl' : 'sc_trx.pmk_brng_dtl');
 
+        /* SNAPSHOT LOG AKTIVITAS (SEBELUM HAPUS DETAIL) */
+        $deletedRows = $this->inventoryLogRowsByIds(
+            $isTmp ? 'sc_tmp.pmk_brng_dtl' : 'sc_trx.pmk_brng_dtl',
+            'idurut',
+            $ids
+        );
+
         try {
 
             $db->transBegin(); // START TRANSACTION
@@ -6674,6 +7208,25 @@ $data[] = $row;
             }
 
             $db->transCommit(); // COMMIT jika sukses semua
+
+            /* LOG AKTIVITAS : HAPUS DETAIL PEMAKAIAN BARANG (I.Q.A.5) */
+            $docnoLog = '';
+            foreach ($deletedRows as $dr) {
+                if (trim((string) ($dr['docno'] ?? '')) !== '') {
+                    $docnoLog = trim((string) $dr['docno']);
+                    break;
+                }
+            }
+
+            $this->inventoryLogWrite($docnoLog, 'D', 'I.Q.A.5', array(
+                'docno'        => $docnoLog,
+                'ids'          => array_values($ids),
+                'jumlah'       => count($deletedRows),
+                'deleted_data' => $deletedRows,
+                'mode'         => $isTmp
+                    ? 'HAPUS DETAIL DRAFT PEMAKAIAN BARANG'
+                    : 'HAPUS DETAIL TRANSAKSI PEMAKAIAN BARANG',
+            ));
 
             return $this->response->setJSON([
                 'success' => true,
@@ -6823,6 +7376,11 @@ $data[] = $row;
             ]);
         }
 
+        /* SNAPSHOT LOG AKTIVITAS (SEBELUM HAPUS PERMANEN) */
+        $logHeader = $this->inventoryLogHeader('sc_trx.pmk_brng_mst', $docno);
+        $logItems  = $this->inventoryLogItems('sc_trx.pmk_brng_dtl', $docno);
+
+
         $db->transBegin();
 
         try {
@@ -6870,12 +7428,16 @@ $data[] = $row;
             ]);
         }
 
-        /* LOG transaksi (audit trail) */
-        try {
-            $this->m_global->insertlogtrans($docno, 'D', 'I.Q', 'I.Q.A.5');
-        } catch (\Throwable $e) {
-            log_message('error', 'delete_trx_pmk_brng log: ' . $e->getMessage());
-        }
+        /* LOG AKTIVITAS : HAPUS PERMANEN PEMAKAIAN BARANG (I.Q.A.5) */
+        $logData = $logHeader;
+        $logData['docno']        = $docno;
+        $logData['jumlah_item']  = count($logItems);
+        $logData['items']        = $logItems;
+        $logData['deleted_data'] = $logItems;
+        $logData['status_lama']  = trim((string) ($header['status'] ?? ''));
+        $logData['mode']         = 'HAPUS PERMANEN PEMAKAIAN BARANG';
+
+        $this->inventoryLogWrite($docno, 'D', 'I.Q.A.5', $logData);
 
         return $this->response->setJSON([
             'status'   => true,
@@ -7014,6 +7576,26 @@ $data[] = $row;
                         $resetDocnos[$baseDoc] = $baseDoc;
                     }
                 }
+                /* SNAPSHOT LOG AKTIVITAS (SEBELUM CLEAR) */
+                $logRows = array();
+
+                foreach ($rows as $row) {
+                    $rowDocno = trim((string) ($row['docno'] ?? ''));
+                    $baseDoc  = trim((string) ($row['docnotmp'] ?? ''));
+
+                    if ($rowDocno === '') {
+                        continue;
+                    }
+
+                    $logRows[] = array(
+                        'docno'  => $rowDocno,
+                        'action' => ($baseDoc !== '') ? 'C' : 'D',
+                        'header' => $this->inventoryLogHeader('sc_tmp.pmk_brng_mst', $rowDocno),
+                        'items'  => $this->inventoryLogItems('sc_tmp.pmk_brng_dtl', $rowDocno),
+                    );
+                }
+
+
 
                 $now        = date('Y-m-d H:i:s');
                 $totalReset = 0;
@@ -7094,6 +7676,23 @@ $data[] = $row;
                 }
 
                 $db->transCommit();
+
+                /* LOG AKTIVITAS : CLEAR / BATAL DRAFT PEMAKAIAN BARANG (I.Q.A.5) */
+                foreach ($logRows as $lr) {
+                    $logData = $lr['header'];
+                    $logData['docno']        = $lr['docno'];
+                    $logData['status_lama']  = $lr['header']['status'] ?? '';
+                    $logData['status_baru']  = ($lr['action'] === 'C') ? 'F' : '';
+                    $logData['jumlah_item']  = count($lr['items']);
+                    $logData['items']        = $lr['items'];
+                    $logData['deleted_data'] = ($lr['action'] === 'D') ? $lr['items'] : array();
+                    $logData['mode']         = ($lr['action'] === 'C')
+                        ? 'BATAL EDIT PEMAKAIAN BARANG (STATUS KEMBALI F)'
+                        : 'HAPUS DRAFT PEMAKAIAN BARANG';
+
+                    $this->inventoryLogWrite($lr['docno'], $lr['action'], 'I.Q.A.5', $logData);
+                }
+
 
                 $countTmp = count($docnos);
                 $msg      = array();
@@ -7227,6 +7826,18 @@ $data[] = $row;
                   FOR UPDATE",
                 array($docno, $docno)
             )->getRowArray();
+
+            /* SNAPSHOT LOG AKTIVITAS (SEBELUM PROSES) */
+            $logTmpDocno = trim((string) ($tmp['docno'] ?? ''));
+            $logTmpHeader = ($logTmpDocno !== '')
+                ? $this->inventoryLogHeader('sc_tmp.pmk_brng_mst', $logTmpDocno)
+                : array();
+            $logTmpItems = ($logTmpDocno !== '')
+                ? $this->inventoryLogItems('sc_tmp.pmk_brng_dtl', $logTmpDocno)
+                : array();
+            $logTrxHeader = $trx ? $this->inventoryLogHeader('sc_trx.pmk_brng_mst', $docno) : array();
+            $logTrxItems  = $trx ? $this->inventoryLogItems('sc_trx.pmk_brng_dtl', $docno) : array();
+
 
             $now      = date('Y-m-d H:i:s');
             $finalDoc = $docno;
@@ -7404,6 +8015,37 @@ $data[] = $row;
             }
 
             $db->transCommit();
+            /* LOG AKTIVITAS : FINALISASI / CLEAR PEMAKAIAN BARANG (I.Q.A.5) */
+            if ($mode === 'FINALIZE_DRAFT') {
+                $logData = $logTmpHeader;
+                $logData['docno']       = $finalDoc;
+                $logData['status']      = 'F';
+                $logData['jumlah_item'] = count($logTmpItems);
+                $logData['items']       = $logTmpItems;
+                $logData['mode']        = 'FINALISASI DRAFT PEMAKAIAN BARANG';
+
+                $this->inventoryLogWrite($finalDoc, 'I', 'I.Q.A.5', $logData);
+            } elseif ($mode === 'RESTORE_F') {
+                $logData = $logTrxHeader;
+                $logData['docno']       = $finalDoc;
+                $logData['status_lama'] = 'E';
+                $logData['status_baru'] = 'F';
+                $logData['jumlah_item'] = count($logTrxItems);
+                $logData['mode']        = 'BATAL EDIT PEMAKAIAN BARANG (STATUS KEMBALI F)';
+
+                $this->inventoryLogWrite($finalDoc, 'C', 'I.Q.A.5', $logData);
+            } elseif ($mode === 'ALREADY_F' && $logTmpDocno !== '') {
+                $logData = $logTmpHeader;
+                $logData['docno']        = $finalDoc;
+                $logData['jumlah_item']  = count($logTmpItems);
+                $logData['items']        = $logTmpItems;
+                $logData['deleted_data'] = $logTmpItems;
+                $logData['mode']         = 'HAPUS DRAFT REVISI PEMAKAIAN BARANG';
+
+                $this->inventoryLogWrite($finalDoc, 'D', 'I.Q.A.5', $logData);
+            }
+
+
 
             $pesan = ($mode === 'ALREADY_F')
                 ? 'Transaksi ' . $finalDoc . ' sudah berstatus Final.'
@@ -8605,6 +9247,49 @@ $data[] = $row;
         ));
     }
 
+    /**
+     * HARGA OTOMATIS baris Penerimaan Barang dari NILAI PERSEDIAAN.
+     *
+     * Sumber utama (patch_avgcost_01, read-only):
+     *   sc_trx.fn_avgcost_stkblc(idbarang, batch, idunit, docdate)
+     *   - moving average kumulatif s.d. TANGGAL DOKUMEN
+     *   - kunci idbarang + batch + satuan (TANPA gudang)
+     *   - transfer (TRFWHS/BINMOV/BRNTRF) tidak diperhitungkan
+     * Fallback: sc_trx.stkblc_avgcost -> sc_mst.mbarang.lastprice.
+     *
+     * Dipakai grid detail inline (pnm_brng_add.js) saat memilih ID Barang,
+     * Batch / Spec, atau Satuan. Harga tetap dapat diubah manual per baris.
+     */
+    public function get_avgcost_pnm_brng()
+    {
+        $idbarang = trim((string) $this->request->getPost('idbarang'));
+        $batch    = trim((string) $this->request->getPost('batch'));
+        $unit     = strtoupper(trim((string) $this->request->getPost('unit')));
+        $docdate  = trim((string) $this->request->getPost('docdate'));
+
+        if ($idbarang === '') {
+            return $this->response->setJSON(array(
+                'success' => false,
+                'message' => 'Barang wajib dipilih',
+                'avgcost' => 0,
+            ));
+        }
+
+        /* q_avgcost_pmk() bersifat generik: rata-rata bergerak per
+           barang + batch + satuan s.d. tanggal dokumen. Gudang tidak
+           dipakai pada sumber utama (hanya pada fallback mekanisme lama). */
+        $avgcost = (float) $this->m_persediaan->q_avgcost_pmk('', $idbarang, $batch, $unit, $docdate);
+
+        return $this->response->setJSON(array(
+            'success'  => true,
+            'idbarang' => $idbarang,
+            'batch'    => $batch,
+            'unit'     => $unit,
+            'docdate'  => $docdate,
+            'avgcost'  => $avgcost,
+        ));
+    }
+
     // UNTUK TRX
     function showing_pnm_brng_mst(){
         $docno = trim($this->request->getGet('docno')); // ambil dari GET
@@ -8669,7 +9354,8 @@ $data[] = $row;
         $paramdtl2 = " and coalesce(inputby,'')='$nama'";
 
         $header = $this->m_persediaan->q_tmp_pnm_brng_mst($param);
-        $status = trim($header->getRowArray()['status']);
+        $tmpHeader = $header->getRowArray();
+        $status = trim((string) ($tmpHeader['status'] ?? ''));
         $cek = $this->m_persediaan->q_tmp_pnm_brng_mst($paramdtl);
         $cek2 = $this->m_persediaan->q_tmp_pnm_brng_mst($paramdtl2);
 
@@ -8761,6 +9447,24 @@ $data[] = $row;
             $builder->where('inputby', $nama);
             $builder->update($updateHeader);
 
+            /* SNAPSHOT LOG AKTIVITAS (SEBELUM FINALISASI) */
+            $logDocno    = trim((string) ($tmpHeader['docno'] ?? ''));
+            $logData     = null;
+            $logIsUpdate = false;
+
+            if ($logDocno !== '') {
+                $logIsUpdate = $this->inventoryLogExists('sc_trx.pnm_brng_mst', $logDocno);
+
+                list($logData, $logIsUpdate) = $this->inventoryLogFinalData(
+                    'sc_tmp.pnm_brng_mst',
+                    'sc_tmp.pnm_brng_dtl',
+                    'sc_trx.pnm_brng_mst',
+                    $logDocno,
+                    $logIsUpdate ? 'FINALISASI ULANG (EDIT)' : 'FINALISASI BARU'
+                );
+            }
+
+
             $info = array(
                 'status' => 'F',
                 'updatedate' => date('Y-m-d H:i:s'),
@@ -8778,6 +9482,12 @@ $data[] = $row;
                 return redirect()->to(base_url('/persediaan/trans/add_pnm_brng_mst'));
             }
             if ($simpanFinal) {
+                /* LOG AKTIVITAS : FINALISASI PENERIMAAN BARANG (I.Q.A.6) */
+                if ($logData !== null) {
+                    $this->inventoryLogWrite($logDocno, $logIsUpdate ? 'U' : 'I', 'I.Q.A.6', $logData);
+                }
+
+
                 $paramerror=" and userid='$nama' and modul='I.Q.A.6'";
                 $dtlerror=$this->m_trxerror->q_trxerror($paramerror)->getRowArray();
                 $count_err=$this->m_trxerror->q_trxerror($paramerror)->getNumRows();
@@ -8916,6 +9626,15 @@ $data[] = $row;
             $builder = $this->db->table('sc_trx.pnm_brng_mst');
             $builder->where('trim(docno)', $docno);
             $builder->update($info);
+
+            /* LOG AKTIVITAS : BUKA PENERIMAAN BARANG UNTUK EDIT (I.Q.A.6) */
+            $logData = $this->inventoryLogFilterHeaderRow(is_array($dtl) ? $dtl : array());
+            $logData['docno']       = $docno;
+            $logData['status_lama'] = $status;
+            $logData['status_baru'] = 'E';
+            $logData['mode']        = 'EDIT ULANG PENERIMAAN BARANG';
+
+            $this->inventoryLogWrite($docno, 'E', 'I.Q.A.6', $logData);
 
             // Redirect ke halaman addStdUsage
             return redirect()->to(base_url('persediaan/trans/add_pnm_brng_mst'));
@@ -9154,6 +9873,9 @@ $data[] = $row;
         $db = \Config\Database::connect();
         $builder = $db->table('sc_tmp.pnm_brng_dtl');
 
+        /* SNAPSHOT LOG AKTIVITAS (SEBELUM HAPUS DETAIL) */
+        $deletedRows = $this->inventoryLogRowsByIds('sc_tmp.pnm_brng_dtl', 'idurut', $ids);
+
         try {
 
             $db->transBegin(); // START TRANSACTION
@@ -9170,6 +9892,23 @@ $data[] = $row;
             }
 
             $db->transCommit(); // COMMIT jika sukses semua
+
+            /* LOG AKTIVITAS : HAPUS DETAIL DRAFT PENERIMAAN BARANG (I.Q.A.6) */
+            $docnoLog = '';
+            foreach ($deletedRows as $dr) {
+                if (trim((string) ($dr['docno'] ?? '')) !== '') {
+                    $docnoLog = trim((string) $dr['docno']);
+                    break;
+                }
+            }
+
+            $this->inventoryLogWrite($docnoLog, 'D', 'I.Q.A.6', array(
+                'docno'        => $docnoLog,
+                'ids'          => array_values($ids),
+                'jumlah'       => count($deletedRows),
+                'deleted_data' => $deletedRows,
+                'mode'         => 'HAPUS DETAIL DRAFT PENERIMAAN BARANG',
+            ));
 
             return $this->response->setJSON([
                 'success' => true,
@@ -9287,6 +10026,11 @@ $data[] = $row;
             ]);
         }
 
+        /* SNAPSHOT LOG AKTIVITAS (SEBELUM HAPUS PERMANEN) */
+        $logHeader = $this->inventoryLogHeader('sc_trx.pnm_brng_mst', $docno);
+        $logItems  = $this->inventoryLogItems('sc_trx.pnm_brng_dtl', $docno);
+
+
         $db->transBegin();
 
         try {
@@ -9335,12 +10079,16 @@ $data[] = $row;
             ]);
         }
 
-        /* LOG transaksi (audit trail) */
-        try {
-            $this->m_global->insertlogtrans($docno, 'D', 'I.Q', 'I.Q.A.6');
-        } catch (\Throwable $e) {
-            log_message('error', 'deleteTrxPnmBrng log: ' . $e->getMessage());
-        }
+        /* LOG AKTIVITAS : HAPUS PERMANEN PENERIMAAN BARANG (I.Q.A.6) */
+        $logData = $logHeader;
+        $logData['docno']        = $docno;
+        $logData['jumlah_item']  = count($logItems);
+        $logData['items']        = $logItems;
+        $logData['deleted_data'] = $logItems;
+        $logData['status_lama']  = trim((string) ($header['status'] ?? ''));
+        $logData['mode']         = 'HAPUS PERMANEN PENERIMAAN BARANG';
+
+        $this->inventoryLogWrite($docno, 'D', 'I.Q.A.6', $logData);
 
         return $this->response->setJSON([
             'status'   => true,
@@ -9385,6 +10133,10 @@ $data[] = $row;
         $builder = $this->db->table('sc_tmp.pnm_brng_mst');
         $builderDtl = $this->db->table('sc_tmp.pnm_brng_dtl');
 
+        /* SNAPSHOT LOG AKTIVITAS (SEBELUM CLEAR) */
+        $logHeader = $this->inventoryLogFilterHeaderRow($header);
+        $logItems  = $this->inventoryLogItems('sc_tmp.pnm_brng_dtl', $docno);
+
         if ($status === 'I') {
             $this->db->transBegin();
 
@@ -9410,6 +10162,17 @@ $data[] = $row;
                 }
 
                 $this->db->transCommit();
+
+                /* LOG AKTIVITAS : HAPUS DETAIL DRAFT PENERIMAAN BARANG (I.Q.A.6) */
+                $logData = $logHeader;
+                $logData['docno']        = $docno;
+                $logData['status_lama']  = $status;
+                $logData['jumlah_item']  = count($logItems);
+                $logData['items']        = $logItems;
+                $logData['deleted_data'] = $logItems;
+                $logData['mode']         = 'HAPUS DETAIL DRAFT PENERIMAAN BARANG';
+
+                $this->inventoryLogWrite($docno, 'D', 'I.Q.A.6', $logData);
 
                 return redirect()->to($url)->with(
                     'success',
@@ -9451,6 +10214,16 @@ $data[] = $row;
                     "Clear gagal: header {$docno} tidak berubah. Periksa status dan trigger."
                 );
             }
+
+            /* LOG AKTIVITAS : BATAL DRAFT PENERIMAAN BARANG (I.Q.A.6) */
+            $logData = $logHeader;
+            $logData['docno']       = $docno;
+            $logData['status_lama'] = $status;
+            $logData['status_baru'] = 'C';
+            $logData['jumlah_item'] = count($logItems);
+            $logData['mode']        = 'BATAL DRAFT PENERIMAAN BARANG';
+
+            $this->inventoryLogWrite($docno, 'C', 'I.Q.A.6', $logData);
 
             return redirect()->to($url)
                 ->with('success', "Clear berhasil. Dokumen {$docno} dibatalkan.");
@@ -9536,11 +10309,12 @@ $data[] = $row;
     /**
      * Unduh template import Pemakaian Barang.
      * File template statis diambil dari
-     * assets/files/template_import_jaccounting/inq_pemakaian_brg_lengkap.xls.
+     * assets/files/template_import_jaccounting/inq_pemakaian_brg_lengkap.xlsx
+     * dan diunduh dengan nama file yang sama seperti template aslinya.
      */
     public function templateImportPemakaianBrg()
     {
-        $fileName = 'inq_pemakaian_brg_lengkap.xls';
+        $fileName = 'inq_pemakaian_brg_lengkap.xlsx';
         $path     = FCPATH . 'assets/files/template_import_jaccounting/' . $fileName;
 
         if (!is_file($path)) {
@@ -9869,6 +10643,16 @@ $data[] = $row;
         }
 
         $this->pmkImportSetSessionDocnos([]);
+
+        /* LOG AKTIVITAS : IMPORT FINAL PEMAKAIAN BARANG (I.Q.A.5) */
+        foreach ($docs as $doc) {
+            $this->inventoryLogWrite(
+                trim((string) ($doc['docno'] ?? '')),
+                'I',
+                'I.Q.A.5',
+                $this->inventoryLogImportData($doc, 'PEMAKAIAN BARANG', 'IMPORT FINAL PEMAKAIAN BARANG')
+            );
+        }
 
         return redirect()->to($redirect)->with(
             'success',
@@ -11324,11 +12108,11 @@ $data[] = $row;
     /**
      * Unduh template import Penerimaan Barang.
      * File template statis diambil dari
-     * assets/files/template_import_jaccounting/inq_penerimaan_brg_lengkap.xls.
+     * assets/files/template_import_jaccounting/inq_penerimaan_brg_lengkap_ok.xlsx.
      */
     public function templateImportPenerimaanBrg()
     {
-        $fileName = 'inq_penerimaan_brg_lengkap.xls';
+        $fileName = 'inq_penerimaan_brg_lengkap_ok.xlsx';
         $path     = FCPATH . 'assets/files/template_import_jaccounting/' . $fileName;
 
         if (!is_file($path)) {
@@ -11663,6 +12447,16 @@ $data[] = $row;
         }
 
         $this->pnmImportSetSessionDocnos([]);
+
+        /* LOG AKTIVITAS : IMPORT FINAL PENERIMAAN BARANG (I.Q.A.6) */
+        foreach ($docs as $doc) {
+            $this->inventoryLogWrite(
+                trim((string) ($doc['docno'] ?? '')),
+                'I',
+                'I.Q.A.6',
+                $this->inventoryLogImportData($doc, 'PENERIMAAN BARANG', 'IMPORT FINAL PENERIMAAN BARANG')
+            );
+        }
 
         return redirect()->to($redirect)->with(
             'success',
@@ -12618,6 +13412,16 @@ $data[] = $row;
         }
 
         $this->tlImportSetSessionDocnos([]);
+
+        /* LOG AKTIVITAS : IMPORT FINAL TRANSFER ANTAR LOKASI (I.Q.A.2) */
+        foreach ($docs as $doc) {
+            $this->inventoryLogWrite(
+                trim((string) ($doc['docno'] ?? '')),
+                'I',
+                'I.Q.A.2',
+                $this->inventoryLogImportData($doc, 'TRANSFER ANTAR LOKASI', 'IMPORT FINAL TRANSFER ANTAR LOKASI')
+            );
+        }
 
         return redirect()->to($redirect)->with(
             'success',
@@ -13816,6 +14620,269 @@ $data[] = $row;
 
         return ['docs' => $docs, 'errors' => $errors, 'ok' => empty($errors)];
     }
+
+    /* =========================================================
+       LOG AKTIVITAS PERSEDIAAN (sc_log.logtrans)
+       ---------------------------------------------------------
+       Helper di bawah HANYA membaca data untuk snapshot dan
+       menulis log. Alur transaksi I.Q.A.1 - I.Q.A.6 tidak
+       diubah sama sekali.
+       ========================================================= */
+
+    /**
+     * Tulis log aktivitas persediaan (modul I.Q).
+     */
+    private function inventoryLogWrite($docno, $action, $menu, array $data = [])
+    {
+        $docno = trim((string) $docno);
+
+        return $this->logingdata->write(
+            $docno !== '' ? $docno : '-',
+            $action,
+            'I.Q',
+            $menu,
+            $data
+        );
+    }
+
+    /**
+     * Kolom header yang ikut dicatat pada payload log.
+     */
+    private function inventoryLogHeaderFields()
+    {
+        return array(
+            'doctype', 'docdate', 'docref', 'cabang', 'cabang_sent', 'pemohon',
+            'estpakai', 'idlocation_from', 'idlocation_to', 'idlocation_transit',
+            'keterangan', 'description', 'currency', 'kurs', 'isinclusive',
+            'idtax', 'idcostcenter', 'nmcostcenter', 'printby', 'printdate', 'status',
+        );
+    }
+
+    /**
+     * Snapshot header. Bila $docno kosong, dicari berdasarkan inputby
+     * (dipakai pada halaman entry yang hanya menyimpan draft milik user).
+     */
+    private function inventoryLogHeader($table, $docno, $user = null)
+    {
+        $docno = trim((string) $docno);
+
+        try {
+            $builder = $this->db->table($table);
+
+            if ($docno !== '') {
+                $builder->where('docno', $docno);
+            } elseif ($user !== null && trim((string) $user) !== '') {
+                $builder->where('inputby', trim((string) $user));
+            } else {
+                return array();
+            }
+
+            $row = $builder->get()->getRowArray();
+        } catch (\Throwable $e) {
+            log_message('error', 'Logingdata snapshot header ' . $table . ': ' . $e->getMessage());
+
+            return array();
+        }
+
+        if (empty($row)) {
+            return array();
+        }
+
+        return $this->inventoryLogFilterHeaderRow($row);
+    }
+
+    /**
+     * Filter baris header menjadi payload log yang ringkas.
+     */
+    private function inventoryLogFilterHeaderRow(array $row)
+    {
+        $out = array('docno' => trim((string) ($row['docno'] ?? '')));
+
+        foreach ($this->inventoryLogHeaderFields() as $field) {
+            if (array_key_exists($field, $row) && $row[$field] !== null && $row[$field] !== '') {
+                $out[$field] = $row[$field];
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * Snapshot detail draft/transaksi (hanya kolom penting agar log ringkas).
+     */
+    private function inventoryLogItems($table, $docno, $key = 'idurut')
+    {
+        $docno = trim((string) $docno);
+
+        if ($docno === '') {
+            return array();
+        }
+
+        try {
+            $rows = $this->db->table($table)
+                ->where('docno', $docno)
+                ->orderBy($key, 'asc')
+                ->get()
+                ->getResultArray();
+        } catch (\Throwable $e) {
+            log_message('error', 'Logingdata snapshot detail ' . $table . ': ' . $e->getMessage());
+
+            return array();
+        }
+
+        return $this->inventoryLogFilterItemRows($rows);
+    }
+
+    /**
+     * Snapshot baris tertentu (mis. sebelum hapus detail berdasarkan id).
+     */
+    private function inventoryLogRowsByIds($table, $column, array $ids)
+    {
+        if (empty($ids)) {
+            return array();
+        }
+
+        try {
+            $rows = $this->db->table($table)
+                ->whereIn($column, array_values($ids))
+                ->get()
+                ->getResultArray();
+        } catch (\Throwable $e) {
+            log_message('error', 'Logingdata snapshot baris ' . $table . ': ' . $e->getMessage());
+
+            return array();
+        }
+
+        return $this->inventoryLogFilterItemRows($rows);
+    }
+
+    /**
+     * Filter baris detail menjadi payload log yang ringkas.
+     */
+    private function inventoryLogFilterItemRows(array $rows)
+    {
+        $keep = array(
+            'idurut', 'idurut_view', 'docno', 'docref', 'doctype', 'iduniq',
+            'idbarang', 'nmbarang', 'batch', 'lotno', 'unit', 'unit_default',
+            'conversion_factor', 'qty', 'qty_base', 'qtystock', 'idlocation',
+            'dk', 'val', 'valqty', 'valsum', 'idcostcenter', 'nmcostcenter',
+            'description', 'status',
+        );
+
+        $items = array();
+
+        foreach ($rows as $row) {
+            if (!is_array($row)) {
+                continue;
+            }
+
+            $item = array();
+
+            foreach ($keep as $field) {
+                if (array_key_exists($field, $row)) {
+                    $item[$field] = $row[$field];
+                }
+            }
+
+            $items[] = $item;
+        }
+
+        return $items;
+    }
+
+
+
+    /**
+     * Cek dokumen sudah ada di tabel transaksi (finalisasi ulang / edit).
+     */
+    private function inventoryLogExists($table, $docno)
+    {
+        $docno = trim((string) $docno);
+
+        if ($docno === '') {
+            return false;
+        }
+
+        try {
+            return $this->db->table($table)->where('docno', $docno)->countAllResults() > 0;
+        } catch (\Throwable $e) {
+            log_message('error', 'Logingdata cek dokumen ' . $table . ': ' . $e->getMessage());
+
+            return false;
+        }
+    }
+
+    /**
+     * Susun payload finalisasi (header + item) sebelum status diubah ke 'F'.
+     *
+     * @return array [payload, sudahAdaDiTabelTransaksi]
+     */
+    private function inventoryLogFinalData($tmpHeader, $tmpDetail, $trxHeader, $docno, $mode = '')
+    {
+        $docno = trim((string) $docno);
+        $items = $this->inventoryLogItems($tmpDetail, $docno);
+
+        $totalQty   = 0.0;
+        $totalNilai = 0.0;
+
+        foreach ($items as $item) {
+            $totalQty   += (float) ($item['qty'] ?? 0);
+            $totalNilai += (float) ($item['valsum'] ?? 0);
+        }
+
+        $data = $this->inventoryLogHeader($tmpHeader, $docno);
+        $data['docno']       = $docno;
+        $data['status']      = 'F';
+        $data['jumlah_item'] = count($items);
+        $data['total_qty']   = $totalQty;
+        $data['total_nilai'] = $totalNilai;
+        $data['items']       = $items;
+
+        if ($mode !== '') {
+            $data['mode'] = $mode;
+        }
+
+        return array($data, $this->inventoryLogExists($trxHeader, $docno));
+    }
+
+    /**
+     * Payload finalisasi dokumen hasil import (per dokumen).
+     */
+    private function inventoryLogImportData(array $doc, $menuLabel = '', $mode = 'IMPORT FINAL')
+    {
+        $docno   = trim((string) ($doc['docno'] ?? ''));
+        $details = is_array($doc['details'] ?? null) ? $doc['details'] : [];
+
+        $totalQty   = 0.0;
+        $totalNilai = 0.0;
+
+        foreach ($details as $dtl) {
+            if (!is_array($dtl)) {
+                continue;
+            }
+
+            $totalQty   += (float) ($dtl['qty'] ?? 0);
+            $totalNilai += (float) ($dtl['valsum'] ?? 0);
+        }
+
+        $data = array(
+            'docno'       => $docno,
+            'docdate'     => $doc['docdate'] ?? '',
+            'cabang'      => $doc['cabang'] ?? '',
+            'status'      => 'F',
+            'jumlah_item' => count($details),
+            'total_qty'   => $totalQty,
+            'total_nilai' => $totalNilai,
+            'mode'        => $mode,
+        );
+
+        if ($menuLabel !== '') {
+            $data['menu_import'] = $menuLabel;
+        }
+
+        return $data;
+    }
+
 
 }
 

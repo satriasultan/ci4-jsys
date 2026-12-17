@@ -15,12 +15,16 @@
  *    dan otomatis menambah baris baru.
  *  - Gudang (select2), ID Barang (select2 + pencarian AJAX), Nama/Satuan/Harga
  *    terisi otomatis dari endpoint modul ini.
+ *  - Harga otomatis = NILAI PERSEDIAAN (average cost renewal, patch_avgcost_01)
+ *    per ID Barang + Batch / Spec + Satuan sampai tanggal dokumen header.
+ *    Harga dihitung ulang saat memilih / mengubah Barang, Batch, atau Satuan
+ *    dan tetap boleh diubah manual per baris.
  *  - Tombol ▲ / ▼ pada toolbar untuk memindahkan urutan baris detail
  *    (pola sama dengan modul Pemakaian Barang).
  *  - Grid hanya memuat baris milik dokumen yang sedang dibuka (docno)
  *    sehingga urutan tampil sesuai urutan input.
- *  - Qty / Harga / Nilai detail inline ditampilkan 2 desimal
- *    (pnmAddDecView(); data 4 desimal lama tetap tampil apa adanya).
+ *  - Qty / Harga / Nilai detail inline ditampilkan 2 desimal; data lama
+ *    dengan pecahan 3-4 desimal ditampilkan 4 desimal (pnmAddDecView()).
  * ========================================================================= */
 
 var PNM_ADD_FIELDS = ['idlocation', 'idbarang', 'batch', 'unit', 'qty', 'val', 'description'];
@@ -44,6 +48,7 @@ var PNM_ADD_CONFIRM_FINAL = false;
    hanya auto-open saat fokus masuk lewat TAB (bukan lewat klik mouse,
    supaya tidak bentrok dengan toggle bawaan Select2). */
 var pnmAddLastKey = '';
+var pnmAddPriceSeq = 0;   /* token agar hanya respons harga terakhir dipakai */
 
 /* Debug: set true sementara untuk melihat log handler cancel di console. */
 var PNM_ADD_DEBUG = false;
@@ -68,6 +73,13 @@ function pnmAddEsc(text) {
 }
 
 function pnmAddNum(value) {
+    /* Nilai numerik (JSON / data-atribut) dipakai apa adanya. Tanpa ini,
+       angka seperti 1.234 (3 desimal) terbaca sebagai 1234 oleh parser
+       format ribuan. */
+    if (typeof value === 'number') {
+        return isFinite(value) ? value : 0;
+    }
+
     if (typeof convertToDbNumber === 'function') {
         return Number(convertToDbNumber(value)) || 0;
     }
@@ -86,15 +98,17 @@ function pnmAddDec(value, dec) {
 
 /* Tampilan angka detail inline: minimal 2 desimal untuk Qty / Harga / Nilai.
    Kolom qty numeric(18,2), val & valsum numeric(18,4). Bila data lama masih
-   menyimpan pecahan > 2 desimal, pecahannya ditampilkan apa adanya (maks 4
-   desimal) supaya tidak ada pembulatan yang menyesatkan. */
+   menyimpan pecahan > 2 desimal, pecahannya ditampilkan 4 desimal (fixed)
+   supaya tidak ada pembulatan yang menyesatkan dan tidak terbaca sebagai
+   format ribuan (contoh 1.234 dibaca 1234). */
 function pnmAddDecView(value) {
     var n = pnmAddNum(value);
     var rapi2 = Math.abs(n - Math.round(n * 100) / 100) < 0.0000001;
+    var dec = rapi2 ? 2 : 4;
 
     return n.toLocaleString('en-US', {
-        minimumFractionDigits: 2,
-        maximumFractionDigits: rapi2 ? 2 : 4
+        minimumFractionDigits: dec,
+        maximumFractionDigits: dec
     });
 }
 
@@ -756,10 +770,16 @@ function pnmAddInitBatchSelect($tr, opts) {
         $batch.val(selected).trigger('change.select2');
     }
 
-    /* ENTER / pilih batch -> lanjut ke kolom Satuan */
-    $batch.off('.pnmbatch').on('select2:select.pnmbatch', function () {
-        pnmAddFocus($tr, 'unit');
-    });
+    /* ENTER / pilih batch -> harga dihitung ulang (idbarang + batch +
+       satuan) lalu lanjut ke kolom Satuan */
+    $batch.off('.pnmbatch')
+        .on('select2:select.pnmbatch', function () {
+            pnmAddLoadPrice($tr);
+            pnmAddFocus($tr, 'unit');
+        })
+        .on('select2:clear.pnmbatch', function () {
+            pnmAddLoadPrice($tr);
+        });
 }
 
 function pnmAddSetupSelects($tr, data) {
@@ -862,6 +882,7 @@ function pnmAddSetupSelects($tr, data) {
         $tr.find('[data-field="nmbarang"]').val('');
         pnmAddFillUnits($tr, [], '');
         pnmAddInitBatchSelect($tr, { enabled: false });   // tanpa barang -> batch disabled
+        pnmAddLoadPrice($tr);                            // harga ikut dikosongkan
     });
 
     /* ---------------- BATCH / SPEC (select2, tergantung ID Barang) ---------------- */
@@ -876,6 +897,8 @@ function pnmAddSetupSelects($tr, data) {
     }
 
     $unit.off('.pnmunit').on('change.pnmunit', function () {
+        /* Satuan berubah -> harga rata-rata persediaan untuk satuan itu */
+        pnmAddLoadPrice($tr);
         pnmAddFocus($tr, 'qty');
     });
 }
@@ -944,6 +967,104 @@ function pnmAddLoadItemInfo($tr, idbarang, preservePrice) {
                 if ($.trim($val.val() || '') === '' || pnmAddNum($val.val()) === 0) {
                     $val.val(pnmAddDecView(item.lastprice || 0));
                 }
+            }
+
+            /* Harga akhir diambil dari NILAI PERSEDIAAN (average cost)
+               per idbarang + batch + satuan s.d. tanggal dokumen. */
+            pnmAddLoadPrice($tr, preservePrice);
+
+            pnmAddRecalcRow($tr);
+            pnmAddRecalcTotal();
+        }
+    });
+}
+
+/* ------------------------------------------------------------------ */
+/* HARGA OTOMATIS: NILAI PERSEDIAAN (patch_avgcost_01)                 */
+/* ------------------------------------------------------------------ */
+/**
+ * Isi kolom Harga dari nilai persediaan (average cost renewal):
+ *   sc_trx.fn_avgcost_stkblc(idbarang, batch, idunit, docdate)
+ * Kunci harga = ID Barang + Batch / Spec + Satuan sampai tanggal dokumen.
+ *
+ * Dipanggil saat: pilih ID Barang, pilih / hapus Batch, ganti Satuan,
+ * dan saat membuka baris tersimpan untuk diedit.
+ *
+ * @param {jQuery}  $tr       baris grid detail
+ * @param {boolean} preserve  true = jangan menimpa harga yang sudah ada
+ *                            (dipakai saat membuka baris tersimpan)
+ */
+function pnmAddLoadPrice($tr, preserve) {
+    var $val = $tr.find('[data-field="val"]');
+
+    if (!$val.length) {
+        return;
+    }
+
+    var idbarang = $.trim($tr.find('select[data-field="idbarang"]').val() || '');
+
+    /* Barang dikosongkan -> harga ikut dikosongkan (kecuali preserve) */
+    if (idbarang === '') {
+        if (!preserve) {
+            $val.val('');
+            pnmAddRecalcRow($tr);
+            pnmAddRecalcTotal();
+        }
+
+        return;
+    }
+
+    /* Harga tersimpan pada baris edit tidak ditimpa */
+    if (preserve && pnmAddNum($val.val()) > 0) {
+        return;
+    }
+
+    var payload = {
+        idbarang: idbarang,
+        batch: $.trim($tr.find('[data-field="batch"]').val() || ''),
+        unit: $.trim($tr.find('[data-field="unit"]').val() || ''),
+        docdate: $.trim($('#docdate').val() || '')
+    };
+
+    /* token: hanya respons permintaan terakhir yang dipakai */
+    pnmAddPriceSeq += 1;
+
+    var seq = pnmAddPriceSeq;
+
+    $tr.attr('data-price-seq', seq);
+
+    $.ajax({
+        url: HOST_URL + 'persediaan/trans/get_avgcost_pnm_brng',
+        type: 'POST',
+        dataType: 'json',
+        data: payload,
+        success: function (res) {
+            if (String($tr.attr('data-price-seq') || '') !== String(seq)) {
+                return;
+            }
+
+            if (!res || !res.success) {
+                return;
+            }
+
+            /* angka dari server dipakai langsung (bukan string format
+               ribuan) supaya nilai 3-4 desimal tidak salah baca */
+            var harga = Number(res.avgcost);
+
+            if (!isFinite(harga) || harga < 0) {
+                harga = 0;
+            }
+
+            if (harga > 0) {
+                var rapi2 = Math.abs(harga - Math.round(harga * 100) / 100) < 0.0000001;
+                var dec = rapi2 ? 2 : 4;
+
+                $val.val(harga.toLocaleString('en-US', {
+                    minimumFractionDigits: dec,
+                    maximumFractionDigits: dec
+                }));
+            } else if (!preserve) {
+                $val.val('');
             }
 
             pnmAddRecalcRow($tr);

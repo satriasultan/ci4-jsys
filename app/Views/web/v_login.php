@@ -273,6 +273,27 @@
     <form id="loginform" action="<?php echo base_url('web/login/proses');?>" method="post">
         <?= csrf_field() ?>
 
+        <!-- ============================================================
+             INFORMASI KLIEN
+             Diisi otomatis oleh JavaScript saat halaman dibuka dan
+             sebelum submit. Dikirim bersama form agar snapshot log
+             aktivitas (sc_log.logtrans) mencatat perangkat, resolusi
+             layar, timezone dan lingkungan browser pengguna.
+             ============================================================ -->
+        <input type="hidden" name="client_tz"           value="">
+        <input type="hidden" name="client_lang"         value="">
+        <input type="hidden" name="client_screen_w"     value="">
+        <input type="hidden" name="client_screen_h"     value="">
+        <input type="hidden" name="client_viewport_w"   value="">
+        <input type="hidden" name="client_viewport_h"   value="">
+        <input type="hidden" name="client_pixel_ratio"  value="">
+        <input type="hidden" name="client_color_depth"  value="">
+        <input type="hidden" name="client_cpu"          value="">
+        <input type="hidden" name="client_memory"       value="">
+        <input type="hidden" name="client_touch"        value="">
+        <input type="hidden" name="client_cookie"       value="">
+        <input type="hidden" name="client_mobile"       value="">
+
 
 
         <input class="form-control mt-3"
@@ -356,6 +377,55 @@
 
 
         // =========================================
+        // INFORMASI KLIEN (snapshot log aktivitas)
+        // =========================================
+
+        function collectClientInfo() {
+
+            var nav = window.navigator || {};
+            var scr = window.screen || {};
+
+            function set(name, value) {
+                $('#loginform').find('input[name="' + name + '"]').val(value);
+            }
+
+            var lang = nav.language || '';
+
+            if (nav.languages && nav.languages.length) {
+                lang = Array.prototype.join.call(nav.languages, ', ');
+            }
+
+            var tz = '';
+
+            try {
+                tz = (window.Intl && Intl.DateTimeFormat)
+                    ? (Intl.DateTimeFormat().resolvedOptions().timeZone || '')
+                    : '';
+            } catch (err) {
+                tz = '';
+            }
+
+            var touch = (('ontouchstart' in window) || (nav.maxTouchPoints > 0)) ? 'Ya' : 'Tidak';
+
+            set('client_tz', tz);
+            set('client_lang', lang);
+            set('client_screen_w', Math.round(scr.width || 0));
+            set('client_screen_h', Math.round(scr.height || 0));
+            set('client_viewport_w', Math.round(window.innerWidth || 0));
+            set('client_viewport_h', Math.round(window.innerHeight || 0));
+            set('client_pixel_ratio', window.devicePixelRatio || 1);
+            set('client_color_depth', scr.colorDepth || 0);
+            set('client_cpu', nav.hardwareConcurrency || '');
+            set('client_memory', nav.deviceMemory || '');
+            set('client_touch', touch);
+            set('client_cookie', nav.cookieEnabled ? 'Ya' : 'Tidak');
+            set('client_mobile', /Mobi|Android|iPhone|iPad|iPod/i.test(nav.userAgent || '') ? 'Ya' : 'Tidak');
+        }
+
+        collectClientInfo();
+
+
+        // =========================================
         // LOGIN
         // =========================================
 
@@ -380,6 +450,8 @@
             // =================================================
             // AMBIL DATA SEBELUM FIELD DI-DISABLE
             // =================================================
+
+            collectClientInfo();
 
             const formData = form.serialize();
 

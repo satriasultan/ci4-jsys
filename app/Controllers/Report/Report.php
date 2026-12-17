@@ -5726,7 +5726,7 @@ ORDER BY
     ========================================================= */
     public function posisihutang()
     {
-        /* Sumber hutang: jurnal AP (GRNREC) yang terbentuk saat LPB diterima */
+        /* Sumber hutang: Daftar Hutang (sc_trx.ap_hd + sc_trx.ap_allocation) */
         $data = $this->commonData();
         $data['title']        = "Laporan Posisi Hutang";
         $data['jenisLaporan'] = 'posisihutang';
@@ -5737,21 +5737,23 @@ ORDER BY
     /* =========================================================
        LAPORAN POSISI HUTANG (ERP / AP POSITION)
        ---------------------------------------------------------
-       Sumber data (tabel & transaksi yang benar-benar dipakai ERP):
-       1. sc_trx.jurnal_dt + sc_trx.jurnal_hd (status POSTED)
-          Jurnal hutang terbentuk saat LPB diterima
-          (journal_type GRNREC, account_role 'AP', sisi KREDIT).
-       2. sc_trx.transaction_dt (journal_type 'OPENAP')
-          Saldo awal hutang dari menu Tools > Saldo Awal AP.
-       3. sc_trx.jurnal_hd_penggunaan
-          Pemakaian/pelunasan hutang per buku LPB (TTS / BKK / BKT).
-       4. Debet AP pada jurnal pelunasan hanya dihitung bila buku hutang
-          belum tercatat pada jurnal_hd_penggunaan (hindari dobel).
-       5. sc_trx.lpb + sc_trx.pengeluarankb
-          Sumber supplier, jatuh tempo dan faktur LPB.
+       Sumber data sama dengan menu Daftar Hutang (AP outstanding):
+       1. sc_trx.ap_hd
+          Nota hutang supplier hasil sinkronisasi GRNREC (LPB diterima)
+          dan import saldo awal AP (OPENING_AP). Status aktif = 'A'.
+       2. sc_trx.ap_allocation
+          Pelunasan hutang per nota dari buku keluar bank (status 'A'),
+          dipakai sebagai sisi DEBET.
+       3. sc_mst.currency.phutang
+          Akun AP per mata uang (sama dengan konfigurasi posting GRNREC).
+       4. sc_trx.lpb
+          Tanggal LPB, no faktur, jatuh tempo dan cabang.
 
        Saldo normal hutang = KREDIT, sehingga :
           Saldo Akhir = Saldo Awal + Kredit - Debet
+
+       Data ditampilkan per supplier dari nota terbaru yang masih
+       outstanding (jumlah nota, tgl nota terakhir, jatuh tempo terdekat).
     ========================================================= */
     private function ctePosisiHutang()
     {
@@ -5763,165 +5765,96 @@ ORDER BY
                            ?       AS kdsupplier
                 ),
 
-                /* ---------- 1. JURNAL HUTANG SAAT LPB DITERIMA ---------- */
-                jurnal_ap AS (
+                /* ---------- 1. NOTA HUTANG DARI DAFTAR HUTANG ---------- */
+                nota_base AS (
                     SELECT
-                        TRIM(jd.idcoa)                              AS idcoa,
-                        COALESCE(NULLIF(TRIM(lp.kdsupplier), ''),
-                                 NULLIF(TRIM(td.kdsupplier), ''),
-                                 NULLIF(TRIM(ph.kdsupplier), ''),
-                                 '')                                AS kdsupplier,
-                        COALESCE(NULLIF(TRIM(lp.nmsupplier), ''),
-                                 NULLIF(TRIM(td.nsupplier), ''),
-                                 NULLIF(TRIM(ph.nmsupplier), ''),
-                                 '')                                AS nmsupplier,
-                        TRIM(COALESCE(NULLIF(TRIM(jd.ref_docno), ''), jh.docno))
-                                                                    AS nobukti,
-                        jh.trxdate                                  AS tgl,
-                        COALESCE(jd.kredit, 0)                      AS kredit
-                    FROM sc_trx.jurnal_dt jd
-                    INNER JOIN sc_trx.jurnal_hd jh
-                        ON jh.id = jd.jurnal_id
+                        TRIM(h.ap_uniqueid)                          AS ap_uniqueid,
+                        TRIM(h.source_docno)                         AS nobukti,
+                        TRIM(h.kdsupplier)                           AS kdsupplier,
+                        COALESCE(NULLIF(TRIM(h.nsupplier), ''),
+                                 NULLIF(TRIM(s.nmsupplier), ''), '') AS nmsupplier,
+                        /* COA hutang = akun AP per mata uang (currency.phutang) */
+                        TRIM(COALESCE(cur.phutang, ''))              AS idcoa,
+                        h.docdate                                    AS tgl_nota,
+                        COALESCE(
+                            h.duedate,
+                            (h.docdate
+                                + (COALESCE(lp.jthtempo, 30) || ' day')::interval)::date
+                        )                                            AS tgl_jt,
+                        lp.docdate                                   AS tgl_lpb,
+                        COALESCE(TRIM(lp.nofaktur), '')              AS nofaktur,
+                        COALESCE(lp.jthtempo, 30)                    AS jthtempo,
+                        COALESCE(h.nilai_hutang, 0)                  AS nilai_nota,
+                        COALESCE(
+                            NULLIF(TRIM(lp.cabang), ''),
+                            (SELECT TRIM(ch.cabang)
+                             FROM sc_trx.jurnal_hd ch
+                             WHERE TRIM(ch.docno) = TRIM(h.source_docno)
+                             ORDER BY ch.trxdate DESC, ch.id DESC
+                             LIMIT 1),
+                            ''
+                        )                                            AS cabang
+                    FROM sc_trx.ap_hd h
                     LEFT JOIN sc_trx.lpb lp
-                        ON TRIM(lp.docno) = TRIM(jd.ref_docno)
-                    LEFT JOIN sc_trx.pengeluarankb ph
-                        ON TRIM(ph.docno) = TRIM(jh.docno)
-                    LEFT JOIN sc_trx.transaction_dt td
-                        ON td.uniqueid            = jd.source_uniqueid
-                       AND TRIM(td.journal_type)  = 'GRNREC'
+                        ON TRIM(lp.docno) = TRIM(h.source_docno)
+                    LEFT JOIN sc_mst.mstsupplier s
+                        ON TRIM(s.kdsupplier) = TRIM(h.kdsupplier)
+                    LEFT JOIN sc_mst.currency cur
+                        ON TRIM(cur.currcode) = TRIM(COALESCE(h.currcode, ''))
+                    WHERE TRIM(h.status) = 'A'
+                ),
+
+                /* ---------- 2. FILTER PERIODE / CABANG / COA / SUPPLIER ---------- */
+                nota AS (
+                    SELECT n.*
+                    FROM nota_base n
                     CROSS JOIN parameter p
-                    WHERE TRIM(jd.account_role) = 'AP'
-                      AND COALESCE(jd.kredit, 0) > 0
-                      AND TRIM(jh.status) = 'POSTED'
-                      AND TRIM(jd.status) = 'POSTED'
+                    WHERE n.tgl_nota <= p.tgl_akhir
                       AND (p.cabang IS NULL OR TRIM(p.cabang) = ''
-                           OR TRIM(jh.cabang) = TRIM(p.cabang))
+                           OR n.cabang = TRIM(p.cabang))
                       AND (p.kdprk IS NULL OR TRIM(p.kdprk) = ''
-                           OR TRIM(jd.idcoa) = TRIM(p.kdprk))
+                           OR n.idcoa = TRIM(p.kdprk))
                       AND (p.kdsupplier IS NULL OR TRIM(p.kdsupplier) = ''
-                           OR COALESCE(NULLIF(TRIM(lp.kdsupplier), ''),
-                                       NULLIF(TRIM(td.kdsupplier), ''),
-                                       NULLIF(TRIM(ph.kdsupplier), ''),
-                                       '') = TRIM(p.kdsupplier))
+                           OR n.kdsupplier = TRIM(p.kdsupplier))
                 ),
 
 
-                /* ---------- 2. SALDO AWAL HUTANG (OPENAP) ---------- */
-                saldo_awal_ap AS (
+                /* ---------- 3. PEMBAYARAN HUTANG (AP ALLOCATION) ----------
+                   Pelunasan per nota (buku keluar bank, status 'A') s/d tgl_akhir,
+                   dipisah sebelum periode (saldo awal) dan dalam periode (debet). */
+                bayar AS (
                     SELECT
-                        TRIM(td.idcoa)         AS idcoa,
-                        TRIM(td.kdsupplier)    AS kdsupplier,
-                        TRIM(td.nsupplier)     AS nmsupplier,
-                        TRIM(td.docno)         AS nobukti,
-                        td.docdate             AS tgl,
-                        COALESCE(td.kredit, 0) AS kredit
-                    FROM sc_trx.transaction_dt td
+                        TRIM(a.ap_uniqueid)                             AS ap_uniqueid,
+                        SUM(CASE WHEN a.payment_date < p.tgl_awal
+                                 THEN a.nilai_alokasi ELSE 0 END)      AS bayar_lalu,
+                        SUM(CASE WHEN a.payment_date >= p.tgl_awal
+                                  AND a.payment_date <= p.tgl_akhir
+                                 THEN a.nilai_alokasi ELSE 0 END)      AS bayar_periode
+                    FROM sc_trx.ap_allocation a
                     CROSS JOIN parameter p
-                    WHERE TRIM(td.journal_type) = 'OPENAP'
-                      AND COALESCE(td.kredit, 0) > 0
-                      AND (p.cabang IS NULL OR TRIM(p.cabang) = ''
-                           OR TRIM(td.cabang) = TRIM(p.cabang))
-                      AND (p.kdprk IS NULL OR TRIM(p.kdprk) = ''
-                           OR TRIM(td.idcoa) = TRIM(p.kdprk))
-                      AND (p.kdsupplier IS NULL OR TRIM(p.kdsupplier) = ''
-                           OR TRIM(td.kdsupplier) = TRIM(p.kdsupplier))
+                    WHERE TRIM(a.status) = 'A'
+                      AND (a.payment_date IS NULL OR a.payment_date <= p.tgl_akhir)
+                    GROUP BY TRIM(a.ap_uniqueid)
                 ),
 
-                hutang_line AS (
-                    SELECT idcoa, kdsupplier, nmsupplier, nobukti, tgl, kredit FROM jurnal_ap
-                    UNION ALL
-                    SELECT idcoa, kdsupplier, nmsupplier, nobukti, tgl, kredit FROM saldo_awal_ap
-                ),
-
-                /* ---------- 3. HUTANG PER BUKU (LPB / OPENAP) ---------- */
-                hutang_doc AS (
+                /* ---------- 4. SALDO PER NOTA ---------- */
+                hitung AS (
                     SELECT
-                        h.idcoa,
-                        h.kdsupplier,
-                        MAX(h.nmsupplier) AS nmsupplier,
-                        h.nobukti,
-                        MIN(h.tgl)        AS tgl,
-                        SUM(h.kredit)     AS nilai_hutang,
-                        SUM(CASE WHEN h.tgl < p.tgl_awal
-                                 THEN h.kredit ELSE 0 END)          AS hutang_lalu,
-                        SUM(CASE WHEN h.tgl >= p.tgl_awal
-                                  AND h.tgl <= p.tgl_akhir
-                                 THEN h.kredit ELSE 0 END)          AS hutang_periode
-                    FROM hutang_line h
+                        n.*,
+                        CASE WHEN n.tgl_nota <  p.tgl_awal
+                             THEN n.nilai_nota ELSE 0 END               AS nota_lalu,
+                        CASE WHEN n.tgl_nota >= p.tgl_awal
+                             THEN n.nilai_nota ELSE 0 END               AS nota_periode,
+                        COALESCE(b.bayar_lalu, 0)                       AS bayar_lalu,
+                        COALESCE(b.bayar_periode, 0)                    AS bayar_periode,
+                        n.nilai_nota - COALESCE(b.bayar_lalu, 0)
+                                     - COALESCE(b.bayar_periode, 0)     AS sisa
+                    FROM nota n
                     CROSS JOIN parameter p
-                    WHERE h.tgl <= p.tgl_akhir
-                    GROUP BY h.idcoa, h.kdsupplier, h.nobukti
-                ),
-
-                /* ---------- 4. PEMAKAIAN / PELUNASAN HUTANG PER BUKU ---------- */
-                pemakaian_line AS (
-                    SELECT
-                        TRIM(u.noperkiraan)                       AS idcoa,
-                        TRIM(u.nobukti)                           AS nobukti,
-                        COALESCE(u.inputdate::date, CURRENT_DATE) AS tgl,
-                        CASE WHEN UPPER(TRIM(COALESCE(u.dk, ''))) = 'K'
-                             THEN - COALESCE(u.nilai, 0)
-                             ELSE COALESCE(u.nilai, 0) END        AS nilai
-                    FROM sc_trx.jurnal_hd_penggunaan u
-                    WHERE COALESCE(TRIM(u.nobukti), '') <> ''
-                      AND UPPER(TRIM(COALESCE(u.status, 'P')))
-                          NOT IN ('C', 'CANCEL', 'CANCELLED')
-                ),
-
-                /* ---------- 5. DEBET AP PADA JURNAL PELUNASAN ---------- */
-                jurnal_debet AS (
-                    SELECT
-                        TRIM(jd.idcoa)        AS idcoa,
-                        TRIM(jd.ref_docno)    AS nobukti,
-                        jh.trxdate            AS tgl,
-                        COALESCE(jd.debet, 0) AS nilai
-                    FROM sc_trx.jurnal_dt jd
-                    INNER JOIN sc_trx.jurnal_hd jh
-                        ON jh.id = jd.jurnal_id
-                    CROSS JOIN parameter p
-                    WHERE TRIM(jd.account_role) = 'AP'
-                      AND COALESCE(jd.debet, 0) > 0
-                      AND TRIM(jh.status) = 'POSTED'
-                      AND TRIM(jd.status) = 'POSTED'
-                      AND COALESCE(TRIM(jd.ref_docno), '') <> ''
-                      AND (p.cabang IS NULL OR TRIM(p.cabang) = ''
-                           OR TRIM(jh.cabang) = TRIM(p.cabang))
-                      AND (p.kdprk IS NULL OR TRIM(p.kdprk) = ''
-                           OR TRIM(jd.idcoa) = TRIM(p.kdprk))
-                ),
-
-                pemakaian_gab AS (
-                    SELECT idcoa, nobukti, tgl, nilai FROM pemakaian_line
-                    UNION ALL
-                    SELECT d.idcoa, d.nobukti, d.tgl, d.nilai
-                    FROM jurnal_debet d
-                    WHERE NOT EXISTS (
-                        SELECT 1
-                        FROM pemakaian_line u
-                        WHERE u.nobukti = d.nobukti
-                          AND u.idcoa   = d.idcoa
-                    )
-                ),
-
-                pemakaian_doc AS (
-                    SELECT
-                        hd.idcoa,
-                        hd.kdsupplier,
-                        hd.nobukti,
-                        SUM(CASE WHEN u.tgl < p.tgl_awal
-                                 THEN u.nilai ELSE 0 END)          AS pakai_lalu,
-                        SUM(CASE WHEN u.tgl >= p.tgl_awal
-                                  AND u.tgl <= p.tgl_akhir
-                                 THEN u.nilai ELSE 0 END)          AS pakai_periode,
-                        SUM(CASE WHEN u.tgl <= p.tgl_akhir
-                                 THEN u.nilai ELSE 0 END)          AS nilai_pakai
-                    FROM pemakaian_gab u
-                    INNER JOIN hutang_doc hd
-                        ON hd.nobukti = u.nobukti
-                       AND hd.idcoa   = u.idcoa
-                    CROSS JOIN parameter p
-                    GROUP BY hd.idcoa, hd.kdsupplier, hd.nobukti
+                    LEFT JOIN bayar b
+                        ON b.ap_uniqueid = n.ap_uniqueid
                 )";
+
     }
 
     /* Rekap posisi hutang per perkiraan + supplier (preview & sheet 1 Excel) */
@@ -5929,35 +5862,37 @@ ORDER BY
     {
         $sql = $this->ctePosisiHutang() . ",
 
-                /* ---------- 6. REKAP PER PERKIRAAN + SUPPLIER ---------- */
-                final AS (
+                /* ---------- 5. REKAP POSISI PER PERKIRAAN + SUPPLIER ---------- */
+                rekap AS (
                     SELECT
-                        hd.idcoa,
-                        hd.kdsupplier,
-                        MAX(hd.nmsupplier)                 AS nmsupplier,
-                        SUM(hd.hutang_lalu)                AS hutang_lalu,
-                        SUM(hd.hutang_periode)             AS hutang_periode,
-                        SUM(COALESCE(pd.pakai_lalu, 0))    AS pakai_lalu,
-                        SUM(COALESCE(pd.pakai_periode, 0)) AS pakai_periode
-                    FROM hutang_doc hd
-                    LEFT JOIN pemakaian_doc pd
-                        ON pd.nobukti    = hd.nobukti
-                       AND pd.idcoa      = hd.idcoa
-                       AND pd.kdsupplier = hd.kdsupplier
-                    GROUP BY hd.idcoa, hd.kdsupplier
+                        h.idcoa,
+                        h.kdsupplier,
+                        MAX(h.nmsupplier)                                AS nmsupplier,
+                        COUNT(*) FILTER (WHERE h.sisa > 0.005)           AS jml_nota,
+                        MAX(h.tgl_nota) FILTER (WHERE h.sisa > 0.005)    AS tgl_nota_terakhir,
+                        MIN(h.tgl_jt)   FILTER (WHERE h.sisa > 0.005)    AS tgl_jt_terdekat,
+                        SUM(h.nota_lalu) - SUM(h.bayar_lalu)             AS saldo_awal,
+                        SUM(h.bayar_periode)                             AS debet,
+                        SUM(h.nota_periode)                              AS kredit,
+                        SUM(h.nota_lalu) - SUM(h.bayar_lalu)
+                            + SUM(h.nota_periode) - SUM(h.bayar_periode) AS saldo_akhir
+                    FROM hitung h
+                    GROUP BY h.idcoa, h.kdsupplier
                 ),
 
                 hasil AS (
                     SELECT
-                        f.idcoa,
-                        f.kdsupplier,
-                        f.nmsupplier,
-                        (f.hutang_lalu - f.pakai_lalu)               AS saldo_awal,
-                        f.pakai_periode                              AS debet,
-                        f.hutang_periode                             AS kredit,
-                        (f.hutang_lalu - f.pakai_lalu)
-                            + f.hutang_periode - f.pakai_periode     AS saldo_akhir
-                    FROM final f
+                        r.idcoa,
+                        r.kdsupplier,
+                        r.nmsupplier,
+                        r.jml_nota,
+                        r.tgl_nota_terakhir,
+                        r.tgl_jt_terdekat,
+                        r.saldo_awal,
+                        r.debet,
+                        r.kredit,
+                        r.saldo_akhir
+                    FROM rekap r
                 )
 
                 SELECT
@@ -5966,6 +5901,9 @@ ORDER BY
                     TRIM(h.kdsupplier)                          AS kdsupplier,
                     COALESCE(NULLIF(TRIM(s.nmsupplier), ''),
                              NULLIF(TRIM(h.nmsupplier), ''), '') AS nmsupplier,
+                    COALESCE(h.jml_nota, 0)                     AS jml_nota,
+                    h.tgl_nota_terakhir,
+                    h.tgl_jt_terdekat,
                     COALESCE(h.saldo_awal, 0)                   AS saldo_awal,
                     COALESCE(h.debet, 0)                        AS debet,
                     COALESCE(h.kredit, 0)                       AS kredit,
@@ -5990,38 +5928,29 @@ ORDER BY
         $sql = $this->ctePosisiHutang() . "
 
                 SELECT
-                    TRIM(hd.idcoa)                               AS kdprk,
-                    COALESCE(TRIM(c.nmcoa), '')                  AS nmprk,
-                    TRIM(hd.kdsupplier)                          AS kdsupplier,
+                    TRIM(h.idcoa)                               AS kdprk,
+                    COALESCE(TRIM(c.nmcoa), '')                 AS nmprk,
+                    TRIM(h.kdsupplier)                          AS kdsupplier,
                     COALESCE(NULLIF(TRIM(s.nmsupplier), ''),
-                             NULLIF(TRIM(hd.nmsupplier), ''), '') AS nmsupplier,
-                    TRIM(hd.nobukti)                             AS nobukti,
-                    lp.docdate                                   AS tgl_lpb,
-                    COALESCE(TRIM(lp.nofaktur), '')              AS nofaktur,
-                    COALESCE(lp.jthtempo, 30)                    AS jthtempo,
-                    (COALESCE(lp.docdate, hd.tgl)
-                        + (COALESCE(lp.jthtempo, 30) || ' day')::interval)::date
-                                                                 AS tgl_jt,
-                    COALESCE(hd.nilai_hutang, 0)                 AS nilai_hutang,
-                    COALESCE(pd.nilai_pakai, 0)                  AS nilai_pakai,
-                    COALESCE(hd.nilai_hutang, 0)
-                        - COALESCE(pd.nilai_pakai, 0)            AS sisa_hutang,
+                             NULLIF(TRIM(h.nmsupplier), ''), '') AS nmsupplier,
+                    TRIM(h.nobukti)                             AS nobukti,
+                    h.tgl_lpb                                   AS tgl_lpb,
+                    TRIM(h.nofaktur)                            AS nofaktur,
+                    COALESCE(h.jthtempo, 30)                    AS jthtempo,
+                    h.tgl_jt                                    AS tgl_jt,
+                    COALESCE(h.nilai_nota, 0)                   AS nilai_hutang,
+                    COALESCE(h.bayar_lalu, 0)
+                        + COALESCE(h.bayar_periode, 0)          AS nilai_pakai,
+                    COALESCE(h.sisa, 0)                         AS sisa_hutang,
                     ((SELECT tgl_akhir FROM parameter)
-                        - COALESCE(lp.docdate, hd.tgl))          AS umur
-                FROM hutang_doc hd
-                LEFT JOIN pemakaian_doc pd
-                    ON pd.nobukti    = hd.nobukti
-                   AND pd.idcoa      = hd.idcoa
-                   AND pd.kdsupplier = hd.kdsupplier
-                LEFT JOIN sc_trx.lpb lp
-                    ON TRIM(lp.docno) = TRIM(hd.nobukti)
+                        - COALESCE(h.tgl_lpb, h.tgl_nota))      AS umur
+                FROM hitung h
                 LEFT JOIN sc_mst.coa c
-                    ON TRIM(c.idcoa) = TRIM(hd.idcoa)
+                    ON TRIM(c.idcoa) = TRIM(h.idcoa)
                 LEFT JOIN sc_mst.mstsupplier s
-                    ON TRIM(s.kdsupplier) = TRIM(hd.kdsupplier)
-                WHERE COALESCE(hd.nilai_hutang, 0)
-                      - COALESCE(pd.nilai_pakai, 0) <> 0
-                ORDER BY hd.kdsupplier, hd.nobukti, hd.idcoa";
+                    ON TRIM(s.kdsupplier) = TRIM(h.kdsupplier)
+                WHERE h.sisa <> 0
+                ORDER BY h.kdsupplier, h.nobukti, h.idcoa";
 
         return rtrim($sql, " \t\n\r\0\x0B;");
     }
@@ -6110,26 +6039,27 @@ ORDER BY
         $sheet->setTitle('Posisi Hutang');
 
         $sheet->setCellValue('A1', 'LAPORAN POSISI HUTANG');
-        $sheet->mergeCells('A1:I1');
+        $sheet->mergeCells('A1:L1');
         $sheet->getStyle('A1')->getFont()->setBold(true)->setSize(14);
         $sheet->getStyle('A1')->getAlignment()->setHorizontal('center');
 
         $sheet->setCellValue('A2', 'Periode : ' . $periode);
-        $sheet->mergeCells('A2:I2');
+        $sheet->mergeCells('A2:L2');
         $sheet->setCellValue('A3', $infoFilter);
-        $sheet->mergeCells('A3:I3');
+        $sheet->mergeCells('A3:L3');
         $sheet->setCellValue('A4', 'Dicetak : ' . date('d-m-Y H:i:s')
-            . '   |   Sumber : jurnal hutang LPB (GRNREC/AP) + pemakaian hutang');
-        $sheet->mergeCells('A4:I4');
+            . '   |   Sumber : Daftar Hutang (AP outstanding) + pelunasan AP');
+        $sheet->mergeCells('A4:L4');
 
         $headers = ['No', 'Kode Prk', 'Nama Prk', 'Kode Supplier', 'Nama Supplier',
+            'Jml Nota', 'Tgl Nota Terakhir', 'Jatuh Tempo',
             'Saldo Awal', 'Debet', 'Kredit', 'Saldo Akhir'];
         $sheet->fromArray($headers, null, 'A6');
-        $sheet->getStyle('A6:I6')->getFont()->setBold(true);
-        $sheet->getStyle('A6:I6')->getFill()
+        $sheet->getStyle('A6:L6')->getFont()->setBold(true);
+        $sheet->getStyle('A6:L6')->getFill()
             ->setFillType(\PhpOffice\PhpSpreadsheet\Style\Fill::FILL_SOLID)
             ->getStartColor()->setARGB('FFCCE5FF');
-        $sheet->getStyle('A6:I6')->getAlignment()
+        $sheet->getStyle('A6:L6')->getAlignment()
             ->setHorizontal('center')->setVertical('center');
 
         $query = $this->db->query($this->buildQueryPosisiHutang(), $bind);
@@ -6142,8 +6072,8 @@ ORDER BY
         $no     = 0;
         $coaKey = null;
         $coaNm  = '';
-        $sub    = ['sa' => 0, 'd' => 0, 'k' => 0, 'akhir' => 0];
-        $grand  = ['sa' => 0, 'd' => 0, 'k' => 0, 'akhir' => 0];
+        $sub    = ['n' => 0, 'sa' => 0, 'd' => 0, 'k' => 0, 'akhir' => 0];
+        $grand  = ['n' => 0, 'sa' => 0, 'd' => 0, 'k' => 0, 'akhir' => 0];
 
         while ($r = $query->getUnbufferedRow('array')) {
             $rowCoa = trim((string) ($r['kdprk'] ?? ''));
@@ -6151,19 +6081,25 @@ ORDER BY
             /* subtotal perkiraan sebelumnya */
             if ($coaKey !== null && $coaKey !== $rowCoa) {
                 $sheet->fromArray(['', '', '', '', 'TOTAL ' . $coaKey . ' - ' . $coaNm,
-                    $sub['sa'], $sub['d'], $sub['k'], $sub['akhir']], null, 'A' . $rowNum, true);
-                $sheet->getStyle("A{$rowNum}:I{$rowNum}")->getFont()->setBold(true);
-                $sheet->getStyle("A{$rowNum}:I{$rowNum}")->getFill()
+                    $sub['n'], '', '', $sub['sa'], $sub['d'], $sub['k'], $sub['akhir']],
+                    null, 'A' . $rowNum, true);
+                $sheet->getStyle("A{$rowNum}:L{$rowNum}")->getFont()->setBold(true);
+                $sheet->getStyle("A{$rowNum}:L{$rowNum}")->getFill()
                     ->setFillType(\PhpOffice\PhpSpreadsheet\Style\Fill::FILL_SOLID)
                     ->getStartColor()->setARGB('FFF2F2F2');
                 $rowNum++;
-                $sub = ['sa' => 0, 'd' => 0, 'k' => 0, 'akhir' => 0];
+                $sub = ['n' => 0, 'sa' => 0, 'd' => 0, 'k' => 0, 'akhir' => 0];
             }
 
             $coaKey = $rowCoa;
             $coaNm  = trim((string) ($r['nmprk'] ?? ''));
             $no++;
 
+            $jmlNota    = (int) ($r['jml_nota'] ?? 0);
+            $tglNota    = !empty($r['tgl_nota_terakhir'])
+                ? date('d-m-Y', strtotime($r['tgl_nota_terakhir'])) : '';
+            $tglJt      = !empty($r['tgl_jt_terdekat'])
+                ? date('d-m-Y', strtotime($r['tgl_jt_terdekat'])) : '';
             $saldoAwal  = (float) ($r['saldo_awal'] ?? 0);
             $debet      = (float) ($r['debet'] ?? 0);
             $kredit     = (float) ($r['kredit'] ?? 0);
@@ -6172,12 +6108,15 @@ ORDER BY
             $sheet->fromArray([$no, $rowCoa, $coaNm,
                 trim((string) ($r['kdsupplier'] ?? '')),
                 trim((string) ($r['nmsupplier'] ?? '')),
+                $jmlNota, $tglNota, $tglJt,
                 $saldoAwal, $debet, $kredit, $saldoAkhir], null, 'A' . $rowNum, true);
 
+            $sub['n']       += $jmlNota;
             $sub['sa']      += $saldoAwal;
             $sub['d']       += $debet;
             $sub['k']       += $kredit;
             $sub['akhir']   += $saldoAkhir;
+            $grand['n']     += $jmlNota;
             $grand['sa']    += $saldoAwal;
             $grand['d']     += $debet;
             $grand['k']     += $kredit;
@@ -6189,9 +6128,10 @@ ORDER BY
         /* subtotal perkiraan terakhir */
         if ($coaKey !== null) {
             $sheet->fromArray(['', '', '', '', 'TOTAL ' . $coaKey . ' - ' . $coaNm,
-                $sub['sa'], $sub['d'], $sub['k'], $sub['akhir']], null, 'A' . $rowNum, true);
-            $sheet->getStyle("A{$rowNum}:I{$rowNum}")->getFont()->setBold(true);
-            $sheet->getStyle("A{$rowNum}:I{$rowNum}")->getFill()
+                $sub['n'], '', '', $sub['sa'], $sub['d'], $sub['k'], $sub['akhir']],
+                null, 'A' . $rowNum, true);
+            $sheet->getStyle("A{$rowNum}:L{$rowNum}")->getFont()->setBold(true);
+            $sheet->getStyle("A{$rowNum}:L{$rowNum}")->getFill()
                 ->setFillType(\PhpOffice\PhpSpreadsheet\Style\Fill::FILL_SOLID)
                 ->getStartColor()->setARGB('FFF2F2F2');
             $rowNum++;
@@ -6199,13 +6139,14 @@ ORDER BY
 
         if ($no === 0) {
             $sheet->setCellValue('A7', 'Tidak ada data untuk filter yang dipilih.');
-            $sheet->mergeCells('A7:I7');
+            $sheet->mergeCells('A7:L7');
             $rowNum = 8;
         } else {
             $sheet->fromArray(['', '', '', '', 'GRAND TOTAL',
-                $grand['sa'], $grand['d'], $grand['k'], $grand['akhir']], null, 'A' . $rowNum, true);
-            $sheet->getStyle("A{$rowNum}:I{$rowNum}")->getFont()->setBold(true);
-            $sheet->getStyle("A{$rowNum}:I{$rowNum}")->getFill()
+                $grand['n'], '', '', $grand['sa'], $grand['d'], $grand['k'], $grand['akhir']],
+                null, 'A' . $rowNum, true);
+            $sheet->getStyle("A{$rowNum}:L{$rowNum}")->getFont()->setBold(true);
+            $sheet->getStyle("A{$rowNum}:L{$rowNum}")->getFill()
                 ->setFillType(\PhpOffice\PhpSpreadsheet\Style\Fill::FILL_SOLID)
                 ->getStartColor()->setARGB('FFFFF2CC');
             $rowNum++;
@@ -6213,13 +6154,14 @@ ORDER BY
 
         $firstData = 7;
         $lastData  = max($firstData, $rowNum - 1);
-        foreach (['F', 'G', 'H', 'I'] as $col) {
+        foreach (['I', 'J', 'K', 'L'] as $col) {
             $sheet->getStyle("{$col}{$firstData}:{$col}{$lastData}")
                 ->getNumberFormat()->setFormatCode('#,##0.00');
         }
 
         $widths = ['A' => 6, 'B' => 14, 'C' => 34, 'D' => 16, 'E' => 34,
-            'F' => 16, 'G' => 16, 'H' => 16, 'I' => 16];
+            'F' => 10, 'G' => 16, 'H' => 14, 'I' => 16, 'J' => 16,
+            'K' => 16, 'L' => 16];
         foreach ($widths as $col => $w) {
             $sheet->getColumnDimension($col)->setWidth($w);
         }
@@ -6227,9 +6169,9 @@ ORDER BY
 
         /* ================= SHEET 2 : DETAIL HUTANG PER LPB ================= */
         $sheet2 = $spreadsheet->createSheet();
-        $sheet2->setTitle('Detail Hutang LPB');
+        $sheet2->setTitle('Detail Hutang');
 
-        $sheet2->setCellValue('A1', 'DETAIL POSISI HUTANG PER BUKU LPB');
+        $sheet2->setCellValue('A1', 'DETAIL POSISI HUTANG PER NOTA');
         $sheet2->mergeCells('A1:N1');
         $sheet2->getStyle('A1')->getFont()->setBold(true)->setSize(14);
         $sheet2->getStyle('A1')->getAlignment()->setHorizontal('center');
@@ -14321,7 +14263,8 @@ ORDER BY
                     h.tgl_bayar         AS tgl_bayar,
                     TRIM(h.bukti_bayar) AS bukti_bayar,
                     TRIM(h.cabang)      AS cabang,
-                    COALESCE(TRIM(bj.nmbranch), '') AS namajob
+                    COALESCE(TRIM(bj.nmbranch), '') AS namajob,
+                    par.tgl_akhir       AS tgl_akhir
                 FROM hitung h
                 LEFT JOIN sc_mst.coa c
                     ON TRIM(c.idcoa) = TRIM(h.idcoa)
@@ -14335,7 +14278,10 @@ ORDER BY
         return rtrim($sql, " \t\n\r\0\x0B;");
     }
 
-    /* Riwayat nota hutang: LPB (GRNREC AP POSTED) + pelunasan */
+    /* Riwayat nota hutang: sumber data menu DAFTAR HUTANG
+       (sc_trx.v_ap_outstanding, I.L.A.3) + pelunasan bukti keluar bank
+       (jurnal_hd_penggunaan). Sisa & status dihitung sama seperti model
+       M_Arap (Daftar Hutang) supaya angka laporan identik. */
     private function buildQueryHistoryNotaHutang()
     {
         $sql = "WITH parameter AS (
@@ -14347,142 +14293,113 @@ ORDER BY
                            UPPER(COALESCE(?, 'SEMUA')) AS status_nota
                 ),
 
-                /* ---------- 1. NOTA HUTANG (LPB / JURNAL AP POSTED) ---------- */
-                invoice_ap AS (
-                    SELECT
-                        x.nobukti,
-                        x.idcoa,
-                        x.tgl_nota,
-                        (x.tgl_nota + (x.jthtempo || ' day')::interval)::date AS tgl_jt,
-                        x.nofaktur,
-                        x.kdparty,
-                        x.nmparty,
-                        x.currcode,
-                        x.kurs,
-                        x.nilai_nota,
-                        x.cabang
-                    FROM (
-                        SELECT
-                            TRIM(jd.ref_docno)                          AS nobukti,
-                            TRIM(jd.idcoa)                              AS idcoa,
-                            COALESCE(MAX(lp.docdate), MIN(jh.trxdate))  AS tgl_nota,
-                            MAX(COALESCE(lp.jthtempo, 30))              AS jthtempo,
-                            MAX(TRIM(COALESCE(lp.nofaktur, '')))        AS nofaktur,
-                            MAX(TRIM(COALESCE(lp.kdsupplier, '')))      AS kdparty,
-                            MAX(TRIM(COALESCE(lp.nmsupplier, '')))      AS nmparty,
-                            MAX(TRIM(COALESCE(jh.currcode, 'IDR')))     AS currcode,
-                            MAX(COALESCE(NULLIF(jh.kurs, 0), 1))        AS kurs,
-                            SUM(COALESCE(jd.kredit, 0))                 AS nilai_nota,
-                            MAX(TRIM(COALESCE(jh.cabang, '')))          AS cabang
-                        FROM sc_trx.jurnal_dt jd
-                        INNER JOIN sc_trx.jurnal_hd jh
-                            ON jh.id = jd.jurnal_id
-                        LEFT JOIN sc_trx.lpb lp
-                            ON TRIM(lp.docno) = TRIM(jd.ref_docno)
-                        CROSS JOIN parameter par
-                        WHERE TRIM(jd.account_role) = 'AP'
-                          AND COALESCE(jd.kredit, 0) > 0
-                          AND UPPER(TRIM(jh.status)) = 'POSTED'
-                          AND UPPER(TRIM(jd.status)) = 'POSTED'
-                          AND COALESCE(TRIM(jd.ref_docno), '') <> ''
-                          AND jh.trxdate <= par.tgl_akhir
-                          AND (par.tgl_awal IS NULL OR jh.trxdate >= par.tgl_awal)
-                          AND (par.cabang IS NULL OR TRIM(par.cabang) = ''
-                               OR TRIM(jh.cabang) = TRIM(par.cabang))
-                          AND (par.kdprk IS NULL OR TRIM(par.kdprk) = ''
-                               OR TRIM(jd.idcoa) = TRIM(par.kdprk))
-                          AND (par.kdsupplier IS NULL OR TRIM(par.kdsupplier) = ''
-                               OR TRIM(COALESCE(lp.kdsupplier, '')) = TRIM(par.kdsupplier))
-                        GROUP BY TRIM(jd.ref_docno), TRIM(jd.idcoa)
-                    ) x
-                ),
-
-                /* ---------- 2. RIWAYAT PELUNASAN PER NOTA ---------- */
+                /* ---------- 1. PELUNASAN DARI BUKTI KELUAR BANK ---------- */
                 bayar_usage AS (
                     SELECT
-                        TRIM(u.noperkiraan)                       AS idcoa,
-                        TRIM(u.nobukti)                           AS nobukti,
-                        TRIM(u.docno)                             AS bukti,
-                        COALESCE(u.inputdate::date, CURRENT_DATE) AS tgl,
-                        CASE WHEN UPPER(TRIM(COALESCE(u.dk, ''))) = 'K'
-                             THEN -COALESCE(u.nilai, 0)
-                             ELSE COALESCE(u.nilai, 0) END        AS nilai
+                        TRIM(u.nobukti) AS nobukti,
+                        SUM(CASE WHEN UPPER(TRIM(u.dk)) = 'K'
+                                 THEN -COALESCE(u.nilai, 0)
+                                 ELSE COALESCE(u.nilai, 0) END) AS nilai_bayar
                     FROM sc_trx.jurnal_hd_penggunaan u
-                    CROSS JOIN parameter par
                     WHERE COALESCE(TRIM(u.nobukti), '') <> ''
                       AND UPPER(TRIM(COALESCE(u.status, 'P')))
                           NOT IN ('C', 'CANCEL', 'CANCELLED')
-                      AND COALESCE(u.inputdate::date, CURRENT_DATE) <= par.tgl_akhir
-                ),
-
-                bayar_jurnal AS (
-                    SELECT
-                        TRIM(jd.idcoa)      AS idcoa,
-                        TRIM(jd.ref_docno)  AS nobukti,
-                        TRIM(jh.docno)      AS bukti,
-                        jh.trxdate          AS tgl,
-                        COALESCE(jd.debet, 0) AS nilai
-                    FROM sc_trx.jurnal_dt jd
-                    INNER JOIN sc_trx.jurnal_hd jh
-                        ON jh.id = jd.jurnal_id
-                    CROSS JOIN parameter par
-                    WHERE TRIM(jd.account_role) = 'AP'
-                      AND COALESCE(jd.debet, 0) > 0
-                      AND UPPER(TRIM(jh.status)) = 'POSTED'
-                      AND UPPER(TRIM(jd.status)) = 'POSTED'
-                      AND COALESCE(TRIM(jd.ref_docno), '') <> ''
-                      AND jh.trxdate <= par.tgl_akhir
-                ),
-                bayar_gab AS (
-                    SELECT idcoa, nobukti, bukti, tgl, nilai FROM bayar_usage
-                    UNION ALL
-                    SELECT d.idcoa, d.nobukti, d.bukti, d.tgl, d.nilai
-                    FROM bayar_jurnal d
-                    WHERE NOT EXISTS (
-                        SELECT 1
-                        FROM bayar_usage u
-                        WHERE u.nobukti = d.nobukti
-                          AND u.idcoa   = d.idcoa
-                    )
-                ),
-
-                bayar AS (
-                    SELECT b.idcoa,
-                           b.nobukti,
-                           SUM(b.nilai) AS nilai_bayar,
-                           MAX(b.tgl)   AS tgl_bayar
-                    FROM bayar_gab b
-                    GROUP BY b.idcoa, b.nobukti
+                    GROUP BY TRIM(u.nobukti)
                 ),
 
                 bukti_last AS (
-                    SELECT DISTINCT ON (b.idcoa, b.nobukti)
-                           b.idcoa, b.nobukti, b.bukti, b.tgl
-                    FROM bayar_gab b
-                    ORDER BY b.idcoa, b.nobukti, b.tgl DESC NULLS LAST, b.bukti DESC
+                    SELECT DISTINCT ON (TRIM(u.nobukti))
+                           TRIM(u.nobukti) AS nobukti,
+                           TRIM(u.docno)   AS bukti,
+                           COALESCE(
+                               CASE WHEN TRIM(COALESCE(kb.docdate, ''))
+                                         ~ '^[0-9]{2}-[0-9]{2}-[0-9]{4}$'
+                                    THEN TO_DATE(TRIM(kb.docdate), 'DD-MM-YYYY')
+                               END,
+                               u.inputdate::date,
+                               CURRENT_DATE
+                           )               AS tgl
+                    FROM sc_trx.jurnal_hd_penggunaan u
+                    LEFT JOIN sc_trx.pengeluarankb kb
+                        ON TRIM(kb.docno) = TRIM(u.docno)
+                    WHERE COALESCE(TRIM(u.nobukti), '') <> ''
+                      AND UPPER(TRIM(COALESCE(u.status, 'P')))
+                          NOT IN ('C', 'CANCEL', 'CANCELLED')
+                    ORDER BY TRIM(u.nobukti),
+                             COALESCE(
+                                 CASE WHEN TRIM(COALESCE(kb.docdate, ''))
+                                           ~ '^[0-9]{2}-[0-9]{2}-[0-9]{4}$'
+                                      THEN TO_DATE(TRIM(kb.docdate), 'DD-MM-YYYY')
+                                 END,
+                                 u.inputdate::date,
+                                 CURRENT_DATE
+                             ) DESC,
+                             TRIM(u.docno) DESC
                 ),
 
+                /* ---------- 2. NOTA HUTANG DARI DAFTAR HUTANG ---------- */
+                invoice_ap AS (
+                    SELECT
+                        TRIM(v.source_docno)                AS nobukti,
+                        v.docdate                           AS tgl_nota,
+                        v.duedate                           AS tgl_jt,
+                        TRIM(COALESCE(lp.nofaktur, ''))     AS nofaktur,
+                        TRIM(v.kdsupplier)                  AS kdparty,
+                        TRIM(v.nsupplier)                   AS nmparty,
+                        /* COA hutang = akun AP per mata uang (sc_mst.currency.phutang),
+                           sama dengan konfigurasi posting GRNREC. */
+                        TRIM(COALESCE(cur.phutang, ''))     AS idcoa,
+                        TRIM(COALESCE(v.currcode, 'IDR'))   AS currcode,
+                        COALESCE(NULLIF(v.kurs, 0), 1)      AS kurs,
+                        COALESCE(v.nilai_hutang, 0)         AS nilai_nota,
+                        COALESCE(v.total_bayar, 0)          AS nilai_bayar_alokasi,
+                        COALESCE(
+                            NULLIF(TRIM(lp.cabang), ''),
+                            (SELECT TRIM(ch.cabang)
+                             FROM sc_trx.jurnal_hd ch
+                             WHERE TRIM(ch.docno) = TRIM(v.source_docno)
+                             ORDER BY ch.trxdate DESC, ch.id DESC
+                             LIMIT 1),
+                            ''
+                        )                                   AS cabang
+                    FROM sc_trx.v_ap_outstanding v
+                    LEFT JOIN sc_trx.lpb lp
+                        ON TRIM(lp.docno) = TRIM(v.source_docno)
+                    LEFT JOIN sc_mst.currency cur
+                        ON TRIM(cur.currcode) = TRIM(COALESCE(v.currcode, ''))
+                    CROSS JOIN parameter par
+                    WHERE v.docdate <= par.tgl_akhir
+                      AND (par.tgl_awal IS NULL OR v.docdate >= par.tgl_awal)
+                      AND (par.kdsupplier IS NULL OR TRIM(par.kdsupplier) = ''
+                           OR TRIM(v.kdsupplier) = TRIM(par.kdsupplier))
+                ),
+
+                /* ---------- 3. SISA & STATUS (SAMA DENGAN DAFTAR HUTANG) ---------- */
                 hitung AS (
                     SELECT
                         i.*,
-                        COALESCE(b.nilai_bayar, 0)                     AS nilai_bayar,
-                        (i.nilai_nota - COALESCE(b.nilai_bayar, 0))    AS sisa,
-                        (par.tgl_akhir - i.tgl_jt)                     AS umur,
-                        b.tgl_bayar,
-                        COALESCE(bl.bukti, '')                         AS bukti_bayar,
-                        CASE WHEN i.nilai_nota - COALESCE(b.nilai_bayar, 0) <= 0.005
-                             THEN 'LUNAS'
-                             WHEN COALESCE(b.nilai_bayar, 0) > 0
-                             THEN 'SEBAGIAN'
-                             ELSE 'BELUM' END                          AS status_nota
+                        COALESCE(b.nilai_bayar, i.nilai_bayar_alokasi, 0)  AS nilai_bayar,
+                        GREATEST(i.nilai_nota
+                                 - COALESCE(b.nilai_bayar, i.nilai_bayar_alokasi, 0),
+                                 0)                                        AS sisa,
+                        GREATEST(par.tgl_akhir
+                                 - COALESCE(i.tgl_jt, i.tgl_nota), 0)   AS umur,
+                        bl.tgl                             AS tgl_bayar,
+                        COALESCE(bl.bukti, '')             AS bukti_bayar,
+                        CASE
+                            WHEN i.nilai_nota
+                                 - COALESCE(b.nilai_bayar, i.nilai_bayar_alokasi, 0) <= 0.005
+                                THEN 'LUNAS'
+                            WHEN COALESCE(b.nilai_bayar, i.nilai_bayar_alokasi, 0) > 0
+                                THEN 'SEBAGIAN'
+                            ELSE 'BELUM'
+                        END                                AS status_nota
                     FROM invoice_ap i
                     CROSS JOIN parameter par
-                    LEFT JOIN bayar b
+                    LEFT JOIN bayar_usage b
                         ON b.nobukti = i.nobukti
-                       AND b.idcoa   = i.idcoa
                     LEFT JOIN bukti_last bl
                         ON bl.nobukti = i.nobukti
-                       AND bl.idcoa   = i.idcoa
                 )
 
                 SELECT
@@ -14504,16 +14421,352 @@ ORDER BY
                     h.tgl_bayar         AS tgl_bayar,
                     TRIM(h.bukti_bayar) AS bukti_bayar,
                     TRIM(h.cabang)      AS cabang,
-                    COALESCE(TRIM(bj.nmbranch), '') AS namajob
+                    COALESCE(TRIM(bj.nmbranch), '') AS namajob,
+                    par.tgl_akhir       AS tgl_akhir
                 FROM hitung h
                 LEFT JOIN sc_mst.coa c
                     ON TRIM(c.idcoa) = TRIM(h.idcoa)
                 LEFT JOIN sc_mst.branchjob bj
                     ON TRIM(bj.idbranch) = TRIM(h.cabang)
                 CROSS JOIN parameter par
-                WHERE par.status_nota = 'SEMUA'
-                   OR h.status_nota = par.status_nota
+                WHERE (par.status_nota = 'SEMUA'
+                       OR h.status_nota = par.status_nota)
+                  AND (par.cabang IS NULL OR TRIM(par.cabang) = ''
+                       OR TRIM(h.cabang) = TRIM(par.cabang))
+                  AND (par.kdprk IS NULL OR TRIM(par.kdprk) = ''
+                       OR TRIM(h.idcoa) = TRIM(par.kdprk))
                 ORDER BY h.tgl_nota DESC, h.nobukti";
+
+        return rtrim($sql, " \t\n\r\0\x0B;");
+    }
+
+    /* =========================================================
+       LEDGER (INQUIRY) HISTORY NOTA HUTANG
+       ---------------------------------------------------------
+       Satu baris NOTA (kredit = nilai nota Daftar Hutang) diikuti
+       baris-baris pelunasan (debet) dari bukti keluar bank, lengkap
+       dengan jurnal pembayaran (BANKOT) dan saldo berjalan
+       (saldo = kredit - debet).
+       Basis nota memakai buildQueryHistoryNotaHutang() (sumber Daftar
+       Hutang) agar ringkasan/rekap sama dengan menu I.L.A.3.
+       Hasil diurutkan dikelompokkan per supplier dan ditutup baris
+       TOTAL per supplier (is_total = 1) serta GRAND TOTAL (is_total = 2).
+       ========================================================= */
+    private function buildLedgerHistoryNotaHutang()
+    {
+        $base = $this->buildQueryHistoryNotaHutang();
+
+        $sql = "WITH nota AS (
+                    " . $base . "
+                ),
+
+                /* ---------- 1. PELUNASAN VIA BUKTI KELUAR BANK ---------- */
+                bayar_usage AS (
+                    SELECT
+                        n.kdprk             AS kdprk,
+                        n.nobukti           AS nobukti,
+                        TRIM(u.docno)       AS bukti,
+                        COALESCE(
+                            CASE WHEN TRIM(COALESCE(kb.docdate, ''))
+                                      ~ '^[0-9]{2}-[0-9]{2}-[0-9]{4}$'
+                                 THEN TO_DATE(TRIM(kb.docdate), 'DD-MM-YYYY')
+                            END,
+                            u.inputdate::date,
+                            CURRENT_DATE
+                        )                   AS tgl,
+                        CASE WHEN UPPER(TRIM(COALESCE(u.dk, ''))) = 'K'
+                             THEN -COALESCE(u.nilai, 0)
+                             ELSE COALESCE(u.nilai, 0) END AS nilai,
+                        COALESCE(TRIM(kb.prkkas), '')   AS kdprk_bayar,
+                        COALESCE(TRIM(kb.nmprkkas), '') AS nmprk_bayar,
+                        CASE WHEN COALESCE(TRIM(kb.docno), '') <> ''
+                             THEN 1 ELSE 0 END          AS is_bank
+                    FROM sc_trx.jurnal_hd_penggunaan u
+                    INNER JOIN nota n
+                        ON n.nobukti = TRIM(u.nobukti)
+                    LEFT JOIN sc_trx.pengeluarankb kb
+                        ON TRIM(kb.docno) = TRIM(u.docno)
+                    WHERE COALESCE(TRIM(u.nobukti), '') <> ''
+                      AND UPPER(TRIM(COALESCE(u.status, 'P')))
+                          NOT IN ('C', 'CANCEL', 'CANCELLED')
+                ),
+
+                bayar AS (
+                    SELECT kdprk,
+                           nobukti,
+                           bukti,
+                           MAX(kdprk_bayar) AS kdprk_bayar,
+                           MAX(nmprk_bayar) AS nmprk_bayar,
+                           MAX(is_bank)     AS is_bank,
+                           MIN(tgl)         AS tgl,
+                           SUM(nilai)       AS nilai
+                    FROM bayar_usage
+                    GROUP BY kdprk, nobukti, bukti
+                ),
+
+                ledger AS (
+                    /* HUTANG (AP): nota menambah KREDIT, pelunasan di DEBET */
+                    SELECT n.nobukti,
+                           n.kdprk,
+                           'NOTA'::text    AS jenis_baris,
+                           1               AS urut,
+                           n.tgl_nota      AS tgl,
+                           0::numeric      AS debet,
+                           n.nilai_nota    AS kredit,
+                           ''::text        AS bukti,
+                           ''::text        AS kdprk_bayar,
+                           ''::text        AS nmprk_bayar,
+                           0               AS is_bank
+                    FROM nota n
+                    UNION ALL
+                    SELECT b.nobukti,
+                           b.kdprk,
+                           'BAYAR'::text,
+                           2,
+                           b.tgl,
+                           b.nilai,
+                           0::numeric,
+                           COALESCE(b.bukti, ''),
+                           COALESCE(b.kdprk_bayar, ''),
+                           COALESCE(b.nmprk_bayar, ''),
+                           COALESCE(b.is_bank, 0)
+                    FROM bayar b
+                ),
+
+                /* ---------- 4. RINCIAN LEDGER: NOTA (KREDIT) + PELUNASAN (DEBET) ---------- */
+                rincian AS (
+                    SELECT
+                        TRIM(l.nobukti)                        AS nobukti,
+                        l.jenis_baris                          AS jenis_baris,
+                        l.tgl                                  AS tgl,
+                        n.tgl_nota                             AS tgl_nota,
+                        TRIM(n.kdparty)                        AS kdparty,
+                        TRIM(n.nmparty)                        AS nmparty,
+                        CASE WHEN l.jenis_baris = 'BAYAR'
+                             THEN COALESCE(TRIM(l.kdprk_bayar), '')
+                             ELSE TRIM(n.kdprk) END            AS kdprk,
+                        CASE WHEN l.jenis_baris = 'BAYAR'
+                             THEN COALESCE(TRIM(l.nmprk_bayar), '')
+                             ELSE COALESCE(TRIM(n.nmprk), '') END AS nmprk,
+                        TRIM(n.currcode)                       AS currcode,
+                        n.kurs                                 AS kurs,
+                        CASE WHEN l.jenis_baris = 'BAYAR'
+                             THEN COALESCE(TRIM(l.bukti), '') ELSE '' END AS bukti_pelunasan,
+                        CASE WHEN l.jenis_baris = 'BAYAR' AND l.is_bank = 1
+                             THEN COALESCE(TRIM(l.bukti), '') ELSE '' END AS no_bukti_bank,
+                        l.debet                                AS debet,
+                        l.kredit                               AS kredit,
+                        SUM(l.kredit - l.debet) OVER (
+                            PARTITION BY l.nobukti, l.kdprk
+                            ORDER BY l.urut, l.tgl, l.bukti
+                            ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
+                        )                                      AS saldo,
+                        n.tgl_jt                               AS tgl_jt,
+                        n.umur                                 AS umur,
+                        n.status_nota                          AS status_nota,
+                        TRIM(n.cabang)                         AS cabang,
+                        COALESCE(TRIM(n.namajob), '')          AS namajob,
+                        0                                      AS is_total
+                    FROM ledger l
+                    INNER JOIN nota n
+                        ON n.nobukti = l.nobukti
+                       AND n.kdprk   = l.kdprk
+                ),
+
+                /* ---------- 5. PENGELOMPOKAN PER SUPPLIER (TOTAL per supplier) ---------- */
+                kelompok AS (
+                    SELECT
+                        ''::text                            AS nobukti,
+                        'SUBTOTAL'::text                    AS jenis_baris,
+                        NULL::date                          AS tgl,
+                        NULL::date                          AS tgl_nota,
+                        r.kdparty                           AS kdparty,
+                        MAX(r.nmparty)                      AS nmparty,
+                        ''::text                            AS kdprk,
+                        ''::text                            AS nmprk,
+                        ''::text                            AS currcode,
+                        0::numeric                          AS kurs,
+                        ''::text                            AS bukti_pelunasan,
+                        ''::text                            AS no_bukti_bank,
+                        SUM(r.debet)                        AS debet,
+                        SUM(r.kredit)                       AS kredit,
+                        SUM(r.kredit) - SUM(r.debet)        AS saldo,
+                        NULL::date                          AS tgl_jt,
+                        0                                   AS umur,
+                        ''::text                            AS status_nota,
+                        ''::text                            AS cabang,
+                        ''::text                            AS namajob,
+                        1                                   AS is_total
+                    FROM rincian r
+                    GROUP BY r.kdparty
+                )
+
+                SELECT
+                    x.nobukti                              AS nobukti,
+                    x.jenis_baris                          AS jenis_baris,
+                    x.tgl                                  AS tgl,
+                    x.tgl_nota                             AS tgl_nota,
+                    x.kdparty                              AS kdparty,
+                    x.nmparty                              AS nmparty,
+                    x.kdprk                                AS kdprk,
+                    x.nmprk                                AS nmprk,
+                    x.currcode                             AS currcode,
+                    x.kurs                                 AS kurs,
+                    x.bukti_pelunasan                      AS bukti_pelunasan,
+                    x.no_bukti_bank                        AS no_bukti_bank,
+                    x.debet                                AS debet,
+                    x.kredit                               AS kredit,
+                    x.saldo                                AS saldo,
+                    x.tgl_jt                               AS tgl_jt,
+                    x.umur                                 AS umur,
+                    x.status_nota                          AS status_nota,
+                    x.cabang                               AS cabang,
+                    x.namajob                              AS namajob,
+                    x.is_total                             AS is_total
+                FROM (
+                    SELECT * FROM rincian
+                    UNION ALL
+                    SELECT * FROM kelompok
+                ) x
+                ORDER BY
+                    CASE WHEN x.is_total = 2 THEN 1 ELSE 0 END,
+                    x.kdparty,
+                    x.is_total,
+                    /* HUTANG (NOTA) selalu di atas, PEMBAYARAN (BAYAR) di bawahnya:
+                       nota pasti terbit lebih dulu, pelunasan menyusul. */
+                    CASE WHEN x.jenis_baris = 'NOTA' THEN 0 ELSE 1 END,
+                    x.tgl_nota ASC NULLS LAST,
+                    x.nobukti,
+                    x.kdprk,
+                    x.tgl,
+                    x.bukti_pelunasan";
+
+        return rtrim($sql, " \t\n\r\0\x0B;");
+    }
+
+    /* =========================================================
+       LEDGER (INQUIRY) HISTORY NOTA PIUTANG
+       ---------------------------------------------------------
+       Baris NOTA (debet = nilai invoice) + baris penerimaan
+       (kredit) per bukti terima, dengan saldo berjalan.
+       ========================================================= */
+    private function buildLedgerHistoryNotaPiutang()
+    {
+        $base = $this->buildQueryHistoryNotaPiutang();
+
+        $sql = "WITH nota AS (
+                    " . $base . "
+                ),
+
+                par AS (
+                    SELECT DISTINCT tgl_akhir FROM nota
+                ),
+
+                bayar AS (
+                    SELECT
+                        TRIM(d.nobukti)     AS nobukti,
+                        TRIM(d.docno)       AS bukti,
+                        COALESCE(
+                            CASE WHEN TRIM(COALESCE(kb.docdate, ''))
+                                      ~ '^[0-9]{2}-[0-9]{2}-[0-9]{4}$'
+                                 THEN TO_DATE(TRIM(kb.docdate), 'DD-MM-YYYY')
+                            END,
+                            kb.inputdate::date,
+                            CURRENT_DATE
+                        )                   AS tgl,
+                        SUM(COALESCE(d.nilai, 0)) AS nilai,
+                        COALESCE(TRIM(kb.prkkas), '')   AS kdprk_bayar,
+                        COALESCE(TRIM(kb.nmprkkas), '') AS nmprk_bayar,
+                        0                   AS is_bank
+                    FROM sc_trx.penerimaankb_dtl d
+                    INNER JOIN sc_trx.penerimaankb kb
+                        ON TRIM(kb.docno) = TRIM(d.docno)
+                    INNER JOIN nota n
+                        ON n.nobukti = TRIM(d.nobukti)
+                    CROSS JOIN par
+                    WHERE UPPER(TRIM(COALESCE(d.dk, ''))) IN ('KREDIT', 'K')
+                      AND UPPER(TRIM(COALESCE(d.status, ''))) IN ('F', 'P')
+                      AND UPPER(TRIM(COALESCE(kb.status, '')))
+                          NOT IN ('C', 'CANCEL', 'CANCELLED')
+                      AND COALESCE(TRIM(d.nobukti), '') <> ''
+                      AND COALESCE(
+                            CASE WHEN TRIM(COALESCE(kb.docdate, ''))
+                                      ~ '^[0-9]{2}-[0-9]{2}-[0-9]{4}$'
+                                 THEN TO_DATE(TRIM(kb.docdate), 'DD-MM-YYYY')
+                            END,
+                            kb.inputdate::date,
+                            CURRENT_DATE
+                          ) <= par.tgl_akhir
+                    GROUP BY TRIM(d.nobukti), TRIM(d.docno), kb.docdate,
+                             kb.inputdate, kb.docno, kb.prkkas, kb.nmprkkas
+                ),
+
+                ledger AS (
+                    SELECT n.nobukti,
+                           n.kdprk,
+                           'NOTA'::text    AS jenis_baris,
+                           1               AS urut,
+                           n.tgl_nota      AS tgl,
+                           n.nilai_nota    AS debet,
+                           0::numeric      AS kredit,
+                           ''::text        AS bukti,
+                           ''::text        AS kdprk_bayar,
+                           ''::text        AS nmprk_bayar,
+                           0               AS is_bank
+                    FROM nota n
+                    UNION ALL
+                    SELECT n.nobukti,
+                           n.kdprk,
+                           'BAYAR'::text,
+                           2,
+                           b.tgl,
+                           0::numeric,
+                           b.nilai,
+                           COALESCE(b.bukti, ''),
+                           COALESCE(b.kdprk_bayar, ''),
+                           COALESCE(b.nmprk_bayar, ''),
+                           COALESCE(b.is_bank, 0)
+                    FROM bayar b
+                    INNER JOIN nota n
+                        ON n.nobukti = b.nobukti
+                )
+
+                SELECT
+                    TRIM(l.nobukti)                        AS nobukti,
+                    l.jenis_baris                          AS jenis_baris,
+                    l.tgl                                  AS tgl,
+                    n.tgl_nota                             AS tgl_nota,
+                    TRIM(n.kdparty)                        AS kdparty,
+                    TRIM(n.nmparty)                        AS nmparty,
+                    CASE WHEN l.jenis_baris = 'BAYAR'
+                         THEN COALESCE(TRIM(l.kdprk_bayar), '')
+                         ELSE TRIM(n.kdprk) END            AS kdprk,
+                    CASE WHEN l.jenis_baris = 'BAYAR'
+                         THEN COALESCE(TRIM(l.nmprk_bayar), '')
+                         ELSE COALESCE(TRIM(n.nmprk), '') END AS nmprk,
+                    TRIM(n.currcode)                       AS currcode,
+                    n.kurs                                 AS kurs,
+                    CASE WHEN l.jenis_baris = 'BAYAR'
+                         THEN COALESCE(TRIM(l.bukti), '') ELSE '' END AS bukti_pelunasan,
+                    CASE WHEN l.jenis_baris = 'BAYAR' AND l.is_bank = 1
+                         THEN COALESCE(TRIM(l.bukti), '') ELSE '' END AS no_bukti_bank,
+                    l.debet                                AS debet,
+                    l.kredit                               AS kredit,
+                    SUM(l.debet - l.kredit) OVER (
+                        PARTITION BY l.nobukti, l.kdprk
+                        ORDER BY l.urut, l.tgl, l.bukti
+                        ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
+                    )                                      AS saldo,
+                    n.tgl_jt                               AS tgl_jt,
+                    n.umur                                 AS umur,
+                    n.status_nota                          AS status_nota,
+                    TRIM(n.cabang)                         AS cabang,
+                    COALESCE(TRIM(n.namajob), '')          AS namajob
+                FROM ledger l
+                INNER JOIN nota n
+                    ON n.nobukti = l.nobukti
+                   AND n.kdprk   = l.kdprk
+                ORDER BY n.tgl_nota DESC, l.nobukti, l.kdprk, l.urut, l.tgl, l.bukti";
 
         return rtrim($sql, " \t\n\r\0\x0B;");
     }
@@ -14597,14 +14850,29 @@ ORDER BY
         $party = $isPiutang ? ($kdcustomer ?: null) : ($kdsupplier ?: null);
         $bind  = [$tglAwal, $tglAkhir, $cabang ?: null, $kdprk ?: null, $party, $status];
 
-        $sql   = $isPiutang ? $this->buildQueryHistoryNotaPiutang() : $this->buildQueryHistoryNotaHutang();
-        $rekap = $this->db->query($this->buildRingkasanHistoryNota($sql), $bind)->getRowArray();
+        /* Nota-level (KPI & rekap) tetap memakai query nota */
+        $sqlBase = $isPiutang
+            ? $this->buildQueryHistoryNotaPiutang()
+            : $this->buildQueryHistoryNotaHutang();
 
-        $total     = (int) ($rekap['jml_nota'] ?? 0);
+        /* Detail preview berupa ledger: baris nota + pelunasan
+           (AR: nota debet/pelunasan kredit; AP: nota kredit/pelunasan debet) */
+        $sqlDetail = $isPiutang
+            ? $this->buildLedgerHistoryNotaPiutang()
+            : $this->buildLedgerHistoryNotaHutang();
+
+        $rekap = $this->db->query($this->buildRingkasanHistoryNota($sqlBase), $bind)->getRowArray();
+
+        $hitung = $this->db->query(
+            "SELECT COUNT(*) AS jml_baris FROM (" . $sqlDetail . ") z",
+            $bind
+        )->getRowArray();
+
+        $total     = (int) ($hitung['jml_baris'] ?? 0);
         $totalPage = $perpage > 0 ? (int) ceil($total / $perpage) : 0;
 
         $offset = ($page - 1) * $perpage;
-        $rows   = $this->db->query($sql . " LIMIT {$perpage} OFFSET {$offset}", $bind)->getResultArray();
+        $rows   = $this->db->query($sqlDetail . " LIMIT {$perpage} OFFSET {$offset}", $bind)->getResultArray();
 
         return $this->response->setJSON([
             'status'     => 'ok',
@@ -14672,13 +14940,27 @@ ORDER BY
             $this->db->query($this->buildRingkasanHistoryNota($sql), $bind)->getRowArray()
         );
 
+        /* Detail Excel berupa ledger: baris nota + pelunasan
+           (AR: nota debet/pelunasan kredit; AP: nota kredit/pelunasan debet) */
+        $sqlDetail = $isPiutang
+            ? $this->buildLedgerHistoryNotaPiutang()
+            : $this->buildLedgerHistoryNotaHutang();
+
         $lblParty  = $isPiutang ? 'Customer' : 'Supplier';
         $lblPaid   = $isPiutang ? 'Sudah Diterima' : 'Sudah Dibayar';
-        $lblDate   = $isPiutang ? 'Tgl Terima' : 'Tgl Bayar';
-        $lblBukti  = $isPiutang ? 'No. Bukti Terima' : 'No. Bukti Bayar';
+        $lblBukti  = $isPiutang ? 'No. Bukti Bank' : 'No. Bukti Keluar Bank';
         $judul     = $isPiutang
             ? 'HISTORY NOTA PIUTANG (AR INVOICE & RECEIPT HISTORY)'
             : 'HISTORY NOTA HUTANG (AP INVOICE & PAYMENT HISTORY)';
+
+        /* Hutang (AP): nota = kredit, pelunasan = debet (kebalikan piutang) */
+        $kpiDebet     = $isPiutang ? $kpi['total_nilai'] : $kpi['total_bayar'];
+        $kpiKredit    = $isPiutang ? $kpi['total_bayar'] : $kpi['total_nilai'];
+        $lblDebetKpi  = $isPiutang ? 'Debet (Nilai Nota)' : 'Pembayaran';
+        $lblKreditKpi = $isPiutang ? 'Kredit (' . $lblPaid . ')' : 'Penambahan (Nilai Nota)';
+
+        /* Hutang: Kode & Nama Supplier diletakkan di kolom kiri (grouping per supplier) */
+        $partyLeft = !$isPiutang;
 
         $spreadsheet = new \PhpOffice\PhpSpreadsheet\Spreadsheet();
         $sheet = $spreadsheet->getActiveSheet();
@@ -14692,93 +14974,143 @@ ORDER BY
                     . '   |   Status : ' . $status;
 
         $sheet->setCellValue('A1', $judul);
-        $sheet->mergeCells('A1:T1');
+        $sheet->mergeCells('A1:R1');
         $sheet->getStyle('A1')->getFont()->setBold(true)->setSize(14);
         $sheet->getStyle('A1')->getAlignment()->setHorizontal('center');
         $sheet->setCellValue('A2', $infoFilter);
-        $sheet->mergeCells('A2:T2');
+        $sheet->mergeCells('A2:R2');
         $sheet->setCellValue('A3', 'Jumlah Nota : ' . $kpi['jml_nota']
-            . '   |   Nilai Nota : ' . number_format($kpi['total_nilai'], 2, ',', '.')
-            . '   |   ' . $lblPaid . ' : ' . number_format($kpi['total_bayar'], 2, ',', '.')
-            . '   |   Sisa : ' . number_format($kpi['total_sisa'], 2, ',', '.')
+            . '   |   ' . $lblDebetKpi . ' : ' . number_format($kpiDebet, 2, ',', '.')
+            . '   |   ' . $lblKreditKpi . ' : ' . number_format($kpiKredit, 2, ',', '.')
+            . '   |   Saldo (Sisa) : ' . number_format($kpi['total_sisa'], 2, ',', '.')
             . '   |   Lunas : ' . $kpi['jml_lunas']
             . '   |   Sebagian : ' . $kpi['jml_sebagian']
             . '   |   Belum : ' . $kpi['jml_belum']);
-        $sheet->mergeCells('A3:T3');
+        $sheet->mergeCells('A3:R3');
         $sheet->getStyle('A3')->getFont()->setBold(true);
 
-        $headers = [
-            'No', 'No. Nota', 'Tanggal Nota', 'No. PO / Faktur',
-            'Kode ' . $lblParty, 'Nama ' . $lblParty,
-            'Kode Prk', 'Nama Prk', 'Mata Uang', 'Kurs',
-            'Nilai Nota', $lblPaid, 'Sisa', 'Tgl JT', 'Umur (Hari)',
-            'Status', $lblDate, $lblBukti, 'Cabang', 'Nama Job'
-        ];
+        $headers = $partyLeft
+            ? [
+                'No', 'Kode ' . $lblParty, 'Nama ' . $lblParty,
+                'Tanggal', 'No. Nota / No. Bukti', $lblBukti,
+                'Kode Prk', 'Nama Prk', 'Mata Uang', 'Kurs',
+                'Pembayaran', 'Penambahan', 'Saldo',
+                'Tgl JT', 'Umur (Hari)', 'Status', 'Cabang', 'Nama Job'
+            ]
+            : [
+                'No', 'Tanggal', 'No. Nota / No. Bukti', $lblBukti,
+                'Kode ' . $lblParty, 'Nama ' . $lblParty,
+                'Kode Prk', 'Nama Prk', 'Mata Uang', 'Kurs',
+                'Debet', 'Kredit', 'Saldo',
+                'Tgl JT', 'Umur (Hari)', 'Status', 'Cabang', 'Nama Job'
+            ];
         $sheet->fromArray($headers, null, 'A5');
-        $sheet->getStyle('A5:T5')->getFont()->setBold(true);
-        $sheet->getStyle('A5:T5')->getFill()
+        $sheet->getStyle('A5:R5')->getFont()->setBold(true);
+        $sheet->getStyle('A5:R5')->getFill()
             ->setFillType(\PhpOffice\PhpSpreadsheet\Style\Fill::FILL_SOLID)
             ->getStartColor()->setARGB('FFCCE5FF');
-        $sheet->getStyle('A5:T5')->getAlignment()
+        $sheet->getStyle('A5:R5')->getAlignment()
             ->setHorizontal('center')->setVertical('center')->setWrapText(true);
 
-        $query = $this->db->query($sql, $bind);
+        $query = $this->db->query($sqlDetail, $bind);
         if ($query === false) {
-            log_message('error', 'History Nota query failed: ' . print_r($this->db->error(), true));
+            log_message('error', 'History Nota ledger query failed: ' . print_r($this->db->error(), true));
             exit('Query gagal. Hubungi administrator.');
         }
 
         $rowNum = 6;
         $no = 0;
-        $tot = ['nilai' => 0, 'bayar' => 0, 'sisa' => 0];
+        $tot = ['debet' => 0, 'kredit' => 0];
+        $adaGrandTotal = false;
 
         while ($r = $query->getUnbufferedRow('array')) {
+            $isTotal = (int) ($r['is_total'] ?? 0);
+            if ($isTotal > 0) {
+                /* Baris TOTAL per supplier (1) & GRAND TOTAL (2) dari UNION */
+                $lblTotal = ($isTotal === 2) ? 'GRAND TOTAL' : 'TOTAL';
+                $kdTotal = ($isTotal === 2) ? '' : (string) ($r['kdparty'] ?? '');
+                $nmTotal = ($isTotal === 2) ? '' : (string) ($r['nmparty'] ?? '');
+
+                $dataTotal = $partyLeft
+                    ? ['', $kdTotal, $nmTotal, '', $lblTotal, '', '', '', '', '',
+                       (float) ($r['debet'] ?? 0),
+                       (float) ($r['kredit'] ?? 0),
+                       (float) ($r['saldo'] ?? 0),
+                       '', '', '', '', '']
+                    : ['', '', $lblTotal, '', $kdTotal, $nmTotal, '', '', '', '',
+                       (float) ($r['debet'] ?? 0),
+                       (float) ($r['kredit'] ?? 0),
+                       (float) ($r['saldo'] ?? 0),
+                       '', '', '', '', ''];
+
+                $sheet->fromArray($dataTotal, null, 'A' . $rowNum, true);
+                $sheet->getStyle("A{$rowNum}:R{$rowNum}")->getFont()->setBold(true);
+                $sheet->getStyle("A{$rowNum}:R{$rowNum}")->getFill()
+                    ->setFillType(\PhpOffice\PhpSpreadsheet\Style\Fill::FILL_SOLID)
+                    ->getStartColor()->setARGB('FFFFF2CC');
+                if ($isTotal === 2) {
+                    $adaGrandTotal = true;
+                }
+                $rowNum++;
+                continue;
+            }
+
             $no++;
 
-            $tglNota  = !empty($r['tgl_nota']) ? date('d-m-Y', strtotime($r['tgl_nota'])) : '';
-            $tglJt    = !empty($r['tgl_jt']) ? date('d-m-Y', strtotime($r['tgl_jt'])) : '';
-            $tglBayar = !empty($r['tgl_bayar']) ? date('d-m-Y', strtotime($r['tgl_bayar'])) : '';
+            $isNota = (strtoupper(trim((string) ($r['jenis_baris'] ?? ''))) === 'NOTA');
 
-            $nilai = (float) ($r['nilai_nota'] ?? 0);
-            $bayar = (float) ($r['nilai_bayar'] ?? 0);
-            $sisa  = (float) ($r['sisa'] ?? 0);
+            $tglRow = !empty($r['tgl']) ? date('d-m-Y', strtotime($r['tgl'])) : '';
+            $tglJt  = !empty($r['tgl_jt']) ? date('d-m-Y', strtotime($r['tgl_jt'])) : '';
 
-            $sheet->fromArray([
-                $no,
-                $r['nobukti'],
-                $tglNota,
-                $r['nofaktur'],
-                $r['kdparty'],
-                $r['nmparty'],
-                $r['kdprk'],
-                $r['nmprk'],
-                $r['currcode'],
-                (float) ($r['kurs'] ?? 0),
-                $nilai,
-                $bayar,
-                $sisa,
-                $tglJt,
-                (int) ($r['umur'] ?? 0),
-                $r['status_nota'],
-                $tglBayar,
-                $r['bukti_bayar'],
-                $r['cabang'],
-                $r['namajob'],
-            ], null, 'A' . $rowNum, true);
+            $debet  = (float) ($r['debet'] ?? 0);
+            $kredit = (float) ($r['kredit'] ?? 0);
+            $saldo  = (float) ($r['saldo'] ?? 0);
 
-            $tot['nilai'] += $nilai;
-            $tot['bayar'] += $bayar;
-            $tot['sisa']  += $sisa;
+            $dataNoBukti = [
+                $isNota ? ($r['nobukti'] ?? '') : ($r['bukti_pelunasan'] ?? ''),
+                $isNota ? '' : ($r['no_bukti_bank'] ?? ''),
+            ];
+            $dataParty   = [$r['kdparty'], $r['nmparty']];
+            $dataPrk     = [$r['kdprk'], $r['nmprk']];
+            $dataCur     = [
+                $isNota ? $r['currcode'] : '',
+                $isNota ? (float) ($r['kurs'] ?? 0) : '',
+            ];
+            $dataMutasi  = [$debet, $kredit, $saldo];
+            $dataTail    = [
+                $isNota ? $tglJt : '',
+                $isNota ? (int) ($r['umur'] ?? 0) : '',
+                $isNota ? ($r['status_nota'] ?? '') : '',
+                $isNota ? ($r['cabang'] ?? '') : '',
+                $isNota ? ($r['namajob'] ?? '') : '',
+            ];
 
-            $statusRow = strtoupper(trim((string) ($r['status_nota'] ?? '')));
-            if ($statusRow === 'LUNAS') {
-                $sheet->getStyle("A{$rowNum}:T{$rowNum}")->getFill()
+            /* Hutang: supplier di kiri (grouping per supplier) */
+            $dataRow = $partyLeft
+                ? array_merge([$no], $dataParty, [$tglRow], $dataNoBukti,
+                              $dataPrk, $dataCur, $dataMutasi, $dataTail)
+                : array_merge([$no], [$tglRow], $dataNoBukti, $dataParty,
+                              $dataPrk, $dataCur, $dataMutasi, $dataTail);
+
+            $sheet->fromArray($dataRow, null, 'A' . $rowNum, true);
+
+            $tot['debet']  += $debet;
+            $tot['kredit'] += $kredit;
+
+            if ($isNota) {
+                $sheet->getStyle("A{$rowNum}:R{$rowNum}")->getFont()->setBold(true);
+
+                $statusRow = strtoupper(trim((string) ($r['status_nota'] ?? '')));
+                $argb = 'FFF8FAFC';
+                if ($statusRow === 'LUNAS') {
+                    $argb = 'FFF0FDF4';
+                } elseif ($statusRow === 'BELUM') {
+                    $argb = 'FFFEF2F2';
+                }
+
+                $sheet->getStyle("A{$rowNum}:R{$rowNum}")->getFill()
                     ->setFillType(\PhpOffice\PhpSpreadsheet\Style\Fill::FILL_SOLID)
-                    ->getStartColor()->setARGB('FFF0FDF4');
-            } elseif ($statusRow === 'BELUM') {
-                $sheet->getStyle("A{$rowNum}:T{$rowNum}")->getFill()
-                    ->setFillType(\PhpOffice\PhpSpreadsheet\Style\Fill::FILL_SOLID)
-                    ->getStartColor()->setARGB('FFFEF2F2');
+                    ->getStartColor()->setARGB($argb);
             }
 
             $rowNum++;
@@ -14786,34 +15118,45 @@ ORDER BY
 
         if ($no === 0) {
             $sheet->setCellValue('A6', 'Tidak ada nota untuk filter yang dipilih.');
-            $sheet->mergeCells('A6:T6');
+            $sheet->mergeCells('A6:R6');
             $rowNum = 7;
-        } else {
-            $sheet->fromArray([
-                '', '', 'TOTAL', '', '', '', '', '', '', '',
-                $tot['nilai'], $tot['bayar'], $tot['sisa'],
-                '', '', '', '', '', '', ''
-            ], null, 'A' . $rowNum, true);
-            $sheet->getStyle("A{$rowNum}:T{$rowNum}")->getFont()->setBold(true);
-            $sheet->getStyle("A{$rowNum}:T{$rowNum}")->getFill()
+        } elseif (!$adaGrandTotal && $isPiutang) {
+            /* Baris GRAND TOTAL khusus hutang sudah dihilangkan (laporan grouping
+               per supplier cukup memakai baris TOTAL per supplier). */
+            $dataTotalAkhir = $partyLeft
+                ? ['', '', '', '', 'TOTAL', '', '', '', '', '',
+                   $tot['debet'], $tot['kredit'], (float) $kpi['total_sisa'],
+                   '', '', '', '', '']
+                : ['', '', 'TOTAL', '', '', '', '', '', '', '',
+                   $tot['debet'], $tot['kredit'], (float) $kpi['total_sisa'],
+                   '', '', '', '', ''];
+
+            $sheet->fromArray($dataTotalAkhir, null, 'A' . $rowNum, true);
+            $sheet->getStyle("A{$rowNum}:R{$rowNum}")->getFont()->setBold(true);
+            $sheet->getStyle("A{$rowNum}:R{$rowNum}")->getFill()
                 ->setFillType(\PhpOffice\PhpSpreadsheet\Style\Fill::FILL_SOLID)
                 ->getStartColor()->setARGB('FFFFF2CC');
             $rowNum++;
         }
 
-        $widths = [
-            'A' => 6, 'B' => 20, 'C' => 13, 'D' => 20, 'E' => 15, 'F' => 32,
-            'G' => 12, 'H' => 28, 'I' => 9, 'J' => 12, 'K' => 17, 'L' => 17,
-            'M' => 17, 'N' => 12, 'O' => 10, 'P' => 12, 'Q' => 13, 'R' => 20,
-            'S' => 10, 'T' => 26,
-        ];
+        $widths = $partyLeft
+            ? [
+                'A' => 6, 'B' => 12, 'C' => 34, 'D' => 12, 'E' => 22, 'F' => 26,
+                'G' => 12, 'H' => 28, 'I' => 7, 'J' => 11, 'K' => 16, 'L' => 16,
+                'M' => 16, 'N' => 12, 'O' => 9, 'P' => 12, 'Q' => 10, 'R' => 24,
+            ]
+            : [
+                'A' => 6, 'B' => 12, 'C' => 24, 'D' => 22, 'E' => 14, 'F' => 32,
+                'G' => 12, 'H' => 28, 'I' => 7, 'J' => 11, 'K' => 16, 'L' => 16,
+                'M' => 16, 'N' => 12, 'O' => 9, 'P' => 12, 'Q' => 10, 'R' => 24,
+            ];
         foreach ($widths as $col => $w) {
             $sheet->getColumnDimension($col)->setWidth($w);
         }
 
         $firstData = 6;
         $lastData  = max($firstData, $rowNum - 1);
-        foreach (['J','K','L','M'] as $col) {
+        foreach (['J', 'K', 'L', 'M'] as $col) {
             $sheet->getStyle("{$col}{$firstData}:{$col}{$lastData}")
                 ->getNumberFormat()->setFormatCode('#,##0.00');
         }

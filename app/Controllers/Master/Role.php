@@ -126,6 +126,9 @@ class Role extends BaseController
                         'inputdate' => $inputdate,
                     );
                     if ($builder->insert($info)) {
+                        /* LOG AKTIVITAS : INPUT ROLE */
+                        $this->logingdata->insert($roleid, 'I.M', 'I.M.A.13', $info);
+
                         //$paramerror=" and userid='$nama' and modul='I.M.A.13'";
                         //$dtlerror=$this->m_trxerror->q_trxerror($paramerror)->getRowArray();
                         $getResult = array('status' => true, 'messages' => 'Data processing'.' Code: '.$roleid);
@@ -140,6 +143,13 @@ class Role extends BaseController
 
                 $builder->where('id' , $id);
                 if ($builder->delete()) {
+                    /* LOG AKTIVITAS : DELETE ROLE */
+                    $this->logingdata->delete($roleid, 'I.M', 'I.M.A.13', [
+                        'id'       => $id,
+                        'roleid'   => $roleid,
+                        'rolename' => $rolename,
+                    ]);
+
                     //$paramerror=" and userid='$nama' and modul='I.M.A.13'";
                     //$dtlerror=$this->m_trxerror->q_trxerror($paramerror)->getRowArray();
                     $getResult = array('status' => true, 'messages' => 'Data Deleting'.' Code: '.$roleid);
@@ -257,6 +267,13 @@ class Role extends BaseController
             $info[$index]['a_report']='t';
         }
         $insert = $this->m_role->add_kdmnu_tmp($info);
+
+        /* LOG AKTIVITAS : TAMBAH AKSES MENU ROLE */
+        $this->logingdata->insert($roleid, 'I.M', 'I.M.A.13', [
+            'roleid'   => $roleid,
+            'kodemenu' => array_values($lb),
+        ]);
+
         $enc_id = $this->fiky_encryption->sealed($id);
         //INSERT TRX ERROR
 
@@ -306,6 +323,13 @@ class Role extends BaseController
             $builder2 = $this->db->table('sc_tmp.role_permissions');
             $builder2->delete(array('kodemenu' => $kdmenu,'roleid' => $roleid));
         }
+
+        /* LOG AKTIVITAS : KURANGI AKSES MENU ROLE */
+        $this->logingdata->delete($roleid, 'I.M', 'I.M.A.13', [
+            'roleid'   => $roleid,
+            'kodemenu' => array_values($lb),
+        ]);
+
         $enc_id = $this->fiky_encryption->sealed($id);
         //INSERT TRX ERROR
 
@@ -472,6 +496,12 @@ class Role extends BaseController
         $builder_role->where('kodemenu',$kodemenu);
         $builder_role->delete();
 
+        /* LOG AKTIVITAS : DELETE AKSES MENU ROLE */
+        $this->logingdata->delete($roleid . '-' . $kodemenu, 'I.M', 'I.M.A.13', [
+            'roleid'   => $roleid,
+            'kodemenu' => $kodemenu,
+        ]);
+
 
         //TRXERROR
         $trx_build = $this->db->table('sc_mst.trxerror');
@@ -522,6 +552,10 @@ class Role extends BaseController
                 'a_report'=>$a_report
             );
             $this->m_role->update_akses($roleid,$kodemenu,$info_update);
+
+            /* LOG AKTIVITAS : UPDATE AKSES MENU ROLE */
+            $this->logingdata->update($roleid . '-' . $kodemenu, 'I.M', 'I.M.A.13', $info_update);
+
             $enc_roleid = $this->fiky_encryption->sealed($roleid);
             $enc_kodemenu = $this->fiky_encryption->sealed($kodemenu);
             return redirect()->to(base_url("master/role/edit_akses/$enc_roleid/$enc_kodemenu"));

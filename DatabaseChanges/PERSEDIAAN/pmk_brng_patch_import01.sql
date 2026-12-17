@@ -38,7 +38,8 @@ tambahkan menu "Import Data" dibawah "Input" button dropdownya lalu redirect ke 
 
 http://localhost:85/ci4-85/persediaan/trans/import_pemakaian_brg buatkan karena belum ada di routes, referensi http://localhost:85/ci4-85/ka/accounting/importdataJup
 
-mekanisme importnya seperti biasa, template nya di C:\Users\fiki\Documents\UNTUK ANALISA121226\inq_pemakaian_brg_lengkap.xls
+mekanisme importnya seperti biasa, template nya di C:\Users\fiki\Documents\UNTUK ANALISA121226\inq_pemakaian_brg_lengkap.xlsx
+lalu copy kan ke directory assets D:\XAMPP85\htdocs\ci4-85\assets\files\template_import_jaccounting untuk button unduh template dengan nama file yang sama.
 
 gunakan tabel sc_im.pmk_brng_mst_imp dan sc_im.pmk_brng_dtl_imp, berikan validasi jika dokumen sudah ada di 
 

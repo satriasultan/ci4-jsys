@@ -1075,6 +1075,28 @@ function finalPengeluaranKB() {
         return;
     }
 
+    // ==========================================
+    // 3.a VALIDASI PERKIRAAN KAS/BANK (PRKKAS)
+    // Header wajib punya perkiraan kas/bank sebelum finalisasi.
+    // ==========================================
+    const prkkas = $.trim(String($('#prkkas').val() || ''));
+
+    if (!prkkas) {
+        Swal.fire({
+            icon: 'warning',
+            title: 'Perkiraan Kas/Bank Kosong',
+            text: 'Perkiraan Kas/Bank pada header wajib dipilih sebelum menyimpan final entry Kas Bank.'
+        });
+
+        if ($('#prkkas').data('select2')) {
+            $('#prkkas').select2('open');
+        } else {
+            $('#prkkas').trigger('focus');
+        }
+
+        return;
+    }
+
     if (!Number.isFinite(totalHeader) || !Number.isFinite(totalAlokasi)) {
         Swal.fire({
             icon: 'warning',
@@ -1164,6 +1186,8 @@ function finalPengeluaranKB() {
             data: {
                 idurut: idurut,
                 docno: docno,
+                prkkas: prkkas,
+                nmprkkas: $.trim(String($('#nmprkkas').val() || '')),
                 dpp: convertToDbNumber($('#dpp').val() || $('#total').val())
             },
 
@@ -1453,6 +1477,29 @@ function savePengeluaranKBDetail() {
 
     if (!form) {
         Swal.fire('Error', 'Form detail tidak ditemukan.', 'error');
+        return;
+    }
+
+    // ==========================================
+    // 0. VALIDASI PERKIRAAN KAS/BANK (HEADER)
+    // Detail tidak boleh disimpan jika prkkas header masih kosong,
+    // karena jurnal final tidak akan balance.
+    // ==========================================
+    const prkkasHeader = $.trim(String($('#prkkas').val() || ''));
+
+    if (!prkkasHeader) {
+        Swal.fire({
+            icon: 'warning',
+            title: 'Perkiraan Kas/Bank Kosong',
+            text: 'Perkiraan Kas/Bank pada header wajib dipilih sebelum menyimpan detail.'
+        });
+
+        if ($('#prkkas').data('select2')) {
+            $('#prkkas').select2('open');
+        } else {
+            $('#prkkas').trigger('focus');
+        }
+
         return;
     }
 
@@ -2452,6 +2499,111 @@ $("#cabangdtl").select2({
 // 6. DETAIL TANDA TERIMA: INPUT, EDIT, HAPUS, SIMPAN
 // ============================================================
 
+// ============================================================
+// VALIDASI HEADER SEBELUM DETAIL DITAMBAHKAN (MODAL / TARIK)
+// Pastikan identitas header, terutama Perkiraan Kas/Bank (prkkas),
+// sudah terisi agar detail tidak tersimpan tanpa header yang valid
+// dan finalisasi tidak gagal karena prkkas kosong.
+// ============================================================
+function validatePengeluaranKBHeaderBeforeDetail(requireTotal) {
+    const checkTotal = requireTotal !== false;
+    const docdate = $.trim($('#docdate').val() || '');
+    const cabang = $.trim($('#cabang').val() || '');
+    const kdsupplier = $.trim($('#kdsupplier').val() || '');
+    const prkkas = $.trim(String($('#prkkas').val() || ''));
+    const total = pengeluaranKBNumber($('#total').val());
+
+    if (!docdate || !cabang) {
+        Swal.fire(
+            'Peringatan',
+            'Tanggal dokumen dan cabang wajib diisi.',
+            'warning'
+        );
+
+        if (!docdate) {
+            $('#docdate').trigger('focus');
+        }
+
+        return false;
+    }
+
+    if (!kdsupplier) {
+        Swal.fire(
+            'Peringatan',
+            'Supplier pada header wajib diisi.',
+            'warning'
+        );
+
+        if ($('#kdsupplier').data('select2')) {
+            $('#kdsupplier').select2('open');
+        } else {
+            $('#kdsupplier').trigger('focus');
+        }
+
+        return false;
+    }
+
+    if (checkTotal && !(total > 0)) {
+        Swal.fire(
+            'Peringatan',
+            'Nilai Pengeluaran Kas/Bank wajib diisi dan lebih besar dari 0.',
+            'warning'
+        );
+
+        $('#total').trigger('focus');
+        return false;
+    }
+
+    if (!prkkas) {
+        Swal.fire({
+            icon: 'warning',
+            title: 'Perkiraan Kas/Bank Kosong',
+            text: 'Perkiraan Kas/Bank pada header wajib dipilih sebelum menambah detail.'
+        });
+
+        if ($('#prkkas').data('select2')) {
+            $('#prkkas').select2('open');
+        } else {
+            $('#prkkas').trigger('focus');
+        }
+
+        return false;
+    }
+
+    return true;
+}
+
+// Identitas header yang ikut dikirim saat detail ditambahkan / ditarik,
+// sehingga header temporary selalu sinkron dengan form header.
+function getPengeluaranKBHeaderPayload() {
+    let supplierName = $.trim($('#nmsupplier').val() || '');
+
+    if (!supplierName) {
+        const supplierCode = $.trim($('#kdsupplier').val() || '');
+        const supplierText = $.trim(
+            $('#kdsupplier option:selected').text() || ''
+        );
+
+        if (supplierText && supplierText !== supplierCode) {
+            supplierName = supplierText;
+        }
+    }
+
+    return {
+        docdate: $.trim($('#docdate').val() || ''),
+        cabang: $.trim($('#cabang').val() || ''),
+        kdsupplier: $.trim($('#kdsupplier').val() || ''),
+        nmsupplier: supplierName,
+        alamatsupplier: $.trim($('#alamatsupplier').val() || ''),
+        prkkas: $.trim(String($('#prkkas').val() || '')),
+        nmprkkas: $.trim($('#nmprkkas').val() || ''),
+        currcode: $.trim($('#currcode').val() || ''),
+        kurs: pengeluaranKBNumber($('#kurs').val()),
+        dpp: pengeluaranKBNumber($('#dpp').val() || $('#total').val())
+    };
+}
+
+
 function addDetailPengeluaranKB() {
     const docno = $.trim($('#docno').val());
 
@@ -2533,45 +2685,11 @@ function addDetailPengeluaranKB() {
         docnotmp: $('#docnotmp').val()
     };
 
-    if (!header.docdate || !header.cabang) {
-        Swal.fire(
-            'Peringatan',
-            'Tanggal dokumen dan cabang wajib diisi.',
-            'warning'
-        );
+    // Header wajib lengkap (termasuk Perkiraan Kas/Bank) sebelum detail
+    // ditambahkan, agar header temporary tidak tersimpan dengan prkkas kosong
+    // dan finalisasi tidak gagal.
+    if (!validatePengeluaranKBHeaderBeforeDetail()) {
         return;
-    }
-
-    if (!header.kdsupplier) {
-        Swal.fire(
-            'Peringatan',
-            'Supplier pada header wajib diisi.',
-            'warning'
-        );
-        return;
-    }
-
-    if (!(pengeluaranKBNumber(header.total) > 0)) {
-        Swal.fire(
-            'Peringatan',
-            'Nilai Pengeluaran Kas/Bank wajib diisi dan lebih besar dari 0.',
-            'warning'
-        );
-
-        $('#total').trigger('focus');
-        return;
-    }
-    var prkkas = $('#prkkas').val();
-
-    if (!prkkas || prkkas.trim() === '') {
-        Swal.fire({
-            icon: 'warning',
-            title: 'Validasi',
-            text: 'Perkiraan Kas/Bank tidak boleh kosong!'
-        });
-
-        $('#prkkas').select2('open');
-        return false;
     }
     // =====================================================
     // BACA ULANG HEADER SETELAH BERHASIL DISIMPAN
@@ -3706,9 +3824,17 @@ function btnTarikPengeluaranKB() {
         return;
     }
 
+    // Detail hanya boleh ditarik jika header sudah lengkap, terutama
+    // Perkiraan Kas/Bank, agar header temporary tidak tersimpan kosong
+    // dan finalisasi tidak gagal. Nilai Pengeluaran boleh diisi setelah
+    // detail ditarik (total alokasi belum diketahui).
+    if (!validatePengeluaranKBHeaderBeforeDetail(false)) {
+        return;
+    }
+
     Swal.fire({
-        title: 'Tarik Penerimaan?',
-        text: 'Data penerimaan supplier / Nota Debit Kredit.',
+        title: 'Tarik Penerimaan & Hutang?',
+        text: 'Data penerimaan (LPB) dan daftar hutang supplier, termasuk saldo awal (OPENING AP).',
         icon: 'question',
         showCancelButton: true,
         confirmButtonText: 'Ya, Tarik',
@@ -3723,11 +3849,14 @@ function btnTarikPengeluaranKB() {
             url: HOST_URL + 'ka/finance/tarikPenerimaanBarangSupplier',
             type: 'POST',
             dataType: 'json',
-            data: {
-                docno: docno,
-                kdsupplier: kdsupplier,
-                inputby: $('#inputby').val() || ''
-            },
+            data: $.extend(
+                {
+                    docno: docno,
+                    kdsupplier: kdsupplier,
+                    inputby: $('#inputby').val() || ''
+                },
+                getPengeluaranKBHeaderPayload()
+            ),
 
             beforeSend: function () {
 
@@ -3746,12 +3875,20 @@ function btnTarikPengeluaranKB() {
 
                 Swal.close();
 
+                // Header belum siap / data sudah pernah ditarik
+                if (response.status !== true) {
+                    Swal.fire({
+                        icon: 'info',
+                        title: 'Informasi',
+                        text: response.message || 'Data penerimaan tidak dapat ditarik.',
+                        confirmButtonText: 'OK'
+                    });
+
+                    return;
+                }
+
                 // Tidak ada data
-                if (
-                    response.status !== true ||
-                    !response.data ||
-                    response.data.length === 0
-                ) {
+                if (!response.data || response.data.length === 0) {
                     Swal.fire({
                         icon: 'info',
                         title: 'Data Tidak Ditemukan',
@@ -3763,13 +3900,26 @@ function btnTarikPengeluaranKB() {
                 }
 
                 // Ada data
-                Swal.fire({
-                    icon: 'success',
-                    title: 'Berhasil',
-                    text: response.message || 'Data penerimaan berhasil ditarik.',
-                    timer: 1500,
-                    showConfirmButton: false
-                });
+                if (response.perlu_coa && response.perlu_coa.length > 0) {
+                    // Sebagian dokumen tidak dapat dibukukan karena COA
+                    // hutangnya tidak tersedia (mis. saldo awal lama).
+                    Swal.fire({
+                        icon: 'warning',
+                        title: 'Sebagian Dokumen Dilewati',
+                        text: 'Dokumen berikut belum dapat ditarik: '
+                            + response.perlu_coa.join(', ')
+                            + '. Lengkapi COA hutang melalui import saldo awal / input manual.',
+                        confirmButtonText: 'OK'
+                    });
+                } else {
+                    Swal.fire({
+                        icon: 'success',
+                        title: 'Berhasil',
+                        text: response.message || 'Data penerimaan berhasil ditarik.',
+                        timer: 1500,
+                        showConfirmButton: false
+                    });
+                }
 
                 // Reload detail
                 reload_table_pengeluarankb_dtl();

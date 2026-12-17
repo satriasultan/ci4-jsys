@@ -197,6 +197,10 @@
 <?php
     $isIT = isset($userinfo['rolename']) && trim($userinfo['rolename']) === 'IT';
     $disabled = $isIT ? '' : 'disabled';
+
+    // User pemohon / penginput transaksi (tersimpan pada header sc_trx.penerimaankb)
+    $pemohonDisplay = isset($dtldata['pemohon']) ? strtoupper(trim((string) $dtldata['pemohon'])) : '';
+    $inputbyDisplay = isset($dtldata['inputby']) ? strtoupper(trim((string) $dtldata['inputby'])) : '';
 ?>
 <div class="row">
     <!-- left column -->
@@ -267,6 +271,31 @@
                                             
                                     </div>
                                         
+                                    <div class="row">
+                                        <div class="col-md-6">
+                                            <div class="form-group">
+                                                <label for="pemohonView">Pemohon</label>
+                                                <input type="text"
+                                                    id="pemohonView"
+                                                    class="form-control"
+                                                    value="<?= esc($pemohonDisplay) ?>"
+                                                    placeholder="Pemohon"
+                                                    readonly>
+                                            </div>
+                                        </div>
+                                        <div class="col-md-6">
+                                            <div class="form-group">
+                                                <label for="inputbyView">Input By</label>
+                                                <input type="text"
+                                                    id="inputbyView"
+                                                    class="form-control"
+                                                    value="<?= esc($inputbyDisplay) ?>"
+                                                    placeholder="Input By"
+                                                    readonly>
+                                            </div>
+                                        </div>
+                                    </div>
+
                                 </div>
 
                                 <!-- RIGHT COLUMN -->
@@ -494,15 +523,20 @@
                         Kembali
                     </a>
 
-                    <?php if (!empty($isPemohon)): ?>
-                        <button type="button"
-                                id="btnHapusPenerimaanKB"
-                                class="btn btn-danger btn-lg ms-2"
-                                <?= empty($canDelete) ? 'disabled' : '' ?>
-                                <?= (empty($canDelete) && !empty($deleteBlockedReason)) ? 'title="' . esc($deleteBlockedReason) . '"' : '' ?>
-                                onclick="if (confirm('Hapus transaksi Penerimaan Kas/Bank ini? Header, detail, dan jurnal terkait akan dihapus.')) { document.getElementById('formHapusPenerimaanKB').submit(); } return false;">
-                            <i class="fa fa-trash"></i> Hapus Transaksi
-                        </button>
+                    <?php
+                    $hapusDisabled = empty($canDelete);
+                    $hapusReason   = trim((string) ($deleteBlockedReason ?? ''));
+                    ?>
+                    <button type="button"
+                            id="btnHapusPenerimaanKB"
+                            class="btn btn-danger btn-lg ms-2"
+                            <?= $hapusDisabled ? 'disabled' : '' ?>
+                            title="<?= esc($hapusReason !== '' ? $hapusReason : 'Hapus transaksi Penerimaan Kas/Bank ini') ?>"
+                            onclick="if (confirm('Hapus transaksi Penerimaan Kas/Bank ini? Header, detail, dan jurnal terkait akan dihapus.')) { document.getElementById('formHapusPenerimaanKB').submit(); } return false;">
+                        <i class="fa fa-trash"></i> Hapus Transaksi
+                    </button>
+                    <?php if ($hapusDisabled && $hapusReason !== ''): ?>
+                        <div class="small text-muted mt-1"><?= esc($hapusReason) ?></div>
                     <?php endif; ?>
 
                     <button type="button"
@@ -514,14 +548,12 @@
             </div>
         </div>
     </form>
-    <?php if (!empty($isPemohon) && !empty($canDelete)): ?>
-        <form id="formHapusPenerimaanKB"
-              method="post"
-              action="<?= base_url('ka/finance/hapusPenerimaanKB') ?>"
-              class="d-none">
-            <input type="hidden" name="docno" value="<?= esc($docnoParam) ?>">
-        </form>
-    <?php endif; ?>
+    <form id="formHapusPenerimaanKB"
+          method="post"
+          action="<?= base_url('ka/finance/hapusPenerimaanKB') ?>"
+          class="d-none">
+        <input type="hidden" name="docno" value="<?= esc($docnoParam) ?>">
+    </form>
 
         <!-- /.card -->
 

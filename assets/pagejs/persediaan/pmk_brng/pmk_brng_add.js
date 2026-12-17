@@ -71,6 +71,29 @@ function pmkAddNum(value) {
     return Number(String(value === null || value === undefined ? '' : value).replace(/,/g, '')) || 0;
 }
 
+/* ------------------------------------------------------------------ */
+/* TIPE BARANG JASA (JSA / JASA)                                       */
+/* Barang jasa tidak memiliki kartu stok, sehingga Qty-nya TIDAK dicek */
+/* terhadap stok: nilainya masuk jurnal dan baris tetap bisa disimpan. */
+/* ------------------------------------------------------------------ */
+var pmk_ADD_JASA_TYPES = ['JSA', 'JASA'];
+
+function pmkAddIsJasaType(idgroup, grouptype) {
+    var g1 = $.trim(String(idgroup === null || idgroup === undefined ? '' : idgroup)).toUpperCase();
+    var g2 = $.trim(String(grouptype === null || grouptype === undefined ? '' : grouptype)).toUpperCase();
+
+    return $.inArray(g1, pmk_ADD_JASA_TYPES) >= 0 || $.inArray(g2, pmk_ADD_JASA_TYPES) >= 0;
+}
+
+/** true bila baris berisi barang JSA / JASA (tanpa pengecekan stok) */
+function pmkAddIsJasaRow($tr) {
+    if (!$tr || !$tr.length) {
+        return false;
+    }
+
+    return pmkAddIsJasaType($tr.attr('data-idgroup'), $tr.attr('data-grouptype'));
+}
+
 function pmkAddDec(value, dec) {
     var n = pmkAddNum(value);
 
@@ -335,20 +358,26 @@ function pmkAddSavedRow(row) {
         : stokTampil);
     var qtySaved = pmkAddNum(row.qty);
 
+    var isJasa = pmkAddIsJasaType(row.idgroup, row.grouptype);
+
     var booked = stokFisik - stokTampil;
 
     if (booked < 0) {
         booked = 0;
     }
 
-    var stokTitle = 'Stok fisik gudang: ' + pmkAddDec(stokFisik, 2)
-        + ' | Draft: ' + pmkAddDec(booked, 2)
-        + ' | Maks baris ini: ' + pmkAddDec(stokMax, 2);
+    var stokTitle = isJasa
+        ? 'Barang JSA / JASA: tanpa pengecekan stok (nilainya masuk jurnal)'
+        : 'Stok fisik gudang: ' + pmkAddDec(stokFisik, 2)
+            + ' | Draft: ' + pmkAddDec(booked, 2)
+            + ' | Maks baris ini: ' + pmkAddDec(stokMax, 2);
 
     return ''
         + '<tr class="pmk-row-saved" data-idurut="' + idurut + '"'
         + '    data-idlocation="' + pmkAddEsc($.trim(row.idlocation || '')) + '"'
         + '    data-idbarang="' + pmkAddEsc($.trim(row.idbarang || '')) + '"'
+        + '    data-idgroup="' + pmkAddEsc($.trim(String(row.idgroup || '')).toUpperCase()) + '"'
+        + '    data-grouptype="' + pmkAddEsc($.trim(String(row.grouptype || '')).toUpperCase()) + '"'
         + '    data-batch="' + pmkAddEsc($.trim(row.batch || '').toUpperCase()) + '"'
         + '    data-stok="' + stokTampil + '"'
         + '    data-stok-fisik="' + stokFisik + '"'
@@ -370,11 +399,11 @@ function pmkAddSavedRow(row) {
         + '  <td>' + pmkAddEsc(row.batch) + '</td>'
         + '  <td class="text-center">' + pmkAddEsc(row.unit) + '</td>'
         + '  <td class="text-end"><span class="pmk-readonly-number">' + pmkAddDec(row.qty, 2) + '</span></td>'
-        + '  <td class="text-end"><span class="pmk-readonly-number">' + pmkAddDec(row.val, 2) + '</span></td>'
-        + '  <td class="text-end"><span class="pmk-readonly-number">' + pmkAddDec(row.valsum, 2) + '</span></td>'
+        + '  <td class="text-end pmk-col-money"><span class="pmk-readonly-number">' + pmkAddDec(row.val, 2) + '</span></td>'
+        + '  <td class="text-end pmk-col-money"><span class="pmk-readonly-number">' + pmkAddDec(row.valsum, 2) + '</span></td>'
         + '  <td class="text-end" title="' + pmkAddEsc(stokTitle) + '">'
         + '      <span class="pmk-readonly-number pmk-stock-text">'
-        +      pmkAddDec(stokTampil, 2) + '</span></td>'
+        +      (isJasa ? '-' : pmkAddDec(stokTampil, 2)) + '</span></td>'
         + '  <td class="pmk-cell-desc" title="' + pmkAddEsc(desc) + '">'
         + '      <span class="pmk-readonly-text pmk-desc-text">' + pmkAddEsc(desc) + '</span></td>'
         + '  <td class="pmk-col-aksi">'
@@ -393,9 +422,15 @@ function pmkAddEditorRow(data) {
 
     var isEdit = $.trim(String(data.idurut || '')) !== '';
 
+    /* Keterangan baris BARU otomatis mengikuti keterangan header
+       (#keterangan) dan tetap bisa diubah manual per baris. */
+    var headerDesc = $.trim($('#keterangan').val() || '');
+
     var $tr = $('<tr class="pmk-row-draft"></tr>')
         .attr('data-idurut', data.idurut || '')
         .attr('data-iduniq', data.iduniq || '')
+        .attr('data-idgroup', $.trim(String(data.idgroup || '')).toUpperCase())
+        .attr('data-grouptype', $.trim(String(data.grouptype || '')).toUpperCase())
         .attr('data-mode', isEdit ? 'edit' : 'new')
         .attr('data-qty-saved', isEdit ? pmkAddNum(data.qty) : '')
         .attr('data-stok-fisik', (data.stok_fisik !== undefined && data.stok_fisik !== null)
@@ -444,14 +479,15 @@ function pmkAddEditorRow(data) {
             .val(data.qty !== undefined && data.qty !== null ? pmkAddDec(data.qty, 2) : '')
     ));
 
-    /* 8. harga (auto-fill dari average cost, readonly - 2 desimal) */
-    $tr.append($('<td class="pmk-cell"></td>').append(
+    /* 8. harga (auto-fill dari average cost per item, readonly - 2 desimal)
+          Kolom disembunyikan (pmk-col-money) - nilai tetap dipakai hitungan. */
+    $tr.append($('<td class="pmk-cell pmk-col-money"></td>').append(
         $('<input type="text" class="pmk-cell-input text-end" data-field="val" data-dec="2" readonly tabindex="-1" placeholder="0.00">')
             .val(data.val !== undefined && data.val !== null ? pmkAddDec(data.val, 2) : '')
     ));
 
-    /* 9. nilai = qty x harga (readonly) */
-    $tr.append($('<td class="pmk-cell"></td>').append(
+    /* 9. nilai = qty x harga (readonly, kolom disembunyikan) */
+    $tr.append($('<td class="pmk-cell pmk-col-money"></td>').append(
         $('<input type="text" class="pmk-cell-input text-end" data-field="valsum" readonly tabindex="-1" placeholder="0.00">')
             .val(data.valsum !== undefined && data.valsum !== null ? pmkAddDec(data.valsum, 2) : '')
     ));
@@ -462,10 +498,13 @@ function pmkAddEditorRow(data) {
             .val(data.stok !== undefined && data.stok !== null ? pmkAddDec(data.stok, 2) : '')
     ));
 
-    /* 11. keterangan (textarea 2 baris agar tulisan mudah dibaca) */
+    /* 11. keterangan (textarea 2 baris agar tulisan mudah dibaca).
+           Baris baru otomatis terisi keterangan header. */
+    var $descVal = $.trim(String(data.description || ''));
+
     $tr.append($('<td class="pmk-cell pmk-cell-desc"></td>').append(
         $('<textarea class="pmk-cell-input pmk-cell-textarea pmk-input" data-field="description" rows="2" maxlength="200" placeholder="Keterangan" style="text-transform:uppercase"></textarea>')
-            .val(data.description || '')
+            .val($descVal !== '' ? $descVal : (isEdit ? '' : headerDesc))
     ));
 
     /* 11. aksi: simpan + batal (X) */
@@ -802,17 +841,14 @@ function pmkAddSetupSelects($tr, data) {
     pmkAddBindSelect2AutoOpen($tr);
 
     $loc.off('.pmkloc').on('select2:select.pmkloc', function () {
-        if ($item.val()) {
-            /* item mengikuti gudang: reset bila gudang diganti */
-            $item.val(null).trigger('change');
-
-            $tr.find('[data-field="nmbarang"]').val('');
-            pmkAddFillUnits($tr, [], '');
-            pmkAddInitBatchSelect($tr, { enabled: false });   // batch ikut reset
-        }
-
-        /* gudang berubah -> informasi stok tidak valid lagi */
+        /* Gudang berubah -> informasi stok tidak valid lagi dan dihitung
+           ulang untuk gudang baru. Harga bersumber pada ITEM (barang + batch
+           + satuan), jadi pilihan barang/satuan TIDAK direset. */
         pmkAddResetStock($tr);
+
+        if ($item.val()) {
+            pmkAddLoadStock($tr);
+        }
 
         pmkAddFocus($tr, 'idbarang');
     });
@@ -847,7 +883,9 @@ function pmkAddSetupSelects($tr, data) {
                             id: $.trim(it.idbarang || ''),
                             text: $.trim(it.nmbarang || '') || $.trim(it.idbarang || ''),
                             idbarang: $.trim(it.idbarang || ''),
-                            nmbarang: $.trim(it.nmbarang || '')
+                            nmbarang: $.trim(it.nmbarang || ''),
+                            idgroup: $.trim(String(it.idgroup || '')).toUpperCase(),
+                            grouptype: $.trim(String(it.grouptype || '')).toUpperCase()
                         };
                     }),
                     pagination: { more: !!(res && res.more) }
@@ -884,19 +922,32 @@ function pmkAddSetupSelects($tr, data) {
 
         $tr.find('[data-field="nmbarang"]').val(item.nmbarang || '');
 
+        /* Simpan tipe barang (idgroup = JSA / grouptype = JASA).
+           Barang JSA / JASA tidak memakai stok -> Qty tidak dicek. */
+        $tr.attr('data-idgroup', $.trim(String(item.idgroup || '')).toUpperCase());
+        $tr.attr('data-grouptype', $.trim(String(item.grouptype || '')).toUpperCase());
+
+        /* Barang berganti -> harga lama tidak berlaku. Harga baru diambil
+           dari average cost per item (barang + batch + satuan). */
+        $tr.find('[data-field="val"]').val('');
+
         /* ID Barang berubah -> Batch/Spec direset & diaktifkan kembali */
         pmkAddInitBatchSelect($tr, { enabled: true });
 
-        pmkAddLoadItemInfo($tr, item.idbarang);
-
-        /* muat stok tersedia (belum ada batch -> total stok gudang) */
-        pmkAddLoadStock($tr);
+        /* muat stok tersedia (belum ada batch -> total stok gudang).
+           Dipanggil setelah info barang/satuan terisi agar harga rata-rata
+           dihitung per satuan (avg cost renewal s.d. tanggal dokumen). */
+        pmkAddLoadItemInfo($tr, item.idbarang, false, function () {
+            pmkAddLoadStock($tr);
+        });
 
         pmkAddFocus($tr, 'batch');
     });
 
     $item.on('select2:clear.pmkitem', function () {
         $tr.find('[data-field="nmbarang"]').val('');
+        $tr.attr('data-idgroup', '');
+        $tr.attr('data-grouptype', '');
         pmkAddFillUnits($tr, [], '');
         pmkAddInitBatchSelect($tr, { enabled: false });   // tanpa barang -> batch disabled
         pmkAddResetStock($tr);
@@ -914,6 +965,12 @@ function pmkAddSetupSelects($tr, data) {
     }
 
     $unit.off('.pmkunit').on('change.pmkunit', function () {
+        /* Satuan menentukan harga rata-rata (avg cost per barang + batch +
+           satuan) -> muat ulang harga baris; stok ikut bila gudang ada. */
+        if ($item.val()) {
+            pmkAddLoadStock($tr);
+        }
+
         pmkAddFocus($tr, 'qty');
     });
 }
@@ -954,10 +1011,11 @@ function pmkAddFillUnits($tr, units, selected) {
     $unit.val(def || '');
 }
 
-function pmkAddLoadItemInfo($tr, idbarang, preservePrice) {
+function pmkAddLoadItemInfo($tr, idbarang, preservePrice, callback) {
     idbarang = $.trim(idbarang || '');
 
     if (idbarang === '') {
+        if (callback) callback();
         return;
     }
 
@@ -968,12 +1026,18 @@ function pmkAddLoadItemInfo($tr, idbarang, preservePrice) {
         data: { idbarang: idbarang },
         success: function (res) {
             if (!res || !res.success || !res.data) {
+                if (callback) callback();
                 return;
             }
 
             var item = res.data;
 
             $tr.find('[data-field="nmbarang"]').val(item.nmbarang || '');
+
+            /* tipe barang (JSA / JASA) ikut disegarkan dari master */
+            $tr.attr('data-idgroup', $.trim(String(item.idgroup || '')).toUpperCase());
+            $tr.attr('data-grouptype', $.trim(String(item.grouptype || '')).toUpperCase());
+
             pmkAddFillUnits($tr, res.units || [], item.unit || '');
 
             if (!preservePrice) {
@@ -986,6 +1050,10 @@ function pmkAddLoadItemInfo($tr, idbarang, preservePrice) {
 
             pmkAddRecalcRow($tr);
             pmkAddRecalcTotal();
+            if (callback) callback();
+        },
+        error: function () {
+            if (callback) callback();
         }
     });
 }
@@ -993,7 +1061,9 @@ function pmkAddLoadItemInfo($tr, idbarang, preservePrice) {
 /* ------------------------------------------------------------------ */
 /* STOK TERSEDIA (endpoint read-only milik modul PMK)                  */
 /* Sumber stok: sc_trx.stkblc (SUM qty_in - qty_out per barang/gudang/  */
-/* batch). Harga rata-rata: sc_trx.stkblc_avgcost.                     */
+/* batch). Harga rata-rata: sc_trx.fn_avgcost_stkblc (avg cost renewal   */
+/* per barang + batch + satuan s.d. tanggal dokumen; fallback           */
+/* sc_trx.stkblc_avgcost lalu lastprice master barang).                 */
 /* ------------------------------------------------------------------ */
 function pmkAddStockOf($tr) {
     var attr = $.trim($tr.attr('data-stok') || '');
@@ -1083,20 +1153,26 @@ function pmkAddApplyStock($tr, fisik, booked) {
     $tr.attr('data-stok', tampil);
     $tr.attr('data-stok-max', maks);
 
-    var title = 'Stok fisik gudang: ' + pmkAddDec(fisik, 2)
-        + ' | Draft: ' + pmkAddDec(booked, 2)
-        + ' | Maks baris ini: ' + pmkAddDec(maks, 2);
+    /* Barang JSA / JASA tidak memiliki kartu stok: kolom stok ditandai '-'
+       dan Qty-nya tidak dibatasi stok (nilainya masuk jurnal). */
+    var isJasa = pmkAddIsJasaRow($tr);
+
+    var title = isJasa
+        ? 'Barang JSA / JASA: tanpa pengecekan stok (nilainya masuk jurnal)'
+        : 'Stok fisik gudang: ' + pmkAddDec(fisik, 2)
+            + ' | Draft: ' + pmkAddDec(booked, 2)
+            + ' | Maks baris ini: ' + pmkAddDec(maks, 2);
 
     var $inp = $tr.find('[data-field="stok"]');
 
     if ($inp.length) {
-        $inp.val(pmkAddDec(tampil, 2)).attr('title', title);
+        $inp.val(isJasa ? '-' : pmkAddDec(tampil, 2)).attr('title', title);
     }
 
     var $span = $tr.find('.pmk-stock-text');
 
     if ($span.length) {
-        $span.text(pmkAddDec(tampil, 2));
+        $span.text(isJasa ? '-' : pmkAddDec(tampil, 2));
         $span.closest('td').attr('title', title);
     }
 
@@ -1237,7 +1313,11 @@ function pmkAddScheduleStockSync() {
 }
 
 /**
- * Ambil stok tersedia untuk kombinasi Gudang + ID Barang + Batch.
+ * Ambil stok tersedia + harga rata-rata untuk baris detail.
+ * Harga (average cost) dihitung per ITEM (barang + batch + satuan s.d.
+ * tanggal dokumen) sehingga tetap dimuat walau gudang belum dipilih;
+ * stok tersedia baru bermakna setelah gudang dipilih.
+ *
  * @param {jQuery} $tr
  * @param {function} [callback] dipanggil setelah request selesai (success/error)
  * @param {boolean} [preservePrice] true = jangan timpa harga yang sudah ada
@@ -1252,7 +1332,8 @@ function pmkAddLoadStock($tr, callback, preservePrice) {
     var idbarang   = $.trim($tr.find('select[data-field="idbarang"]').val() || '');
     var batch      = $.trim($tr.find('[data-field="batch"]').val() || '');
 
-    if (idlocation === '' || idbarang === '') {
+    /* Tanpa barang tidak ada yang bisa dihitung. */
+    if (idbarang === '') {
         pmkAddResetStock($tr);
         if (callback) callback(null);
         return;
@@ -1270,7 +1351,11 @@ function pmkAddLoadStock($tr, callback, preservePrice) {
             idbarang: idbarang,
             batch: batch,
             idurut: $.trim($tr.attr('data-idurut') || ''),
-            docno: pmkAddDocno()
+            docno: pmkAddDocno(),
+            /* satuan + tanggal dokumen: avg cost renewal dihitung per
+               barang + batch + satuan s.d. tanggal dokumen */
+            unit: $.trim($tr.find('[data-field="unit"]').val() || ''),
+            docdate: $.trim($('#docdate').val() || ''),
         },
         success: function (res) {
             /* abaikan respons lama bila user sudah mengganti pilihan */
@@ -1315,6 +1400,8 @@ function pmkAddCollect($tr) {
     return {
         idurut: $.trim($tr.attr('data-idurut') || ''),
         iduniq: $.trim($tr.attr('data-iduniq') || ''),
+        idgroup: $.trim(String($tr.attr('data-idgroup') || '')).toUpperCase(),
+        grouptype: $.trim(String($tr.attr('data-grouptype') || '')).toUpperCase(),
         idlocation: $.trim($tr.find('select[data-field="idlocation"]').val() || ''),
         idbarang: $.trim($tr.find('select[data-field="idbarang"]').val() || ''),
         nmbarang: $.trim($tr.find('[data-field="nmbarang"]').val() || ''),
@@ -1757,16 +1844,20 @@ function pmkAddValidateRow($tr) {
        VALIDASI STOK (PMK = pengeluaran)
        Qty tidak boleh melebihi stok yang masih boleh dipakai baris ini
        (= stok fisik - qty draft baris lain pada grup yang sama).
+       Barang JSA / JASA tidak punya kartu stok -> pengecekan DILEWATI
+       karena nilainya masuk jurnal.
        ========================= */
-    var stokTersedia = pmkAddStockMaxOf($tr);
+    if (!pmkAddIsJasaType(d.idgroup, d.grouptype)) {
+        var stokTersedia = pmkAddStockMaxOf($tr);
 
-    if (d.qty > stokTersedia) {
-        return {
-            ok: false,
-            field: 'qty',
-            message: 'Qty melebihi stok tersedia. Maksimal untuk baris ini: '
-                + pmkAddDec(stokTersedia, 2) + '.'
-        };
+        if (d.qty > stokTersedia) {
+            return {
+                ok: false,
+                field: 'qty',
+                message: 'Qty melebihi stok tersedia. Maksimal untuk baris ini: '
+                    + pmkAddDec(stokTersedia, 2) + '.'
+            };
+        }
     }
 
     if (d.val < 0) {
@@ -1853,7 +1944,8 @@ function pmkAddSaveRow($tr, options) {
             if (!res || !res.success) {
                 Swal.fire({
                     icon: 'warning',
-                    title: (res && res.code === 'COA') ? 'COA Belum Lengkap' : 'Gagal',
+                    title: (res && res.code === 'COA') ? 'COA Belum Lengkap'
+                        : ((res && res.code === 'NILAI') ? 'Nilai Barang Belum Ada' : 'Gagal'),
                     text: (res && res.message) ? res.message : 'Data detail gagal disimpan.'
                 });
 
@@ -2542,6 +2634,8 @@ function pmkAddBuildDetailPayload(rows) {
             idurut: row.idurut,
             idbarang: $.trim(row.idbarang || ''),
             nmbarang: $.trim(row.nmbarang || ''),
+            idgroup: $.trim(String(row.idgroup || '')).toUpperCase(),
+            grouptype: $.trim(String(row.grouptype || '')).toUpperCase(),
             idlocation: $.trim(row.idlocation || ''),
             batch: $.trim(row.batch || ''),
             unit: $.trim(row.unit || ''),
@@ -2562,6 +2656,11 @@ function pmkAddFirstOverStock(rows) {
     var found = null;
 
     $.each(rows || [], function (i, row) {
+        /* Barang JSA / JASA tidak memakai stok -> Qty tidak divalidasi */
+        if (pmkAddIsJasaType(row.idgroup, row.grouptype)) {
+            return;
+        }
+
         var qty  = pmkAddNum(row.qty);
 
         /* Batas baris = Qtystock (stok tersedia yang tersimpan untuk baris ini).
@@ -2585,6 +2684,44 @@ function pmkAddFirstOverStock(rows) {
                 idbarang: $.trim(row.idbarang || ''),
                 qty: qty,
                 stok: stok
+            };
+
+            return false;
+        }
+    });
+
+    return found;
+}
+
+/** Cari baris yang Nilai (Qty x Harga) masih 0.
+ *  Harga baris diisi otomatis dari average cost per item (barang + batch +
+ *  satuan s.d. tanggal dokumen); bila 0 maka posting jurnal STKOUT tidak
+ *  menghasilkan nilai dan Simpan Final ditolak server. */
+function pmkAddFirstZeroValue(rows) {
+    var found = null;
+
+    $.each(rows || [], function (i, row) {
+        var qty    = pmkAddNum(row.qty);
+        var val    = pmkAddNum(row.val);
+        var valsum = pmkAddNum(row.valsum);
+
+        /* Barang JSA / JASA boleh bernilai 0: nilainya dibentuk dari jurnal,
+           bukan dari kartu stok, sehingga tidak memblokir Simpan Final. */
+        if (pmkAddIsJasaType(row.idgroup, row.grouptype)) {
+            return;
+        }
+
+        if (valsum <= 0) {
+            valsum = Number((qty * val).toFixed(4));
+        }
+
+        if (valsum <= 0) {
+            found = {
+                idbarang: $.trim(row.idbarang || ''),
+                idlocation: $.trim(row.idlocation || ''),
+                batch: $.trim(row.batch || ''),
+                unit: $.trim(row.unit || ''),
+                qty: qty
             };
 
             return false;
@@ -2704,6 +2841,29 @@ function pmkAddBindSubmit() {
                                 title: 'Stok Tidak Mencukupi',
                                 text: 'Barang ' + over.idbarang + ': Qty ' + pmkAddDec(over.qty, 2)
                                     + ' melebihi stok tersedia ' + pmkAddDec(over.stok, 2) + '.'
+                            });
+
+                            return;
+                        }
+
+                        /* VALIDASI NILAI: harga rata-rata 0 membuat jurnal
+                           STKOUT kosong (ditolak trigger saat Simpan Final) */
+                        var noValue = pmkAddFirstZeroValue(rows);
+
+                        if (noValue) {
+                            finish();
+
+                            Swal.fire({
+                                icon: 'error',
+                                title: 'Nilai Barang Belum Ada',
+                                text: 'Barang ' + noValue.idbarang
+                                    + (noValue.batch !== '' ? ' batch ' + noValue.batch : '')
+                                    + (noValue.unit !== '' ? ' satuan ' + noValue.unit : '')
+                                    + ' (gudang ' + noValue.idlocation + '): Nilai = 0. '
+                                    + 'Harga baris diambil otomatis dari average cost per item '
+                                    + '(barang + batch + satuan s.d. tanggal dokumen); pastikan '
+                                    + 'harga rata-rata barang tersebut sudah ada pada kartu stok, '
+                                    + 'lalu simpan ulang barisnya.'
                             });
 
                             return;
@@ -3008,6 +3168,28 @@ function pmkAddInit() {
     pmkAddBindSubmit();
     pmkAddBindGridSearchSort();
     pmkAddBindShortcuts();
+
+    /* -----------------------------------------------------------------
+       KETERANGAN HEADER -> DETAIL OTOMATIS
+       Baris detail baru memakai keterangan header. Bila header diubah
+       setelah baris dibuat, keterangan detail yang masih KOSONG ikut
+       terisi (keterangan yang sudah diisi manual tidak ditimpa).
+    ----------------------------------------------------------------- */
+    $('#keterangan').off('.pmkdesc').on('keyup.pmkdesc change.pmkdesc', function () {
+        var desc = $.trim($(this).val() || '');
+
+        if (desc === '') {
+            return;
+        }
+
+        $('#pmkGridBody tr.pmk-row-draft[data-mode="new"]').each(function () {
+            var $d = $(this).find('[data-field="description"]');
+
+            if ($d.length && $.trim($d.val() || '') === '') {
+                $d.val(desc);
+            }
+        });
+    });
 
     /* Jika halaman di-restore dari bfcache (tombol Back), buka kembali kunci
        tombol Simpan Final agar user bisa menyimpan lagi. */

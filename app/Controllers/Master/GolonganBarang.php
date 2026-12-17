@@ -115,6 +115,11 @@ class GolonganBarang extends BaseController{
                         'inputdate' => $inputdate,
                     );
                     if ($builder->insert($info)) {
+                        /* LOG AKTIVITAS : INPUT GOLONGAN BARANG */
+                        $log_info = $info;
+                        $log_info['idgolonganbarang'] = $idgolonganbarang;
+                        $this->logingdata->insert($idgolonganbarang, 'I.M', 'I.M.B.11', $log_info);
+
                         $getResult = array('status' => true, 'messages' => 'Data processing'.' Code: '.$idgolonganbarang);
                         echo json_encode($getResult);
                     } else {
@@ -136,6 +141,11 @@ class GolonganBarang extends BaseController{
                     );
                     $builder->where('idgolonganbarang',$idgolonganbarang);
                     if ($builder->update($info)) {
+                        /* LOG AKTIVITAS : UPDATE GOLONGAN BARANG */
+                        $log_info = $info;
+                        $log_info['idgolonganbarang'] = $idgolonganbarang;
+                        $this->logingdata->update($idgolonganbarang, 'I.M', 'I.M.B.11', $log_info);
+
                         $getResult = array('status' => true, 'messages' => 'Data processing'.' Code: '.$idgolonganbarang);
                         echo json_encode($getResult);
                     } else {
@@ -151,6 +161,12 @@ class GolonganBarang extends BaseController{
                 $builder = $this->db->table('sc_mst.golonganbarang');
                 $builder->where('idgolonganbarang' , $idgolonganbarang);
                 if ($builder->delete()) {
+                    /* LOG AKTIVITAS : DELETE GOLONGAN BARANG */
+                    $this->logingdata->delete($idgolonganbarang, 'I.M', 'I.M.B.11', [
+                        'idgolonganbarang' => $idgolonganbarang,
+                        'nmgolonganbarang' => $nmgolonganbarang,
+                    ]);
+
                     $getResult = array('status' => true, 'messages' => 'Data Deleting'.' Code: '.$idgolonganbarang);
                     echo json_encode($getResult);
                 } else {

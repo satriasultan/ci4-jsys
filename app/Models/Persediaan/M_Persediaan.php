@@ -1915,11 +1915,162 @@ left outer join sc_mst.costcenter c on trim(c.idcostcenter)=trim(a.idcostcenter)
     }
 
     /**
-     * Harga rata-rata (average cost) barang + gudang (+ batch).
-     * Bila batch kosong -> rata-rata berbobot dari seluruh batch.
-     * Fallback: lastprice master barang.
+     * Tanggal dokumen pemakaian barang (draft sc_tmp, lalu arsip sc_trx).
+     *
+     * Nilai dikembalikan apa adanya mengikuti isi kolom docdate
+     * (di data lama tersimpan 'DD-MM-YYYY'). Normalisasi ke format
+     * tanggal SQL dilakukan oleh q_avgcost_pmk().
+     *
+     * @param string $docno   nomor dokumen PMK
+     * @param string $inputby user pemilik draft (opsional)
+     *
+     * @return string
      */
-    public function q_avgcost_pmk($idlocation, $idbarang, $batch = '')
+    public function q_pmk_brng_docdate($docno, $inputby = '')
+    {
+        $docno = trim((string) $docno);
+
+        if ($docno === '') {
+            return '';
+        }
+
+        $sql = "SELECT TRIM(COALESCE(docdate, '')) AS docdate
+                  FROM sc_tmp.pmk_brng_mst
+                 WHERE TRIM(docno) = TRIM(?)";
+
+        $binds = array($docno);
+
+        if (trim((string) $inputby) !== '') {
+            $sql .= " AND TRIM(COALESCE(inputby, '')) = TRIM(?)";
+            $binds[] = trim((string) $inputby);
+        }
+
+        $row = $this->db->query($sql . " ORDER BY idurut DESC LIMIT 1", $binds)->getRowArray();
+
+        if (!empty($row['docdate'])) {
+            return (string) $row['docdate'];
+        }
+
+        $row = $this->db->query(
+            "SELECT TRIM(COALESCE(docdate, '')) AS docdate
+               FROM sc_trx.pmk_brng_mst
+              WHERE TRIM(docno) = TRIM(?)
+              ORDER BY idurut DESC LIMIT 1",
+            array($docno)
+        )->getRowArray();
+
+        return (string) ($row['docdate'] ?? '');
+    }
+
+    /**
+     * Harga rata-rata (average cost) persediaan untuk baris dokumen.
+     *
+     * Dipakai modul Pemakaian Barang (PMK) dan Penerimaan Barang (PNM,
+     * grid detail inline) sebagai dasar harga otomatis per item.
+     *
+     * SUMBER UTAMA - mekanisme avg cost renewal (patch_avgcost_01):
+     *   sc_trx.fn_avgcost_stkblc(idbarang, batch, idunit, docdate)
+     *   - moving average kumulatif s.d. TANGGAL DOKUMEN
+     *   - kunci idbarang + batch + idunit (TANPA gudang)
+     *   - nilai IN = totalcost, fallback qty_in * unitcost
+     *   - transfer (TRFWHS/BINMOV/BRNTRF) tidak diperhitungkan
+     *
+     * FALLBACK (agar baris lama / DB tanpa patch tetap dapat harga):
+     *   1. sc_trx.stkblc_avgcost per gudang + batch (mekanisme lama)
+     *   2. sc_mst.mbarang.lastprice
+     *
+     * @param string      $idlocation gudang (dipakai fallback mekanisme lama)
+     * @param string      $idbarang   barang
+     * @param string      $batch      batch ('' = seluruh batch)
+     * @param string      $idunit     satuan baris / kartu stok (mis. PCS, KG)
+     * @param string|null $docdate    tanggal dokumen PMK ('DD-MM-YYYY' /
+     *                                'YYYY-MM-DD'); kosong = hari ini
+     *
+     * @return float
+     */
+    public function q_avgcost_pmk($idlocation, $idbarang, $batch = '', $idunit = '', $docdate = null)
+    {
+        $avg = $this->_q_avgcost_pmk_stkblc($idbarang, $batch, $idunit, $docdate);
+
+        if ($avg <= 0) {
+            $avg = $this->_q_avgcost_pmk_snapshot($idlocation, $idbarang, $batch);
+        }
+
+        if ($avg <= 0) {
+            $brg = $this->db->query(
+                "SELECT COALESCE(lastprice, 0) AS lastprice
+                   FROM sc_mst.mbarang
+                  WHERE TRIM(idbarang) = TRIM(?)
+                  LIMIT 1",
+                array($idbarang)
+            )->getRowArray();
+
+            $avg = (float) ($brg['lastprice'] ?? 0);
+        }
+
+        return $avg;
+    }
+
+    /** Penanda ketersediaan fn avg cost renewal (dicek sekali per request). */
+    private static $pmk_avgcost_fn_ready = null;
+
+    private function _pmk_avgcost_has_function()
+    {
+        if (self::$pmk_avgcost_fn_ready === null) {
+            $row = $this->db->query(
+                "SELECT to_regprocedure('sc_trx.fn_avgcost_stkblc(text,text,text,date,text)') IS NOT NULL AS ada"
+            )->getRowArray();
+
+            self::$pmk_avgcost_fn_ready = !empty($row['ada']);
+        }
+
+        return self::$pmk_avgcost_fn_ready;
+    }
+
+    /**
+     * Avg cost renewal: moving average per idbarang + batch + idunit
+     * s.d. tanggal dokumen. Mengembalikan 0 bila fungsi belum ada di
+     * database atau satuan baris belum diketahui.
+     */
+    private function _q_avgcost_pmk_stkblc($idbarang, $batch, $idunit, $docdate)
+    {
+        $idbarang = trim((string) $idbarang);
+        $idunit   = trim((string) $idunit);
+
+        if ($idbarang === '' || $idunit === '' || !$this->_pmk_avgcost_has_function()) {
+            return 0.0;
+        }
+
+        $batch   = trim((string) $batch);
+        $docdate = $this->_pmk_avgcost_norm_date($docdate);
+
+        $avg = $this->_pmk_avgcost_call_function($idbarang, $batch, $idunit, $docdate);
+
+        /* Batch di kartu stok dapat tersimpan huruf besar sedangkan
+           dokumen menyimpan apa adanya -> ulangi sekali dengan batch
+           huruf besar bila hasil pertama 0. */
+        if ($avg <= 0 && $batch !== '' && strtoupper($batch) !== $batch) {
+            $avg = $this->_pmk_avgcost_call_function($idbarang, strtoupper($batch), $idunit, $docdate);
+        }
+
+        return $avg;
+    }
+
+    private function _pmk_avgcost_call_function($idbarang, $batch, $idunit, $docdate)
+    {
+        $row = $this->db->query(
+            "SELECT COALESCE(sc_trx.fn_avgcost_stkblc(?, ?, ?, ?::date), 0) AS avgcost",
+            array($idbarang, $batch, $idunit, $docdate)
+        )->getRowArray();
+
+        return (float) ($row['avgcost'] ?? 0);
+    }
+
+    /**
+     * Fallback mekanisme lama: sc_trx.stkblc_avgcost per gudang + batch.
+     * Bila batch kosong -> rata-rata berbobot dari seluruh batch gudang.
+     */
+    private function _q_avgcost_pmk_snapshot($idlocation, $idbarang, $batch)
     {
         $sql = "SELECT
                     CASE WHEN SUM(COALESCE(ac.qty, 0)) > 0
@@ -1938,21 +2089,38 @@ left outer join sc_mst.costcenter c on trim(c.idcostcenter)=trim(a.idcostcenter)
         }
 
         $row = $this->db->query($sql, $binds)->getRowArray();
-        $avg = (float) ($row['avgcost'] ?? 0);
 
-        if ($avg <= 0) {
-            $brg = $this->db->query(
-                "SELECT COALESCE(lastprice, 0) AS lastprice
-                   FROM sc_mst.mbarang
-                  WHERE TRIM(idbarang) = TRIM(?)
-                  LIMIT 1",
-                array($idbarang)
-            )->getRowArray();
+        return (float) ($row['avgcost'] ?? 0);
+    }
 
-            $avg = (float) ($brg['lastprice'] ?? 0);
+    /** Normalisasi tanggal dokumen ke 'YYYY-MM-DD' (default hari ini). */
+    private function _pmk_avgcost_norm_date($value)
+    {
+        $value = trim((string) $value);
+
+        if ($value !== '') {
+            $value = str_replace('/', '-', $value);
+
+            $y = 0;
+            $m = 0;
+            $d = 0;
+
+            if (preg_match('/^(\d{4})-(\d{1,2})-(\d{1,2})/', $value, $p)) {
+                $y = (int) $p[1];
+                $m = (int) $p[2];
+                $d = (int) $p[3];
+            } elseif (preg_match('/^(\d{1,2})-(\d{1,2})-(\d{4})/', $value, $p)) {
+                $d = (int) $p[1];
+                $m = (int) $p[2];
+                $y = (int) $p[3];
+            }
+
+            if ($y > 0 && checkdate($m, $d, $y)) {
+                return sprintf('%04d-%02d-%02d', $y, $m, $d);
+            }
         }
 
-        return $avg;
+        return date('Y-m-d');
     }
 
     /* ============================================================

@@ -115,6 +115,11 @@ class JenisProduk extends BaseController{
                         'inputdate' => $inputdate,
                     );
                     if ($builder->insert($info)) {
+                        /* LOG AKTIVITAS : INPUT JENIS PRODUK */
+                        $log_info = $info;
+                        $log_info['idjenisproduk'] = $idjenisproduk;
+                        $this->logingdata->insert($idjenisproduk, 'I.M', 'I.M.B.12', $log_info);
+
                         $getResult = array('status' => true, 'messages' => 'Data processing'.' Code: '.$idjenisproduk);
                         echo json_encode($getResult);
                     } else {
@@ -136,6 +141,11 @@ class JenisProduk extends BaseController{
                     );
                     $builder->where('idjenisproduk',$idjenisproduk);
                     if ($builder->update($info)) {
+                        /* LOG AKTIVITAS : UPDATE JENIS PRODUK */
+                        $log_info = $info;
+                        $log_info['idjenisproduk'] = $idjenisproduk;
+                        $this->logingdata->update($idjenisproduk, 'I.M', 'I.M.B.12', $log_info);
+
                         $getResult = array('status' => true, 'messages' => 'Data processing'.' Code: '.$idjenisproduk);
                         echo json_encode($getResult);
                     } else {
@@ -151,6 +161,12 @@ class JenisProduk extends BaseController{
                 $builder = $this->db->table('sc_mst.jenisproduk');
                 $builder->where('idjenisproduk' , $idjenisproduk);
                 if ($builder->delete()) {
+                    /* LOG AKTIVITAS : DELETE JENIS PRODUK */
+                    $this->logingdata->delete($idjenisproduk, 'I.M', 'I.M.B.12', [
+                        'idjenisproduk' => $idjenisproduk,
+                        'nmjenisproduk' => $nmjenisproduk,
+                    ]);
+
                     $getResult = array('status' => true, 'messages' => 'Data Deleting'.' Code: '.$idjenisproduk);
                     echo json_encode($getResult);
                 } else {

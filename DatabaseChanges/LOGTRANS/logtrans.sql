@@ -103,7 +103,7 @@ $BODY$;
         IF v_action_name IS NULL THEN
             v_action_name := p_action;
         END IF;
-        
+        /* TUTUP MEKANISME LEWAT LIBRARY PHP
         -- Insert ke logtrans
         INSERT INTO sc_log.logtrans (
             docno,
@@ -126,6 +126,7 @@ $BODY$;
             p_ip,
             p_username
         );
+		*/
     END;
     $BODY$;
 	

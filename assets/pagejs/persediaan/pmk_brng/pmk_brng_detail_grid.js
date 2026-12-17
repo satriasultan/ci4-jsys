@@ -3,6 +3,10 @@
  * Tampilan disamakan dengan halaman Add (theme pmk_brng_theme.css).
  * Data: window.PMK_DTL_ROWS (dari controller detail_pmk_brng_mst).
  * Tanpa kolom aksi, tanpa tombol, tanpa shortcut.
+ * Kolom Harga, Nilai (pmk-col-money) dan Stok Tersedia (pmk-col-stock)
+ * disembunyikan lewat blok <style> halaman detail agar tampilannya
+ * sama dengan halaman input Pemakaian Barang. Nilai kolom tetap dirender
+ * (dipakai untuk grand total Qty & Nilai pada tfoot).
  * ========================================================================= */
 
 var pmkViewState = {
@@ -129,9 +133,9 @@ function pmkViewRow(r) {
         '  <td title="' + pmkViewEsc(r.batch) + '">' + pmkViewEsc(r.batch) + '</td>' +
         '  <td class="text-center">' + pmkViewEsc(r.unit) + '</td>' +
         '  <td class="text-end"><span class="pmk-readonly-number">' + pmkViewDec(r.qty, 2) + '</span></td>' +
-        '  <td class="text-end"><span class="pmk-readonly-number">' + pmkViewDec(r.val, 2) + '</span></td>' +
-        '  <td class="text-end"><span class="pmk-readonly-number">' + pmkViewDec(r.valsum, 2) + '</span></td>' +
-        '  <td class="text-end"><span class="pmk-readonly-number pmk-stock-text">' + pmkViewDec(r.qtystock, 2) + '</span></td>' +
+        '  <td class="text-end pmk-col-money"><span class="pmk-readonly-number">' + pmkViewDec(r.val, 2) + '</span></td>' +
+        '  <td class="text-end pmk-col-money"><span class="pmk-readonly-number">' + pmkViewDec(r.valsum, 2) + '</span></td>' +
+        '  <td class="text-end pmk-col-stock"><span class="pmk-readonly-number pmk-stock-text">' + pmkViewDec(r.qtystock, 2) + '</span></td>' +
         '  <td class="pmk-cell-desc" title="' + pmkViewEsc(desc) + '"><span class="pmk-readonly-text pmk-desc-text">' + pmkViewEsc(desc) + '</span></td>' +
         '</tr>';
 }

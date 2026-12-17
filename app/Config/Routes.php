@@ -177,6 +177,33 @@ $routes->group('/arap/transaksi', ["namespace" => "App\Controllers\Arap"], funct
     $routes->add('show_ndk', 'Arap::show_ndk');
     $routes->add('api_ndk(:any)', 'Arap::api_ndk$1');
     $routes->add('list_trx_ndk_dtl', 'Arap::list_trx_ndk_dtl');
+
+    /* DAFTAR HUTANG (AP OUTSTANDING) - menu I.L.A.3 */
+    $routes->add('daftar_hutang', 'Arap::daftar_hutang');
+    $routes->post('list_daftar_hutang', 'Arap::list_daftar_hutang');
+    $routes->post('detail_daftar_hutang', 'Arap::detail_daftar_hutang');
+    $routes->post('filter_options_daftar_hutang', 'Arap::filter_options_daftar_hutang');
+
+    /* IMPORT SALDO AWAL HUTANG - menu I.L.A.3 */
+    $routes->add('import_hutang', 'Arap::import_hutang');
+    $routes->add('prosesImportHutang', 'Arap::prosesImportHutang');
+    $routes->add('simpanImportHutang', 'Arap::simpanImportHutang');
+    $routes->add('bersihkanImportHutang', 'Arap::bersihkanImportHutang');
+    $routes->add('templateImportHutang', 'Arap::templateImportHutang');
+
+    /* DAFTAR PIUTANG (AR OUTSTANDING) - menu I.L.A.4 */
+    $routes->add('daftar_piutang', 'Arap::daftar_piutang');
+    $routes->post('list_daftar_piutang', 'Arap::list_daftar_piutang');
+    $routes->post('detail_daftar_piutang', 'Arap::detail_daftar_piutang');
+    $routes->post('filter_options_daftar_piutang', 'Arap::filter_options_daftar_piutang');
+
+    /* IMPORT SALDO AWAL PIUTANG - menu I.L.A.4 */
+    $routes->add('import_piutang', 'Arap::import_piutang');
+    $routes->add('prosesImportPiutang', 'Arap::prosesImportPiutang');
+    $routes->add('simpanImportPiutang', 'Arap::simpanImportPiutang');
+    $routes->add('bersihkanImportPiutang', 'Arap::bersihkanImportPiutang');
+    $routes->add('templateImportPiutang', 'Arap::templateImportPiutang');
+
     $routes->add('showing_ndktrx', 'Arap::showing_ndktrx');
     $routes->add('getBranchInfoNDK', 'Arap::getBranchInfoNDK');
     $routes->add('getNextSuffixNDK', 'Arap::getNextSuffixNDK');
@@ -394,6 +421,8 @@ $routes->group('/ka/finance', ["namespace" => "App\Controllers\Finance"], functi
 
     $routes->add('clearfinalPengeluaranKB', 'Finance::clearfinalPengeluaranKB');
     $routes->add('finalPengeluaranKB', 'Finance::finalPengeluaranKB');
+    // Hapus transaksi Pengeluaran Kas/Bank final (pemohon + periode belum TUTUP)
+    $routes->post('hapusPengeluaranKB', 'Finance::hapusPengeluaranKB');
 
     /* Import Pengeluaran Kas Bank */
     $routes->get('importPengeluaranKB', 'Finance::importPengeluaranKB');
@@ -714,8 +743,6 @@ $routes->group('/purchase/trans', ["namespace" => "App\Controllers\Purchase"], f
     $routes->add('voidpo', 'Purchase::voidpo');
     $routes->add('list_voidpo', 'Purchase::list_voidpo');
     $routes->add('list_voidpo_apprv', 'Purchase::list_voidpo_apprv');
-    $routes->post('approveMultiVoidPO', 'Purchase::approveMultiVoidPO');
-    $routes->add('count_voidpo_apprv', 'Purchase::count_voidpo_apprv');
 
     $routes->add('addVoidPO', 'Purchase::addVoidPO');
     $routes->add('detailVoidPO', 'Purchase::detailVoidPO');
@@ -1675,6 +1702,8 @@ $routes->group('/persediaan/trans', ["namespace" => "App\Controllers\Persediaan"
     $routes->add('list_batch_pnm_brng', 'Persediaan::list_batch_pnm_brng');
     $routes->add('search_item_pnm_brng', 'Persediaan::search_item_pnm_brng');
     $routes->add('get_item_pnm_brng', 'Persediaan::get_item_pnm_brng');
+    /* Harga otomatis baris PNM dari nilai persediaan (average cost renewal) */
+    $routes->add('get_avgcost_pnm_brng', 'Persediaan::get_avgcost_pnm_brng');
 
     $routes->add('updatepnmBrg', 'Persediaan::updatepnmBrg');
     $routes->add('detail_pnm_brng_mst(:any)', 'Persediaan::detail_pnm_brng_mst$1');
@@ -1870,9 +1899,6 @@ $routes->group('/production/trans', ["namespace" => "App\Controllers\Production"
     $routes->add('materialrelease', 'Production::materialrelease');
     $routes->add('list_materialrelease_mst', 'Production::list_materialrelease_mst');
     $routes->add('add_materialrelease', 'Production::add_materialrelease');
-    $routes->add('add_materialrelease_from_woe', 'Production::add_materialrelease_from_woe');
-    $routes->post('update_tmp_materialrelease_header', 'Production::update_tmp_materialrelease_header');
-    $routes->get('check_tmp_materialrelease_draft', 'Production::check_tmp_materialrelease_draft');
     $routes->get('showing_tmp_materialrelease_mst(:any)', 'Production::showing_tmp_materialrelease_mst$1');
     $routes->get('showing_trx_materialrelease_mst(:any)', 'Production::showing_trx_materialrelease_mst$1');
     $routes->add('getNextSuffix_materialrelease_mst', 'Production::getNextSuffix_materialrelease_mst');
@@ -1959,6 +1985,7 @@ $routes->group('/production/trans', ["namespace" => "App\Controllers\Production"
     $routes->add('detail_bpnm_(:any)','Production::detail_bpnm_$1');
     $routes->add('cancel_bpnm_(:any)','Production::cancel_bpnm_$1');
     $routes->add('laporan_jurnal_transaksi', 'Production::laporan_jurnal_transaksi');
+
 
 });
 
@@ -2123,6 +2150,19 @@ $routes->group('/report/trans', ["namespace" => "App\Controllers\Report"], funct
     $routes->post('previewLaporanWO', 'Report::previewLaporanWO');
     $routes->post('downloadLaporanWO', 'Report::downloadLaporanWO');
 });
+
+$routes->group('/report/logtrans', ["namespace" => "App\Controllers\Report"], function ($routes) {
+    /* LAPORAN LOG TRANSAKSI (menu I.H.I.1) */
+    $routes->add('historylog', 'Logtrans::historylog');
+    $routes->post('previewHistoryLog', 'Logtrans::previewHistoryLog');
+    $routes->post('downloadLaporanHistoryLog', 'Logtrans::downloadLaporanHistoryLog');
+    $routes->post('detailHistoryLog', 'Logtrans::detailHistoryLog');
+    $routes->post('listWhitelistIp', 'Logtrans::listWhitelistIp');
+    $routes->post('saveWhitelistIp', 'Logtrans::saveWhitelistIp');
+    $routes->post('deleteWhitelistIp', 'Logtrans::deleteWhitelistIp');
+    $routes->match(['GET', 'POST'], 'filterOptionsLaporanHistoryLog', 'Logtrans::filterOptionsLaporanHistoryLog');
+});
+
 
 
 

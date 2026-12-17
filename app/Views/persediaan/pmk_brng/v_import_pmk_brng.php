@@ -73,7 +73,7 @@ $jumlahError   = count($importErrors);
                 <a href="<?= base_url('persediaan/trans/templateImportPemakaianBrg') ?>" class="btn btn-light btn-sm px-3">
                     <i class="fa fa-download me-1"></i> Unduh Template
                 </a>
-                <span class="badge bg-light text-dark border pmkimp-mono d-none d-lg-inline">inq_pemakaian_brg_lengkap.xls</span>
+                <span class="badge bg-light text-dark border pmkimp-mono d-none d-lg-inline">inq_pemakaian_brg_lengkap.xlsx</span>
                 <a href="<?= base_url('persediaan/trans/pmk_brng') ?>" class="btn btn-outline-light btn-sm px-3">
                     <i class="fa fa-list me-1"></i> Daftar Pemakaian
                 </a>

@@ -10,6 +10,7 @@ use App\Libraries\Fiky_version;
 use App\Libraries\Important_class;
 use App\Libraries\Template;
 use App\Libraries\Fiky_menu;
+use App\Libraries\Logingdata;
 
 use App\Models\Assmgmt\M_assets_management;
 use App\Models\Capital\M_capital_administration;
@@ -97,6 +98,9 @@ class BaseController extends Controller
     public $m_dashboard;
     public $m_user;
 
+    /** Log aktivitas global (library Logingdata) **/
+    public $logingdata;
+
     /**
      * An array of helpers to be loaded automatically upon
      * class instantiation. These helpers will be available
@@ -137,6 +141,7 @@ class BaseController extends Controller
         $this->fiky_qrcode = new Fiky_qrcode();
         $this->fiky_pdf = new Fiky_pdf();
         $this->important_class = new Important_class();
+        $this->logingdata = new Logingdata();
         $this->mimes = new Mimes();
 
         /*  Load Model */

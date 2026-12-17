@@ -351,6 +351,14 @@ class Customer extends BaseController
             'updatedate' => date('Y-m-d H:i:s')
         ]);
 
+        /* LOG AKTIVITAS : DELETE CUSTOMER (SOFT DELETE) */
+        $this->logingdata->delete(trim($customer['kdcustomer']), 'I.M', 'I.M.B.1', [
+            'id'         => $id,
+            'kdcustomer' => trim($customer['kdcustomer']),
+            'status'     => 'D',
+            'mode'       => 'SOFT DELETE',
+        ]);
+
         return $this->response->setJSON([
             'success' => true,
             'message' => 'Data customer ' . trim($customer['kdcustomer']) . ' berhasil dihapus'
@@ -366,8 +374,21 @@ class Customer extends BaseController
         $builder = $this->db->table('sc_mst.customer');
         $builder_trxerror = $this->db->table('sc_mst.trxerror');
 
+        /* SNAPSHOT DATA SEBELUM DIHAPUS (UNTUK LOG) */
+        $row_customer = $this->db->table('sc_mst.customer')
+            ->select('id, kdcustomer, nmcustomer')
+            ->where('id', $id)
+            ->get()->getRowArray();
+
         $builder->where('id',$id);
         $builder->delete();
+
+        /* LOG AKTIVITAS : DELETE CUSTOMER */
+        $this->logingdata->delete($row_customer ? trim($row_customer['kdcustomer']) : $id, 'I.M', 'I.M.B.1', [
+            'id'           => $id,
+            'deleted_data' => $row_customer ?: [],
+        ]);
+
         //INSERT TRX ERROR
         $builder_trxerror->where('userid',$nama);
         $builder_trxerror->where('modul','I.M.B.1');
@@ -575,6 +596,11 @@ class Customer extends BaseController
                     'createddate'=> $createddate
                 ];
                 if ($builder->insert($info)) {
+                    /* LOG AKTIVITAS : INPUT CUSTOMER */
+                    $log_info = $info;
+                    $log_info['kdcustomer'] = trim($kdcustomer);
+                    $this->logingdata->insert(trim($kdcustomer), 'I.M', 'I.M.B.1', $log_info);
+
                     // $inx = array('status' => 'F');
                     // $builder->where('docno',$nama);
                     // $builder->update($inx);
@@ -678,6 +704,12 @@ class Customer extends BaseController
 
                     $builder->where('id', $id);
                     if ($builder->update($info)) {
+                        /* LOG AKTIVITAS : UPDATE CUSTOMER */
+                        $log_info = $info;
+                        $log_info['id']         = $id;
+                        $log_info['kdcustomer'] = trim($kdcustomer);
+                        $this->logingdata->update(trim($kdcustomer), 'I.M', 'I.M.B.1', $log_info);
+
                         $getResult = array('status' => true, 'messages' => 'Data processing'.' Code: '.$id);
                         echo json_encode($getResult);
                     } else {
@@ -693,7 +725,15 @@ class Customer extends BaseController
 
                 $builder = $this->db->table('sc_mst.customer');
                 $builder->where('id' , $id);
+                $row_customer = $this->db->table('sc_mst.customer')->where('id', $id)->get()->getRowArray();
                 if ($builder->delete()) {
+                    /* LOG AKTIVITAS : DELETE CUSTOMER */
+                    $this->logingdata->delete(trim($kdcustomer), 'I.M', 'I.M.B.1', [
+                        'id'           => $id,
+                        'kdcustomer'   => trim($kdcustomer),
+                        'deleted_data' => $row_customer ?: [],
+                    ]);
+
                     $getResult = array('status' => true, 'messages' => 'Data Deleting'.' Code: '.$id);
                     echo json_encode($getResult);
                 } else {

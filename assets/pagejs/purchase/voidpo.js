@@ -348,17 +348,17 @@ function documentReadable(){
                 delay: 250,
             }).then(function (datax) {
 
-            // Tambahkan data alamat dan phone ke object
+                // Tambahkan data alamat dan phone ke object
                 var supplierData = datax.items[0];
                 supplierData.alamat = json.dataTables.items[0].alamatsupplier;
                 // supplierData.phone = data.phone;
-                
+
                 // create the option dan simpan data lengkap
                 var option = new Option(supplierData.nmsupplier, supplierData.kdsupplier, true, true);
                 $(option).data('supplier-data', supplierData); // Simpan data lengkap
                 defaultInitialSupPO = supplierData.kdsupplier
                 $('[name="kdsupplier"]').append(option).trigger('change');
-                
+
                 // Set alamat dan phone langsung
                 $("#alamatsupplier").val(json.dataTables.items[0].alamatsupplier).prop('readonly', true);
                 // $("#phone").val(data.phone).prop('readonly', true);
@@ -413,13 +413,13 @@ function documentReadable(){
                 var currencyData = datax.items[0];
                 currencyData.kurs = json.dataTables.items[0].kurs;
                 // currencyData.phone = data.phone;
-                
+
                 // create the option dan simpan data lengkap
                 var option = new Option(currencyData.currname, currencyData.currcode, true, true);
                 $(option).data('currency-data', currencyData); // Simpan data lengkap
-                
+
                 $('[name="currcode"]').append(option).trigger('change');
-                
+
                 // Set alamat dan phone langsung
                 setJtsValue('[name="kurs"]', convertToDbNumber(json.dataTables.items[0].kurs));
                 $('[name="kurs"]').prop('readonly', true);
@@ -445,7 +445,7 @@ function documentReadable(){
             setJtsValue('[name="jumlahpajak"]', convertToDbNumber(json.dataTables.items[0].jumlahpajak));
             setJtsValue('[name="total"]', convertToDbNumber(json.dataTables.items[0].total));
             // $('[name="estpakai"]').val(json.dataTables.items[0].estpakai);
-            
+
 
             // $('[name="keterangan"]').val(json.dataTables.items[0].keterangan);
             //$('[name="chold"]').val(json.dataTables.items[0].chold.trim()).trigger('change');
@@ -638,7 +638,7 @@ function formatPOSelection(repo) {
 
 
 function formatCurrency(repo) {
-if (repo.loading) return repo.text;
+    if (repo.loading) return repo.text;
     var markup ="<div class='select2-result-repository__description'>" + repo.currcode +"   <i class='fa fa-circle'></i>   "+ repo.currname +"   <i class='fa fa-circle'></i>   "+  repo.kurs +"  </div>";
     return markup;
 }
@@ -700,7 +700,7 @@ $("#currcode").select2({
 
 
 function formatTax(repo) {
-if (repo.loading) return repo.text;
+    if (repo.loading) return repo.text;
     var markup ="<div class='select2-result-repository__description'>" + repo.idtax +"   <i class='fa fa-circle'></i>   "+ repo.nmtax +"  </div>";
     return markup;
 }
@@ -781,7 +781,7 @@ function tableVoidPODetail(){
         return; /* grid inline voidpo_add_grid.js */
     }
 
-        /* Tabel PO Detail */
+    /* Tabel PO Detail */
     var initTable = function () {
         var table = $('#tabvoidpodtl');
         table.DataTable({
@@ -838,13 +838,13 @@ function tableVoidPODetail(){
             if ($(e.target).is('input[type="checkbox"]')) {
                 return;
             }
-            
+
             // Cari checkbox di dalam baris ini
             var checkbox = $(this).find('input[type="checkbox"].row-check');
-            
+
             // Toggle status checkbox
             checkbox.prop('checked', !checkbox.prop('checked'));
-            
+
             // Trigger event change jika diperlukan
             checkbox.trigger('change');
         });
@@ -992,19 +992,19 @@ $(document).on('input', '.form-control', function () {
         let qty = parseFloat($('#qty').val().replace(/,/g, '')) || 0;
         let harga = parseFloat($('#harga').val().replace(/,/g, '')) || 0;
         // let multidisc = parseFloat($('#multidisc').val().replace(/,/g, '')) || 0;
-        
+
         // Hitung nilai awal (qty * harga)
         let nilaiAwal = qty * harga;
-        
+
         // Hitung diskon
         // let diskon = (nilaiAwal * multidisc) / 100;
-        
+
         // Hitung nilai akhir setelah diskon
         let nilaiAkhir = nilaiAwal;
-        
+
         // Format ke en-US: separator ribuan = koma, desimal = titik
         $('#nilai').val(nilaiAkhir.toLocaleString('en-US', {
-            minimumFractionDigits: 2, 
+            minimumFractionDigits: 2,
             maximumFractionDigits: 2
         }));
     }
@@ -1217,7 +1217,7 @@ function saveVoidPODetail() {
 
         formData.set('docnopo', docnopo);
 
-        
+
         // formData.set('descriptionpo', convertToDbNumber(qty));
 
         $.ajax({
@@ -1311,8 +1311,8 @@ function btnInputDetail() {
         return; // stop proses
     }
 
-    
-     if (!kdsupplier || kdsupplier.trim() === '') {
+
+    if (!kdsupplier || kdsupplier.trim() === '') {
         alert('Supplier harus dipilih terlebih dahulu');
         $('#kdsupplier').focus();
         return; // stop proses
@@ -1320,7 +1320,7 @@ function btnInputDetail() {
 
     $('#formVoidPODetail')[0].reset();
 
-    
+
     // 🔹 Clear select2
     $('#docnopo').val(null).trigger('change');
 
@@ -1392,7 +1392,7 @@ $("#kdsupplier").select2({
 }).on("select2:select", function (e) {
     if (e.params && e.params.data) {
         var selectedData = e.params.data;
-        
+
         $("#alamatsupplier").val(selectedData.alamat || '').prop('disabled', true);
         $("#jthtempo").val(selectedData.jthtempo || '')
         defaultInitialSupPO = selectedData.kdsupplier
@@ -1493,23 +1493,23 @@ $('#cabang').on('change', function () {
             // GENERATE DOCNO VOID PO
             // =====================================================
             $('#docno').val(
-                    prefix + '/' + res.infix + '/' + currentKodeSuffix + '0001'
-                );
+                prefix + '/' + res.infix + '/' + currentKodeSuffix + '0001'
+            );
 
             // Ambil docdate dari field
             var docdate = $('#docdate').val() || '';
-            
+
             // Load Currency dengan docdate
             if (res.currcode) {
                 // Kosongkan Select2 terlebih dahulu
                 $('[name="currcode"]').empty().trigger('change');
-                
+
                 // Panggil API dengan docdate
                 var url = HOST_URL + 'api/globalmodule/list_currency' + '?var=' + res.currcode;
                 if (docdate) {
                     url += '&docdate=' + encodeURIComponent(docdate);
                 }
-                
+
                 $.ajax({
                     type: 'GET',
                     url: url,
@@ -1519,14 +1519,14 @@ $('#cabang').on('change', function () {
                     if (datax.items && datax.items.length > 0) {
                         // create the option and append to Select2
                         var currencyData = datax.items[0];
-                        
-                        
+
+
                         // create the option dan simpan data lengkap
                         var option = new Option(currencyData.currname, currencyData.currcode, true, true);
                         $(option).data('currency-data', currencyData); // Simpan data lengkap
-                        
+
                         $('[name="currcode"]').append(option).trigger('change');
-                        
+
                         // Set kurs
                         setJtsValue('[name="kurs"]', convertToDbNumber(currencyData.kurs || 1));
                         $('[name="kurs"]').prop('readonly', false);
@@ -1540,7 +1540,7 @@ $('#cabang').on('change', function () {
             if (res.idtax) {
                 // Kosongkan Select2 terlebih dahulu
                 $('[name="idtax"]').empty().trigger('change');
-                
+
                 $.ajax({
                     type: 'GET',
                     url: HOST_URL + 'api/globalmodule/list_tax' + '?var=' + res.idtax,
@@ -1578,7 +1578,7 @@ $('#cabang').on('change', function () {
 
 
 function loadNextSuffixVoidPO() {
-    
+
     let prefix = $.trim($('#prefix').val()).toUpperCase();
     let infix = $.trim($('#infix').val());
 
@@ -1821,7 +1821,7 @@ $(document).ready(function() {
     // }
     //console.log($('[name="type"]').val());
     // if ($('[name="typeform"]').val() === 'INPUT' || $('[name="typeform"]').val() === 'UPDATE' || $('[name="typeform"]').val() === 'DELETE' ) {
-        documentReadable();
+    documentReadable();
     // }
     $("#loadMe").modal("hide");
 

@@ -374,6 +374,14 @@ class Suppliers extends BaseController
             'updatedate' => date('Y-m-d H:i:s')
         ]);
 
+        /* LOG AKTIVITAS : DELETE SUPPLIER (SOFT DELETE) */
+        $this->logingdata->delete(trim($supplier['kdsupplier']), 'I.M', 'I.M.B.2', [
+            'id'          => $id,
+            'kdsupplier'  => trim($supplier['kdsupplier']),
+            'status'      => 'D',
+            'mode'        => 'SOFT DELETE',
+        ]);
+
         return $this->response->setJSON([
             'success' => true,
             'message' => 'Data supplier ' . trim($supplier['kdsupplier']) . ' berhasil dihapus'
@@ -411,6 +419,14 @@ class Suppliers extends BaseController
 
         $builder->where('id',$id);
         $builder->delete();
+
+        /* LOG AKTIVITAS : DELETE SUPPLIER */
+        $this->logingdata->delete(!empty($spl) ? trim($spl['kdsupplier']) : $id, 'I.M', 'I.M.B.2', [
+            'id'           => $id,
+            'kdsupplier'   => !empty($spl) ? trim($spl['kdsupplier']) : '',
+            'deleted_data' => $spl ?: [],
+        ]);
+
         //INSERT TRX ERROR
         $builder_trxerror->where('userid',$nama);
         $builder_trxerror->where('modul','I.M.B.2');
@@ -551,6 +567,11 @@ class Suppliers extends BaseController
 
                 );
                 if ($builder->insert($info)) {
+                    /* LOG AKTIVITAS : INPUT SUPPLIER */
+                    $log_info = $info;
+                    $log_info['kdsupplier'] = trim($kdsupplier);
+                    $this->logingdata->insert(trim($kdsupplier), 'I.M', 'I.M.B.2', $log_info);
+
                     // $inx = array('status' => 'F');
                     // $builder->where('docno',$nama);
                     // $builder->update($inx);
@@ -625,6 +646,12 @@ class Suppliers extends BaseController
 
                     $builder->where('id', $id);
                     if ($builder->update($info)) {
+                        /* LOG AKTIVITAS : UPDATE SUPPLIER */
+                        $log_info = $info;
+                        $log_info['id']         = $id;
+                        $log_info['kdsupplier'] = trim($kdsupplier);
+                        $this->logingdata->update(trim($kdsupplier), 'I.M', 'I.M.B.2', $log_info);
+
                         $getResult = array('status' => true, 'messages' => 'Data processing'.' Code: '.$id);
                         echo json_encode($getResult);
                     } else {
@@ -640,7 +667,15 @@ class Suppliers extends BaseController
 
                 $builder = $this->db->table('sc_mst.mstsupplier');
                 $builder->where('id' , $id);
+                $row_supplier = $this->db->table('sc_mst.mstsupplier')->where('id', $id)->get()->getRowArray();
                 if ($builder->delete()) {
+                    /* LOG AKTIVITAS : DELETE SUPPLIER */
+                    $this->logingdata->delete(trim($kdsupplier), 'I.M', 'I.M.B.2', [
+                        'id'           => $id,
+                        'kdsupplier'   => trim($kdsupplier),
+                        'deleted_data' => $row_supplier ?: [],
+                    ]);
+
                     $getResult = array('status' => true, 'messages' => 'Data Deleting'.' Code: '.$id);
                     echo json_encode($getResult);
                 } else {

@@ -75,6 +75,12 @@ class Menu extends BaseController
             $builder = $this->db->table('sc_mst.menuprg');
             $builder->where('kodemenu',$kodemenu);
             $builder->delete();
+
+            /* LOG AKTIVITAS : DELETE MENU */
+            $this->logingdata->delete($kodemenu, 'I.M', 'I.M.A.4', [
+                'kodemenu' => $kodemenu,
+            ]);
+
             return redirect()->to(base_url("master/menu"));
         }
     }
@@ -111,6 +117,10 @@ class Menu extends BaseController
                     'iconmenu'=>$iconmenu,
                 );
                 $builder->insert($info_request);
+
+                /* LOG AKTIVITAS : INPUT MENU */
+                $this->logingdata->insert($kodemenu, 'I.M', 'I.M.A.4', $info_request);
+
                 return redirect()->to(base_url("master/menu"));
             }
         } else if ($tipe=='edit'){
@@ -126,6 +136,12 @@ class Menu extends BaseController
             );
             $builder->where('kodemenu',$kodemenu);
             $builder->update($info_edit1);
+
+            /* LOG AKTIVITAS : UPDATE MENU */
+            $log_info = $info_edit1;
+            $log_info['kodemenu'] = $kodemenu;
+            $this->logingdata->update($kodemenu, 'I.M', 'I.M.A.4', $log_info);
+
             //redirect("master/menu/edit/$kodemenu/upsuccess");
             $this->session->setFlashdata('message', 'Success Update Data !!!');
             return redirect()->to(base_url("master/menu/edit".'/'.$kodemenu));

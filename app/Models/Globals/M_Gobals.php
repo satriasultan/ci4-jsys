@@ -389,8 +389,6 @@ group by docno order by docno asc");
         ");
     }
 
-
-
     private function _voidpoHasVoidmode(): bool
     {
         static $has = null;
@@ -471,6 +469,7 @@ group by docno order by docno asc");
           $param
     ");
     }
+
 
 //    function q_pp($param){
 //        /* tak ganti karena ketika di load seluruhnya masih muncul */

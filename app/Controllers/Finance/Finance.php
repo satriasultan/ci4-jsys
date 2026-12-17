@@ -335,14 +335,31 @@ class Finance extends BaseController
         // if(isEmpty($dtl->getRowArray()['status'])){
         //     return redirect()->to(base_url('ka/finance/pp'));
         // }
-        $status = trim($dtl->getRowArray()['status']);
+        $tmpRow = $dtl->getRowArray();
+        $status = trim((string) ($tmpRow['status'] ?? ''));
         $builder = $this->db->table('sc_tmp.jup');
         $builder_dtl = $this->db->table('sc_tmp.jup_dtl');
 
+        /* SNAPSHOT LOG AKTIVITAS (SEBELUM CLEAR / BATAL) */
+        $logDocno  = trim((string) ($tmpRow['docno'] ?? ''));
+        $logHeader = $logDocno !== '' ? $this->financeLogHeader('sc_tmp.jup', $logDocno) : array();
+        $logItems  = $logDocno !== '' ? $this->financeLogItems('sc_tmp.jup_dtl', $logDocno) : array();
+
         if ($status==='I') {
             // $builder= $this->db->table('sc_tmp.standart_usage_mst');
-            $builder->where('inputby',$nama);
-            $builder->delete();
+            $deleted = $builder->where('inputby',$nama)->delete();
+
+            /* LOG AKTIVITAS : HAPUS DRAFT JURNAL UMUM PERKIRAAN (I.K.A.1) */
+            if ($deleted && $logDocno !== '') {
+                $logData = array_merge($logHeader, $this->financeLogTotals($logItems));
+                $logData['docno']       = $logDocno;
+                $logData['jumlah_item'] = count($logItems);
+                $logData['items']       = $logItems;
+                $logData['mode']        = 'HAPUS DRAFT JURNAL UMUM PERKIRAAN';
+
+                $this->financeLogWrite($logDocno, 'D', 'I.K.A.1', $logData);
+            }
+
             // $builderDtl= $this->db->table('sc_tmp.pp');
             // $builderDtl->where('inputby',$nama);
             // $builderDtl->delete();
@@ -350,6 +367,21 @@ class Finance extends BaseController
         } else if ($status==='E') {
             $builder->where('inputby',$nama);
             if ($builder->update(array('status' => 'C'))) {
+
+                /* LOG AKTIVITAS : BATAL DRAFT JURNAL UMUM PERKIRAAN (I.K.A.1) */
+                if ($logDocno !== '') {
+                    $logData = array_merge($logHeader, $this->financeLogTotals($logItems));
+                    $logData['docno']       = $logDocno;
+                    $logData['status']      = 'C';
+                    $logData['status_lama'] = 'E';
+                    $logData['status_baru'] = 'C';
+                    $logData['jumlah_item'] = count($logItems);
+                    $logData['items']       = $logItems;
+                    $logData['mode']        = 'BATAL DRAFT JURNAL UMUM PERKIRAAN';
+
+                    $this->financeLogWrite($logDocno, 'C', 'I.K.A.1', $logData);
+                }
+
                 $result = array('status' => true, 'messages' => 'Sukses Di Proses');
                 echo json_encode($result);
                 return redirect()->to(base_url('ka/accounting/jup'));
@@ -1118,7 +1150,7 @@ class Finance extends BaseController
 
         try {
             $header = $db->table('sc_trx.jup')
-                ->select('docno, status')
+                ->select('*')
                 ->where('docno', $docno)
                 ->get()
                 ->getRowArray();
@@ -1137,6 +1169,10 @@ class Finance extends BaseController
                     . 'Hanya dokumen FINAL USER (F) atau CETAK/PRINT (P) yang dapat diupdate.');
                 return redirect()->to($urlBack);
             }
+
+            /* SNAPSHOT LOG AKTIVITAS (SEBELUM REVISI) */
+            $logHeader = $this->financeLogFilterHeaderRow($header);
+            $logItems  = $this->financeLogItems('sc_trx.jup_dtl', $docno);
 
             // Satu dokumen hanya boleh diedit satu user pada satu waktu karena
             // trigger menyalin dokumen ke tabel temporary (sc_tmp.jup).
@@ -1221,6 +1257,18 @@ class Finance extends BaseController
             }
 
             $db->transCommit();
+
+            /* LOG AKTIVITAS : BUKA JURNAL UMUM PERKIRAAN UNTUK EDIT (I.K.A.1) */
+            $logData = array_merge($logHeader, $this->financeLogTotals($logItems));
+            $logData['docno']       = $docno;
+            $logData['status']      = 'E';
+            $logData['status_lama'] = $status;
+            $logData['status_baru'] = 'E';
+            $logData['jumlah_item'] = count($logItems);
+            $logData['items']       = $logItems;
+            $logData['mode']        = 'EDIT ULANG JURNAL UMUM PERKIRAAN';
+
+            $this->financeLogWrite($docno, 'E', 'I.K.A.1', $logData);
         } catch (\Throwable $e) {
             $db->transRollback();
 
@@ -1323,10 +1371,13 @@ class Finance extends BaseController
         try {
 
             // docno yang terpengaruh (dipakai untuk hitung ulang balance header)
-            $docnoList = array_values(array_unique(array_column(
-                $db->table('sc_tmp.jup_dtl')->select('docno')->whereIn('idurut', $ids)->get()->getResultArray(),
-                'docno'
-            )));
+            $deletedRows = $db->table('sc_tmp.jup_dtl')
+                ->select('*')
+                ->whereIn('idurut', $ids)
+                ->get()
+                ->getResultArray();
+
+            $docnoList = array_values(array_unique(array_column($deletedRows, 'docno')));
 
             $builder
                 ->whereIn('idurut', $ids)
@@ -1360,6 +1411,35 @@ class Finance extends BaseController
             }
 
             $db->transCommit();
+
+            /* LOG AKTIVITAS : HAPUS DETAIL DRAFT JURNAL UMUM PERKIRAAN (I.K.A.1) */
+            foreach ($docnoList as $docnoDtl) {
+                $docnoDtl = trim((string) $docnoDtl);
+
+                if ($docnoDtl === '') {
+                    continue;
+                }
+
+                $items = $this->financeLogFilterItemRows(array_values(array_filter(
+                    $deletedRows,
+                    static function ($row) use ($docnoDtl) {
+                        return trim((string) ($row['docno'] ?? '')) === $docnoDtl;
+                    }
+                )));
+
+                $logData = array_merge(
+                    $this->financeLogHeader('sc_tmp.jup', $docnoDtl),
+                    $this->financeLogTotals($items)
+                );
+
+                $logData['docno']        = $docnoDtl;
+                $logData['ids']          = array_values($ids);
+                $logData['jumlah']       = count($items);
+                $logData['deleted_data'] = $items;
+                $logData['mode']         = 'HAPUS DETAIL DRAFT JURNAL UMUM PERKIRAAN';
+
+                $this->financeLogWrite($docnoDtl, 'D', 'I.K.A.1', $logData);
+            }
 
             return $this->response->setJSON([
                 'status'  => true,
@@ -1571,6 +1651,22 @@ class Finance extends BaseController
             $builder->where('inputby', $nama);
             $builder->update($updateHeader);
 
+            /* SNAPSHOT LOG AKTIVITAS (SEBELUM STATUS F) */
+            $logDocno    = trim((string) ($headerRow['docno'] ?? ''));
+            $logData     = null;
+            $logIsUpdate = false;
+
+            if ($logDocno !== '') {
+                list($logData, $logIsUpdate) = $this->financeLogFinalData(
+                    'sc_tmp.jup',
+                    'sc_tmp.jup_dtl',
+                    'sc_trx.jup',
+                    'sc_trx.jup_dtl',
+                    $logDocno,
+                    'FINALISASI JURNAL UMUM PERKIRAAN'
+                );
+            }
+
             $info = array(
                 'status' => 'F'
             );
@@ -1597,6 +1693,11 @@ class Finance extends BaseController
                 $paramerror=" and userid='$nama' and modul='I.K.A.1'";
                 $dtlerror=$this->m_trxerror->q_trxerror($paramerror)->getRowArray();
                 $count_err=$this->m_trxerror->q_trxerror($paramerror)->getNumRows();
+
+                /* LOG AKTIVITAS : FINALISASI JURNAL UMUM PERKIRAAN (I.K.A.1) */
+                if ($logData !== null) {
+                    $this->financeLogWrite($logDocno, $logIsUpdate ? 'U' : 'I', 'I.K.A.1', $logData);
+                }
 
                 // $docno = trim(bin2hex(trim($dtlerror['nomorakhir1'])));
 
@@ -1975,6 +2076,22 @@ class Finance extends BaseController
         // $docno = hex2bin($this->request->getGet('docno'));
         $docno = hex2bin($docno);
         $builder = $this->db->table('sc_trx.jup');
+
+        /* LOG AKTIVITAS : CETAK JURNAL UMUM PERKIRAAN (I.K.A.1) */
+        if (is_string($docno) && trim($docno) !== '') {
+            $logItems = $this->financeLogItems('sc_trx.jup_dtl', $docno);
+            $logData  = array_merge(
+                $this->financeLogHeader('sc_trx.jup', $docno),
+                $this->financeLogTotals($logItems)
+            );
+
+            $logData['docno']       = $docno;
+            $logData['jumlah_item'] = count($logItems);
+            $logData['items']       = $logItems;
+            $logData['mode']        = 'CETAK JURNAL UMUM PERKIRAAN';
+
+            $this->financeLogWrite($docno, 'P', 'I.K.A.1', $logData);
+        }
 
         //    $builder = $builder
         //         ->where('docno', $docno)
@@ -2551,19 +2668,37 @@ class Finance extends BaseController
 
         /* Draft (entry baru / revisi) milik user */
         $drafts = $db->table('sc_tmp.umt')
-            ->select('docno')
+            ->select('*')
             ->where('trim(inputby)', $nama)
             ->get()->getResultArray();
 
         /* Header sisa revisi yang statusnya masih E */
         $leftovers = $db->table('sc_trx.umt')
-            ->select('docno')
+            ->select('*')
             ->where('trim(inputby)', $nama)
             ->where('trim(status)', 'E')
             ->get()->getResultArray();
 
         if ($drafts === array() && $leftovers === array()) {
             return redirect()->to(base_url('ka/finance/umt'));
+        }
+
+        /* SNAPSHOT LOG AKTIVITAS (SEBELUM CLEAR) */
+        $logEvents = array();
+
+        foreach ($drafts as $row) {
+            $logEvents[] = array(
+                'docno' => trim((string) ($row['docno'] ?? '')),
+                'data'  => array_merge(
+                    $this->financeLogFilterHeaderRow($row),
+                    array(
+                        'status'      => 'DELETED',
+                        'status_lama' => trim((string) ($row['status'] ?? '')),
+                        'status_baru' => 'DRAFT DIHAPUS',
+                        'mode'        => 'HAPUS DRAFT UANG MUKA TITIPAN',
+                    )
+                ),
+            );
         }
 
         $db->transBegin();
@@ -2584,6 +2719,7 @@ class Finance extends BaseController
                     continue;
                 }
 
+                $headerLog = $this->financeLogFilterHeaderRow($row);
                 $adaJurnal = $db->table('sc_trx.transaction_dt')
                     ->where('trim(docno)', $docno)
                     ->where('doctype', 'UMT')
@@ -2599,12 +2735,28 @@ class Finance extends BaseController
                             'updateby'   => $nama,
                             'updatedate' => date('Y-m-d H:i:s'),
                         ));
+
+                    $headerLog['status_lama'] = 'E';
+                    $headerLog['status_baru'] = 'F';
+                    $headerLog['mode']        = 'BATAL REVISI UANG MUKA TITIPAN';
                 } else {
                     /* Jurnal sudah tidak ada -> header sisa hasil unpost, hapus */
                     $db->table('sc_trx.umt')
                         ->where('trim(docno)', $docno)
                         ->delete();
+
+                    $headerLog['status_lama'] = 'E';
+                    $headerLog['status_baru'] = 'DIHAPUS';
+                    $headerLog['mode']        = 'HAPUS HEADER SISA UANG MUKA TITIPAN';
                 }
+
+                $logEvents[] = array(
+                    'docno' => $docno,
+                    'data'  => array_merge(
+                        $headerLog,
+                        array('status' => ($headerLog['status_baru'] ?? '') === 'F' ? 'F' : 'DELETED')
+                    ),
+                );
             }
 
             if ($db->transStatus() === false) {
@@ -2612,6 +2764,22 @@ class Finance extends BaseController
             }
 
             $db->transCommit();
+
+            /* LOG AKTIVITAS : CLEAR ENTRY UANG MUKA TITIPAN (I.K.B.1) */
+            foreach ($logEvents as $event) {
+                $eventDocno = trim((string) ($event['docno'] ?? ''));
+
+                if ($eventDocno === '') {
+                    continue;
+                }
+
+                $eventData = is_array($event['data'] ?? null) ? $event['data'] : array();
+                $eventData['docno'] = $eventDocno;
+
+                $action = (($eventData['status_baru'] ?? '') === 'F') ? 'C' : 'D';
+
+                $this->financeLogWrite($eventDocno, $action, 'I.K.B.1', $eventData);
+            }
         } catch (\Throwable $e) {
             $db->transRollback();
             log_message('error', 'clearEntryUMT: ' . $e->getMessage());
@@ -3167,6 +3335,9 @@ class Finance extends BaseController
             return redirect()->to(base_url('ka/finance/umt'));
         }
 
+        /* SNAPSHOT LOG AKTIVITAS (SEBELUM REVISI) */
+        $logHeader = $this->financeLogFilterHeaderRow($header);
+
         $draft = $db->table('sc_tmp.umt')
             ->where('trim(docno)', $docno)
             ->get()->getRowArray();
@@ -3195,6 +3366,16 @@ class Finance extends BaseController
             $this->session->setFlashdata('umt_error', "Gagal membuka revisi dokumen $docno.");
             return redirect()->to(base_url('ka/finance/umt'));
         }
+
+        /* LOG AKTIVITAS : BUKA UANG MUKA TITIPAN UNTUK EDIT (I.K.B.1) */
+        $logData = $logHeader;
+        $logData['docno']       = $docno;
+        $logData['status']      = 'E';
+        $logData['status_lama'] = $status;
+        $logData['status_baru'] = 'E';
+        $logData['mode']        = 'EDIT ULANG UANG MUKA TITIPAN';
+
+        $this->financeLogWrite($docno, 'E', 'I.K.B.1', $logData);
 
         return redirect()->to(base_url('ka/finance/addUMT'));
     }
@@ -3387,6 +3568,13 @@ class Finance extends BaseController
 
         $this->db->transBegin();
 
+        /* SNAPSHOT LOG AKTIVITAS (SEBELUM STATUS F) */
+        $logIsUpdate = $this->financeLogExists('sc_trx.umt', $docno);
+        $logData     = $header;
+        $logData['docno']  = $docno;
+        $logData['status'] = 'F';
+        $logData['mode']   = 'FINALISASI UANG MUKA TITIPAN';
+
         try {
             $existingData = $this->db->table('sc_tmp.umt')
                 ->where('inputby', $nama)
@@ -3427,6 +3615,9 @@ class Finance extends BaseController
 
             $this->db->transCommit();
 
+            /* LOG AKTIVITAS : FINALISASI UANG MUKA TITIPAN (I.K.B.1) */
+            $this->financeLogWrite($docno, $logIsUpdate ? 'U' : 'I', 'I.K.B.1', $logData);
+
             return redirect()->to(base_url('/ka/finance/umt'));
 
         } catch (\Throwable $e) {
@@ -3462,13 +3653,30 @@ class Finance extends BaseController
         $docno = hex2bin($docno);
         $builder = $this->db->table('sc_trx.umt');
 
-        $builder = $builder
+        /* SNAPSHOT LOG AKTIVITAS (SEBELUM CETAK) */
+        $logHeader = $this->financeLogHeader('sc_trx.umt', $docno);
+
+        $printed = $builder
             ->where('docno', $docno)
             ->update([
                 'status'=> 'P',
                 'printby' => $nama,
                 'printdate' => date('Y-m-d H:i:s')
             ]);
+
+        /* LOG AKTIVITAS : CETAK UANG MUKA TITIPAN (I.K.B.1) */
+        if ($printed && is_string($docno) && trim($docno) !== '') {
+            $logData = $logHeader;
+            $logData['docno']       = $docno;
+            $logData['status']      = 'P';
+            $logData['status_lama'] = $logHeader['status'] ?? '';
+            $logData['status_baru'] = 'P';
+            $logData['printby']     = $nama;
+            $logData['printdate']   = date('Y-m-d H:i:s');
+            $logData['mode']        = 'CETAK UANG MUKA TITIPAN';
+
+            $this->financeLogWrite($docno, 'P', 'I.K.B.1', $logData);
+        }
 
 
         $enc_docno = $this->fiky_encryption->sealed($docno);
@@ -3743,7 +3951,28 @@ class Finance extends BaseController
      */
     private function penerimaanKBDeleteState(array $header, string $nama): array
     {
-        $nama = strtoupper(trim($nama));
+        if (empty($header)) {
+            return [
+                'isPemohon'     => false,
+                'canDelete'     => false,
+                'periode'       => '',
+                'blockedReason' => 'Data transaksi tidak ditemukan.',
+            ];
+        }
+
+        /* Identitas user login: username (nama), NIK, dan user */
+        $identitas = [];
+        foreach ([
+            $nama,
+            (string) $this->session->get('nik'),
+            (string) $this->session->get('user'),
+        ] as $id) {
+            $id = strtoupper(trim($id));
+            if ($id !== '') {
+                $identitas[$id] = true;
+            }
+        }
+
         $pemohon = strtoupper(trim((string) ($header['pemohon'] ?? '')));
         $inputby = strtoupper(trim((string) ($header['inputby'] ?? '')));
 
@@ -3754,8 +3983,11 @@ class Finance extends BaseController
             'blockedReason' => '',
         ];
 
-        if ($nama === '' || ($nama !== $pemohon && $nama !== $inputby)) {
-            $state['blockedReason'] = 'Hanya user pemohon yang dapat menghapus transaksi ini.';
+        $cocokPemohon = ($pemohon !== '' && isset($identitas[$pemohon]))
+            || ($inputby !== '' && isset($identitas[$inputby]));
+
+        if (empty($identitas) || !$cocokPemohon) {
+            $state['blockedReason'] = 'Hanya user pemohon/penginput transaksi ini yang dapat menghapus.';
             return $state;
         }
 
@@ -3765,7 +3997,7 @@ class Finance extends BaseController
         $akses = $this->m_role->detail_user_akses($role, 'I.K.B.2')->getRowArray();
 
         if (!isset($akses['a_delete']) || trim((string) $akses['a_delete']) !== 't') {
-            $state['blockedReason'] = 'Anda tidak memiliki hak hapus untuk menu ini.';
+            $state['blockedReason'] = 'Role Anda tidak memiliki hak hapus (a_delete) untuk menu I.K.B.2.';
             return $state;
         }
 
@@ -3826,6 +4058,7 @@ class Finance extends BaseController
         }
 
         $db = $this->db;
+        $logData = null;
         $db->transBegin();
 
         try {
@@ -3853,6 +4086,18 @@ class Finance extends BaseController
                 throw new \RuntimeException('Detail transaksi kosong, tidak ada yang bisa dihapus.');
             }
 
+            /* SNAPSHOT LOG AKTIVITAS (SEBELUM HAPUS PERMANEN) */
+            $logItems = $this->financeLogItems('sc_trx.penerimaankb_dtl', $docno);
+            $logData  = array_merge(
+                $this->financeLogFilterHeaderRow($header),
+                $this->financeLogTotals($logItems)
+            );
+
+            $logData['docno']       = $docno;
+            $logData['jumlah_item'] = count($logItems);
+            $logData['items']       = $logItems;
+            $logData['mode']        = 'HAPUS TRANSAKSI PENERIMAAN KAS/BANK';
+
             // Detail dihapus lebih dulu: trigger detail menghapus transaction_dt
             // dan membatalkan jurnal (CANCELLED) sebelum header dihapus.
             $db->query('DELETE FROM sc_trx.penerimaankb_dtl WHERE BTRIM(docno) = BTRIM(?)', [$docno]);
@@ -3873,9 +4118,12 @@ class Finance extends BaseController
                 throw new \RuntimeException('Gagal menghapus transaksi Penerimaan Kas/Bank.');
             }
 
-            $this->m_global->insertlogtrans($docno, 'D', 'I.K', 'I.K.B.2');
-
             $db->transCommit();
+
+            /* LOG AKTIVITAS : HAPUS TRANSAKSI PENERIMAAN KAS/BANK (I.K.B.2) */
+            if ($logData !== null) {
+                $this->financeLogWrite($docno, 'D', 'I.K.B.2', $logData);
+            }
         } catch (\Throwable $e) {
             $db->transRollback();
             log_message('error', 'hapusPenerimaanKB [' . $docno . '] : ' . $e->getMessage());
@@ -4099,14 +4347,31 @@ class Finance extends BaseController
         // if(isEmpty($dtl->getRowArray()['status'])){
         //     return redirect()->to(base_url('ka/finance/pp'));
         // }
-        $status = trim($dtl->getRowArray()['status']);
+        $tmpRow = $dtl->getRowArray();
+        $status = trim((string) ($tmpRow['status'] ?? ''));
         $builder = $this->db->table('sc_tmp.penerimaankb');
         $builder_dtl = $this->db->table('sc_tmp.penerimaankb_dtl');
 
+        /* SNAPSHOT LOG AKTIVITAS (SEBELUM CLEAR / BATAL) */
+        $logDocno  = trim((string) ($tmpRow['docno'] ?? ''));
+        $logHeader = $logDocno !== '' ? $this->financeLogHeader('sc_tmp.penerimaankb', $logDocno) : array();
+        $logItems  = $logDocno !== '' ? $this->financeLogItems('sc_tmp.penerimaankb_dtl', $logDocno) : array();
+
         if ($status==='I') {
             // $builder= $this->db->table('sc_tmp.standart_usage_mst');
-            $builder->where('inputby',$nama);
-            $builder->delete();
+            $deleted = $builder->where('inputby',$nama)->delete();
+
+            /* LOG AKTIVITAS : HAPUS DRAFT PENERIMAAN KAS/BANK (I.K.B.2) */
+            if ($deleted && $logDocno !== '') {
+                $logData = array_merge($logHeader, $this->financeLogTotals($logItems));
+                $logData['docno']       = $logDocno;
+                $logData['jumlah_item'] = count($logItems);
+                $logData['items']       = $logItems;
+                $logData['mode']        = 'HAPUS DRAFT PENERIMAAN KAS/BANK';
+
+                $this->financeLogWrite($logDocno, 'D', 'I.K.B.2', $logData);
+            }
+
             // $builderDtl= $this->db->table('sc_tmp.pp');
             // $builderDtl->where('inputby',$nama);
             // $builderDtl->delete();
@@ -4114,6 +4379,21 @@ class Finance extends BaseController
         } else if ($status==='E') {
             $builder->where('inputby',$nama);
             if ($builder->update(array('status' => 'C'))) {
+
+                /* LOG AKTIVITAS : BATAL DRAFT PENERIMAAN KAS/BANK (I.K.B.2) */
+                if ($logDocno !== '') {
+                    $logData = array_merge($logHeader, $this->financeLogTotals($logItems));
+                    $logData['docno']       = $logDocno;
+                    $logData['status']      = 'C';
+                    $logData['status_lama'] = 'E';
+                    $logData['status_baru'] = 'C';
+                    $logData['jumlah_item'] = count($logItems);
+                    $logData['items']       = $logItems;
+                    $logData['mode']        = 'BATAL DRAFT PENERIMAAN KAS/BANK';
+
+                    $this->financeLogWrite($logDocno, 'C', 'I.K.B.2', $logData);
+                }
+
                 $result = array('status' => true, 'messages' => 'Sukses Di Proses');
                 echo json_encode($result);
                 return redirect()->to(base_url('ka/finance/penerimaankb'));
@@ -4873,7 +5153,26 @@ class Finance extends BaseController
             );
             $builder = $this->db->table('sc_trx.penerimaankb');
             $builder->where('trim(docno)', $docno);
-            $builder->update($info);
+            $updated = $builder->update($info);
+
+            /* LOG AKTIVITAS : BUKA PENERIMAAN KAS/BANK UNTUK EDIT (I.K.B.2) */
+            if ($updated && is_string($docno) && trim($docno) !== '') {
+                $logItems = $this->financeLogItems('sc_trx.penerimaankb_dtl', $docno);
+                $logData  = array_merge(
+                    $this->financeLogFilterHeaderRow(is_array($dtl) ? $dtl : array()),
+                    $this->financeLogTotals($logItems)
+                );
+
+                $logData['docno']       = trim($docno);
+                $logData['status']      = 'E';
+                $logData['status_lama'] = $status;
+                $logData['status_baru'] = 'E';
+                $logData['jumlah_item'] = count($logItems);
+                $logData['items']       = $logItems;
+                $logData['mode']        = 'EDIT ULANG PENERIMAAN KAS/BANK';
+
+                $this->financeLogWrite(trim($docno), 'E', 'I.K.B.2', $logData);
+            }
 
             // Redirect ke halaman addStdUsage
             return redirect()->to(base_url('ka/finance/addPenerimaanKB'));
@@ -4996,7 +5295,7 @@ class Finance extends BaseController
             ));
 
             $detailQuery = $db->table('sc_tmp.penerimaankb_dtl')
-                ->select('docno, idurut, uniqueid')
+                ->select('*')
                 ->groupStart();
 
             if (!empty($numericIds)) {
@@ -5052,6 +5351,29 @@ class Finance extends BaseController
             }
 
             $db->transCommit();
+
+            /* LOG AKTIVITAS : HAPUS DETAIL DRAFT PENERIMAAN KAS/BANK (I.K.B.2) */
+            foreach ($affectedDocnos as $docnoAffected) {
+                $rowsDeleted = $this->financeLogFilterItemRows(array_values(array_filter(
+                    $detailRows,
+                    static function ($row) use ($docnoAffected) {
+                        return trim((string) ($row['docno'] ?? '')) === $docnoAffected;
+                    }
+                )));
+
+                $logData = array_merge(
+                    $this->financeLogHeader('sc_tmp.penerimaankb', $docnoAffected),
+                    $this->financeLogTotals($rowsDeleted)
+                );
+
+                $logData['docno']        = $docnoAffected;
+                $logData['ids']          = array_values($ids);
+                $logData['jumlah']       = count($rowsDeleted);
+                $logData['deleted_data'] = $rowsDeleted;
+                $logData['mode']         = 'HAPUS DETAIL DRAFT PENERIMAAN KAS/BANK';
+
+                $this->financeLogWrite($docnoAffected, 'D', 'I.K.B.2', $logData);
+            }
 
             return $this->response->setJSON([
                 'status'  => true,
@@ -5312,6 +5634,22 @@ class Finance extends BaseController
                 $this->recalcPenerimaanKBBalance(trim((string) $headerTmp['docno']), $nama);
             }
 
+            /* SNAPSHOT LOG AKTIVITAS (SEBELUM STATUS F) */
+            $logDocno    = trim((string) ($headerTmp['docno'] ?? ''));
+            $logData     = null;
+            $logIsUpdate = false;
+
+            if ($logDocno !== '') {
+                list($logData, $logIsUpdate) = $this->financeLogFinalData(
+                    'sc_tmp.penerimaankb',
+                    'sc_tmp.penerimaankb_dtl',
+                    'sc_trx.penerimaankb',
+                    'sc_trx.penerimaankb_dtl',
+                    $logDocno,
+                    'FINALISASI PENERIMAAN KAS/BANK'
+                );
+            }
+
             $info = array(
                 'status' => 'F'
             );
@@ -5320,6 +5658,11 @@ class Finance extends BaseController
                 $paramerror=" and userid='$nama' and modul='I.K.B.2'";
                 $dtlerror=$this->m_trxerror->q_trxerror($paramerror)->getRowArray();
                 $count_err=$this->m_trxerror->q_trxerror($paramerror)->getNumRows();
+
+                /* LOG AKTIVITAS : FINALISASI PENERIMAAN KAS/BANK (I.K.B.2) */
+                if ($logData !== null) {
+                    $this->financeLogWrite($logDocno, $logIsUpdate ? 'U' : 'I', 'I.K.B.2', $logData);
+                }
 
                 // $docno = trim(bin2hex(trim($dtlerror['nomorakhir1'])));
 
@@ -5564,6 +5907,22 @@ class Finance extends BaseController
         // $docno = hex2bin($this->request->getGet('docno'));
         $docno = hex2bin($docno);
         $builder = $this->db->table('sc_trx.penerimaankb');
+
+        /* LOG AKTIVITAS : CETAK PENERIMAAN KAS/BANK (I.K.B.2) */
+        if (is_string($docno) && trim($docno) !== '') {
+            $logItems = $this->financeLogItems('sc_trx.penerimaankb_dtl', $docno);
+            $logData  = array_merge(
+                $this->financeLogHeader('sc_trx.penerimaankb', $docno),
+                $this->financeLogTotals($logItems)
+            );
+
+            $logData['docno']       = $docno;
+            $logData['jumlah_item'] = count($logItems);
+            $logData['items']       = $logItems;
+            $logData['mode']        = 'CETAK PENERIMAAN KAS/BANK';
+
+            $this->financeLogWrite($docno, 'P', 'I.K.B.2', $logData);
+        }
 
         //    $builder = $builder
         //         ->where('docno', $docno)
@@ -5862,8 +6221,230 @@ class Finance extends BaseController
         $data['userlogin'] = $nama;
         $data['docnoParam'] = $decoded_docno;
         $data['dtldata'] = $this->m_finance->q_pengeluarankb_master($param)->getRowArray();
+
+        $deleteState = $this->pengeluaranKBDeleteState(
+            is_array($data['dtldata']) ? $data['dtldata'] : [],
+            $nama
+        );
+        $data['isPemohon'] = $deleteState['isPemohon'];
+        $data['canDelete'] = $deleteState['canDelete'];
+        $data['deleteBlockedReason'] = $deleteState['blockedReason'];
+
         return $this->template->render('finance/finance/v_detail_pengeluarankb',$data);
     }
+
+
+    /**
+     * Status boleh-tidaknya hapus transaksi Pengeluaran Kas/Bank.
+     * Syarat: user login adalah pemohon/penginput dan periode dokumen belum TUTUP.
+     *
+     * @return array{isPemohon:bool, canDelete:bool, periode:string, blockedReason:string}
+     */
+    private function pengeluaranKBDeleteState(array $header, string $nama): array
+    {
+        if (empty($header)) {
+            return [
+                'isPemohon'     => false,
+                'canDelete'     => false,
+                'periode'       => '',
+                'blockedReason' => 'Data transaksi tidak ditemukan.',
+            ];
+        }
+
+        /* Identitas user login: username (nama), NIK, dan user */
+        $identitas = [];
+        foreach ([
+            $nama,
+            (string) $this->session->get('nik'),
+            (string) $this->session->get('user'),
+        ] as $id) {
+            $id = strtoupper(trim($id));
+            if ($id !== '') {
+                $identitas[$id] = true;
+            }
+        }
+
+        $pemohon = strtoupper(trim((string) ($header['pemohon'] ?? '')));
+        $inputby = strtoupper(trim((string) ($header['inputby'] ?? '')));
+
+        $state = [
+            'isPemohon'     => false,
+            'canDelete'     => false,
+            'periode'       => '',
+            'blockedReason' => '',
+        ];
+
+        $cocokPemohon = ($pemohon !== '' && isset($identitas[$pemohon]))
+            || ($inputby !== '' && isset($identitas[$inputby]));
+
+        if (empty($identitas) || !$cocokPemohon) {
+            $state['blockedReason'] = 'Hanya user pemohon/penginput transaksi ini yang dapat menghapus.';
+            return $state;
+        }
+
+        $state['isPemohon'] = true;
+
+        $role = trim((string) $this->session->get('roleid'));
+        $akses = $this->m_role->detail_user_akses($role, 'I.K.B.3')->getRowArray();
+
+        if (!isset($akses['a_delete']) || trim((string) $akses['a_delete']) !== 't') {
+            $state['blockedReason'] = 'Role Anda tidak memiliki hak hapus (a_delete) untuk menu I.K.B.3.';
+            return $state;
+        }
+
+        $docdate = trim((string) ($header['docdate'] ?? ''));
+        $tsDoc = $docdate !== '' ? strtotime(str_replace('/', '-', $docdate)) : false;
+
+        if ($tsDoc === false) {
+            $state['blockedReason'] = 'Tanggal dokumen tidak valid sehingga periode tidak dapat diperiksa.';
+            return $state;
+        }
+
+        $state['periode'] = date('ym', $tsDoc);
+        $dtlPeriode = $this->m_purchase->q_cek_periode($state['periode'])->getRowArray();
+
+        if ($dtlPeriode && strtoupper(trim((string) ($dtlPeriode['flagproses'] ?? ''))) === 'TUTUP') {
+            $state['blockedReason'] = 'Periode ' . $state['periode'] . ' sudah TUTUP. Transaksi tidak dapat dihapus.';
+            return $state;
+        }
+
+        $state['canDelete'] = true;
+
+        return $state;
+    }
+
+
+
+    /**
+     * Hapus transaksi Pengeluaran Kas/Bank (header + detail + jurnal terkait).
+     * Hanya pemohon/penginput dengan hak a_delete dan periode belum TUTUP.
+     */
+    public function hapusPengeluaranKB()
+    {
+        $nama = trim((string) $this->session->get('nama'));
+        $redirectList = base_url('ka/finance/pengeluarankb');
+
+        if ($nama === '') {
+            return redirect()->to(base_url('login'));
+        }
+
+        $raw = trim((string) ($this->request->getPost('docno') ?? ''));
+
+        if ($raw === '') {
+            $raw = trim((string) ($this->request->getPost('id') ?? ''));
+        }
+
+        $raw = trim(urldecode($raw), " \t\n\r\0\x0B\"'");
+        $docno = $raw;
+
+        if ($raw !== '' && strpos($raw, '/') === false && ctype_xdigit($raw) && (strlen($raw) % 2 === 0)) {
+            $decoded = @hex2bin($raw);
+
+            if ($decoded !== false && trim($decoded) !== '') {
+                $docno = trim($decoded);
+            }
+        }
+
+        if ($docno === '') {
+            return redirect()->to($redirectList)
+                ->with('error', 'Nomor dokumen yang akan dihapus tidak valid.');
+        }
+
+        $db = $this->db;
+        $logData = null;
+        $db->transBegin();
+
+        try {
+            $header = $db->query(
+                'SELECT * FROM sc_trx.pengeluarankb WHERE BTRIM(docno) = BTRIM(?) ORDER BY idurut DESC FOR UPDATE',
+                [$docno]
+            )->getRowArray();
+
+            if (!$header) {
+                throw new \RuntimeException('Transaksi Pengeluaran Kas/Bank ' . $docno . ' tidak ditemukan.');
+            }
+
+            $deleteState = $this->pengeluaranKBDeleteState($header, $nama);
+
+            if (!$deleteState['isPemohon'] || $deleteState['blockedReason'] !== '') {
+                throw new \RuntimeException($deleteState['blockedReason']);
+            }
+
+            $jmlDtl = (int) ($db->query(
+                'SELECT COUNT(*) AS n FROM sc_trx.pengeluarankb_dtl WHERE BTRIM(docno) = BTRIM(?)',
+                [$docno]
+            )->getRowArray()['n'] ?? 0);
+
+            if ($jmlDtl === 0) {
+                throw new \RuntimeException('Detail transaksi kosong, tidak ada yang bisa dihapus.');
+            }
+
+            /* SNAPSHOT LOG AKTIVITAS (SEBELUM HAPUS PERMANEN) */
+            $logItems = $this->financeLogItems('sc_trx.pengeluarankb_dtl', $docno);
+            $logData  = array_merge(
+                $this->financeLogFilterHeaderRow($header),
+                $this->financeLogTotals($logItems)
+            );
+
+            $logData['docno']       = $docno;
+            $logData['jumlah_item'] = count($logItems);
+            $logData['items']       = $logItems;
+            $logData['mode']        = 'HAPUS TRANSAKSI PENGELUARAN KAS/BANK';
+
+            // Jurnal penggunaan hasil finalisasi.
+            $db->query('DELETE FROM sc_trx.jurnal_hd_penggunaan WHERE BTRIM(docno) = BTRIM(?)', [$docno]);
+
+            // Detail dihapus lebih dulu: trigger detail menghapus transaction_dt (BANKOT).
+            $db->query('DELETE FROM sc_trx.pengeluarankb_dtl WHERE BTRIM(docno) = BTRIM(?)', [$docno]);
+
+            // Sisa jejak transaksi (jika ada baris detail yang sudah tidak lengkap).
+            $db->query(
+                "DELETE FROM sc_trx.transaction_dt WHERE BTRIM(docno) = BTRIM(?) AND BTRIM(doctype) = 'PENGELUARANKB'",
+                [$docno]
+            );
+
+            // Jurnal akuntansi dokumen (jurnal_hd + jurnal_dt), termasuk baris
+            // CANCELLED hasil reversal agar tidak tampil di laporan jurnal.
+            $db->query(
+                'DELETE FROM sc_trx.jurnal_dt WHERE jurnal_id IN (
+                    SELECT id FROM sc_trx.jurnal_hd
+                    WHERE BTRIM(docno) = BTRIM(?) AND UPPER(BTRIM(doctype)) = ?
+                 )',
+                [$docno, 'PENGELUARANKB']
+            );
+            $db->query(
+                'DELETE FROM sc_trx.jurnal_hd WHERE BTRIM(docno) = BTRIM(?) AND UPPER(BTRIM(doctype)) = ?',
+                [$docno, 'PENGELUARANKB']
+            );
+
+            // Bersihkan draft staging bila masih ada.
+            $db->query('DELETE FROM sc_tmp.pengeluarankb_dtl WHERE BTRIM(docno) = BTRIM(?)', [$docno]);
+            $db->query('DELETE FROM sc_tmp.pengeluarankb WHERE BTRIM(docno) = BTRIM(?)', [$docno]);
+
+            $db->query('DELETE FROM sc_trx.pengeluarankb WHERE BTRIM(docno) = BTRIM(?)', [$docno]);
+
+            if (!$db->transStatus()) {
+                throw new \RuntimeException('Gagal menghapus transaksi Pengeluaran Kas/Bank.');
+            }
+
+            $db->transCommit();
+
+            /* LOG AKTIVITAS : HAPUS TRANSAKSI PENGELUARAN KAS/BANK (I.K.B.3) */
+            if ($logData !== null) {
+                $this->financeLogWrite($docno, 'D', 'I.K.B.3', $logData);
+            }
+        } catch (\Throwable $e) {
+            $db->transRollback();
+            log_message('error', 'hapusPengeluaranKB [' . $docno . '] : ' . $e->getMessage());
+
+            return redirect()->to($redirectList)
+                ->with('error', 'Hapus transaksi gagal: ' . $e->getMessage());
+        }
+
+        return redirect()->to($redirectList)
+            ->with('success', 'Transaksi Pengeluaran Kas/Bank ' . $docno . ' berhasil dihapus.');
+    }
+
 
     public function list_pengeluarankb()
     {
@@ -6082,14 +6663,31 @@ class Finance extends BaseController
         // if(isEmpty($dtl->getRowArray()['status'])){
         //     return redirect()->to(base_url('ka/finance/pp'));
         // }
-        $status = trim($dtl->getRowArray()['status']);
+        $tmpRow = $dtl->getRowArray();
+        $status = trim((string) ($tmpRow['status'] ?? ''));
         $builder = $this->db->table('sc_tmp.pengeluarankb');
         $builder_dtl = $this->db->table('sc_tmp.pengeluarankb_dtl');
 
+        /* SNAPSHOT LOG AKTIVITAS (SEBELUM CLEAR / BATAL) */
+        $logDocno  = trim((string) ($tmpRow['docno'] ?? ''));
+        $logHeader = $logDocno !== '' ? $this->financeLogHeader('sc_tmp.pengeluarankb', $logDocno) : array();
+        $logItems  = $logDocno !== '' ? $this->financeLogItems('sc_tmp.pengeluarankb_dtl', $logDocno) : array();
+
         if ($status==='I') {
             // $builder= $this->db->table('sc_tmp.standart_usage_mst');
-            $builder->where('inputby',$nama);
-            $builder->delete();
+            $deleted = $builder->where('inputby',$nama)->delete();
+
+            /* LOG AKTIVITAS : HAPUS DRAFT PENGELUARAN KAS/BANK (I.K.B.3) */
+            if ($deleted && $logDocno !== '') {
+                $logData = array_merge($logHeader, $this->financeLogTotals($logItems));
+                $logData['docno']       = $logDocno;
+                $logData['jumlah_item'] = count($logItems);
+                $logData['items']       = $logItems;
+                $logData['mode']        = 'HAPUS DRAFT PENGELUARAN KAS/BANK';
+
+                $this->financeLogWrite($logDocno, 'D', 'I.K.B.3', $logData);
+            }
+
             // $builderDtl= $this->db->table('sc_tmp.pp');
             // $builderDtl->where('inputby',$nama);
             // $builderDtl->delete();
@@ -6097,6 +6695,21 @@ class Finance extends BaseController
         } else if ($status==='E') {
             $builder->where('inputby',$nama);
             if ($builder->update(array('status' => 'C'))) {
+
+                /* LOG AKTIVITAS : BATAL DRAFT PENGELUARAN KAS/BANK (I.K.B.3) */
+                if ($logDocno !== '') {
+                    $logData = array_merge($logHeader, $this->financeLogTotals($logItems));
+                    $logData['docno']       = $logDocno;
+                    $logData['status']      = 'C';
+                    $logData['status_lama'] = 'E';
+                    $logData['status_baru'] = 'C';
+                    $logData['jumlah_item'] = count($logItems);
+                    $logData['items']       = $logItems;
+                    $logData['mode']        = 'BATAL DRAFT PENGELUARAN KAS/BANK';
+
+                    $this->financeLogWrite($logDocno, 'C', 'I.K.B.3', $logData);
+                }
+
                 $result = array('status' => true, 'messages' => 'Sukses Di Proses');
                 echo json_encode($result);
                 return redirect()->to(base_url('ka/finance/pengeluarankb'));
@@ -6360,6 +6973,14 @@ class Finance extends BaseController
                 'message' => 'Nomor dokumen, tanggal, dan cabang wajib diisi.'
             ]);
         }
+
+        // Perkiraan Kas/Bank wajib dipilih sebelum header disimpan.
+        if ($prkkas === '') {
+            return $this->response->setJSON([
+                'success' => false,
+                'message' => 'Perkiraan Kas/Bank wajib diisi.'
+            ]);
+        }
         // =========================================================
         // CEK DOCNO SUDAH DIGUNAKAN DI TRANSAKSI DETAIL
         // =========================================================
@@ -6518,8 +7139,8 @@ class Finance extends BaseController
 
     public function tarikPenerimaanBarangSupplier()
     {
-        $docno      = trim($this->request->getPost('docno'));
-        $kdsupplier = trim($this->request->getPost('kdsupplier'));
+        $docno      = strtoupper(trim($this->request->getPost('docno')));
+        $kdsupplier = strtoupper(trim($this->request->getPost('kdsupplier')));
         $nama = trim(
             (string) $this->session->get('nama')
         );
@@ -6535,6 +7156,48 @@ class Finance extends BaseController
             return $this->response->setJSON([
                 'status'  => false,
                 'message' => 'Supplier belum dipilih.'
+            ]);
+        }
+
+        /*
+         * Perkiraan Kas/Bank wajib terisi sebelum detail ditarik.
+         * Tanpa prkkas, header temporary akan tersimpan kosong dan
+         * finalisasi gagal.
+         */
+        $prkkas = strtoupper(trim((string) $this->request->getPost('prkkas')));
+
+        if ($prkkas === '') {
+            return $this->response->setJSON([
+                'status'  => false,
+                'message' => 'Perkiraan Kas/Bank pada header wajib diisi sebelum menarik detail.'
+            ]);
+        }
+
+        /*
+         * Header temporary wajib ada sebelum detail ditarik, agar finalisasi
+         * tidak gagal dengan pesan "tidak ditemukan atau bukan milik user".
+         */
+        $idurut = $this->ensurePengeluaranKBHeader(
+            $docno,
+            $nama,
+            [
+                'docdate'       => $this->request->getPost('docdate'),
+                'cabang'        => $this->request->getPost('cabang'),
+                'kdsupplier'    => $kdsupplier,
+                'nmsupplier'    => $this->request->getPost('nmsupplier'),
+                'alamatsupplier' => $this->request->getPost('alamatsupplier'),
+                'prkkas'        => $this->request->getPost('prkkas'),
+                'nmprkkas'      => $this->request->getPost('nmprkkas'),
+                'currcode'      => $this->request->getPost('currcode'),
+                'kurs'          => $this->request->getPost('kurs'),
+                'dpp'           => $this->request->getPost('dpp'),
+            ]
+        );
+
+        if (!$idurut) {
+            return $this->response->setJSON([
+                'status'  => false,
+                'message' => 'Header Pengeluaran Kas/Bank gagal disiapkan. Silakan login kembali.'
             ]);
         }
 
@@ -6605,13 +7268,83 @@ ORDER BY
         $rows = $this->db->query($sql, [$kdsupplier])->getResultArray();
 
         /*
-         * Tidak ada data penerimaan
+         * Lengkapi dengan baris Daftar Hutang (sc_trx.ap_hd) yang masih
+         * memiliki sisa, termasuk SALDO AWAL (source_doctype = 'OPENING_AP')
+         * yang tidak memiliki jurnal GRNREC. Tanpa langkah ini hutang saldo
+         * awal tidak pernah bisa dilunasi melalui Pengeluaran Kas/Bank.
+         */
+        $perluCoa     = array();
+        $dokumenAda   = array();
+
+        foreach ($rows as $rowAwal) {
+            $dokumenAda[trim((string) $rowAwal['nobukti'])] = true;
+        }
+
+        foreach ($this->tarikHutangSaldoAwalRows($kdsupplier) as $rowHutang) {
+            $nobukti = trim((string) ($rowHutang['nobukti'] ?? ''));
+            $coa     = trim((string) ($rowHutang['noperkiraan'] ?? ''));
+
+            if ($nobukti === '') {
+                continue;
+            }
+
+            /*
+             * Dokumen yang sudah ditarik dari jurnal GRNREC tidak boleh
+             * ditambahkan lagi (bisa dobel alokasi), meskipun COA-nya berbeda.
+             */
+            if (isset($dokumenAda[$nobukti])) {
+                continue;
+            }
+
+            /*
+             * sc_tmp.pengeluarankb_dtl.nobukti dan
+             * sc_trx.jurnal_hd_penggunaan.nobukti bertipe character(30).
+             */
+            if (strlen($nobukti) > 30) {
+                $perluCoa[] = $nobukti . ' (no bukti melebihi 30 karakter)';
+                continue;
+            }
+
+            /*
+             * sc_trx.ap_hd tidak menyimpan COA. Baris tanpa COA tidak dapat
+             * dibukukan sebagai pelunasan hutang, jadi dilewati dan
+             * dilaporkan ke layar.
+             */
+            if ($coa === '') {
+                $perluCoa[] = $nobukti . ' (COA hutang tidak tersedia)';
+                continue;
+            }
+
+            $dokumenAda[$nobukti] = true;
+
+            $rows[] = array(
+                'nobukti'     => $nobukti,
+                'noperkiraan' => $coa,
+                'kdsupplier'  => trim((string) ($rowHutang['kdsupplier'] ?? '')),
+                'nmsupplier'  => trim((string) ($rowHutang['nmsupplier'] ?? '')),
+                'keterangan'  => trim((string) ($rowHutang['keterangan'] ?? '')),
+                'nilai'       => (float) ($rowHutang['nilai'] ?? 0),
+            );
+        }
+
+        /*
+         * Tidak ada data penerimaan / hutang yang dapat ditarik
          */
         if (empty($rows)) {
+            $pesanKosong = 'Data penerimaan maupun daftar hutang untuk supplier tersebut tidak ada.';
+
+            if (!empty($perluCoa)) {
+                $pesanKosong .= ' Dokumen berikut belum dapat ditarik: '
+                    . implode(', ', $perluCoa) . '.';
+            }
+
             return $this->response->setJSON([
-                'status'  => false,
-                'message' => 'Data penerimaan untuk supplier tersebut tidak ada.',
-                'data'    => []
+                'status'    => false,
+                'message'   => $pesanKosong,
+                'idurut'    => $idurut,
+                'docno'     => $docno,
+                'perlu_coa' => $perluCoa,
+                'data'      => []
             ]);
         }
 
@@ -6722,7 +7455,7 @@ ORDER BY
             }
 
             /* Hitung ulang total & balance header dari seluruh detail. */
-            $this->recalcPengeluaranKBBalance($docno, $nama);
+            $balance = $this->recalcPengeluaranKBBalance($docno, $nama);
 
             if ($this->db->transStatus() === false) {
                 throw new \Exception(
@@ -6743,12 +7476,32 @@ ORDER BY
                 ]);
             }
 
+            /* LOG AKTIVITAS : TARIK PENERIMAAN BARANG SUPPLIER (I.K.B.3) */
+            $logItems = $this->financeLogItems('sc_tmp.pengeluarankb_dtl', $docno);
+            $logData  = array_merge(
+                $this->financeLogHeader('sc_tmp.pengeluarankb', $docno),
+                $this->financeLogTotals($logItems)
+            );
+
+            $logData['docno']       = $docno;
+            $logData['jumlah_item'] = count($logItems);
+            $logData['items']       = $logItems;
+            $logData['inserted']    = $inserted;
+            $logData['skipped']     = $skipped;
+            $logData['mode']        = 'TARIK PENERIMAAN BARANG SUPPLIER';
+
+            $this->financeLogWrite($docno, 'U', 'I.K.B.3', $logData);
+
             return $this->response->setJSON([
-                'status'   => true,
-                'message'  => 'Penerimaan berhasil ditarik.',
-                'inserted' => $inserted,
-                'skipped'  => $skipped,
-                'data'     => $rows
+                'status'    => true,
+                'message'   => 'Penerimaan dan daftar hutang berhasil ditarik.',
+                'idurut'    => $idurut,
+                'docno'     => $docno,
+                'total'     => $balance['total'] ?? 0,
+                'inserted'  => $inserted,
+                'skipped'   => $skipped,
+                'perlu_coa' => $perluCoa,
+                'data'      => $rows
             ]);
 
         } catch (\Throwable $e) {
@@ -6760,6 +7513,242 @@ ORDER BY
                 'message' => $e->getMessage()
             ]);
         }
+    }
+
+    /**
+     * Baris Daftar Hutang (sc_trx.ap_hd) yang masih memiliki sisa untuk
+     * supplier terpilih, termasuk SALDO AWAL (source_doctype 'OPENING_AP')
+     * yang tidak memiliki jurnal GRNREC. Read only, tanpa DDL/DML.
+     *
+     * Sisa hutang dihitung dari pemakaian riil
+     * sc_trx.jurnal_hd_penggunaan (sama seperti perhitungan menu Daftar
+     * Hutang), bukan hanya dari view sc_trx.v_ap_outstanding.
+     *
+     * COA hutang tidak tersimpan pada sc_trx.ap_hd. Sumber COA:
+     *   1. staging import saldo awal sc_im.ap_opening_hutang.coa_hutang
+     *      (baris status 'I' dipertahankan setelah posting),
+     *      dicocokkan per ap_uniqueid / target_docno / supplier + mata uang;
+     *   2. cadangan: COA hutang yang pernah dipakai melunasi hutang supplier
+     *      yang sama pada sc_trx.jurnal_hd_penggunaan.
+     *
+     * @return array baris: nobukti, noperkiraan, kdsupplier, nmsupplier,
+     *               keterangan, nilai, source_doctype
+     */
+    private function tarikHutangSaldoAwalRows(string $kdsupplier): array
+    {
+        $kdsupplier = trim($kdsupplier);
+
+        if ($kdsupplier === '') {
+            return array();
+        }
+
+        $sql = "SELECT
+    TRIM(h.source_docno) AS nobukti,
+    COALESCE(
+        NULLIF(TRIM(COALESCE(s.coa_hutang, '')), ''),
+        TRIM(COALESCE(hist.idcoa, ''))
+    ) AS noperkiraan,
+    TRIM(h.kdsupplier) AS kdsupplier,
+    COALESCE(
+        NULLIF(TRIM(h.nsupplier), ''),
+        TRIM(COALESCE(s.nsupplier, ''))
+    ) AS nmsupplier,
+    COALESCE(
+        NULLIF(TRIM(h.remarks), ''),
+        'SALDO AWAL HUTANG'
+    ) AS keterangan,
+    (h.nilai_hutang - COALESCE(pak.total_dipakai, 0)) AS nilai,
+    TRIM(h.source_doctype) AS source_doctype
+FROM sc_trx.ap_hd h
+LEFT JOIN LATERAL (
+    SELECT x.coa_hutang, x.nsupplier
+      FROM sc_im.ap_opening_hutang x
+     WHERE TRIM(COALESCE(x.coa_hutang, '')) <> ''
+       AND (
+             TRIM(COALESCE(x.ap_uniqueid, '')) = TRIM(h.ap_uniqueid)
+          OR TRIM(COALESCE(x.target_docno, '')) = TRIM(h.source_docno)
+          OR (    TRIM(x.kdsupplier) = TRIM(h.kdsupplier)
+              AND UPPER(TRIM(x.currcode)) = UPPER(TRIM(h.currcode)) )
+           )
+     ORDER BY
+        CASE WHEN TRIM(COALESCE(x.ap_uniqueid, '')) = TRIM(h.ap_uniqueid)
+               OR TRIM(COALESCE(x.target_docno, '')) = TRIM(h.source_docno)
+             THEN 0 ELSE 1 END,
+        x.idurut DESC
+     LIMIT 1
+) s ON TRUE
+LEFT JOIN LATERAL (
+    SELECT u.noperkiraan AS idcoa
+      FROM sc_trx.jurnal_hd_penggunaan u
+      INNER JOIN sc_trx.ap_hd h2
+              ON TRIM(h2.source_docno) = TRIM(u.nobukti)
+     WHERE TRIM(h2.kdsupplier) = TRIM(h.kdsupplier)
+       AND UPPER(TRIM(COALESCE(u.dk, ''))) = 'D'
+       AND TRIM(COALESCE(u.noperkiraan, '')) <> ''
+     ORDER BY u.inputdate DESC NULLS LAST
+     LIMIT 1
+) hist ON TRUE
+LEFT JOIN (
+    SELECT
+        TRIM(u.nobukti) AS nobukti,
+        SUM(
+            CASE WHEN UPPER(TRIM(COALESCE(u.dk, ''))) = 'K'
+                 THEN -COALESCE(u.nilai, 0)
+                 ELSE  COALESCE(u.nilai, 0) END
+        ) AS total_dipakai
+      FROM sc_trx.jurnal_hd_penggunaan u
+     WHERE TRIM(COALESCE(u.nobukti, '')) <> ''
+       AND UPPER(TRIM(COALESCE(u.status, 'P')))
+           NOT IN ('C', 'CANCEL', 'CANCELLED')
+     GROUP BY TRIM(u.nobukti)
+) pak ON pak.nobukti = TRIM(h.source_docno)
+WHERE TRIM(h.kdsupplier) = ?
+  AND TRIM(h.status) = 'A'
+  AND (h.nilai_hutang - COALESCE(pak.total_dipakai, 0)) > 0
+ORDER BY
+    TRIM(h.source_docno),
+    TRIM(h.source_doctype);";
+
+        try {
+            return $this->db->query($sql, [$kdsupplier])->getResultArray();
+        } catch (\Throwable $e) {
+            log_message('error', 'tarikHutangSaldoAwalRows: {pesan}', array('pesan' => $e->getMessage()));
+
+            return array();
+        }
+    }
+
+    /**
+     * Pastikan header temporary Pengeluaran Kas/Bank sudah tersimpan untuk
+     * user yang sedang login.
+     *
+     * Tombol Tarik (Penerimaan / Hutang) dapat ditekan sebelum user membuka
+     * modal detail. Tanpa header temporary, finalisasi akan gagal dengan
+     * pesan "Data Pengeluaran Kas Bank tidak ditemukan atau bukan milik user."
+     *
+     * @return int|null idurut header temporary
+     */
+    private function ensurePengeluaranKBHeader($docno, $nama, array $payload = array())
+    {
+        $docno = strtoupper(trim((string) $docno));
+        $nama  = trim((string) $nama);
+
+        if ($docno === '' || $nama === '') {
+            return null;
+        }
+
+        $existing = $this->db->table('sc_tmp.pengeluarankb')
+            ->select('idurut')
+            ->where('docno', $docno)
+            ->where('inputby', $nama)
+            ->where('status', 'E')
+            ->get()
+            ->getRowArray();
+
+        if ($existing) {
+            /* Perbarui identitas header agar detail hasil tarik konsisten. */
+            $update = array();
+            $fields = array(
+                'cabang',
+                'docdate',
+                'kdsupplier',
+                'nmsupplier',
+                'alamatsupplier',
+                'prkkas',
+                'nmprkkas',
+                'currcode',
+                'kurs',
+            );
+
+            foreach ($fields as $field) {
+                if (!array_key_exists($field, $payload)) {
+                    continue;
+                }
+
+                $value = $payload[$field];
+
+                if (is_string($value) && trim($value) === '') {
+                    continue;
+                }
+
+                if ($value === null) {
+                    continue;
+                }
+
+                $update[$field] = $value;
+            }
+
+            if (!empty($update)) {
+                $update['updateby']   = $nama;
+                $update['updatedate'] = date('Y-m-d H:i:s');
+
+                $this->db->table('sc_tmp.pengeluarankb')
+                    ->where('idurut', $existing['idurut'])
+                    ->update($update);
+            }
+
+            return (int) $existing['idurut'];
+        }
+
+        $toNumber = static function ($value, $default = 0) {
+            if ($value === null || trim((string) $value) === '') {
+                return $default;
+            }
+
+            return (float) str_replace(',', '', (string) $value);
+        };
+
+        $cabang = trim((string) ($payload['cabang'] ?? ''));
+
+        if ($cabang === '' && isset($this->m_global)) {
+            try {
+                $branchRow = $this->m_global->q_branch()->getRowArray();
+                $cabang    = trim((string) ($branchRow['branch'] ?? ''));
+            } catch (\Throwable $e) {
+                $cabang = '';
+            }
+        }
+
+        $docdate = trim((string) ($payload['docdate'] ?? ''));
+        if ($docdate === '') {
+            $docdate = date('Y-m-d');
+        }
+
+        $currcode = strtoupper(trim((string) ($payload['currcode'] ?? '')));
+        $kurs     = $toNumber($payload['kurs'] ?? 1, 1);
+        $dpp      = $toNumber($payload['dpp'] ?? 0);
+
+        /*
+         * Header temporary tidak boleh dibuat tanpa Perkiraan Kas/Bank,
+         * karena finalisasi akan gagal saat membaca prkkas.
+         */
+        $prkkas = strtoupper(trim((string) ($payload['prkkas'] ?? '')));
+
+        if ($prkkas === '') {
+            return null;
+        }
+
+        $insert = array(
+            'docno'           => $docno,
+            'docdate'         => $docdate,
+            'cabang'          => $cabang,
+            'pemohon'         => $nama,
+            'kdsupplier'      => strtoupper(trim((string) ($payload['kdsupplier'] ?? ''))),
+            'nmsupplier'      => trim((string) ($payload['nmsupplier'] ?? '')),
+            'alamatsupplier'  => trim((string) ($payload['alamatsupplier'] ?? '')),
+            'prkkas'          => trim((string) ($payload['prkkas'] ?? '')),
+            'nmprkkas'        => trim((string) ($payload['nmprkkas'] ?? '')),
+            'currcode'        => $currcode !== '' ? $currcode : 'IDR',
+            'kurs'            => $kurs > 0 ? $kurs : 1,
+            'dpp'             => $dpp > 0 ? $dpp : 0,
+            'status'          => 'E',
+            'inputby'         => $nama,
+            'inputdate'       => date('Y-m-d H:i:s'),
+        );
+
+        $this->db->table('sc_tmp.pengeluarankb')->insert($insert);
+
+        return (int) $this->db->insertID();
     }
 
     /**
@@ -7041,6 +8030,22 @@ ORDER BY
                     'data'    => []
                 ]);
             }
+
+            /* LOG AKTIVITAS : TARIK PIUTANG CUSTOMER PENERIMAAN KAS/BANK (I.K.B.2) */
+            $logItems = $this->financeLogItems('sc_tmp.penerimaankb_dtl', $docno);
+            $logData  = array_merge(
+                $this->financeLogHeader('sc_tmp.penerimaankb', $docno),
+                $this->financeLogTotals($logItems)
+            );
+
+            $logData['docno']       = $docno;
+            $logData['jumlah_item'] = count($logItems);
+            $logData['items']       = $logItems;
+            $logData['inserted']    = $inserted;
+            $logData['skipped']     = $skipped;
+            $logData['mode']        = 'TARIK PIUTANG CUSTOMER';
+
+            $this->financeLogWrite($docno, 'U', 'I.K.B.2', $logData);
 
             return $this->response->setJSON([
                 'status'   => true,
@@ -7449,19 +8454,103 @@ ORDER BY p.docno;
         }
 
         // =====================================================
-        // AMBIL CURRENCY DAN KURS DARI HEADER TMP
+        // AMBIL HEADER TMP
         // =====================================================
         $header = $db->table('sc_tmp.pengeluarankb')
-            ->select('currcode, kurs')
+            ->select('currcode, kurs, prkkas')
             ->where('docno', $docno)
             ->where('inputby', $nama)
             ->get()
             ->getRowArray();
 
         if (!$header) {
+            // Header temporary belum ada (mis. input inline sebelum modal
+            // dibuka). Bentuk header dari field yang dikirim, sehingga
+            // prkkas dan identitas header tetap tersimpan.
+            $createdIdurut = $this->ensurePengeluaranKBHeader($docno, $nama, $post);
+
+            if ($createdIdurut) {
+                $header = $db->table('sc_tmp.pengeluarankb')
+                    ->select('currcode, kurs, prkkas')
+                    ->where('idurut', $createdIdurut)
+                    ->get()
+                    ->getRowArray();
+            }
+        }
+
+        if (!$header) {
             return $this->response->setJSON([
                 'success' => false,
-                'message' => 'Header Pengeluaran Kas/Bank tidak ditemukan'
+                'message' => 'Header Pengeluaran Kas/Bank tidak ditemukan. ' .
+                    'Perkiraan Kas/Bank pada header wajib diisi.'
+            ]);
+        }
+
+        // =====================================================
+        // SINKRONISASI HEADER DARI FORM DETAIL
+        // Detail (termasuk input inline) dapat disimpan sebelum header
+        // lengkap. Field header yang ikut dikirim disimpan lebih dulu,
+        // agar prkkas dan identitas header tidak kosong saat simpan final.
+        // =====================================================
+        $syncHeader = array();
+
+        $postedPrkkas   = trim((string) ($post['prkkas'] ?? ''));
+        $postedNmprkkas = trim((string) ($post['nmprkkas'] ?? ''));
+
+        if (strtoupper($postedPrkkas) !== '') {
+            $syncHeader['prkkas'] = $postedPrkkas;
+        }
+
+        if ($postedNmprkkas !== '') {
+            $syncHeader['nmprkkas'] = $postedNmprkkas;
+        }
+
+        foreach (array(
+            'docdate',
+            'cabang',
+            'kdsupplier',
+            'nmsupplier',
+            'alamatsupplier',
+            'keterangan'
+        ) as $field) {
+            $value = trim((string) ($post[$field] ?? ''));
+
+            if ($value !== '') {
+                $syncHeader[$field] = $value;
+            }
+        }
+
+        $postedCurrcode = strtoupper(trim((string) ($post['currcode'] ?? '')));
+
+        if ($postedCurrcode !== '') {
+            $syncHeader['currcode'] = $postedCurrcode;
+        }
+
+        $postedKurs = $toNumber($post['kurs'] ?? 0);
+
+        if ($postedKurs !== null && $postedKurs > 0) {
+            $syncHeader['kurs'] = $postedKurs;
+        }
+
+        if (!empty($syncHeader)) {
+            $syncHeader['updateby']   = $nama;
+            $syncHeader['updatedate'] = $now;
+
+            $db->table('sc_tmp.pengeluarankb')
+                ->where('docno', $docno)
+                ->where('inputby', $nama)
+                ->update($syncHeader);
+
+            $header = array_merge($header, $syncHeader);
+        }
+
+        // Perkiraan Kas/Bank header wajib terisi sebelum detail disimpan.
+        $prkkasHeader = strtoupper(trim((string) ($header['prkkas'] ?? '')));
+
+        if ($prkkasHeader === '') {
+            return $this->response->setJSON([
+                'success' => false,
+                'message' => 'Perkiraan Kas/Bank pada header wajib dipilih sebelum menyimpan detail.'
             ]);
         }
 
@@ -7757,6 +8846,13 @@ ORDER BY p.docno;
 
         $status = strtoupper(trim($header['status'] ?? ''));
 
+        /* SNAPSHOT LOG AKTIVITAS (SEBELUM REVISI) */
+        $logHeader   = $this->financeLogFilterHeaderRow($header);
+        $detailTable = $this->financeLogExists('sc_trx.pengeluarankb', $docno)
+            ? 'sc_trx.pengeluarankb_dtl'
+            : 'sc_tmp.pengeluarankb_dtl';
+        $logItems    = $this->financeLogItems($detailTable, $docno);
+
         // Periode berdasarkan tanggal login
         $logindate = trim($this->session->get('logindate'));
         $periode = date('ym', strtotime($logindate));
@@ -7778,9 +8874,23 @@ ORDER BY p.docno;
         }
 
         if ($status === 'F' || $status === 'P') {
-            $this->db->table('sc_trx.pengeluarankb')
+            $updated = $this->db->table('sc_trx.pengeluarankb')
                 ->where('docno', $docno)
                 ->update(['status' => 'E']);
+
+            /* LOG AKTIVITAS : BUKA PENGELUARAN KAS/BANK UNTUK EDIT (I.K.B.3) */
+            if ($updated) {
+                $logData = array_merge($logHeader, $this->financeLogTotals($logItems));
+                $logData['docno']       = $docno;
+                $logData['status']      = 'E';
+                $logData['status_lama'] = $status;
+                $logData['status_baru'] = 'E';
+                $logData['jumlah_item'] = count($logItems);
+                $logData['items']       = $logItems;
+                $logData['mode']        = 'EDIT ULANG PENGELUARAN KAS/BANK';
+
+                $this->financeLogWrite($docno, 'E', 'I.K.B.3', $logData);
+            }
 
             return redirect()->to(
                 base_url('ka/finance/addPengeluaranKB')
@@ -7938,7 +9048,7 @@ ORDER BY p.docno;
             // Simpan docno terdampak agar total & balance header
             // dapat dihitung ulang setelah detail dihapus.
             $docnoRows = $db->table('sc_tmp.pengeluarankb_dtl')
-                ->select('docno')
+                ->select('*')
                 ->whereIn('uniqueid', $ids)
                 ->get()
                 ->getResultArray();
@@ -7971,6 +9081,29 @@ ORDER BY p.docno;
             }
 
             $db->transCommit();
+
+            /* LOG AKTIVITAS : HAPUS DETAIL DRAFT PENGELUARAN KAS/BANK (I.K.B.3) */
+            foreach ($docnos as $docnoAffected) {
+                $rowsDeleted = $this->financeLogFilterItemRows(array_values(array_filter(
+                    $docnoRows,
+                    static function ($row) use ($docnoAffected) {
+                        return trim((string) ($row['docno'] ?? '')) === $docnoAffected;
+                    }
+                )));
+
+                $logData = array_merge(
+                    $this->financeLogHeader('sc_tmp.pengeluarankb', $docnoAffected),
+                    $this->financeLogTotals($rowsDeleted)
+                );
+
+                $logData['docno']        = $docnoAffected;
+                $logData['ids']          = array_values($ids);
+                $logData['jumlah']       = count($rowsDeleted);
+                $logData['deleted_data'] = $rowsDeleted;
+                $logData['mode']         = 'HAPUS DETAIL DRAFT PENGELUARAN KAS/BANK';
+
+                $this->financeLogWrite($docnoAffected, 'D', 'I.K.B.3', $logData);
+            }
 
             return $this->response->setJSON([
                 'status'  => true,
@@ -8228,6 +9361,32 @@ ORDER BY p.docno;
             $idurut = (int) $header['idurut'];
             $docno  = trim((string) $header['docno']);
 
+            /*
+             * VALIDASI PERKIRAAN KAS/BANK (PRKKAS)
+             * Header wajib memiliki perkiraan kas/bank agar jurnal final
+             * tidak kosong. Nilai dari form dipakai bila dikirim.
+             */
+            $prkkas       = strtoupper(trim((string) $this->request->getPost('prkkas')));
+            $nmprkkas     = trim((string) $this->request->getPost('nmprkkas'));
+            $headerPrkkas = strtoupper(trim((string) ($header['prkkas'] ?? '')));
+
+            if ($prkkas === '') {
+                $prkkas = $headerPrkkas;
+            }
+
+            if ($prkkas === '') {
+                $db->transRollback();
+
+                return $this->response->setJSON([
+                    'success' => false,
+                    'message' => 'Perkiraan Kas/Bank pada header wajib diisi sebelum finalisasi.'
+                ]);
+            }
+
+            if ($nmprkkas === '') {
+                $nmprkkas = trim((string) ($header['nmprkkas'] ?? ''));
+            }
+
             $dppFinal = (float) str_replace(
                 ',',
                 '',
@@ -8244,6 +9403,35 @@ ORDER BY p.docno;
             if ($dppFinal > 0) {
                 $updateHeader['dpp'] = $dppFinal;
             }
+
+            // Sinkronkan perkiraan kas/bank terakhir dari form.
+            if ($prkkas !== $headerPrkkas) {
+                $updateHeader['prkkas'] = $prkkas;
+            }
+
+            if ($nmprkkas !== '') {
+                $updateHeader['nmprkkas'] = $nmprkkas;
+            }
+
+            /* SNAPSHOT LOG AKTIVITAS (SEBELUM STATUS F) */
+            $logHeader = $this->financeLogFilterHeaderRow($header);
+
+            if ($dppFinal > 0) {
+                $logHeader['dpp'] = $dppFinal;
+            }
+
+            $logHeader['prkkas']   = $prkkas;
+            $logHeader['nmprkkas'] = $nmprkkas;
+
+            $logItems    = $this->financeLogItems('sc_tmp.pengeluarankb_dtl', $docno);
+            $logIsUpdate = $this->financeLogExists('sc_trx.pengeluarankb', $docno);
+            $logData     = array_merge($logHeader, $this->financeLogTotals($logItems));
+
+            $logData['docno']       = $docno;
+            $logData['status']      = 'F';
+            $logData['jumlah_item'] = count($logItems);
+            $logData['items']       = $logItems;
+            $logData['mode']        = 'FINALISASI PENGELUARAN KAS/BANK';
 
             $db->table('sc_tmp.pengeluarankb')
                 ->where('idurut', $idurut)
@@ -8265,6 +9453,9 @@ ORDER BY p.docno;
             }
 
             $db->transCommit();
+
+            /* LOG AKTIVITAS : FINALISASI PENGELUARAN KAS/BANK (I.K.B.3) */
+            $this->financeLogWrite($docno, $logIsUpdate ? 'U' : 'I', 'I.K.B.3', $logData);
 
             return $this->response->setJSON([
                 'success' => true,
@@ -8304,10 +9495,12 @@ ORDER BY p.docno;
             $db->transBegin();
 
             $tmpRows = $db->table('sc_tmp.pengeluarankb')
-                ->select('idurut, docno, docnotmp')
+                ->select('*')
                 ->where('inputby', $nama)
                 ->get()
                 ->getResultArray();
+
+            $logEvents = array();
 
             foreach ($tmpRows as $tmp) {
                 $idurut  = $tmp['idurut'];
@@ -8316,6 +9509,45 @@ ORDER BY p.docno;
 
                 if ($docnoTrx === '') {
                     $docnoTrx = $docnoTmp;
+                }
+
+                /* SNAPSHOT LOG AKTIVITAS (SEBELUM BATAL REVISI / HAPUS DRAFT) */
+                $eventDocno = $docnoTrx !== '' ? $docnoTrx : $docnoTmp;
+
+                if ($eventDocno !== '') {
+                    $adaHeaderFinal = $this->financeLogExists('sc_trx.pengeluarankb', $eventDocno);
+                    $eventHeader    = $adaHeaderFinal
+                        ? $this->financeLogHeader('sc_trx.pengeluarankb', $eventDocno)
+                        : array();
+
+                    if (empty($eventHeader)) {
+                        $eventHeader = $this->financeLogFilterHeaderRow($tmp);
+                    }
+
+                    $eventItems = $this->financeLogItems('sc_trx.pengeluarankb_dtl', $eventDocno);
+                    $eventData  = array_merge($eventHeader, $this->financeLogTotals($eventItems));
+
+                    $eventData['docno']       = $eventDocno;
+                    $eventData['status_lama'] = 'E';
+
+                    if ($adaHeaderFinal) {
+                        $eventData['status']      = 'F';
+                        $eventData['status_baru'] = 'F';
+                        $eventData['mode']        = 'BATAL REVISI PENGELUARAN KAS/BANK';
+                    } else {
+                        $eventData['status']      = 'DELETED';
+                        $eventData['status_baru'] = 'DIHAPUS';
+                        $eventData['mode']        = 'HAPUS DRAFT PENGELUARAN KAS/BANK';
+                    }
+
+                    $eventData['jumlah_item'] = count($eventItems);
+                    $eventData['items']       = $eventItems;
+
+                    $logEvents[] = array(
+                        'docno'  => $eventDocno,
+                        'action' => $adaHeaderFinal ? 'C' : 'D',
+                        'data'   => $eventData,
+                    );
                 }
 
                 // Kembalikan header permanent menjadi F
@@ -8369,6 +9601,22 @@ ORDER BY p.docno;
 
             $db->transCommit();
 
+            /* LOG AKTIVITAS : BATAL REVISI PENGELUARAN KAS/BANK (I.K.B.3) */
+            foreach ($logEvents as $event) {
+                $eventDocno = trim((string) ($event['docno'] ?? ''));
+
+                if ($eventDocno === '') {
+                    continue;
+                }
+
+                $this->financeLogWrite(
+                    $eventDocno,
+                    trim((string) ($event['action'] ?? 'C')),
+                    'I.K.B.3',
+                    is_array($event['data'] ?? null) ? $event['data'] : array()
+                );
+            }
+
             return redirect()->to($urlBack)
                 ->with('success', 'Entry Pengeluaran Kas Bank berhasil dibersihkan.');
 
@@ -8395,6 +9643,22 @@ ORDER BY p.docno;
         // $docno = hex2bin($this->request->getGet('docno'));
         $docno = hex2bin($docno);
         $builder = $this->db->table('sc_trx.pengeluarankb');
+
+        /* LOG AKTIVITAS : CETAK PENGELUARAN KAS/BANK (I.K.B.3) */
+        if (is_string($docno) && trim($docno) !== '') {
+            $logItems = $this->financeLogItems('sc_trx.pengeluarankb_dtl', $docno);
+            $logData  = array_merge(
+                $this->financeLogHeader('sc_trx.pengeluarankb', $docno),
+                $this->financeLogTotals($logItems)
+            );
+
+            $logData['docno']       = $docno;
+            $logData['jumlah_item'] = count($logItems);
+            $logData['items']       = $logItems;
+            $logData['mode']        = 'CETAK PENGELUARAN KAS/BANK';
+
+            $this->financeLogWrite($docno, 'P', 'I.K.B.3', $logData);
+        }
 
         //    $builder = $builder
         //         ->where('docno', $docno)
@@ -9897,6 +11161,25 @@ ORDER BY p.docno;
 
         $this->pkgImportClearCrosscheckPassed();
 
+        /* LOG AKTIVITAS : IMPORT FINAL PENGELUARAN KAS/BANK (I.K.B.3) */
+        foreach (array_keys($postedDocnos) as $docnoImport) {
+            $docnoImport = trim((string) $docnoImport);
+
+            if ($docnoImport === '') {
+                continue;
+            }
+
+            $logData = $this->financeLogFinalSnapshot(
+                'sc_trx.pengeluarankb',
+                'sc_trx.pengeluarankb_dtl',
+                $docnoImport,
+                'IMPORT FINAL PENGELUARAN KAS/BANK',
+                array('menu_import' => 'PENGELUARAN KAS/BANK')
+            );
+
+            $this->financeLogWrite($docnoImport, 'I', 'I.K.B.3', $logData);
+        }
+
         $renamed = array_values(array_diff(array_keys($postedDocnos), $docnos));
         $pesan   = 'Simpan final berhasil: ' . count($postedDocnos) . ' dokumen Pengeluaran Kas/Bank telah diposting ke transaksi final. '
                  . 'Jumlah detail, jurnal BANKOT, dan jurnal penggunaan sudah terverifikasi.';
@@ -10943,6 +12226,24 @@ ORDER BY p.docno;
             return redirect()->to($redirect)->with('error', 'Simpan final gagal: ' . $this->buildJUPFinalErrorMessage($e));
         }
 
+        /* LOG AKTIVITAS : IMPORT FINAL JURNAL UMUM PERKIRAAN (I.K.A.1) */
+        foreach ($docnos as $docnoImport) {
+            $docnoImport = trim((string) $docnoImport);
+
+            if ($docnoImport === '') {
+                continue;
+            }
+
+            $logData = $this->financeLogFinalSnapshot(
+                'sc_trx.jup',
+                'sc_trx.jup_dtl',
+                $docnoImport,
+                'IMPORT FINAL JURNAL UMUM PERKIRAAN',
+                array('menu_import' => 'JURNAL UMUM PERKIRAAN')
+            );
+
+            $this->financeLogWrite($docnoImport, 'I', 'I.K.A.1', $logData);
+        }
 
         $this->jupImportSetSessionDocnos([]);
 
@@ -12130,6 +13431,25 @@ ORDER BY p.docno;
 
         $this->pkbImportClearCrosscheckPassed();
 
+        /* LOG AKTIVITAS : IMPORT FINAL PENERIMAAN KAS/BANK (I.K.B.2) */
+        foreach (array_keys($postedDocnos) as $docnoImport) {
+            $docnoImport = trim((string) $docnoImport);
+
+            if ($docnoImport === '') {
+                continue;
+            }
+
+            $logData = $this->financeLogFinalSnapshot(
+                'sc_trx.penerimaankb',
+                'sc_trx.penerimaankb_dtl',
+                $docnoImport,
+                'IMPORT FINAL PENERIMAAN KAS/BANK',
+                array('menu_import' => 'PENERIMAAN KAS/BANK')
+            );
+
+            $this->financeLogWrite($docnoImport, 'I', 'I.K.B.2', $logData);
+        }
+
         $renamed = array_values(array_diff(array_keys($postedDocnos), $docnos));
         $pesan   = 'Simpan final berhasil: ' . count($postedDocnos) . ' dokumen Penerimaan Kas/Bank telah diposting ke transaksi final dan staging dibersihkan.';
 
@@ -12206,6 +13526,311 @@ ORDER BY p.docno;
         $this->pkbImportClearCrosscheckPassed();
 
         return redirect()->to($redirect)->with('success', 'Data import dibatalkan dan staging dibersihkan.');
+    }
+
+    /* =========================================================
+       LOG AKTIVITAS KEUANGAN & ACCOUNTING (sc_log.logtrans)
+       ---------------------------------------------------------
+       Helper di bawah HANYA membaca data untuk snapshot dan
+       menulis log. Alur transaksi I.K.A.1 / I.K.B.1 - I.K.B.3
+       tidak diubah sama sekali.
+       ========================================================= */
+
+    /**
+     * Tulis log aktivitas keuangan & accounting (modul I.K).
+     */
+    private function financeLogWrite($docno, $action, $menu, array $data = [])
+    {
+        $docno = trim((string) $docno);
+
+        return $this->logingdata->write(
+            $docno !== '' ? $docno : '-',
+            $action,
+            'I.K',
+            $menu,
+            $data
+        );
+    }
+
+    /**
+     * Kolom header yang ikut dicatat pada payload log.
+     */
+    private function financeLogHeaderFields()
+    {
+        return array(
+            'doctype', 'docdate', 'docref', 'docnotmp', 'cabang', 'pemohon', 'tipe_um',
+            'kdcustomer', 'nmcustomer', 'alamatcustomer',
+            'kdsupplier', 'nmsupplier', 'alamatsupplier',
+            'prkkas', 'nmprkkas', 'prkum', 'np', 'idtax', 'isinclusive',
+            'currcode', 'kurs', 'dpp', 'jumlahpajak', 'total', 'balance',
+            'jthtempo', 'keterangan', 'printby', 'printdate', 'status',
+        );
+    }
+
+    /**
+     * Snapshot header. Bila $docno kosong, dicari berdasarkan inputby
+     * (dipakai pada halaman entry yang hanya menyimpan draft milik user).
+     */
+    private function financeLogHeader($table, $docno, $user = null)
+    {
+        $docno = trim((string) $docno);
+
+        try {
+            $builder = $this->db->table($table);
+
+            if ($docno !== '') {
+                $builder->where('docno', $docno);
+            } elseif ($user !== null && trim((string) $user) !== '') {
+                $builder->where('inputby', trim((string) $user));
+            } else {
+                return array();
+            }
+
+            $row = $builder->orderBy('idurut', 'DESC')->limit(1)->get()->getRowArray();
+        } catch (\Throwable $e) {
+            log_message('error', 'Logingdata snapshot header ' . $table . ': ' . $e->getMessage());
+
+            return array();
+        }
+
+        if (empty($row)) {
+            return array();
+        }
+
+        return $this->financeLogFilterHeaderRow($row);
+    }
+
+    /**
+     * Filter baris header menjadi payload log yang ringkas.
+     */
+    private function financeLogFilterHeaderRow(array $row)
+    {
+        $out = array('docno' => trim((string) ($row['docno'] ?? '')));
+        $numeric = array('kurs', 'dpp', 'jumlahpajak', 'total', 'balance');
+
+        foreach ($this->financeLogHeaderFields() as $field) {
+            if (!array_key_exists($field, $row) || $row[$field] === null || $row[$field] === '') {
+                continue;
+            }
+
+            $value = $row[$field];
+
+            if (is_string($value)) {
+                $value = trim($value);
+            }
+
+            if ($value !== '' && in_array($field, $numeric, true)) {
+                $value = (float) $value;
+            }
+
+            $out[$field] = $value;
+        }
+
+        return $out;
+    }
+
+    /**
+     * Snapshot detail draft/transaksi (hanya kolom penting agar log ringkas).
+     */
+    private function financeLogItems($table, $docno, $key = 'idurut')
+    {
+        $docno = trim((string) $docno);
+
+        if ($docno === '' || trim((string) $table) === '') {
+            return array();
+        }
+
+        try {
+            $rows = $this->db->table($table)
+                ->where('docno', $docno)
+                ->orderBy($key, 'asc')
+                ->get()
+                ->getResultArray();
+        } catch (\Throwable $e) {
+            log_message('error', 'Logingdata snapshot detail ' . $table . ': ' . $e->getMessage());
+
+            return array();
+        }
+
+        return $this->financeLogFilterItemRows($rows);
+    }
+
+    /**
+     * Snapshot baris tertentu (mis. sebelum hapus detail berdasarkan id).
+     */
+    private function financeLogRowsByIds($table, $column, array $ids)
+    {
+        if (empty($ids)) {
+            return array();
+        }
+
+        try {
+            $rows = $this->db->table($table)
+                ->whereIn($column, array_values($ids))
+                ->get()
+                ->getResultArray();
+        } catch (\Throwable $e) {
+            log_message('error', 'Logingdata snapshot baris ' . $table . ': ' . $e->getMessage());
+
+            return array();
+        }
+
+        return $this->financeLogFilterItemRows($rows);
+    }
+
+    /**
+     * Filter baris detail menjadi payload log yang ringkas.
+     */
+    private function financeLogFilterItemRows(array $rows)
+    {
+        $keep = array(
+            'idurut', 'docno', 'nobukti', 'idcoa', 'nmcoa', 'remarks',
+            'dk', 'cabang', 'nilai', 'nilaiakhir', 'nilai_ref', 'jurnalref',
+            'currcode', 'kurs', 'status',
+        );
+
+        $items = array();
+        $numeric = array('nilai', 'nilaiakhir', 'nilai_ref', 'kurs');
+
+        foreach ($rows as $row) {
+            if (!is_array($row)) {
+                continue;
+            }
+
+            $item = array();
+
+            foreach ($keep as $field) {
+                if (!array_key_exists($field, $row) || $row[$field] === null) {
+                    continue;
+                }
+
+                $value = $row[$field];
+
+                if (is_string($value)) {
+                    $value = trim($value);
+                }
+
+                if ($value !== '' && in_array($field, $numeric, true)) {
+                    $value = (float) $value;
+                }
+
+                $item[$field] = $value;
+            }
+
+            $items[] = $item;
+        }
+
+        return $items;
+    }
+
+    /**
+     * Cek dokumen sudah ada di tabel transaksi (finalisasi ulang / edit).
+     */
+    private function financeLogExists($table, $docno)
+    {
+        $docno = trim((string) $docno);
+
+        if ($docno === '' || trim((string) $table) === '') {
+            return false;
+        }
+
+        try {
+            return $this->db->table($table)->where('docno', $docno)->countAllResults() > 0;
+        } catch (\Throwable $e) {
+            log_message('error', 'Logingdata cek dokumen ' . $table . ': ' . $e->getMessage());
+
+            return false;
+        }
+    }
+
+    /**
+     * Hitung total debit / kredit dari snapshot detail.
+     */
+    private function financeLogTotals(array $items)
+    {
+        $totalDebit  = 0.0;
+        $totalKredit = 0.0;
+
+        foreach ($items as $item) {
+            $dk    = strtoupper(trim((string) ($item['dk'] ?? '')));
+            $nilai = (float) ($item['nilai'] ?? 0);
+
+            if (in_array($dk, array('D', 'DEBIT', 'DR'), true)) {
+                $totalDebit += $nilai;
+            } elseif (in_array($dk, array('K', 'KREDIT', 'CREDIT', 'CR'), true)) {
+                $totalKredit += $nilai;
+            }
+        }
+
+        return array(
+            'total_debit'  => $totalDebit,
+            'total_kredit' => $totalKredit,
+        );
+    }
+
+    /**
+     * Susun payload finalisasi (header + item) dari tabel temporary
+     * sebelum status diubah menjadi 'F'.
+     *
+     * @return array [payload, sudahAdaDiTabelTransaksi]
+     */
+    private function financeLogFinalData($tmpHeader, $tmpDetail, $trxHeader, $trxDetail, $docno, $mode = '')
+    {
+        $docno = trim((string) $docno);
+
+        $data = $tmpHeader !== '' ? $this->financeLogHeader($tmpHeader, $docno) : array();
+
+        if (empty($data) && $trxHeader !== '') {
+            $data = $this->financeLogHeader($trxHeader, $docno);
+        }
+
+        $items = $tmpDetail !== '' ? $this->financeLogItems($tmpDetail, $docno) : array();
+
+        if (empty($items) && $trxDetail !== '') {
+            $items = $this->financeLogItems($trxDetail, $docno);
+        }
+
+        $data['docno']       = $docno;
+        $data['status']      = 'F';
+        $data['jumlah_item'] = count($items);
+        $data                = array_merge($data, $this->financeLogTotals($items));
+
+        if ($tmpDetail !== '' || $trxDetail !== '') {
+            $data['items'] = $items;
+        }
+
+        if ($mode !== '') {
+            $data['mode'] = $mode;
+        }
+
+        return array($data, $this->financeLogExists($trxHeader, $docno));
+    }
+
+    /**
+     * Payload dokumen final setelah posting (dipakai import final).
+     */
+    private function financeLogFinalSnapshot($headerTable, $detailTable, $docno, $mode, array $extra = array())
+    {
+        $docno = trim((string) $docno);
+        $data  = $this->financeLogHeader($headerTable, $docno);
+        $items = $detailTable !== '' ? $this->financeLogItems($detailTable, $docno) : array();
+
+        $data['docno']       = $docno;
+        $data['status']      = 'F';
+        $data['jumlah_item'] = count($items);
+        $data                = array_merge($data, $this->financeLogTotals($items));
+
+        if ($detailTable !== '') {
+            $data['items'] = $items;
+        }
+
+        foreach ($extra as $key => $value) {
+            $data[$key] = $value;
+        }
+
+        $data['mode'] = $mode;
+
+        return $data;
     }
 
 

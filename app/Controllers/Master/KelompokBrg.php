@@ -115,6 +115,11 @@ class KelompokBrg extends BaseController{
                         'inputdate' => $inputdate,
                     );
                     if ($builder->insert($info)) {
+                        /* LOG AKTIVITAS : INPUT KELOMPOK BARANG */
+                        $log_info = $info;
+                        $log_info['idkelompokbarang'] = $idkelompokbarang;
+                        $this->logingdata->insert($idkelompokbarang, 'I.M', 'I.M.B.13', $log_info);
+
                         $getResult = array('status' => true, 'messages' => 'Data processing'.' Code: '.$idkelompokbarang);
                         echo json_encode($getResult);
                     } else {
@@ -136,6 +141,11 @@ class KelompokBrg extends BaseController{
                     );
                     $builder->where('idkelompokbarang',$idkelompokbarang);
                     if ($builder->update($info)) {
+                        /* LOG AKTIVITAS : UPDATE KELOMPOK BARANG */
+                        $log_info = $info;
+                        $log_info['idkelompokbarang'] = $idkelompokbarang;
+                        $this->logingdata->update($idkelompokbarang, 'I.M', 'I.M.B.13', $log_info);
+
                         $getResult = array('status' => true, 'messages' => 'Data processing'.' Code: '.$idkelompokbarang);
                         echo json_encode($getResult);
                     } else {
@@ -151,6 +161,12 @@ class KelompokBrg extends BaseController{
                 $builder = $this->db->table('sc_mst.kelompokbarang');
                 $builder->where('idkelompokbarang' , $idkelompokbarang);
                 if ($builder->delete()) {
+                    /* LOG AKTIVITAS : DELETE KELOMPOK BARANG */
+                    $this->logingdata->delete($idkelompokbarang, 'I.M', 'I.M.B.13', [
+                        'idkelompokbarang' => $idkelompokbarang,
+                        'nmkelompokbarang' => $nmkelompokbarang,
+                    ]);
+
                     $getResult = array('status' => true, 'messages' => 'Data Deleting'.' Code: '.$idkelompokbarang);
                     echo json_encode($getResult);
                 } else {

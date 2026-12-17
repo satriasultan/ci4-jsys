@@ -37,9 +37,8 @@ tambahkan menu "Import Data" dibawah "Input" button dropdownya lalu redirect ke 
 http://localhost:85/ci4-85/persediaan/trans/import_penerimaan_brg buatkan karena belum ada di routes, referensi http://localhost:85/ci4-85/ka/accounting/importdataJup detail staggingya
 meniru docno bisa di klik header muncul detailnya
 
-mekanisme importnya seperti biasa, template nya di C:\Users\fiki\Documents\UNTUK ANALISA121226\inq_penerimaan_brg_lengkap.xls
-
-copy kan ke directory assets D:\XAMPP85\htdocs\ci4-85\assets\files\template_import_jaccounting dari C:\Users\fiki\Documents\UNTUK ANALISA121226\inq_penerimaan_brg_lengkap.xls untuk button unduh template dengan nama file yang sama.
+mekanisme importnya seperti biasa, template nya di C:\Users\fiki\Documents\UNTUK ANALISA121226\inq_penerimaan_brg_lengkap_ok.xlsx
+lalu copy kan ke directory assets D:\XAMPP85\htdocs\ci4-85\assets\files\template_import_jaccounting untuk button unduh template dengan nama file yang sama.
 
 gunakan tabel  sc_im.pnm_brng_dtl_imp,sc_im.pnm_brng_mst_imp, berikan validasi jika dokumen sudah ada di 
 

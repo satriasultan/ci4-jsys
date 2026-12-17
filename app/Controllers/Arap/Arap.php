@@ -5699,4 +5699,4035 @@ ORDER BY
             ]);
         }
     }
+
+    /* =====================================================================
+       DAFTAR HUTANG (AP OUTSTANDING) - MENU I.L.A.3
+       Sumber data: sc_trx.v_ap_outstanding (READ ONLY).
+       Sinkronisasi sc_trx.ap_hd dari GRNREC dijalankan otomatis saat halaman
+       dibuka (CALL sc_trx.sp_ap_sync_lpb(), idempotent).
+       ===================================================================== */
+    public function daftar_hutang()
+    {
+        $data['title'] = "Daftar Hutang";
+        $dtlbranch = $this->m_global->q_branch()->getRowArray();
+        $branch = isset($dtlbranch['branch']) ? $dtlbranch['branch'] : '';
+
+        /* CODE UNTUK VERSI */
+        $nama = trim($this->session->get('nama'));
+        $kodemenu = 'I.L.A.3'; $versirelease = 'I.L.A.3/01'; $releasedate = date('2025-04-12 00:00:00');
+        $versidb = $this->fiky_version->version($kodemenu, $versirelease, $releasedate, $nama);
+        $x = $this->fiky_menu->menus($kodemenu, $versirelease, $releasedate);
+        $data['x'] = $x['rows']; $data['y'] = $x['res']; $data['t'] = $x['xn'];
+        $data['kodemenu'] = $kodemenu; $data['version'] = $versidb;
+        /* END CODE UNTUK VERSI */
+
+        $paramerror = " and userid='$nama' and modul='I.L.A.3'";
+        $dtlerror = $this->m_trxerror->q_trxerror($paramerror)->getRowArray();
+        $count_err = $this->m_trxerror->q_trxerror($paramerror)->getNumRows();
+        if (isset($dtlerror['description'])) { $errordesc = trim($dtlerror['description']); } else { $errordesc = ''; }
+        if (isset($dtlerror['nomorakhir1'])) { $nomorakhir1 = trim($dtlerror['nomorakhir1']); } else { $nomorakhir1 = ''; }
+        if (isset($dtlerror['errorcode'])) { $errorcode = trim($dtlerror['errorcode']); } else { $errorcode = ''; }
+
+        if ($count_err > 0 and $errordesc <> '') {
+            if ($dtlerror['errorcode'] == 0) {
+                $data['message'] = "<div class='alert alert-info'>DATA SUCCESSFULLY PROCESSED $nomorakhir1 </div>";
+            } else {
+                $data['message'] = "<div class='alert alert-info'>$errordesc</div>";
+            }
+        } else {
+            if ($errorcode == '0') {
+                $data['message'] = "<div class='alert alert-info'>DATA SUCCESSFULLY PROCESSED $nomorakhir1 </div>";
+            } else {
+                $data['message'] = "";
+            }
+        }
+
+        $data['showUnfinish'] = '';
+
+        /* Tarik data LPB/GRNREC ke sc_trx.ap_hd setiap halaman dibuka.
+           Prosedur idempotent (ON CONFLICT source_doctype+source_docno),
+           jadi data hutang tidak pernah dobel. */
+        $data['sync_state'] = $this->_sync_ap_lpb_on_open();
+
+        $kmenu = 'I.L.A.3';
+        $role = trim($this->session->get('roleid'));
+        $data['dtl_akses'] = $this->m_role->detail_user_akses($role, $kmenu)->getRowArray();
+
+        $pterror = " and userid='$nama'";
+        $this->m_trxerror->q_deltrxerror($pterror);
+
+        return $this->template->render('arap/v_list_daftar_hutang', $data);
+    }
+
+    /**
+     * Filter Daftar Hutang dari form filter.
+     */
+    private function _daftar_hutang_filter()
+    {
+        $tglrange = trim((string) $this->request->getPost('tglrange'));
+        $tglAwal  = '';
+        $tglAkhir = '';
+
+        if ($tglrange !== '') {
+            $parts = array_map('trim', explode(' - ', $tglrange));
+            if (count($parts) === 2) {
+                $d1 = \DateTime::createFromFormat('d-m-Y', $parts[0]);
+                $d2 = \DateTime::createFromFormat('d-m-Y', $parts[1]);
+                if ($d1 && $d2) {
+                    $tglAwal  = $d1->format('Y-m-d');
+                    $tglAkhir = $d2->format('Y-m-d');
+                }
+            }
+        }
+
+        if ($tglAwal !== '' && $tglAkhir !== '' && $tglAwal > $tglAkhir) {
+            $tmp      = $tglAwal;
+            $tglAwal  = $tglAkhir;
+            $tglAkhir = $tmp;
+        }
+
+        $status = strtoupper(trim((string) $this->request->getPost('status')));
+        if (!in_array($status, array('OPEN', 'PARTIAL', 'OVERDUE', 'PAID', 'VOID', 'ALL'), true)) {
+            $status = 'ALL';
+        }
+
+        /* Hutang PAID disembunyikan secara default; tampil bila dicentang
+           "Tampilkan yang sudah lunas" atau difilter Status = PAID. */
+        $showPaid = strtolower(trim((string) $this->request->getPost('show_paid')));
+        $hidePaid = !in_array($showPaid, array('1', 'true', 'on', 'yes'), true);
+
+        return array(
+            'tgl_awal'    => $tglAwal,
+            'tgl_akhir'   => $tglAkhir,
+            'supplier'    => trim((string) $this->request->getPost('supplier')),
+            'status'      => $status,
+            'hide_paid'   => $hidePaid,
+            'col_filters' => $this->_daftar_hutang_col_filters(),
+        );
+    }
+
+    /**
+     * Filter kolom ala Excel (JSON: {"kolom":["nilai", ...]}).
+     * Kolom divalidasi terhadap whitelist milik model.
+     */
+    private function _daftar_hutang_col_filters()
+    {
+        $raw = $this->request->getPost('colfilters');
+
+        if (is_string($raw)) {
+            $raw = json_decode($raw, true);
+        }
+
+        if (!is_array($raw)) {
+            return array();
+        }
+
+        $allowed = array_keys($this->m_arap->ap_outstanding_col_filter_columns());
+        $result  = array();
+
+        foreach ($raw as $col => $values) {
+            if (!in_array($col, $allowed, true) || !is_array($values)) {
+                continue;
+            }
+
+            $clean = array();
+            foreach ($values as $value) {
+                if (is_scalar($value)) {
+                    $clean[] = (string) $value;
+                }
+            }
+
+            $clean = array_values(array_unique($clean));
+            if (!empty($clean)) {
+                $result[$col] = $clean;
+            }
+        }
+
+        return $result;
+    }
+
+    /**
+     * Nilai DISTINCT satu kolom untuk dropdown filter header (maks 500).
+     */
+    public function filter_options_daftar_hutang()
+    {
+        $column = trim((string) $this->request->getPost('column'));
+        $filter = $this->_daftar_hutang_filter();
+
+        /* Opsi dropdown filter harus tetap memuat PAID walaupun daftar
+           menyembunyikan hutang yang sudah lunas secara default. */
+        unset($filter['hide_paid']);
+
+        if (isset($filter['col_filters'][$column])) {
+            unset($filter['col_filters'][$column]);
+        }
+
+        try {
+            $result = $this->m_arap->q_ap_outstanding_distinct($filter, $column);
+        } catch (\Throwable $e) {
+            log_message('error', 'filter_options_daftar_hutang: {message}', array('message' => $e->getMessage()));
+
+            return $this->response->setJSON(array(
+                'status'  => 'error',
+                'message' => 'Gagal memuat pilihan filter.',
+            ));
+        }
+
+        return $this->response->setJSON(array(
+            'status'    => 'ok',
+            'column'    => $column,
+            'options'   => $result['options'],
+            'truncated' => $result['truncated'],
+        ));
+    }
+
+    /**
+     * Panggil sc_trx.sp_ap_sync_lpb() saat halaman Daftar Hutang dibuka.
+     *
+     * - Idempotent: prosedur memakai ON CONFLICT (source_doctype, source_docno)
+     *   + advisory lock  => tidak ada baris ap_hd ganda.
+     * - Dibatasi 60 detik per session agar refresh / klik ganda tidak memicu
+     *   sinkronisasi berulang.
+     *
+     * @return string ok|skip|error
+     */
+    private function _sync_ap_lpb_on_open()
+    {
+        $now  = time();
+        $last = (int) $this->session->get('ap_sync_lpb_last');
+
+        if ($last > 0 && ($now - $last) < 60) {
+            return 'skip';
+        }
+
+        try {
+            $this->m_arap->call_ap_sync_lpb();
+            $this->session->set('ap_sync_lpb_last', $now);
+
+            return 'ok';
+        } catch (\Throwable $e) {
+            log_message('error', 'sp_ap_sync_lpb: {message}', array('message' => $e->getMessage()));
+
+            return 'error';
+        }
+    }
+
+    /**
+     * Data server-side untuk tabel Daftar Hutang.
+     */
+    public function list_daftar_hutang()
+    {
+        $draw   = (int) ($this->request->getPost('draw') ?? 0);
+        $start  = max(0, (int) ($this->request->getPost('start') ?? 0));
+        $length = (int) ($this->request->getPost('length') ?? 10);
+
+        $searchPost = $this->request->getPost('search');
+        $search = is_array($searchPost) ? trim((string) ($searchPost['value'] ?? '')) : '';
+
+        $orderPost   = $this->request->getPost('order');
+        $orderColumn = is_array($orderPost) ? (int) ($orderPost[0]['column'] ?? 3) : 3;
+        $orderDir    = is_array($orderPost) ? (string) ($orderPost[0]['dir'] ?? 'asc') : 'asc';
+
+        $columnMap = array(
+            2  => 'source_docno',
+            3  => 'docdate',
+            4  => 'duedate',
+            5  => 'kdsupplier',
+            6  => 'nsupplier',
+            7  => 'currcode',
+            8  => 'nilai_hutang',
+            9  => 'total_bayar',
+            10 => 'outstanding',
+            11 => 'aging_days',
+            12 => 'payment_status',
+        );
+        $orderBy = $columnMap[$orderColumn] ?? 'docdate';
+
+        try {
+            $filter = $this->_daftar_hutang_filter();
+            $list = $this->m_arap->q_ap_outstanding(
+                $filter,
+                $search,
+                $orderBy,
+                $orderDir,
+                $length === -1 ? null : $length,
+                $start
+            );
+
+            $data = array();
+            $no = $start;
+            foreach ($list->getResult() as $lm) {
+                $no++;
+                $row = array();
+
+                $docdate = !empty($lm->docdate) ? date('d-m-Y', strtotime($lm->docdate)) : '';
+                $duedate = !empty($lm->duedate) ? date('d-m-Y', strtotime($lm->duedate)) : '';
+
+                $statusLabel = strtoupper(trim((string) $lm->payment_status));
+                $statusClass = 'secondary';
+                if ($statusLabel === 'OPEN') { $statusClass = 'info'; }
+                elseif ($statusLabel === 'PARTIAL') { $statusClass = 'warning'; }
+                elseif ($statusLabel === 'OVERDUE') { $statusClass = 'danger'; }
+                elseif ($statusLabel === 'PAID') { $statusClass = 'success'; }
+                elseif ($statusLabel === 'VOID') { $statusClass = 'dark'; }
+
+                $row[] = $no;
+                $row[] = '<button type="button" class="btn btn-sm btn-outline-primary btn-detail-hutang"'
+                    . ' data-docno="' . htmlspecialchars(trim((string) $lm->source_docno), ENT_QUOTES, 'UTF-8') . '"'
+                    . ' title="Detail jurnal GRNREC"><i class="fa fa-list-alt"></i></button>';
+                $row[] = htmlspecialchars(trim((string) $lm->source_docno), ENT_QUOTES, 'UTF-8');
+                $row[] = $docdate;
+                $row[] = $duedate;
+                $row[] = htmlspecialchars(trim((string) $lm->kdsupplier), ENT_QUOTES, 'UTF-8');
+                $row[] = htmlspecialchars(trim((string) $lm->nsupplier), ENT_QUOTES, 'UTF-8');
+                $row[] = htmlspecialchars(trim((string) $lm->currcode), ENT_QUOTES, 'UTF-8');
+                $row[] = '<div class="ratakanan">' . number_format((float) $lm->nilai_hutang, 2, '.', ',') . '</div>';
+                $row[] = '<div class="ratakanan">' . number_format((float) $lm->total_bayar, 2, '.', ',') . '</div>';
+                $row[] = '<div class="ratakanan text-bold">' . number_format((float) $lm->outstanding, 2, '.', ',') . '</div>';
+                $row[] = '<div class="ratakanan">' . number_format((float) $lm->aging_days, 0, '.', ',') . '</div>';
+                $row[] = '<span class="badge bg-' . $statusClass . '">' . $statusLabel . '</span>';
+
+                /* Bukti pelunasan: nomor BKK terakhir + tanggal + kas/bank */
+                $buktiLast = trim((string) ($lm->bukti_bayar_last ?? ''));
+                $jmlBukti  = (int) ($lm->jml_bukti_bayar ?? 0);
+                $nmKas     = trim((string) ($lm->nm_prkkas_bayar ?? ''));
+                $tglBayar  = !empty($lm->tgl_bayar_last) ? date('d-m-Y', strtotime((string) $lm->tgl_bayar_last)) : '';
+
+                if ($buktiLast !== '') {
+                    $cell = '<span class="fw-semibold">' . htmlspecialchars($buktiLast, ENT_QUOTES, 'UTF-8') . '</span>';
+                    if ($tglBayar !== '') {
+                        $cell .= ' <span class="text-muted">(' . $tglBayar . ')</span>';
+                    }
+                    if ($nmKas !== '') {
+                        $cell .= '<br><small class="text-muted">' . htmlspecialchars($nmKas, ENT_QUOTES, 'UTF-8') . '</small>';
+                    }
+                    if ($jmlBukti > 1) {
+                        $cell .= ' <span class="badge bg-secondary" title="'
+                            . htmlspecialchars(trim((string) ($lm->daftar_bukti_bayar ?? '')), ENT_QUOTES, 'UTF-8')
+                            . '">' . $jmlBukti . ' bukti</span>';
+                    }
+                } else {
+                    $cell = '<span class="text-muted">-</span>';
+                }
+
+                $row[] = $cell;
+
+                $data[] = $row;
+            }
+
+            $output = array(
+                'draw'            => $draw,
+                'recordsTotal'    => $this->m_arap->q_ap_outstanding_count($filter, ''),
+                'recordsFiltered' => $this->m_arap->q_ap_outstanding_count($filter, $search),
+                'data'            => $data,
+                'summary_total'   => $this->m_arap->q_ap_outstanding_summary_total($filter, $search),
+            );
+        } catch (\Throwable $e) {
+            $output = array(
+                'draw'            => $draw,
+                'recordsTotal'    => 0,
+                'recordsFiltered' => 0,
+                'data'            => array(),
+                'summary_total'   => array(),
+                'error'           => 'Gagal memuat Daftar Hutang: ' . $e->getMessage(),
+            );
+
+            log_message('error', 'list_daftar_hutang: {message}', array('message' => $e->getMessage()));
+        }
+
+        echo $this->fiky_encryption->jDatatable($output);
+    }
+
+    /**
+     * Detail satu dokumen Daftar Hutang: ringkasan hutang, riwayat pelunasan
+     * Bukti Kas/Bank Keluar (sc_trx.jurnal_hd_penggunaan + pengeluarankb),
+     * rincian COA pembayaran, jurnal pembayaran (jurnal_hd/jurnal_dt), dan
+     * jurnal GRNREC (sc_trx.transaction_dt). Read-only.
+     */
+    public function detail_daftar_hutang()
+    {
+        $docno = trim((string) $this->request->getPost('docno'));
+
+        if ($docno === '') {
+            return $this->response->setJSON(array(
+                'success' => false,
+                'message' => 'Dokumen tidak dipilih.',
+            ));
+        }
+
+        $fmt = static function ($value) {
+            return number_format((float) $value, 2, '.', ',');
+        };
+
+        try {
+            $header         = $this->m_arap->q_ap_outstanding_by_doc($docno);
+            $journal        = $this->m_arap->q_lpb_journal($docno);
+            $payments       = $this->m_arap->q_ap_payment_list($docno);
+            $paymentLines   = $this->m_arap->q_ap_payment_lines($docno);
+            $paymentJournal = $this->m_arap->q_ap_payment_journal($docno);
+        } catch (\Throwable $e) {
+            log_message('error', 'detail_daftar_hutang: {message}', array('message' => $e->getMessage()));
+
+            return $this->response->setJSON(array(
+                'success' => false,
+                'message' => 'Gagal memuat detail: ' . $e->getMessage(),
+            ));
+        }
+
+        if (empty($header) && empty($journal) && empty($payments)) {
+            return $this->response->setJSON(array(
+                'success' => false,
+                'message' => 'Dokumen ' . $docno . ' tidak ditemukan pada data hutang.',
+            ));
+        }
+
+        $fmtDate = static function ($value) {
+            return !empty($value) ? date('d-m-Y', strtotime((string) $value)) : '';
+        };
+
+        $h = is_array($header) ? $header : array();
+
+        $outHeader = array(
+            'source_doctype'     => (string) ($h['source_doctype'] ?? ''),
+            'source_docno'       => (string) ($h['source_docno'] ?? $docno),
+            'kdsupplier'         => (string) ($h['kdsupplier'] ?? ''),
+            'nsupplier'          => (string) ($h['nsupplier'] ?? ''),
+            'docdate'            => $fmtDate($h['docdate'] ?? ''),
+            'duedate'            => $fmtDate($h['duedate'] ?? ''),
+            'currcode'           => (string) ($h['currcode'] ?? ''),
+            'kurs'               => $fmt($h['kurs'] ?? 0),
+            'nilai_hutang'       => $fmt($h['nilai_hutang'] ?? 0),
+            'total_bayar'        => $fmt($h['total_bayar'] ?? 0),
+            'outstanding'        => $fmt($h['outstanding'] ?? 0),
+            'aging_days'         => (int) ($h['aging_days'] ?? 0),
+            'payment_status'     => strtoupper(trim((string) ($h['payment_status'] ?? ''))),
+            'jml_bukti_bayar'    => (int) ($h['jml_bukti_bayar'] ?? 0),
+            'daftar_bukti_bayar' => (string) ($h['daftar_bukti_bayar'] ?? ''),
+            'bukti_bayar_last'   => (string) ($h['bukti_bayar_last'] ?? ''),
+            'tgl_bayar_last'     => $fmtDate($h['tgl_bayar_last'] ?? ''),
+            'prkkas_bayar'       => (string) ($h['prkkas_bayar'] ?? ''),
+            'nm_prkkas_bayar'    => (string) ($h['nm_prkkas_bayar'] ?? ''),
+        );
+
+        /* Riwayat Bukti Kas/Bank Keluar yang melunasi hutang ini */
+        $outPayments = array();
+        foreach ($payments as $p) {
+            $outPayments[] = array(
+                'bukti'       => (string) ($p['bukti'] ?? ''),
+                'tgl_bayar'   => $fmtDate($p['tgl_bayar'] ?? ''),
+                'prkkas'      => (string) ($p['prkkas'] ?? ''),
+                'nm_prkkas'   => (string) ($p['nm_prkkas'] ?? ''),
+                'keterangan'  => (string) ($p['keterangan'] ?? ''),
+                'status'      => strtoupper(trim((string) ($p['status'] ?? ''))),
+                'nilai_bayar' => $fmt($p['nilai_bayar'] ?? 0),
+                'jml_baris'   => (int) ($p['jml_baris'] ?? 0),
+            );
+        }
+
+        /* Rincian COA pada baris penggunaan BKK */
+        $outPaymentLines = array();
+        foreach ($paymentLines as $pl) {
+            $dk = strtoupper(trim((string) ($pl['dk'] ?? '')));
+
+            $outPaymentLines[] = array(
+                'bukti'      => (string) ($pl['bukti'] ?? ''),
+                'idcoa'      => (string) ($pl['idcoa'] ?? ''),
+                'nmcoa'      => (string) ($pl['nmcoa'] ?? ''),
+                'dk'         => $dk,
+                'dk_label'   => $dk === 'K' ? 'Kredit' : 'Debet',
+                'nilai'      => $fmt($pl['nilai'] ?? 0),
+                'keterangan' => (string) ($pl['keterangan'] ?? ''),
+            );
+        }
+
+        /* Jurnal pembayaran (jurnal_hd / jurnal_dt) milik BKK pelunasan */
+        $outPaymentJournal = array();
+        foreach ($paymentJournal as $pj) {
+            $outPaymentJournal[] = array(
+                'bukti'        => (string) ($pj['bukti'] ?? ''),
+                'trxdate'      => $fmtDate($pj['trxdate'] ?? ''),
+                'journal_type' => (string) ($pj['journal_type'] ?? ''),
+                'account_role' => (string) ($pj['account_role'] ?? ''),
+                'idcoa'        => (string) ($pj['idcoa'] ?? ''),
+                'nmcoa'        => (string) ($pj['nmcoa'] ?? ''),
+                'debet'        => $fmt($pj['debet'] ?? 0),
+                'kredit'       => $fmt($pj['kredit'] ?? 0),
+                'keterangan'   => (string) ($pj['keterangan'] ?? ''),
+            );
+        }
+
+        $outJournal = array();
+        foreach ($journal as $j) {
+            $outJournal[] = array(
+                'line_no'    => (int) ($j['line_no'] ?? 0),
+                'idcoa'      => (string) ($j['idcoa'] ?? ''),
+                'idbarang'   => (string) ($j['idbarang'] ?? ''),
+                'namabarang' => (string) ($j['namabarang'] ?? ''),
+                'keterangan' => (string) ($j['keterangan'] ?? ''),
+                'qty'        => $fmt($j['qty'] ?? 0),
+                'harga'      => $fmt($j['harga'] ?? 0),
+                'nilai'      => $fmt($j['nilai'] ?? 0),
+                'currcode'   => (string) ($j['currcode'] ?? ''),
+                'kurs'       => $fmt($j['kurs'] ?? 0),
+                'debet'      => $fmt($j['debet'] ?? 0),
+                'kredit'     => $fmt($j['kredit'] ?? 0),
+                'accounting' => (string) ($j['accounting_effect'] ?? ''),
+            );
+        }
+
+        return $this->response->setJSON(array(
+            'success'         => true,
+            'docno'           => $docno,
+            'header'          => $outHeader,
+            'payments'        => $outPayments,
+            'payment_lines'   => $outPaymentLines,
+            'payment_journal' => $outPaymentJournal,
+            'journal'         => $outJournal,
+        ));
+    }
+
+    /* =====================================================================
+       IMPORT SALDO AWAL HUTANG (OPENING AP) - MENU I.L.A.3
+       Alur: unggah file -> staging -> kroscek -> simpan final ke daftar hutang
+       ===================================================================== */
+
+    /**
+     * Halaman import saldo awal hutang: form unggah file, hasil kroscek
+     * staging (dokumen bisa diklik untuk melihat rincian jurnal saldo awal),
+     * tombol bersihkan staging dan tombol simpan final.
+     */
+    public function import_hutang()
+    {
+        $data['title'] = 'Import Saldo Awal Hutang';
+        $nama = trim((string) $this->session->get('nama'));
+
+        $kodemenu = 'I.L.A.3';
+        $versirelease = 'I.L.A.3/01';
+        $releasedate = date('2025-04-12 00:00:00');
+
+        $versidb = $this->fiky_version->version($kodemenu, $versirelease, $releasedate, $nama);
+        $x = $this->fiky_menu->menus($kodemenu, $versirelease, $releasedate);
+        $data['x'] = $x['rows'];
+        $data['y'] = $x['res'];
+        $data['t'] = $x['xn'];
+        $data['kodemenu'] = $kodemenu;
+        $data['version'] = $versidb;
+        $data['nama'] = $nama;
+
+        $data['dtl_akses'] = $this->hutangImportAccess();
+        $data['canInput'] = $this->hutangImportCanInput();
+        $data['batchInfo'] = $this->hutangImportBatch();
+
+        $message = '';
+        $success = $this->session->getFlashdata('success');
+        $error = $this->session->getFlashdata('error');
+        if (!empty($success)) {
+            $message .= "<div class='alert alert-success'>" . $success . "</div>";
+        }
+        if (!empty($error)) {
+            $message .= "<div class='alert alert-danger'>" . $error . "</div>";
+        }
+        $data['message'] = $message;
+
+        $staging = $this->hutangImportStaging();
+        $flashErrors = $this->session->getFlashdata('hutang_import_errors');
+
+        // Nomor bukti jurnal saldo awal (OPENAP): dari session batch, atau dari
+        // staging bila session lama belum menyimpannya.
+        if (empty($data['batchInfo']['docno']) && !empty($staging['docno'])) {
+            $data['batchInfo']['docno'] = $staging['docno'];
+        }
+
+        $data['docs'] = $staging['docs'];
+        $data['summary'] = $staging['summary'];
+        $data['importErrors'] = is_array($flashErrors) && !empty($flashErrors) ? $flashErrors : $staging['errors'];
+        $data['canSave'] = $staging['ok'] && $this->hutangImportCanInput();
+
+        return $this->template->render('arap/v_import_hutang', $data);
+    }
+
+    /** Unduh template import saldo awal hutang (file statis di folder assets). */
+    public function templateImportHutang()
+    {
+        $fileName = 'template_import_saldo_awal_hutang.xlsx';
+        $path = FCPATH . 'assets/files/template_import_jaccounting/' . $fileName;
+
+        if (!is_file($path)) {
+            log_message('error', 'Template import saldo awal hutang tidak ditemukan: {path}', array('path' => $path));
+
+            return redirect()->to(base_url('arap/transaksi/import_hutang'))
+                ->with('error', 'File template import tidak ditemukan pada server. Hubungi administrator.');
+        }
+
+        return $this->response->download($path, null, true)->setFileName($fileName);
+    }
+
+    /** Hak akses menu Daftar Hutang (I.L.A.3). */
+    private function hutangImportAccess(): array
+    {
+        $role = trim((string) $this->session->get('roleid'));
+        $row = $this->m_role->detail_user_akses($role, 'I.L.A.3')->getRowArray();
+
+        return is_array($row) ? $row : array();
+    }
+
+    /** Hak input pada menu Daftar Hutang. */
+    private function hutangImportCanInput(): bool
+    {
+        $akses = $this->hutangImportAccess();
+
+        return isset($akses['a_input']) && trim((string) $akses['a_input']) === 't';
+    }
+
+    /** Informasi batch unggahan terakhir (disimpan di session). */
+    private function hutangImportBatch(): array
+    {
+        $batch = $this->session->get('hutang_import_batch');
+
+        return is_array($batch) ? $batch : array();
+    }
+
+    /**
+     * Normalisasi nomor bukti jurnal saldo awal (journal_type OPENAP).
+     *
+     * Nomor bukti diisi manual oleh pengguna (tidak dibuat otomatis) dan
+     * disimpan pada sc_im.ap_opening_hutang.docno (VARCHAR 20). Prosedur
+     * sc_im.sp_ap_opening_validate menolak baris tanpa nomor bukti, dan
+     * sc_im.sp_ap_opening_to_ap memakai nomor ini sebagai docno jurnal pada
+     * sc_trx.transaction_dt (satu batch = satu nomor bukti jurnal).
+     */
+    private function hutangImportJournalDocno($value): string
+    {
+        $kode = strtoupper(trim((string) $value));
+        $kode = (string) preg_replace('/\s+/', '-', $kode);
+
+        return trim($kode, '-');
+    }
+
+    /** Pesan kesalahan format nomor bukti jurnal (string kosong bila valid). */
+    private function hutangImportJournalDocnoError(string $docno): string
+    {
+        if ($docno === '') {
+            return 'Nomor bukti jurnal saldo awal wajib diisi manual (maksimal 20 karakter).';
+        }
+        if (strlen($docno) > 20) {
+            return 'Nomor bukti jurnal saldo awal maksimal 20 karakter (nomor yang diisi ' . strlen($docno) . ' karakter).';
+        }
+        if (!preg_match('/^[A-Z0-9][A-Z0-9._\/-]*$/', $docno)) {
+            return 'Nomor bukti jurnal saldo awal hanya boleh berisi huruf, angka, titik, garis miring, garis bawah, atau tanda hubung.';
+        }
+
+        return '';
+    }
+
+    /**
+     * Apakah nomor bukti jurnal sudah dipakai transaksi lain?
+     *
+     * Sumber pemeriksaan:
+     * 1. sc_trx.transaction_dt — nomor bukti yang sudah menjadi jurnal transaksi
+     *    lain (jurnal OPENAP milik staging sc_im.ap_opening_hutang dikecualikan
+     *    agar simpan final dapat diulang setelah kegagalan).
+     * 2. sc_im.ap_opening_hutang status 'I' — nomor bukti batch saldo awal lain
+     *    yang sudah dibukukan, supaya dua batch tidak memakai nomor bukti sama.
+     *
+     * $batchId diisi saat simpan final agar baris batch itu sendiri tidak
+     * dianggap bentrok.
+     */
+    private function hutangImportJournalDocnoUsed(string $docno, string $batchId = ''): bool
+    {
+        if ($docno === '') {
+            return false;
+        }
+
+        try {
+            $row = $this->db->query(
+                "SELECT COUNT(*) AS c
+                   FROM sc_trx.transaction_dt t
+                  WHERE BTRIM(t.docno) = ?
+                    AND NOT (
+                            t.doctype = 'OPENAP'
+                        AND t.journal_type = 'OPENAP'
+                        AND t.source_table = 'sc_im.ap_opening_hutang'
+                    )",
+                array($docno)
+            )->getRowArray();
+
+            if ((int) ($row['c'] ?? 0) > 0) {
+                return true;
+            }
+
+            $row = $this->db->query(
+                "SELECT COUNT(*) AS c
+                   FROM sc_im.ap_opening_hutang
+                  WHERE BTRIM(docno) = ?
+                    AND import_status = 'I'
+                    AND batch_id <> ?",
+                array($docno, $batchId)
+            )->getRowArray();
+        } catch (\Throwable $e) {
+            log_message('error', 'hutangImportJournalDocnoUsed gagal memeriksa nomor bukti: {pesan}', array('pesan' => $e->getMessage()));
+
+            return false;
+        }
+
+        return (int) ($row['c'] ?? 0) > 0;
+    }
+
+    /* -----------------------------------------------------------------
+       BAGIAN 1 - KONTRAK KOLOM TEMPLATE & PEMBACAAN FILE
+       ----------------------------------------------------------------- */
+
+    /** Judul kolom template import saldo awal hutang. */
+    private function hutangImportColumnMap(): array
+    {
+        return array(
+            // Nomor bukti / docno diisi manual dari file (tidak dibuat otomatis
+            // oleh sistem). Judul lama (NO REFERENSI) tetap diterima agar file
+            // template versi sebelumnya masih dapat diunggah.
+            'NO BUKTI DOCNO' => 'docno',
+            'NO BUKTI' => 'docno',
+            'NOMOR BUKTI' => 'docno',
+            'NO DOKUMEN' => 'docno',
+            'NOMOR DOKUMEN' => 'docno',
+            'DOCNO' => 'docno',
+            'DOC NO' => 'docno',
+            'NO INVOICE' => 'docno',
+            'INVOICE' => 'docno',
+            'NO REFERENSI' => 'docno',
+            'REFERENSI' => 'docno',
+            'NO REF' => 'docno',
+            'NOMOR REFERENSI' => 'docno',
+            'KODE SUPPLIER' => 'kdsupplier',
+            'KD SUPPLIER' => 'kdsupplier',
+            'KODE PEMASOK' => 'kdsupplier',
+            'SUPPLIER' => 'kdsupplier',
+            'NAMA SUPPLIER' => 'nsupplier',
+            'NAMA PEMASOK' => 'nsupplier',
+            'TANGGAL DOKUMEN' => 'docdate',
+            'TGL DOKUMEN' => 'docdate',
+            'TANGGAL' => 'docdate',
+            'TANGGAL INVOICE' => 'docdate',
+            'JATUH TEMPO' => 'duedate',
+            'TANGGAL JATUH TEMPO' => 'duedate',
+            'TGL JATUH TEMPO' => 'duedate',
+            'MATA UANG' => 'currcode',
+            'CURRCODE' => 'currcode',
+            'KURS' => 'kurs',
+            'KURS NILAI TUKAR' => 'kurs',
+            'NILAI TUKAR' => 'kurs',
+            'NILAI HUTANG' => 'nilai_hutang',
+            'SALDO HUTANG' => 'nilai_hutang',
+            'NILAI' => 'nilai_hutang',
+            'KODE COA HUTANG' => 'coa_hutang',
+            'COA HUTANG' => 'coa_hutang',
+            'AKUN HUTANG' => 'coa_hutang',
+            'NAMA COA HUTANG' => 'nmcoa_hutang',
+            'NAMA AKUN HUTANG' => 'nmcoa_hutang',
+            'KODE COA LAWAN' => 'coa_lawan',
+            'COA LAWAN' => 'coa_lawan',
+            'AKUN LAWAN' => 'coa_lawan',
+            'COA SALDO AWAL' => 'coa_lawan',
+            'NAMA COA LAWAN' => 'nmcoa_lawan',
+            'NAMA AKUN LAWAN' => 'nmcoa_lawan',
+            'KETERANGAN' => 'remarks',
+            'CATATAN' => 'remarks',
+            'REMARKS' => 'remarks',
+        );
+    }
+
+    /** Normalkan judul kolom: huruf besar, tanpa simbol ganda. */
+    private function hutangImportNormHeader($value): string
+    {
+        $v = strtoupper(trim((string) $value));
+        $v = str_replace(array("\xc2\xa0", "\r", "\n", "\t"), ' ', $v);
+        $v = preg_replace('/[^A-Z0-9 ]/', ' ', (string) $v);
+        $v = preg_replace('/\s+/', ' ', (string) $v);
+
+        return trim((string) $v);
+    }
+
+    /** Posisi bawaan kolom template (dipakai bila judul kolom tidak terbaca). */
+    private function hutangImportDefaultPositions(): array
+    {
+        return array(
+            'docno' => 0,
+            'kdsupplier' => 1,
+            'nsupplier' => 2,
+            'docdate' => 3,
+            'duedate' => 4,
+            'currcode' => 5,
+            'kurs' => 6,
+            'nilai_hutang' => 7,
+            'coa_hutang' => 8,
+            'nmcoa_hutang' => 9,
+            'coa_lawan' => 10,
+            'nmcoa_lawan' => 11,
+            'remarks' => 12,
+        );
+    }
+
+    /** Apakah baris file ini baris judul kolom template? */
+    private function hutangImportIsHeaderRow(array $judul): bool
+    {
+        $adaSupplier = in_array('KODE SUPPLIER', $judul, true) || in_array('KD SUPPLIER', $judul, true);
+        $adaNilai = in_array('NILAI HUTANG', $judul, true) || in_array('SALDO HUTANG', $judul, true);
+
+        return $adaSupplier && $adaNilai;
+    }
+
+    /** Petakan judul kolom file ke nama field internal. */
+    private function hutangImportHeaderMap(array $cells): array
+    {
+        $spec = $this->hutangImportColumnMap();
+        $map = array();
+        $terpakai = array();
+
+        foreach ($cells as $index => $cell) {
+            $judul = $this->hutangImportNormHeader($cell);
+            if ($judul === '' || !isset($spec[$judul])) {
+                continue;
+            }
+
+            $key = $spec[$judul];
+            if (!isset($map[$key])) {
+                $map[$key] = (int) $index;
+                $terpakai[] = (int) $index;
+            }
+        }
+
+        foreach ($this->hutangImportDefaultPositions() as $key => $posisi) {
+            if (isset($map[$key])) {
+                continue;
+            }
+            while (in_array($posisi, $terpakai, true)) {
+                $posisi++;
+            }
+            $map[$key] = $posisi;
+            $terpakai[] = $posisi;
+        }
+
+        return $map;
+    }
+
+    /** Baca file import (xlsx / xls / csv) menjadi array baris tanpa kunci kolom. */
+    private function hutangImportReadRows(string $path, string $ext): array
+    {
+        if ($ext === 'csv') {
+            $rows = array();
+            $handle = fopen($path, 'r');
+            if ($handle === false) {
+                return array();
+            }
+            $awal = (string) fgets($handle);
+            $delimiter = (strpos($awal, ';') !== false && strpos($awal, ',') === false) ? ';' : ',';
+            rewind($handle);
+            while (($data = fgetcsv($handle, 0, $delimiter)) !== false) {
+                $rows[] = $data;
+            }
+            fclose($handle);
+
+            return $rows;
+        }
+
+        if (!class_exists('\PhpOffice\PhpSpreadsheet\IOFactory')) {
+            throw new \RuntimeException('Library pembaca file Excel tidak tersedia pada server.');
+        }
+
+        $spreadsheet = \PhpOffice\PhpSpreadsheet\IOFactory::load($path);
+        $cadangan = array();
+
+        foreach ($spreadsheet->getAllSheets() as $index => $sheet) {
+            $rows = $sheet->toArray(null, true, true, false);
+            if ($index === 0) {
+                $cadangan = $rows;
+            }
+
+            foreach (array_slice($rows, 0, 10) as $row) {
+                $judul = array();
+                foreach ((array) $row as $cell) {
+                    $judul[] = $this->hutangImportNormHeader($cell);
+                }
+                if ($this->hutangImportIsHeaderRow($judul)) {
+                    return $rows;
+                }
+            }
+        }
+
+        return $cadangan;
+    }
+
+    /* -----------------------------------------------------------------
+       BAGIAN 2 - PARSING BARIS FILE MENJADI DATA HUTANG
+       ----------------------------------------------------------------- */
+
+    /** Ubah isi file menjadi baris data hutang siap divalidasi. */
+    private function hutangImportParseRows(array $rows): array
+    {
+        $headerIndex = null;
+        $headerCells = array();
+
+        foreach ($rows as $index => $row) {
+            $judul = array();
+            foreach ((array) $row as $cell) {
+                $judul[] = $this->hutangImportNormHeader($cell);
+            }
+            if ($this->hutangImportIsHeaderRow($judul)) {
+                $headerIndex = $index;
+                $headerCells = (array) $row;
+                break;
+            }
+        }
+
+        if ($headerIndex === null) {
+            throw new \RuntimeException('Baris judul kolom tidak ditemukan. Gunakan file template import (kolom KODE SUPPLIER dan NILAI HUTANG wajib ada).');
+        }
+
+        $map = $this->hutangImportHeaderMap($headerCells);
+        $hasil = array();
+        $total = count($rows);
+
+        for ($index = $headerIndex + 1; $index < $total; $index++) {
+            $row = (array) $rows[$index];
+            if ($this->hutangImportRowEmpty($row, $map)) {
+                continue;
+            }
+
+            $kdsupplier = strtoupper($this->hutangImportCell($row, $map, 'kdsupplier'));
+            $docnoInput = $this->hutangImportRef($this->hutangImportCell($row, $map, 'docno'));
+
+            $item = array(
+                'row' => $index + 1,
+                'docno_input' => $docnoInput,
+                'source_ref' => $this->hutangImportRefFromDocno($docnoInput, $kdsupplier),
+                'kdsupplier' => $kdsupplier,
+                'nsupplier' => $this->hutangImportCell($row, $map, 'nsupplier'),
+                'docdate' => $this->hutangImportParseDate($this->hutangImportCell($row, $map, 'docdate')),
+                'duedate' => $this->hutangImportParseDate($this->hutangImportCell($row, $map, 'duedate')),
+                'currcode' => strtoupper($this->hutangImportCell($row, $map, 'currcode')),
+                'kurs' => $this->hutangImportParseAmount($this->hutangImportCell($row, $map, 'kurs')),
+                'nilai_hutang' => $this->hutangImportParseAmount($this->hutangImportCell($row, $map, 'nilai_hutang')),
+                'coa_hutang' => strtoupper($this->hutangImportCell($row, $map, 'coa_hutang')),
+                'nmcoa_hutang' => $this->hutangImportCell($row, $map, 'nmcoa_hutang'),
+                'coa_lawan' => strtoupper($this->hutangImportCell($row, $map, 'coa_lawan')),
+                'nmcoa_lawan' => $this->hutangImportCell($row, $map, 'nmcoa_lawan'),
+                'remarks' => $this->hutangImportCell($row, $map, 'remarks'),
+            );
+
+            if ($item['remarks'] === '') {
+                $item['remarks'] = 'Saldo awal hutang';
+            }
+
+            $item['source_docno'] = $this->hutangImportDocno($item);
+            $hasil[] = $item;
+        }
+
+        return $hasil;
+    }
+
+    /** Ambil satu sel berdasarkan peta kolom. */
+    private function hutangImportCell(array $row, array $map, string $key): string
+    {
+        if (!isset($map[$key])) {
+            return '';
+        }
+
+        $value = $row[$map[$key]] ?? null;
+        if ($value === null) {
+            return '';
+        }
+        if (is_bool($value)) {
+            $value = $value ? '1' : '0';
+        }
+
+        return trim((string) $value);
+    }
+
+    /** Apakah baris file tidak berisi data? */
+    private function hutangImportRowEmpty(array $row, array $map): bool
+    {
+        foreach (array_keys($this->hutangImportDefaultPositions()) as $key) {
+            if ($this->hutangImportCell($row, $map, $key) !== '') {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /** Rapikan nomor referensi agar sama dengan kunci dokumen di database. */
+    private function hutangImportRef(string $value): string
+    {
+        $v = $this->hutangImportNormHeader($value);
+        $v = str_replace(' ', '-', $v);
+        $v = preg_replace('/-+/', '-', (string) $v);
+
+        return trim((string) $v, '-');
+    }
+
+    /**
+     * Turunkan referensi internal dari kolom NO BUKTI / DOCNO.
+     * Prefix 'OPN-{kode supplier}-' dibuang bila sudah ditulis pada file
+     * sehingga nomor dokumen yang dipakai persis sama dengan isi file.
+     * Tidak ada pembentukan nomor urut otomatis di sini.
+     */
+    private function hutangImportRefFromDocno(string $docno, string $kdsupplier): string
+    {
+        if ($docno === '') {
+            return '';
+        }
+
+        $supplier = strtoupper(trim($kdsupplier));
+        $prefix = 'OPN-' . $supplier . '-';
+        if ($supplier !== '' && strncmp($docno, $prefix, strlen($prefix)) === 0) {
+            $docno = substr($docno, strlen($prefix));
+        }
+
+        return trim($docno, '-');
+    }
+
+    /**
+     * Susun nomor dokumen saldo awal mengikuti kontrak database:
+     * OPN-{kode supplier}-{referensi} (dipotong 50 karakter).
+     * Referensi berasal dari NO BUKTI / DOCNO pada file; bila kolom itu
+     * kosong, nomor dokumen dibiarkan kosong dan baris ditolak validasi
+     * (sistem tidak membuat nomor otomatis).
+     */
+    private function hutangImportDocno(array $item): string
+    {
+        $supplier = strtoupper(trim((string) $item['kdsupplier']));
+        $referensi = trim((string) $item['source_ref']);
+
+        if ($referensi === '') {
+            return '';
+        }
+
+        return substr('OPN-' . $supplier . '-' . $referensi, 0, 50);
+    }
+
+    /** Ubah nilai sel menjadi tanggal format Y-m-d (null bila tidak valid). */
+    private function hutangImportParseDate($value): ?string
+    {
+        if ($value instanceof \DateTimeInterface) {
+            return $value->format('Y-m-d');
+        }
+
+        $raw = trim((string) $value);
+        if ($raw === '') {
+            return null;
+        }
+
+        if (preg_match('/^\d{8}$/', $raw) === 1) {
+            $tanggal = \DateTime::createFromFormat('!Ymd', $raw);
+
+            return $tanggal ? $tanggal->format('Y-m-d') : null;
+        }
+
+        if (is_numeric($raw)) {
+            $serial = (float) $raw;
+            if ($serial > 20000 && $serial < 80000 && class_exists('\PhpOffice\PhpSpreadsheet\Shared\Date')) {
+                try {
+                    return \PhpOffice\PhpSpreadsheet\Shared\Date::excelToDateTimeObject($serial)->format('Y-m-d');
+                } catch (\Throwable $e) {
+                    return null;
+                }
+            }
+
+            return null;
+        }
+
+        $bersih = str_replace(array('.', '/', ' '), '-', $raw);
+        $bersih = preg_replace('/-+/', '-', $bersih);
+
+        foreach (array('d-m-Y', 'd-m-y', 'Y-m-d', 'm-d-Y') as $format) {
+            $tanggal = \DateTime::createFromFormat('!' . $format, $bersih);
+            if ($tanggal instanceof \DateTimeInterface) {
+                return $tanggal->format('Y-m-d');
+            }
+        }
+
+        $timestamp = strtotime($raw);
+
+        return $timestamp ? date('Y-m-d', $timestamp) : null;
+    }
+
+    /** Ubah nilai sel menjadi angka (mendukung format 1.234,56 dan 1,234.56). */
+    private function hutangImportParseAmount($value): ?float
+    {
+        if (is_int($value) || is_float($value)) {
+            return (float) $value;
+        }
+
+        $raw = trim((string) $value);
+        if ($raw === '') {
+            return null;
+        }
+
+        $negatif = (strpos($raw, '(') !== false);
+        $raw = preg_replace('/[^0-9,\.]/', '', $raw);
+        if ($raw === '' || $raw === '.' || $raw === ',') {
+            return null;
+        }
+
+        $koma = strrpos($raw, ',');
+        $titik = strrpos($raw, '.');
+
+        if ($koma !== false && $titik !== false) {
+            if ($koma > $titik) {
+                $raw = str_replace('.', '', $raw);
+                $raw = str_replace(',', '.', $raw);
+            } else {
+                $raw = str_replace(',', '', $raw);
+            }
+        } elseif ($koma !== false) {
+            $desimal = strlen($raw) - $koma - 1;
+            $raw = ($desimal === 3) ? str_replace(',', '', $raw) : str_replace(',', '.', $raw);
+        }
+
+        if (!is_numeric($raw)) {
+            return null;
+        }
+
+        $angka = (float) $raw;
+
+        return $negatif ? -1 * abs($angka) : $angka;
+    }
+
+    /* -----------------------------------------------------------------
+       BAGIAN 3 - VALIDASI MASTER SUPPLIER, COA, PERIODE & DUPLIKASI
+       ----------------------------------------------------------------- */
+
+    /** Ambil nomor dokumen saldo awal yang sudah ada pada daftar hutang final. */
+    private function hutangImportExistingDocnos(array $docnos): array
+    {
+        $docnos = array_values(array_unique(array_filter(array_map('trim', $docnos))));
+        if (empty($docnos)) {
+            return array();
+        }
+
+        $in = implode(',', array_fill(0, count($docnos), '?'));
+        $rows = $this->db->query(
+            "SELECT BTRIM(source_docno) AS docno
+               FROM sc_trx.ap_hd
+              WHERE source_doctype = 'OPENING_AP'
+                AND UPPER(BTRIM(source_docno)) IN (" . $in . ")",
+            array_map('strtoupper', $docnos)
+        )->getResultArray();
+
+        $hasil = array();
+        foreach ($rows as $row) {
+            $hasil[] = (string) $row['docno'];
+        }
+
+        return $hasil;
+    }
+
+    /**
+     * Nomor referensi saldo awal yang jurnal OPENAP-nya sudah pernah terbentuk.
+     *
+     * Kunci: "KODESUPPLIER|SOURCE_REF" (sama dengan pasangan
+     * kdsupplier + ref_docno pada sc_trx.transaction_dt hasil posting
+     * sc_im.sp_ap_opening_to_ap). Dipakai validasi agar dokumen yang sudah ada
+     * di Daftar Hutang tetapi belum memiliki jurnal saldo awal (mis. import
+     * sebelum perbaikan jurnal OPENAP) masih dapat diunggah ulang untuk
+     * melengkapi jurnalnya tanpa membuat dokumen ganda.
+     */
+    private function hutangImportJournalRefs(): array
+    {
+        $hasil = array();
+
+        try {
+            $rows = $this->db->query(
+                "SELECT DISTINCT BTRIM(kdsupplier) AS kdsupplier,
+                        BTRIM(ref_docno) AS ref_docno
+                   FROM sc_trx.transaction_dt
+                  WHERE doctype = 'OPENAP'
+                    AND journal_type = 'OPENAP'
+                    AND source_table = 'sc_im.ap_opening_hutang'"
+            )->getResultArray();
+        } catch (\Throwable $e) {
+            log_message('error', 'hutangImportJournalRefs gagal membaca transaction_dt: {pesan}', array('pesan' => $e->getMessage()));
+
+            return $hasil;
+        }
+
+        foreach ($rows as $row) {
+            $kunci = strtoupper(trim((string) $row['kdsupplier'])) . '|' . trim((string) $row['ref_docno']);
+            $hasil[$kunci] = true;
+        }
+
+        return $hasil;
+    }
+
+    /** Peta master supplier: kode => data supplier. */
+    private function hutangImportSupplierMap(array $kodes): array
+    {
+        $kodes = array_values(array_unique(array_filter(array_map('trim', $kodes))));
+        if (empty($kodes)) {
+            return array();
+        }
+
+        $in = implode(',', array_fill(0, count($kodes), '?'));
+        $rows = $this->db->query(
+            "SELECT UPPER(BTRIM(kdsupplier)) AS kode,
+                    BTRIM(nmsupplier) AS nama,
+                    UPPER(BTRIM(COALESCE(status, ''))) AS status,
+                    UPPER(BTRIM(COALESCE(blacklist, ''))) AS blacklist,
+                    UPPER(BTRIM(COALESCE(currency, ''))) AS currency
+               FROM sc_mst.mstsupplier
+              WHERE UPPER(BTRIM(kdsupplier)) IN (" . $in . ")",
+            array_map('strtoupper', $kodes)
+        )->getResultArray();
+
+        $peta = array();
+        foreach ($rows as $row) {
+            $peta[(string) $row['kode']] = $row;
+        }
+
+        return $peta;
+    }
+
+    /** Peta master COA: kode => data COA beserta jumlah anak akun. */
+    private function hutangImportCoaMap(array $kodes): array
+    {
+        $kodes = array_values(array_unique(array_filter(array_map('trim', $kodes))));
+        if (empty($kodes)) {
+            return array();
+        }
+
+        $in = implode(',', array_fill(0, count($kodes), '?'));
+        $rows = $this->db->query(
+            "SELECT UPPER(BTRIM(c.idcoa)) AS kode,
+                    BTRIM(c.nmcoa) AS nama,
+                    (SELECT COUNT(*) FROM sc_mst.coa x WHERE BTRIM(x.induk) = BTRIM(c.idcoa)) AS jmlanak
+               FROM sc_mst.coa c
+              WHERE UPPER(BTRIM(c.idcoa)) IN (" . $in . ")",
+            array_map('strtoupper', $kodes)
+        )->getResultArray();
+
+        $peta = array();
+        foreach ($rows as $row) {
+            $peta[(string) $row['kode']] = $row;
+        }
+
+        return $peta;
+    }
+
+    /** Daftar rentang periode yang sudah ditutup (closeperiod). */
+    private function hutangImportClosedPeriods(): array
+    {
+        $rows = $this->db->query(
+            "SELECT TO_CHAR(tanggal_mulai, 'YYYY-MM-DD') AS tanggal_mulai,
+                    TO_CHAR(tanggal_akhir, 'YYYY-MM-DD') AS tanggal_akhir
+               FROM sc_trx.closeperiod
+              WHERE (
+                        UPPER(BTRIM(COALESCE(status_closing, ''))) = 'CLOSED'
+                     OR UPPER(BTRIM(COALESCE(flagproses, ''))) IN ('TUTUP', 'CLOSED')
+                    )
+                AND tanggal_mulai IS NOT NULL
+                AND tanggal_akhir IS NOT NULL"
+        )->getResultArray();
+
+        return $rows;
+    }
+
+    /**
+     * Kroscek baris hasil parsing terhadap master supplier, master COA,
+     * daftar hutang final, dan periode akuntansi yang sudah ditutup.
+     */
+    private function hutangImportValidate(array $items): array
+    {
+        $hasil = array(
+            'rows' => array(),
+            'errors' => array(),
+            'summary' => array('total' => 0, 'valid' => 0, 'error' => 0, 'nilai' => 0),
+            'ok' => false,
+        );
+
+        if (empty($items)) {
+            $hasil['errors'][] = 'File tidak memuat baris data hutang yang dapat dibaca.';
+
+            return $hasil;
+        }
+
+        $kodeSupplier = array();
+        $kodeCoa = array();
+        $docnos = array();
+        foreach ($items as $item) {
+            $kodeSupplier[] = $item['kdsupplier'];
+            $kodeCoa[] = $item['coa_hutang'];
+            $kodeCoa[] = $item['coa_lawan'];
+            $docnos[] = $item['source_docno'];
+        }
+
+        $supplier = $this->hutangImportSupplierMap($kodeSupplier);
+        $coa = $this->hutangImportCoaMap($kodeCoa);
+        $existing = array_map('strtoupper', $this->hutangImportExistingDocnos($docnos));
+        $closed = $this->hutangImportClosedPeriods();
+        $jurnal = $this->hutangImportJournalRefs();
+
+        $terpakai = array();
+        $totalNilai = 0.0;
+        $jmlValid = 0;
+        $jmlError = 0;
+
+        foreach ($items as $item) {
+            $pesan = $this->hutangImportValidateRow($item, $supplier, $coa, $existing, $closed, $terpakai, $jurnal);
+
+            $item['validation_message'] = implode('; ', $pesan);
+            $item['import_status'] = empty($pesan) ? 'V' : 'E';
+            $item['nilai_rupiah'] = round((float) $item['nilai_hutang'] * (float) $item['kurs'], 2);
+
+            if (empty($pesan)) {
+                $jmlValid++;
+                $totalNilai += (float) $item['nilai_hutang'];
+            } else {
+                $jmlError++;
+                $hasil['errors'][] = 'Baris ' . $item['row'] . ' (' . $item['kdsupplier'] . ' / ' . $item['source_ref'] . '): ' . $item['validation_message'];
+            }
+
+            $hasil['rows'][] = $item;
+        }
+
+        $hasil['summary'] = array(
+            'total' => count($items),
+            'valid' => $jmlValid,
+            'error' => $jmlError,
+            'nilai' => $totalNilai,
+        );
+        $hasil['ok'] = ($jmlValid > 0 && $jmlError === 0);
+
+        return $hasil;
+    }
+
+    /**
+     * Validasi satu baris hutang. Nilai turunan (nama supplier, mata uang,
+     * kurs, nama COA) diisikan dari master bila pada file dikosongkan.
+     */
+    private function hutangImportValidateRow(array &$item, array $supplier, array $coa, array $existing, array $closed, array &$terpakai, array $jurnal): array
+    {
+        $pesan = array();
+
+        if ($item['source_ref'] === '') {
+            $pesan[] = 'NO BUKTI / DOCNO KOSONG';
+        } elseif (strlen('OPN-' . $item['kdsupplier'] . '-' . $item['source_ref']) > 50) {
+            $sisa = 50 - strlen('OPN-' . $item['kdsupplier'] . '-');
+            $pesan[] = 'NO BUKTI / DOCNO TERLALU PANJANG (MAKSIMAL ' . $sisa . ' KARAKTER)';
+        }
+        if ($item['kdsupplier'] === '') {
+            $pesan[] = 'KODE SUPPLIER KOSONG';
+        }
+
+        $dataSupplier = $supplier[$item['kdsupplier']] ?? null;
+        if ($item['kdsupplier'] !== '' && $dataSupplier === null) {
+            $pesan[] = 'KODE SUPPLIER (' . $item['kdsupplier'] . ') TIDAK TERDAFTAR';
+        } elseif (is_array($dataSupplier)) {
+            if ($dataSupplier['status'] !== '' && $dataSupplier['status'] !== 'F') {
+                $pesan[] = 'SUPPLIER TIDAK AKTIF';
+            }
+            if (in_array($dataSupplier['blacklist'], array('Y', 'YES', 'YA', '1', 'T'), true)) {
+                $pesan[] = 'SUPPLIER BERSTATUS BLACKLIST';
+            }
+            if ($item['nsupplier'] === '') {
+                $item['nsupplier'] = (string) $dataSupplier['nama'];
+            }
+            if ($item['currcode'] === '' && $dataSupplier['currency'] !== '') {
+                $item['currcode'] = (string) $dataSupplier['currency'];
+            }
+        }
+
+        if ($item['currcode'] === '') {
+            $item['currcode'] = 'IDR';
+        }
+
+        if ($item['docdate'] === null) {
+            $pesan[] = 'TANGGAL DOKUMEN TIDAK VALID';
+        }
+        if ($item['duedate'] === null) {
+            $pesan[] = 'TANGGAL JATUH TEMPO TIDAK VALID';
+        }
+        if ($item['docdate'] !== null && $item['duedate'] !== null && $item['duedate'] < $item['docdate']) {
+            $pesan[] = 'JATUH TEMPO LEBIH KECIL DARI TANGGAL DOKUMEN';
+        }
+
+        if ($item['kurs'] === null && $item['currcode'] === 'IDR') {
+            $item['kurs'] = 1.0;
+        }
+        if ($item['kurs'] === null || $item['kurs'] <= 0) {
+            $pesan[] = 'KURS HARUS LEBIH BESAR DARI NOL';
+        }
+        if ($item['nilai_hutang'] === null || $item['nilai_hutang'] <= 0) {
+            $pesan[] = 'NILAI HUTANG HARUS LEBIH BESAR DARI NOL';
+        }
+
+        foreach (array('coa_hutang' => 'COA HUTANG', 'coa_lawan' => 'COA LAWAN') as $field => $label) {
+            $kode = $item[$field];
+            if ($kode === '') {
+                $pesan[] = $label . ' KOSONG';
+                continue;
+            }
+
+            $dataCoa = $coa[$kode] ?? null;
+            if ($dataCoa === null) {
+                $pesan[] = $label . ' (' . $kode . ') TIDAK TERDAFTAR';
+                continue;
+            }
+            if ((int) $dataCoa['jmlanak'] > 0) {
+                $pesan[] = $label . ' (' . $kode . ') BUKAN AKUN DETAIL';
+                continue;
+            }
+
+            $fieldNama = ($field === 'coa_hutang') ? 'nmcoa_hutang' : 'nmcoa_lawan';
+            if ($item[$fieldNama] === '') {
+                $item[$fieldNama] = (string) $dataCoa['nama'];
+            }
+        }
+
+        if ($item['coa_hutang'] !== '' && $item['coa_hutang'] === $item['coa_lawan']) {
+            $pesan[] = 'COA HUTANG DAN COA LAWAN TIDAK BOLEH SAMA';
+        }
+
+        $kunci = $item['kdsupplier'] . '|' . $this->hutangImportNormHeader($item['source_ref']);
+        if (isset($terpakai[$kunci])) {
+            $pesan[] = 'BARIS GANDA (SUPPLIER DAN NO BUKTI / DOCNO SAMA)';
+        }
+        $terpakai[$kunci] = true;
+
+        if (in_array(strtoupper($item['source_docno']), $existing, true)) {
+            // Dokumen sudah ada di Daftar Hutang. Bila jurnal saldo awal
+            // (OPENAP) belum pernah terbentuk, baris tetap diloloskan agar
+            // simpan final hanya memposting jurnalnya (prosedur memakai
+            // ON CONFLICT DO NOTHING untuk sc_trx.ap_hd). Dokumen yang
+            // jurnalnya sudah ada tetap ditolak sebagai duplikat.
+            $kunciJurnal = strtoupper((string) $item['kdsupplier']) . '|' . (string) $item['source_ref'];
+            if (isset($jurnal[$kunciJurnal])) {
+                $pesan[] = 'DOKUMEN SUDAH ADA DI DAFTAR HUTANG';
+            }
+        }
+
+        if ($item['docdate'] !== null) {
+            foreach ($closed as $rentang) {
+                if ($item['docdate'] >= $rentang['tanggal_mulai'] && $item['docdate'] <= $rentang['tanggal_akhir']) {
+                    $pesan[] = 'PERIODE ' . substr($item['docdate'], 0, 7) . ' SUDAH DITUTUP';
+                    break;
+                }
+            }
+        }
+
+        return $pesan;
+    }
+
+    /* -----------------------------------------------------------------
+       BAGIAN 4 - BACAAN STAGING UNTUK KROSCEK DI LAYAR
+       ----------------------------------------------------------------- */
+
+    /**
+     * Baca staging batch aktif lalu kelompokkan menjadi dokumen hutang
+     * (satu dokumen = satu baris staging) beserta rincian jurnal saldo awal.
+     */
+    private function hutangImportStaging(): array
+    {
+        $hasil = array(
+            'docs' => array(),
+            'errors' => array(),
+            'summary' => array('total' => 0, 'valid' => 0, 'error' => 0, 'nilai' => 0),
+            'docno' => '',
+            'ok' => false,
+        );
+
+        $batch = $this->hutangImportBatch();
+        $batchId = trim((string) ($batch['batch_id'] ?? ''));
+        if ($batchId === '') {
+            return $hasil;
+        }
+
+        try {
+            $rows = $this->db->query(
+                "SELECT row_no, source_ref, kdsupplier, nsupplier, docdate, duedate,
+                        currcode, kurs, nilai_hutang, coa_hutang, nmcoa_hutang,
+                        coa_lawan, nmcoa_lawan, remarks, import_status,
+                        validation_message, target_docno, docno, journal_status
+                   FROM sc_im.ap_opening_hutang
+                  WHERE batch_id = ?
+                  ORDER BY row_no NULLS LAST, idurut",
+                array($batchId)
+            )->getResultArray();
+        } catch (\Throwable $e) {
+            log_message('error', 'hutangImportStaging gagal membaca staging: {pesan}', array('pesan' => $e->getMessage()));
+            $hasil['errors'][] = 'Data staging tidak dapat dibaca: ' . $this->hutangImportDbMessage($e);
+
+            return $hasil;
+        }
+
+        if (empty($rows)) {
+            return $hasil;
+        }
+
+        $total = 0;
+        $nilai = 0.0;
+
+        foreach ($rows as $row) {
+            $status = strtoupper(trim((string) $row['import_status']));
+            $ref = trim((string) $row['source_ref']);
+            $tanpaBukti = strncmp($ref, 'TANPA-BUKTI-', 12) === 0;
+            if ($tanpaBukti) {
+                $ref = '';
+            }
+            $docno = ($ref === '')
+                ? ''
+                : substr('OPN-' . trim((string) $row['kdsupplier']) . '-' . $ref, 0, 50);
+            $kurs = (float) $row['kurs'];
+            $nilaiHutang = (float) $row['nilai_hutang'];
+            $nilaiRupiah = round($nilaiHutang * $kurs, 2);
+
+            $total++;
+            $nilai += $nilaiHutang;
+
+            if ($status === 'E') {
+                $hasil['errors'][] = 'Baris ' . (int) $row['row_no'] . ' (' . trim((string) $row['kdsupplier']) . ' / ' . ($ref !== '' ? $ref : 'tanpa no bukti') . '): ' . trim((string) $row['validation_message']);
+            }
+
+            $hasil['docs'][] = array(
+                'docno' => $docno,
+                'row_no' => (int) $row['row_no'],
+                'source_ref' => $ref,
+                'kdsupplier' => trim((string) $row['kdsupplier']),
+                'nsupplier' => trim((string) $row['nsupplier']),
+                'docdate' => (string) $row['docdate'],
+                'duedate' => (string) $row['duedate'],
+                'currcode' => trim((string) $row['currcode']),
+                'kurs' => $kurs,
+                'nilai_hutang' => $nilaiHutang,
+                'nilai_rupiah' => $nilaiRupiah,
+                'remarks' => trim((string) $row['remarks']),
+                'status' => $status,
+                'validation_message' => trim((string) $row['validation_message']),
+                'target_docno' => trim((string) $row['target_docno']),
+                'jurnal_docno' => trim((string) $row['docno']),
+                'journal_status' => trim((string) $row['journal_status']),
+                'details' => array(
+                    array(
+                        'dk' => 'D',
+                        'coa' => trim((string) $row['coa_lawan']),
+                        'nmcoa' => trim((string) $row['nmcoa_lawan']),
+                        'nilai' => $nilaiRupiah,
+                    ),
+                    array(
+                        'dk' => 'K',
+                        'coa' => trim((string) $row['coa_hutang']),
+                        'nmcoa' => trim((string) $row['nmcoa_hutang']),
+                        'nilai' => $nilaiRupiah,
+                    ),
+                ),
+            );
+        }
+
+        $jmlValid = 0;
+        $jmlError = 0;
+        $jurnalDocno = '';
+        foreach ($hasil['docs'] as $doc) {
+            if ($jurnalDocno === '' && $doc['jurnal_docno'] !== '') {
+                $jurnalDocno = $doc['jurnal_docno'];
+            }
+            if ($doc['status'] === 'E') {
+                $jmlError++;
+            } elseif ($doc['status'] === 'V' || $doc['status'] === 'I') {
+                $jmlValid++;
+            }
+        }
+
+        $hasil['docno'] = $jurnalDocno;
+        $hasil['summary'] = array(
+            'total' => $total,
+            'valid' => $jmlValid,
+            'error' => $jmlError,
+            'nilai' => $nilai,
+        );
+        $hasil['ok'] = ($jmlValid > 0 && $jmlError === 0);
+
+        return $hasil;
+    }
+
+    /**
+     * Hapus staging batch tertentu.
+     *
+     * Baris yang sudah dibukukan (import_status = 'I') sengaja DIPERTAHANKAN.
+     * sc_trx.ap_hd tidak menyimpan COA hutang, sehingga coa_hutang pada baris
+     * staging hasil posting menjadi satu-satunya sumber COA untuk dokumen
+     * saldo awal (OPENING_AP). Baris ini dipakai modul Pengeluaran Kas/Bank
+     * saat menarik daftar hutang (lihat Finance::tarikHutangSaldoAwalRows()).
+     * Pembatalan manual tetap menghapus staging lewat bersihkanImportHutang().
+     */
+    private function hutangImportPurgeStaging(string $batchId): void
+    {
+        if ($batchId === '') {
+            return;
+        }
+
+        $this->db->table('sc_im.ap_opening_hutang')
+            ->where('batch_id', $batchId)
+            ->where('import_status !=', 'I')
+            ->delete();
+    }
+
+    /** Ambil pesan inti dari exception database agar layar tidak menampilkan detail teknis. */
+    private function hutangImportDbMessage(\Throwable $e): string
+    {
+        $pesan = $e->getMessage();
+
+        if (preg_match('/ERROR:\s*(.+?)(?:\r?\n|$)/i', $pesan, $cocok)) {
+            $pesan = trim($cocok[1]);
+        }
+
+        return trim($pesan);
+    }
+
+    /* -----------------------------------------------------------------
+       BAGIAN 5 - UNGGAH FILE KE STAGING IMPORT
+       ----------------------------------------------------------------- */
+
+    /**
+     * Unggah file, baca isi, validasi per baris, lalu simpan seluruh baris
+     * (valid maupun error) ke staging sc_im.ap_opening_hutang untuk dikroscek
+     * sebelum simpan final.
+     */
+    public function prosesImportHutang()
+    {
+        set_time_limit(300);
+        $nama = trim((string) $this->session->get('nama'));
+        $redirect = base_url('arap/transaksi/import_hutang');
+
+        if ($nama === '') {
+            return redirect()->to($redirect)->with('error', 'Sesi pengguna tidak dikenali. Silakan login ulang.');
+        }
+        if (!$this->hutangImportCanInput()) {
+            return redirect()->to($redirect)->with('error', 'Anda tidak memiliki hak input pada menu Daftar Hutang.');
+        }
+
+        // Nomor bukti jurnal saldo awal wajib diisi manual (tidak dibuat
+        // otomatis). Nilai ini masuk ke staging.docno dan dipakai prosedur
+        // database sebagai docno jurnal OPENAP pada sc_trx.transaction_dt.
+        $docnoJurnal = $this->hutangImportJournalDocno($this->request->getPost('docno_jurnal'));
+        $docnoError = $this->hutangImportJournalDocnoError($docnoJurnal);
+        if ($docnoError !== '') {
+            return redirect()->to($redirect)->with('error', $docnoError);
+        }
+        if ($this->hutangImportJournalDocnoUsed($docnoJurnal)) {
+            return redirect()->to($redirect)
+                ->with('error', 'Nomor bukti jurnal ' . $docnoJurnal . ' sudah dipakai transaksi lain. Gunakan nomor bukti jurnal yang berbeda.');
+        }
+
+        $file = $this->request->getFile('file_import');
+        if (!$file || !$file->isValid()) {
+            return redirect()->to($redirect)->with('error', 'File tidak valid atau tidak ditemukan.');
+        }
+
+        $ext = strtolower($file->getExtension());
+        if (!in_array($ext, array('xlsx', 'xls', 'csv'), true)) {
+            return redirect()->to($redirect)->with('error', 'Format file harus XLSX, XLS, atau CSV.');
+        }
+        $clientName = (string) $file->getClientName();
+        if ($file->getSize() > 10 * 1024 * 1024) {
+            return redirect()->to($redirect)->with('error', 'Ukuran file maksimal 10 MB.');
+        }
+
+        $uploadPath = WRITEPATH . 'uploads/import_hutang/';
+        if (!is_dir($uploadPath) && !mkdir($uploadPath, 0775, true) && !is_dir($uploadPath)) {
+            return redirect()->to($redirect)->with('error', 'Folder upload tidak dapat dibuat.');
+        }
+
+        $safeUser = preg_replace('/[^A-Za-z0-9_-]/', '_', $nama);
+        $newName = $safeUser . '_' . date('YmdHis') . '_' . bin2hex(random_bytes(3)) . '.' . $ext;
+
+        try {
+            $file->move($uploadPath, $newName);
+        } catch (\Throwable $e) {
+            log_message('error', 'prosesImportHutang gagal memindahkan file: {pesan}', array('pesan' => $e->getMessage()));
+
+            return redirect()->to($redirect)->with('error', 'File gagal diunggah: ' . $e->getMessage());
+        }
+
+        $path = $uploadPath . $newName;
+
+        try {
+            $rows = $this->hutangImportReadRows($path, $ext);
+        } catch (\Throwable $e) {
+            @unlink($path);
+            log_message('error', 'prosesImportHutang gagal membaca file: {pesan}', array('pesan' => $e->getMessage()));
+
+            return redirect()->to($redirect)->with('error', 'File tidak dapat dibaca: ' . $e->getMessage());
+        }
+        @unlink($path);
+        unset($path);
+
+        try {
+            $items = $this->hutangImportParseRows($rows);
+        } catch (\Throwable $e) {
+            return redirect()->to($redirect)->with('error', 'File tidak dapat diproses: ' . $e->getMessage());
+        }
+        unset($rows);
+
+        if (empty($items)) {
+            return redirect()->to($redirect)->with('error', 'File tidak memuat baris data hutang. Periksa kembali isi file template.');
+        }
+
+        $validasi = $this->hutangImportValidate($items);
+
+        // Seluruh baris (valid maupun error) tetap dimasukkan ke staging agar
+        // pengguna dapat melihat temuan per baris pada layar kroscek. Baris
+        // berstatus E memblokir simpan final sampai file diperbaiki.
+        return $this->hutangImportStoreStaging($validasi['rows'], $clientName, $nama, $redirect, $docnoJurnal);
+    }
+
+    /**
+     * Tulis baris hasil validasi ke staging untuk batch baru dan simpan
+     * informasi batch pada session. Staging batch sebelumnya dibersihkan
+     * agar satu pengguna hanya memiliki satu batch aktif.
+     *
+     * $docnoJurnal adalah nomor bukti jurnal saldo awal (OPENAP) yang diisi
+     * manual oleh pengguna. Nomor ini disimpan pada setiap baris staging
+     * (sc_im.ap_opening_hutang.docno) karena prosedur database memerlukan
+     * tepat satu nomor bukti jurnal untuk seluruh batch.
+     */
+    private function hutangImportStoreStaging(array $rows, string $fileName, string $nama, string $redirect, string $docnoJurnal)
+    {
+        $batchId = 'SALDO-AWAL-' . date('YmdHis') . '-' . strtoupper(bin2hex(random_bytes(3)));
+        $sebelum = $this->hutangImportBatch();
+        $now = date('Y-m-d H:i:s');
+
+        $staging = array();
+        $tanggalHariIni = date('Y-m-d');
+
+        foreach ($rows as $row) {
+            $docdate = $row['docdate'] ?? null;
+            $duedate = $row['duedate'] ?? null;
+
+            $ref = trim((string) $row['source_ref']);
+            // source_ref bertipe NOT NULL dan unik per batch + supplier. Baris
+            // tanpa NO BUKTI / DOCNO tetap disimpan (penanda sementara) supaya
+            // temuan validasinya tampil pada kroscek; status 'E' membuat baris
+            // ini tidak pernah ikut diposting.
+            if ($ref === '') {
+                $ref = 'TANPA-BUKTI-' . (int) $row['row'];
+            }
+
+            // Kolom tanggal staging bertipe NOT NULL. Baris yang tanggalnya tidak
+            // valid tetap disimpan (memakai tanggal hari ini) supaya tampil pada
+            // kroscek, namun status 'E' dan pesan validasinya dipertahankan agar
+            // tidak pernah ikut diposting.
+            $staging[] = array(
+                'batch_id' => $batchId,
+                'row_no' => (int) $row['row'],
+                'source_ref' => substr($ref, 0, 50),
+                'kdsupplier' => substr($row['kdsupplier'], 0, 30),
+                'nsupplier' => substr($row['nsupplier'], 0, 250),
+                'docdate' => $docdate ?? $tanggalHariIni,
+                'duedate' => $duedate ?? ($docdate ?? $tanggalHariIni),
+                'currcode' => $row['currcode'] !== '' ? substr($row['currcode'], 0, 10) : 'IDR',
+                'kurs' => $row['kurs'] === null ? 0 : (float) $row['kurs'],
+                'nilai_hutang' => $row['nilai_hutang'] === null ? 0 : (float) $row['nilai_hutang'],
+                'coa_hutang' => substr($row['coa_hutang'], 0, 30),
+                'nmcoa_hutang' => substr($row['nmcoa_hutang'], 0, 250),
+                'coa_lawan' => substr($row['coa_lawan'], 0, 30),
+                'nmcoa_lawan' => substr($row['nmcoa_lawan'], 0, 250),
+                'remarks' => $row['remarks'],
+                'docno' => $docnoJurnal,
+                'import_status' => ($row['import_status'] === 'E') ? 'E' : 'V',
+                'validation_message' => $row['validation_message'] !== '' ? $row['validation_message'] : null,
+                'journal_status' => 'PENDING',
+                'inputby' => $nama,
+                'inputdate' => $now,
+            );
+        }
+
+        $db = $this->db;
+        $db->transBegin();
+
+        try {
+            $this->hutangImportPurgeStaging(trim((string) ($sebelum['batch_id'] ?? '')));
+
+            foreach (array_chunk($staging, 100) as $chunk) {
+                $db->table('sc_im.ap_opening_hutang')->insertBatch($chunk);
+            }
+
+            if ($db->transStatus() === false) {
+                throw new \RuntimeException('Data staging gagal disimpan.');
+            }
+
+            $db->transCommit();
+        } catch (\Throwable $e) {
+            $db->transRollback();
+            log_message('error', 'prosesImportHutang gagal menyimpan staging: {pesan}', array('pesan' => $e->getMessage()));
+
+            return redirect()->to($redirect)->with('error', 'Data staging gagal disimpan: ' . $this->hutangImportDbMessage($e));
+        }
+
+        // Minta basis data memvalidasi struktur baris staging (prosedur sc_im),
+        // lalu kembalikan status 'E' hasil validasi PHP: prosedur database hanya
+        // memeriksa struktur sehingga temuan master supplier / COA / duplikat /
+        // periode tutup harus tetap menandai baris sebagai error.
+        $tolak = array();
+        try {
+            $db->query('CALL sc_im.sp_ap_opening_validate(?)', array($batchId));
+
+            foreach ($rows as $row) {
+                if (($row['import_status'] ?? '') !== 'E') {
+                    continue;
+                }
+
+                $db->table('sc_im.ap_opening_hutang')
+                    ->where('batch_id', $batchId)
+                    ->where('row_no', (int) $row['row'])
+                    ->update(array(
+                        'import_status' => 'E',
+                        'validation_message' => $row['validation_message'],
+                        'updatedate' => date('Y-m-d H:i:s'),
+                    ));
+            }
+
+            // Pesan 'VALIDASI OK' dari view database tidak perlu ditampilkan
+            // pada kolom keterangan kroscek untuk baris yang siap dibukukan.
+            $db->table('sc_im.ap_opening_hutang')
+                ->where('batch_id', $batchId)
+                ->where('import_status', 'V')
+                ->where('validation_message', 'VALIDASI OK')
+                ->update(array(
+                    'validation_message' => null,
+                    'updatedate' => date('Y-m-d H:i:s'),
+                ));
+
+            $tolak = $db->query(
+                "SELECT row_no, kdsupplier, source_ref, validation_message
+                   FROM sc_im.ap_opening_hutang
+                  WHERE batch_id = ?
+                    AND import_status = 'E'
+                  ORDER BY idurut",
+                array($batchId)
+            )->getResultArray();
+        } catch (\Throwable $e) {
+            log_message('error', 'prosesImportHutang gagal menjalankan validasi staging: {pesan}', array('pesan' => $e->getMessage()));
+        }
+
+        $this->session->set('hutang_import_batch', array(
+            'batch_id' => $batchId,
+            'file' => $fileName,
+            'baris' => count($staging),
+            'uploaded' => $now,
+            'user' => $nama,
+            'docno' => $docnoJurnal,
+        ));
+
+        if (!empty($tolak)) {
+            $pesan = array();
+            foreach ($tolak as $baris) {
+                $refTampil = trim((string) $baris['source_ref']);
+                if (strncmp($refTampil, 'TANPA-BUKTI-', 12) === 0) {
+                    $refTampil = 'tanpa no bukti';
+                }
+                $pesan[] = 'Baris ' . (int) $baris['row_no'] . ' (' . trim((string) $baris['kdsupplier']) . ' / ' . $refTampil . '): ' . trim((string) $baris['validation_message']);
+            }
+
+            return redirect()->to($redirect)
+                ->with('error', 'Upload tersimpan di staging, namun ' . count($tolak) . ' baris ditolak validasi basis data. Perbaiki file lalu unggah ulang.')
+                ->with('hutang_import_errors', $pesan);
+        }
+
+        return redirect()->to($redirect)->with(
+            'success',
+            'Upload berhasil: ' . count($staging) . ' dokumen hutang masuk staging. Periksa hasil kroscek sebelum simpan final.'
+        );
+    }
+
+    /* -----------------------------------------------------------------
+       BAGIAN 6 - SIMPAN FINAL KE DAFTAR HUTANG & BATALKAN STAGING
+       ----------------------------------------------------------------- */
+
+    /**
+     * Posting seluruh baris staging yang valid menjadi dokumen saldo awal
+     * hutang (sc_trx.ap_hd) sekaligus jurnal saldo awal (journal_type OPENAP
+     * pada sc_trx.transaction_dt) melalui prosedur sc_im.sp_ap_opening_to_ap.
+     *
+     * Prosedur mewajibkan tepat satu nomor bukti jurnal per batch
+     * (sc_im.ap_opening_hutang.docno, maksimal 20 karakter) dan menolak
+     * nomor bukti yang sudah dipakai transaksi lain. Nomor bukti diisi
+     * manual oleh pengguna, tidak dibuat otomatis oleh sistem.
+     */
+    public function simpanImportHutang()
+    {
+        $nama = trim((string) $this->session->get('nama'));
+        $redirect = base_url('arap/transaksi/import_hutang');
+
+        if ($nama === '') {
+            return redirect()->to($redirect)->with('error', 'Sesi pengguna tidak dikenali. Silakan login ulang.');
+        }
+        if (!$this->hutangImportCanInput()) {
+            return redirect()->to($redirect)->with('error', 'Anda tidak memiliki hak input pada menu Daftar Hutang.');
+        }
+
+        $batchId = trim((string) ($this->hutangImportBatch()['batch_id'] ?? ''));
+        if ($batchId === '') {
+            return redirect()->to($redirect)->with('error', 'Tidak ada data staging aktif. Unggah file import terlebih dahulu.');
+        }
+
+        try {
+            $stat = $this->db->query(
+                "SELECT COUNT(*) AS total,
+                        COALESCE(COUNT(*) FILTER (WHERE import_status = 'V'), 0) AS valid,
+                        COALESCE(COUNT(*) FILTER (WHERE import_status = 'E'), 0) AS error,
+                        COALESCE(COUNT(*) FILTER (WHERE import_status = 'I'), 0) AS imported
+                   FROM sc_im.ap_opening_hutang
+                  WHERE batch_id = ?",
+                array($batchId)
+            )->getRowArray();
+        } catch (\Throwable $e) {
+            log_message('error', 'simpanImportHutang gagal membaca staging: {pesan}', array('pesan' => $e->getMessage()));
+
+            return redirect()->to($redirect)->with('error', 'Data staging tidak dapat dibaca: ' . $this->hutangImportDbMessage($e));
+        }
+
+        $total = (int) ($stat['total'] ?? 0);
+        $jmlValid = (int) ($stat['valid'] ?? 0);
+        $jmlError = (int) ($stat['error'] ?? 0);
+        $jmlImported = (int) ($stat['imported'] ?? 0);
+
+        if ($total === 0) {
+            $this->session->remove('hutang_import_batch');
+
+            return redirect()->to($redirect)->with('error', 'Data staging batch ini sudah tidak tersedia. Silakan unggah ulang file template.');
+        }
+
+        if ($jmlError > 0) {
+            $tolak = array();
+            foreach ($this->db->query(
+                "SELECT row_no, kdsupplier, source_ref, validation_message
+                   FROM sc_im.ap_opening_hutang
+                  WHERE batch_id = ?
+                    AND import_status = 'E'
+                  ORDER BY idurut",
+                array($batchId)
+            )->getResultArray() as $baris) {
+                $refTampil = trim((string) $baris['source_ref']);
+                if (strncmp($refTampil, 'TANPA-BUKTI-', 12) === 0) {
+                    $refTampil = 'tanpa no bukti';
+                }
+                $tolak[] = 'Baris ' . (int) $baris['row_no'] . ' (' . trim((string) $baris['kdsupplier']) . ' / ' . $refTampil . '): ' . trim((string) $baris['validation_message']);
+            }
+
+            return redirect()->to($redirect)
+                ->with('error', 'Simpan final dibatalkan: masih ada ' . $jmlError . ' baris tidak valid pada staging.')
+                ->with('hutang_import_errors', $tolak);
+        }
+
+        if ($jmlValid === 0 && $jmlImported > 0) {
+            return redirect()->to($redirect)->with('error', 'Seluruh baris batch ini sudah pernah dibukukan (' . $jmlImported . ' dokumen). Bersihkan staging untuk memulai import baru.');
+        }
+        if ($jmlValid === 0) {
+            return redirect()->to($redirect)->with('error', 'Tidak ada baris valid yang dapat dibukukan pada batch ini.');
+        }
+
+        // Nomor bukti jurnal saldo awal (OPENAP). Nilai pada form simpan final
+        // boleh mengoreksi nomor bukti saat unggah; bila dikosongkan, nomor
+        // bukti yang tersimpan di staging dipakai kembali.
+        $docnoJurnal = $this->hutangImportJournalDocno($this->request->getPost('docno_jurnal'));
+        if ($docnoJurnal === '') {
+            try {
+                $docnoJurnal = trim((string) ($this->db->query(
+                    "SELECT COALESCE(BTRIM(MAX(docno)), '') AS docno
+                       FROM sc_im.ap_opening_hutang
+                      WHERE batch_id = ?",
+                    array($batchId)
+                )->getRowArray()['docno'] ?? ''));
+            } catch (\Throwable $e) {
+                log_message('error', 'simpanImportHutang gagal membaca nomor bukti jurnal staging: {pesan}', array('pesan' => $e->getMessage()));
+            }
+        }
+
+        $docnoError = $this->hutangImportJournalDocnoError($docnoJurnal);
+        if ($docnoError !== '') {
+            return redirect()->to($redirect)->with('error', $docnoError);
+        }
+        if ($this->hutangImportJournalDocnoUsed($docnoJurnal, $batchId)) {
+            return redirect()->to($redirect)
+                ->with('error', 'Nomor bukti jurnal ' . $docnoJurnal . ' sudah dipakai transaksi lain. Gunakan nomor bukti jurnal yang berbeda.');
+        }
+
+        // Satu transaksi database: simpan nomor bukti jurnal ke staging,
+        // posting sc_trx.ap_hd + sc_trx.transaction_dt (OPENAP) lewat prosedur,
+        // lalu bersihkan staging batch. Bila prosedur gagal seluruh perubahan
+        // dibatalkan sehingga tidak ada AP/jurnal setengah jadi.
+        $db = $this->db;
+        $db->transBegin();
+
+        try {
+            $db->table('sc_im.ap_opening_hutang')
+                ->where('batch_id', $batchId)
+                ->update(array(
+                    'docno' => $docnoJurnal,
+                    'updatedate' => date('Y-m-d H:i:s'),
+                ));
+
+            $db->query('CALL sc_im.sp_ap_opening_to_ap(?, ?)', array($batchId, substr($nama, 0, 50)));
+
+            if ($db->transStatus() === false) {
+                throw new \RuntimeException('Prosedur posting saldo awal hutang gagal dijalankan.');
+            }
+
+            $db->transCommit();
+        } catch (\Throwable $e) {
+            $db->transRollback();
+            log_message('error', 'simpanImportHutang gagal posting AP/jurnal saldo awal: {pesan}', array('pesan' => $e->getMessage()));
+
+            return redirect()->to($redirect)->with('error', 'Simpan final dibatalkan: ' . $this->hutangImportDbMessage($e));
+        }
+
+        $jmlMasuk = 0;
+        $jmlSisa = 0;
+        $jmlJurnal = 0;
+        $totalDebet = 0.0;
+        $totalKredit = 0.0;
+        try {
+            $jmlMasuk = (int) ($this->db->query(
+                "SELECT COUNT(*) AS c FROM sc_im.ap_opening_hutang WHERE batch_id = ? AND import_status = 'I'",
+                array($batchId)
+            )->getRowArray()['c'] ?? 0);
+            $jmlSisa = (int) ($this->db->query(
+                "SELECT COUNT(*) AS c FROM sc_im.ap_opening_hutang WHERE batch_id = ? AND import_status <> 'I'",
+                array($batchId)
+            )->getRowArray()['c'] ?? 0);
+
+            $jurnal = $this->db->query(
+                "SELECT COUNT(*) AS baris,
+                        COALESCE(SUM(debet), 0) AS debet,
+                        COALESCE(SUM(kredit), 0) AS kredit
+                   FROM sc_trx.transaction_dt
+                  WHERE BTRIM(docno) = ?
+                    AND doctype = 'OPENAP'
+                    AND journal_type = 'OPENAP'
+                    AND source_table = 'sc_im.ap_opening_hutang'",
+                array($docnoJurnal)
+            )->getRowArray();
+            $jmlJurnal = (int) ($jurnal['baris'] ?? 0);
+            $totalDebet = (float) ($jurnal['debet'] ?? 0);
+            $totalKredit = (float) ($jurnal['kredit'] ?? 0);
+        } catch (\Throwable $e) {
+            log_message('error', 'simpanImportHutang gagal menghitung hasil posting: {pesan}', array('pesan' => $e->getMessage()));
+        }
+
+        $this->hutangImportPurgeStaging($batchId);
+        $this->session->remove('hutang_import_batch');
+
+        if ($jmlMasuk === 0) {
+            return redirect()->to($redirect)->with('error', 'Tidak ada dokumen yang berhasil dibukukan. Kemungkinan nomor dokumen sudah ada di Daftar Hutang.');
+        }
+
+        $pesanJurnal = ($jmlJurnal > 0)
+            ? ' Jurnal saldo awal OPENAP No. ' . $docnoJurnal . ' terposting ' . $jmlJurnal . ' baris (debet Rp '
+                . number_format($totalDebet, 2, ',', '.') . ' / kredit Rp ' . number_format($totalKredit, 2, ',', '.') . ').'
+            : ' Jurnal saldo awal OPENAP No. ' . $docnoJurnal . ' tidak terdeteksi pada sc_trx.transaction_dt; periksa prosedur sc_im.sp_ap_opening_to_ap.';
+
+        if ($jmlSisa > 0) {
+            return redirect()->to($redirect)->with(
+                'success',
+                $jmlMasuk . ' dokumen saldo awal hutang berhasil diproses (AP status A + jurnal OPENAP). ' . $jmlSisa . ' baris dilewati karena nomor dokumen dan jurnalnya sudah ada di Daftar Hutang.' . $pesanJurnal
+            );
+        }
+
+        return redirect()->to($redirect)->with(
+            'success',
+            $jmlMasuk . ' dokumen saldo awal hutang berhasil diproses (AP status A + jurnal OPENAP).' . $pesanJurnal
+        );
+    }
+
+    /**
+     * Batalkan import saldo awal hutang: baris staging yang belum dibukukan
+     * dihapus dan batch aktif pada session dilepas.
+     */
+    public function bersihkanImportHutang()
+    {
+        $nama = trim((string) $this->session->get('nama'));
+        $redirect = base_url('arap/transaksi/import_hutang');
+
+        if ($nama === '') {
+            return redirect()->to($redirect)->with('error', 'Sesi pengguna tidak dikenali. Silakan login ulang.');
+        }
+        if (!$this->hutangImportCanInput()) {
+            return redirect()->to($redirect)->with('error', 'Anda tidak memiliki hak input pada menu Daftar Hutang.');
+        }
+
+        $batchId = trim((string) ($this->hutangImportBatch()['batch_id'] ?? ''));
+        if ($batchId === '') {
+            return redirect()->to($redirect)->with('error', 'Tidak ada data staging yang dapat dibatalkan.');
+        }
+
+        try {
+            $this->db->table('sc_im.ap_opening_hutang')
+                ->where('batch_id', $batchId)
+                ->whereIn('import_status', array('P', 'V', 'E'))
+                ->delete();
+        } catch (\Throwable $e) {
+            log_message('error', 'bersihkanImportHutang gagal menghapus staging: {pesan}', array('pesan' => $e->getMessage()));
+
+            return redirect()->to($redirect)->with('error', 'Staging gagal dibersihkan: ' . $this->hutangImportDbMessage($e));
+        }
+
+        $this->session->remove('hutang_import_batch');
+
+        return redirect()->to($redirect)->with('success', 'Import saldo awal hutang dibatalkan. Data staging batch tersebut sudah dibersihkan.');
+    }
+
+    /* =====================================================================
+       DAFTAR PIUTANG (AR OUTSTANDING) - MENU I.L.A.4
+       Sumber data: sc_trx.ar_hd + sc_trx.ar_allocation (READ ONLY).
+       Piutang invoice penjualan disinkronkan modul Penjualan
+       (sc_trx.fn_ar_sync_penjualan) di luar modul ini; saldo awal piutang
+       diinput melalui menu Import Data (source_doctype OPENING_AR).
+       ===================================================================== */
+    public function daftar_piutang()
+    {
+        $data['title'] = "Daftar Piutang";
+
+        /* CODE UNTUK VERSI */
+        $nama = trim($this->session->get('nama'));
+        $kodemenu = 'I.L.A.4'; $versirelease = 'I.L.A.4/01'; $releasedate = date('2026-12-17 00:00:00');
+        $versidb = $this->fiky_version->version($kodemenu, $versirelease, $releasedate, $nama);
+        $x = $this->fiky_menu->menus($kodemenu, $versirelease, $releasedate);
+        $data['x'] = $x['rows']; $data['y'] = $x['res']; $data['t'] = $x['xn'];
+        $data['kodemenu'] = $kodemenu; $data['version'] = $versidb;
+        /* END CODE UNTUK VERSI */
+
+        $paramerror = " and userid='$nama' and modul='I.L.A.4'";
+        $dtlerror = $this->m_trxerror->q_trxerror($paramerror)->getRowArray();
+        $count_err = $this->m_trxerror->q_trxerror($paramerror)->getNumRows();
+        if (isset($dtlerror['description'])) { $errordesc = trim($dtlerror['description']); } else { $errordesc = ''; }
+        if (isset($dtlerror['nomorakhir1'])) { $nomorakhir1 = trim($dtlerror['nomorakhir1']); } else { $nomorakhir1 = ''; }
+        if (isset($dtlerror['errorcode'])) { $errorcode = trim($dtlerror['errorcode']); } else { $errorcode = ''; }
+
+        if ($count_err > 0 and $errordesc <> '') {
+            if ($dtlerror['errorcode'] == 0) {
+                $data['message'] = "<div class='alert alert-info'>DATA SUCCESSFULLY PROCESSED $nomorakhir1 </div>";
+            } else {
+                $data['message'] = "<div class='alert alert-info'>$errordesc</div>";
+            }
+        } else {
+            if ($errorcode == '0') {
+                $data['message'] = "<div class='alert alert-info'>DATA SUCCESSFULLY PROCESSED $nomorakhir1 </div>";
+            } else {
+                $data['message'] = "";
+            }
+        }
+
+        $data['showUnfinish'] = '';
+
+        $kmenu = 'I.L.A.4';
+        $role = trim($this->session->get('roleid'));
+        $data['dtl_akses'] = $this->m_role->detail_user_akses($role, $kmenu)->getRowArray();
+
+        $pterror = " and userid='$nama'";
+        $this->m_trxerror->q_deltrxerror($pterror);
+
+        return $this->template->render('arap/v_list_daftar_piutang', $data);
+    }
+
+    /**
+     * Filter Daftar Piutang dari form filter.
+     */
+    private function _daftar_piutang_filter()
+    {
+        $tglrange = trim((string) $this->request->getPost('tglrange'));
+        $tglAwal  = '';
+        $tglAkhir = '';
+
+        if ($tglrange !== '') {
+            $parts = array_map('trim', explode(' - ', $tglrange));
+            if (count($parts) === 2) {
+                $d1 = \DateTime::createFromFormat('d-m-Y', $parts[0]);
+                $d2 = \DateTime::createFromFormat('d-m-Y', $parts[1]);
+                if ($d1 && $d2) {
+                    $tglAwal  = $d1->format('Y-m-d');
+                    $tglAkhir = $d2->format('Y-m-d');
+                }
+            }
+        }
+
+        if ($tglAwal !== '' && $tglAkhir !== '' && $tglAwal > $tglAkhir) {
+            $tmp      = $tglAwal;
+            $tglAwal  = $tglAkhir;
+            $tglAkhir = $tmp;
+        }
+
+        $status = strtoupper(trim((string) $this->request->getPost('status')));
+        if (!in_array($status, array('OPEN', 'PARTIAL', 'OVERDUE', 'PAID', 'VOID', 'ALL'), true)) {
+            $status = 'ALL';
+        }
+
+        /* Piutang PAID/VOID disembunyikan secara default; tampil bila dicentang
+           "Tampilkan yang sudah lunas / VOID" atau difilter Status. */
+        $showPaid = strtolower(trim((string) $this->request->getPost('show_paid')));
+        $hidePaid = !in_array($showPaid, array('1', 'true', 'on', 'yes'), true);
+
+        return array(
+            'tgl_awal'    => $tglAwal,
+            'tgl_akhir'   => $tglAkhir,
+            'customer'    => trim((string) $this->request->getPost('customer')),
+            'status'      => $status,
+            'hide_paid'   => $hidePaid,
+            'col_filters' => $this->_daftar_piutang_col_filters(),
+        );
+    }
+
+    /**
+     * Filter kolom ala Excel (JSON: {"kolom":["nilai", ...]}).
+     * Kolom divalidasi terhadap whitelist milik model.
+     */
+    private function _daftar_piutang_col_filters()
+    {
+        $raw = $this->request->getPost('colfilters');
+
+        if (is_string($raw)) {
+            $raw = json_decode($raw, true);
+        }
+
+        if (!is_array($raw)) {
+            return array();
+        }
+
+        $allowed = array_keys($this->m_arap->ar_outstanding_col_filter_columns());
+        $result  = array();
+
+        foreach ($raw as $col => $values) {
+            if (!in_array($col, $allowed, true) || !is_array($values)) {
+                continue;
+            }
+
+            $clean = array();
+            foreach ($values as $value) {
+                if (is_scalar($value)) {
+                    $clean[] = (string) $value;
+                }
+            }
+
+            $clean = array_values(array_unique($clean));
+            if (!empty($clean)) {
+                $result[$col] = $clean;
+            }
+        }
+
+        return $result;
+    }
+
+    /**
+     * Nilai DISTINCT satu kolom untuk dropdown filter header (maks 500).
+     */
+    public function filter_options_daftar_piutang()
+    {
+        $column = trim((string) $this->request->getPost('column'));
+        $filter = $this->_daftar_piutang_filter();
+
+        /* Opsi dropdown filter harus tetap memuat PAID/VOID walaupun daftar
+           menyembunyikan piutang lunas secara default. */
+        unset($filter['hide_paid']);
+
+        if (isset($filter['col_filters'][$column])) {
+            unset($filter['col_filters'][$column]);
+        }
+
+        try {
+            $result = $this->m_arap->q_ar_outstanding_distinct($filter, $column);
+        } catch (\Throwable $e) {
+            log_message('error', 'filter_options_daftar_piutang: {message}', array('message' => $e->getMessage()));
+
+            return $this->response->setJSON(array(
+                'status'  => 'error',
+                'message' => 'Gagal memuat pilihan filter.',
+            ));
+        }
+
+        return $this->response->setJSON(array(
+            'status'    => 'ok',
+            'column'    => $column,
+            'options'   => $result['options'],
+            'truncated' => $result['truncated'],
+        ));
+    }
+
+    /**
+     * Data server-side untuk tabel Daftar Piutang.
+     */
+    public function list_daftar_piutang()
+    {
+        $draw   = (int) ($this->request->getPost('draw') ?? 0);
+        $start  = max(0, (int) ($this->request->getPost('start') ?? 0));
+        $length = (int) ($this->request->getPost('length') ?? 10);
+
+        $searchPost = $this->request->getPost('search');
+        $search = is_array($searchPost) ? trim((string) ($searchPost['value'] ?? '')) : '';
+
+        $orderPost   = $this->request->getPost('order');
+        $orderColumn = is_array($orderPost) ? (int) ($orderPost[0]['column'] ?? 3) : 3;
+        $orderDir    = is_array($orderPost) ? (string) ($orderPost[0]['dir'] ?? 'asc') : 'asc';
+
+        $columnMap = array(
+            2  => 'source_docno',
+            3  => 'docdate',
+            4  => 'duedate',
+            5  => 'kdcustomer',
+            6  => 'ncustomer',
+            7  => 'currcode',
+            8  => 'nilai_piutang',
+            9  => 'total_bayar',
+            10 => 'outstanding',
+            11 => 'aging_days',
+            12 => 'payment_status',
+        );
+        $orderBy = $columnMap[$orderColumn] ?? 'docdate';
+
+        try {
+            $filter = $this->_daftar_piutang_filter();
+            $list = $this->m_arap->q_ar_outstanding(
+                $filter,
+                $search,
+                $orderBy,
+                $orderDir,
+                $length === -1 ? null : $length,
+                $start
+            );
+
+            $data = array();
+            $no = $start;
+            foreach ($list->getResult() as $lm) {
+                $no++;
+                $row = array();
+
+                $docdate = !empty($lm->docdate) ? date('d-m-Y', strtotime($lm->docdate)) : '';
+                $duedate = !empty($lm->duedate) ? date('d-m-Y', strtotime($lm->duedate)) : '';
+
+                $statusLabel = strtoupper(trim((string) $lm->payment_status));
+                $statusClass = 'secondary';
+                if ($statusLabel === 'OPEN') { $statusClass = 'info'; }
+                elseif ($statusLabel === 'PARTIAL') { $statusClass = 'warning'; }
+                elseif ($statusLabel === 'OVERDUE') { $statusClass = 'danger'; }
+                elseif ($statusLabel === 'PAID') { $statusClass = 'success'; }
+                elseif ($statusLabel === 'VOID') { $statusClass = 'dark'; }
+
+                $docno = htmlspecialchars(trim((string) $lm->source_docno), ENT_QUOTES, 'UTF-8');
+
+                $row[] = $no;
+                $row[] = '<button type="button" class="btn btn-sm btn-outline-primary btn-detail-piutang"'
+                    . ' data-docno="' . $docno . '"'
+                    . ' title="Detail jurnal piutang"><i class="fa fa-list-alt"></i></button>';
+                $row[] = $docno;
+                $row[] = $docdate;
+                $row[] = $duedate;
+                $row[] = htmlspecialchars(trim((string) $lm->kdcustomer), ENT_QUOTES, 'UTF-8');
+                $row[] = htmlspecialchars(trim((string) $lm->ncustomer), ENT_QUOTES, 'UTF-8');
+                $row[] = htmlspecialchars(trim((string) $lm->currcode), ENT_QUOTES, 'UTF-8');
+                $row[] = '<div class="ratakanan">' . number_format((float) $lm->nilai_piutang, 2, '.', ',') . '</div>';
+                $row[] = '<div class="ratakanan">' . number_format((float) $lm->total_bayar, 2, '.', ',') . '</div>';
+                $row[] = '<div class="ratakanan text-bold">' . number_format((float) $lm->outstanding, 2, '.', ',') . '</div>';
+                $row[] = '<div class="ratakanan">' . number_format((float) $lm->aging_days, 0, '.', ',') . '</div>';
+                $row[] = '<span class="badge bg-' . $statusClass . '">' . $statusLabel . '</span>';
+
+                /* Bukti pelunasan: nomor penerimaan terakhir + tanggal + kas/bank */
+                $buktiLast = trim((string) ($lm->bukti_bayar_last ?? ''));
+                $jmlBukti  = (int) ($lm->jml_bukti_bayar ?? 0);
+                $nmKas     = trim((string) ($lm->nm_prkkas_bayar ?? ''));
+                $tglBayar  = !empty($lm->tgl_bayar_last) ? date('d-m-Y', strtotime((string) $lm->tgl_bayar_last)) : '';
+
+                if ($buktiLast !== '') {
+                    $cell = '<span class="fw-semibold">' . htmlspecialchars($buktiLast, ENT_QUOTES, 'UTF-8') . '</span>';
+                    if ($tglBayar !== '') {
+                        $cell .= ' <span class="text-muted">(' . $tglBayar . ')</span>';
+                    }
+                    if ($nmKas !== '') {
+                        $cell .= '<br><small class="text-muted">' . htmlspecialchars($nmKas, ENT_QUOTES, 'UTF-8') . '</small>';
+                    }
+                    if ($jmlBukti > 1) {
+                        $cell .= ' <span class="badge bg-secondary" title="'
+                            . htmlspecialchars(trim((string) ($lm->daftar_bukti_bayar ?? '')), ENT_QUOTES, 'UTF-8')
+                            . '">' . $jmlBukti . ' bukti</span>';
+                    }
+                } else {
+                    $cell = '<span class="text-muted">-</span>';
+                }
+
+                $row[] = $cell;
+
+                $data[] = $row;
+            }
+
+            $output = array(
+                'draw'            => $draw,
+                'recordsTotal'    => $this->m_arap->q_ar_outstanding_count($filter, ''),
+                'recordsFiltered' => $this->m_arap->q_ar_outstanding_count($filter, $search),
+                'data'            => $data,
+                'summary_total'   => $this->m_arap->q_ar_outstanding_summary_total($filter, $search),
+            );
+        } catch (\Throwable $e) {
+            $output = array(
+                'draw'            => $draw,
+                'recordsTotal'    => 0,
+                'recordsFiltered' => 0,
+                'data'            => array(),
+                'summary_total'   => array(),
+                'error'           => 'Gagal memuat Daftar Piutang: ' . $e->getMessage(),
+            );
+
+            log_message('error', 'list_daftar_piutang: {message}', array('message' => $e->getMessage()));
+        }
+
+        echo $this->fiky_encryption->jDatatable($output);
+    }
+
+    /**
+     * Detail satu dokumen Daftar Piutang: ringkasan piutang, riwayat pelunasan
+     * penerimaan kas/bank (sc_trx.ar_allocation + penerimaankb), rincian COA
+     * pembayaran, jurnal pembayaran (jurnal_hd/jurnal_dt), dan jurnal piutang
+     * (sc_trx.transaction_dt). Read-only.
+     */
+    public function detail_daftar_piutang()
+    {
+        $docno = trim((string) $this->request->getPost('docno'));
+
+        if ($docno === '') {
+            return $this->response->setJSON(array(
+                'success' => false,
+                'message' => 'Dokumen tidak dipilih.',
+            ));
+        }
+
+        $fmt = static function ($value) {
+            return number_format((float) $value, 2, '.', ',');
+        };
+
+        try {
+            $header         = $this->m_arap->q_ar_outstanding_by_doc($docno);
+            $journal        = $this->m_arap->q_ar_journal($docno);
+            $payments       = $this->m_arap->q_ar_payment_list($docno);
+            $paymentLines   = $this->m_arap->q_ar_payment_lines($docno);
+            $paymentJournal = $this->m_arap->q_ar_payment_journal($docno);
+        } catch (\Throwable $e) {
+            log_message('error', 'detail_daftar_piutang: {message}', array('message' => $e->getMessage()));
+
+            return $this->response->setJSON(array(
+                'success' => false,
+                'message' => 'Gagal memuat detail: ' . $e->getMessage(),
+            ));
+        }
+
+        if (empty($header) && empty($journal) && empty($payments)) {
+            return $this->response->setJSON(array(
+                'success' => false,
+                'message' => 'Dokumen ' . $docno . ' tidak ditemukan pada data piutang.',
+            ));
+        }
+
+        $fmtDate = static function ($value) {
+            return !empty($value) ? date('d-m-Y', strtotime((string) $value)) : '';
+        };
+
+        $h = is_array($header) ? $header : array();
+
+        $outHeader = array(
+            'source_doctype'     => (string) ($h['source_doctype'] ?? ''),
+            'source_docno'       => (string) ($h['source_docno'] ?? $docno),
+            'kdcustomer'         => (string) ($h['kdcustomer'] ?? ''),
+            'ncustomer'          => (string) ($h['ncustomer'] ?? ''),
+            'docdate'            => $fmtDate($h['docdate'] ?? ''),
+            'duedate'            => $fmtDate($h['duedate'] ?? ''),
+            'currcode'           => (string) ($h['currcode'] ?? ''),
+            'kurs'               => $fmt($h['kurs'] ?? 0),
+            'nilai_piutang'      => $fmt($h['nilai_piutang'] ?? 0),
+            'total_bayar'        => $fmt($h['total_bayar'] ?? 0),
+            'outstanding'        => $fmt($h['outstanding'] ?? 0),
+            'aging_days'         => (int) ($h['aging_days'] ?? 0),
+            'payment_status'     => strtoupper(trim((string) ($h['payment_status'] ?? ''))),
+            'jml_bukti_bayar'    => (int) ($h['jml_bukti_bayar'] ?? 0),
+            'daftar_bukti_bayar' => (string) ($h['daftar_bukti_bayar'] ?? ''),
+            'bukti_bayar_last'   => (string) ($h['bukti_bayar_last'] ?? ''),
+            'tgl_bayar_last'     => $fmtDate($h['tgl_bayar_last'] ?? ''),
+            'prkkas_bayar'       => (string) ($h['prkkas_bayar'] ?? ''),
+            'nm_prkkas_bayar'    => (string) ($h['nm_prkkas_bayar'] ?? ''),
+        );
+
+        /* Riwayat penerimaan kas/bank yang melunasi piutang ini */
+        $outPayments = array();
+        foreach ($payments as $p) {
+            $outPayments[] = array(
+                'bukti'       => (string) ($p['bukti'] ?? ''),
+                'tgl_bayar'   => $fmtDate($p['tgl_bayar'] ?? ''),
+                'prkkas'      => (string) ($p['prkkas'] ?? ''),
+                'nm_prkkas'   => (string) ($p['nm_prkkas'] ?? ''),
+                'keterangan'  => (string) ($p['keterangan'] ?? ''),
+                'status'      => strtoupper(trim((string) ($p['status'] ?? ''))),
+                'nilai_bayar' => $fmt($p['nilai_bayar'] ?? 0),
+                'jml_baris'   => (int) ($p['jml_baris'] ?? 0),
+            );
+        }
+
+        /* Rincian COA pada baris penerimaan kas/bank */
+        $outPaymentLines = array();
+        foreach ($paymentLines as $pl) {
+            $dk = strtoupper(trim((string) ($pl['dk'] ?? '')));
+
+            $outPaymentLines[] = array(
+                'bukti'      => (string) ($pl['bukti'] ?? ''),
+                'idcoa'      => (string) ($pl['idcoa'] ?? ''),
+                'nmcoa'      => (string) ($pl['nmcoa'] ?? ''),
+                'dk'         => $dk,
+                'dk_label'   => $dk === 'K' ? 'Kredit' : 'Debet',
+                'nilai'      => $fmt($pl['nilai'] ?? 0),
+                'keterangan' => (string) ($pl['keterangan'] ?? ''),
+            );
+        }
+
+        /* Jurnal pembayaran (jurnal_hd / jurnal_dt) milik penerimaan */
+        $outPaymentJournal = array();
+        foreach ($paymentJournal as $pj) {
+            $outPaymentJournal[] = array(
+                'bukti'        => (string) ($pj['bukti'] ?? ''),
+                'trxdate'      => $fmtDate($pj['trxdate'] ?? ''),
+                'journal_type' => (string) ($pj['journal_type'] ?? ''),
+                'account_role' => (string) ($pj['account_role'] ?? ''),
+                'idcoa'        => (string) ($pj['idcoa'] ?? ''),
+                'nmcoa'        => (string) ($pj['nmcoa'] ?? ''),
+                'debet'        => $fmt($pj['debet'] ?? 0),
+                'kredit'       => $fmt($pj['kredit'] ?? 0),
+                'keterangan'   => (string) ($pj['keterangan'] ?? ''),
+            );
+        }
+
+        /* Jurnal piutang (transaction_dt): invoice penjualan / saldo awal AR */
+        $outJournal = array();
+        foreach ($journal as $j) {
+            $outJournal[] = array(
+                'line_no'    => (int) ($j['line_no'] ?? 0),
+                'journal_type' => (string) ($j['journal_type'] ?? ''),
+                'doctype'    => (string) ($j['doctype'] ?? ''),
+                'docno'      => (string) ($j['docno'] ?? ''),
+                'ref_docno'  => (string) ($j['ref_docno'] ?? ''),
+                'idcoa'      => (string) ($j['idcoa'] ?? ''),
+                'idbarang'   => (string) ($j['idbarang'] ?? ''),
+                'namabarang' => (string) ($j['namabarang'] ?? ''),
+                'keterangan' => (string) ($j['keterangan'] ?? ''),
+                'qty'        => $fmt($j['qty'] ?? 0),
+                'harga'      => $fmt($j['harga'] ?? 0),
+                'nilai'      => $fmt($j['nilai'] ?? 0),
+                'currcode'   => (string) ($j['currcode'] ?? ''),
+                'kurs'       => $fmt($j['kurs'] ?? 0),
+                'debet'      => $fmt($j['debet'] ?? 0),
+                'kredit'     => $fmt($j['kredit'] ?? 0),
+                'accounting' => (string) ($j['accounting_effect'] ?? ''),
+            );
+        }
+
+        return $this->response->setJSON(array(
+            'success'         => true,
+            'docno'           => $docno,
+            'header'          => $outHeader,
+            'payments'        => $outPayments,
+            'payment_lines'   => $outPaymentLines,
+            'payment_journal' => $outPaymentJournal,
+            'journal'         => $outJournal,
+        ));
+    }
+
+    /* =====================================================================
+       IMPORT SALDO AWAL PIUTANG (OPENING AR) - MENU I.L.A.4
+       Alur: unggah file -> staging (sc_im.ar_opening_piutang) -> kroscek ->
+       simpan final ke Daftar Piutang + jurnal OPENAR.
+       ===================================================================== */
+
+    /**
+     * Halaman import saldo awal piutang: form unggah file, hasil kroscek
+     * staging (dokumen bisa diklik untuk melihat rincian jurnal saldo awal),
+     * tombol bersihkan staging dan tombol simpan final.
+     */
+    public function import_piutang()
+    {
+        $data['title'] = 'Import Saldo Awal Piutang';
+        $nama = trim((string) $this->session->get('nama'));
+
+        $kodemenu = 'I.L.A.4';
+        $versirelease = 'I.L.A.4/01';
+        $releasedate = date('2026-12-17 00:00:00');
+
+        $versidb = $this->fiky_version->version($kodemenu, $versirelease, $releasedate, $nama);
+        $x = $this->fiky_menu->menus($kodemenu, $versirelease, $releasedate);
+        $data['x'] = $x['rows'];
+        $data['y'] = $x['res'];
+        $data['t'] = $x['xn'];
+        $data['kodemenu'] = $kodemenu;
+        $data['version'] = $versidb;
+        $data['nama'] = $nama;
+
+        $data['dtl_akses'] = $this->piutangImportAccess();
+        $data['canInput'] = $this->piutangImportCanInput();
+        $data['batchInfo'] = $this->piutangImportBatch();
+
+        $message = '';
+        $success = $this->session->getFlashdata('success');
+        $error = $this->session->getFlashdata('error');
+        if (!empty($success)) {
+            $message .= "<div class='alert alert-success'>" . $success . "</div>";
+        }
+        if (!empty($error)) {
+            $message .= "<div class='alert alert-danger'>" . $error . "</div>";
+        }
+        $data['message'] = $message;
+
+        $staging = $this->piutangImportStaging();
+        $flashErrors = $this->session->getFlashdata('piutang_import_errors');
+
+        // Nomor bukti jurnal saldo awal (OPENAR): dari session batch, atau dari
+        // staging bila session lama belum menyimpannya.
+        if (empty($data['batchInfo']['docno']) && !empty($staging['docno'])) {
+            $data['batchInfo']['docno'] = $staging['docno'];
+        }
+
+        $data['docs'] = $staging['docs'];
+        $data['summary'] = $staging['summary'];
+        $data['importErrors'] = is_array($flashErrors) && !empty($flashErrors) ? $flashErrors : $staging['errors'];
+        $data['canSave'] = $staging['ok'] && $this->piutangImportCanInput();
+
+        return $this->template->render('arap/v_import_piutang', $data);
+    }
+
+    /** Unduh template import saldo awal piutang (file statis di folder assets). */
+    public function templateImportPiutang()
+    {
+        $fileName = 'template_import_saldo_awal_piutang.xlsx';
+        $path = FCPATH . 'assets/files/template_import_jaccounting/' . $fileName;
+
+        if (!is_file($path)) {
+            log_message('error', 'Template import saldo awal piutang tidak ditemukan: {path}', array('path' => $path));
+
+            return redirect()->to(base_url('arap/transaksi/import_piutang'))
+                ->with('error', 'File template import tidak ditemukan pada server. Hubungi administrator.');
+        }
+
+        return $this->response->download($path, null, true)->setFileName($fileName);
+    }
+
+    /** Hak akses menu Daftar Piutang (I.L.A.4). */
+    private function piutangImportAccess(): array
+    {
+        $role = trim((string) $this->session->get('roleid'));
+        $row = $this->m_role->detail_user_akses($role, 'I.L.A.4')->getRowArray();
+
+        return is_array($row) ? $row : array();
+    }
+
+    /** Hak input pada menu Daftar Piutang. */
+    private function piutangImportCanInput(): bool
+    {
+        $akses = $this->piutangImportAccess();
+
+        return isset($akses['a_input']) && trim((string) $akses['a_input']) === 't';
+    }
+
+    /** Informasi batch unggahan terakhir (disimpan di session). */
+    private function piutangImportBatch(): array
+    {
+        $batch = $this->session->get('piutang_import_batch');
+
+        return is_array($batch) ? $batch : array();
+    }
+
+    /**
+     * Normalisasi nomor bukti jurnal saldo awal (journal_type OPENAR).
+     *
+     * Nomor bukti diisi manual oleh pengguna (tidak dibuat otomatis) dan
+     * disimpan pada sc_im.ar_opening_piutang.docno (VARCHAR 20). Prosedur
+     * sc_im.sp_ar_opening_validate menolak baris tanpa nomor bukti, dan
+     * sc_im.sp_ar_opening_post memakai nomor ini sebagai docno jurnal pada
+     * sc_trx.transaction_dt (satu batch = satu nomor bukti jurnal).
+     */
+    private function piutangImportJournalDocno($value): string
+    {
+        $kode = strtoupper(trim((string) $value));
+        $kode = (string) preg_replace('/\s+/', '-', $kode);
+
+        return trim($kode, '-');
+    }
+
+    /** Pesan kesalahan format nomor bukti jurnal (string kosong bila valid). */
+    private function piutangImportJournalDocnoError(string $docno): string
+    {
+        if ($docno === '') {
+            return 'Nomor bukti jurnal saldo awal wajib diisi manual (maksimal 20 karakter).';
+        }
+        if (strlen($docno) > 20) {
+            return 'Nomor bukti jurnal saldo awal maksimal 20 karakter (nomor yang diisi ' . strlen($docno) . ' karakter).';
+        }
+        if (!preg_match('/^[A-Z0-9][A-Z0-9._\-\/]*$/', $docno)) {
+            return 'Nomor bukti jurnal saldo awal hanya boleh berisi huruf, angka, titik, garis miring, garis bawah, atau tanda hubung.';
+        }
+
+        return '';
+    }
+
+    /**
+     * Apakah nomor bukti jurnal sudah dipakai transaksi lain?
+     *
+     * Jurnal OPENAR milik staging sc_im.ar_opening_piutang dikecualikan agar
+     * proses simpan final dapat diulang setelah kegagalan. Pemeriksaan ini
+     * menyalin aturan pada sc_im.sp_ar_opening_post sehingga pengguna
+     * mendapat pesan yang jelas sebelum prosedur dijalankan.
+     */
+    private function piutangImportJournalDocnoUsed(string $docno): bool
+    {
+        if ($docno === '') {
+            return false;
+        }
+
+        try {
+            $row = $this->db->query(
+                "SELECT COUNT(*) AS c
+                   FROM sc_trx.transaction_dt t
+                  WHERE BTRIM(t.docno) = ?
+                    AND NOT (
+                            t.doctype = 'OPENAR'
+                        AND t.journal_type = 'OPENAR'
+                        AND t.source_table = 'sc_im.ar_opening_piutang'
+                    )",
+                array($docno)
+            )->getRowArray();
+        } catch (\Throwable $e) {
+            log_message('error', 'piutangImportJournalDocnoUsed gagal membaca transaction_dt: {pesan}', array('pesan' => $e->getMessage()));
+
+            return false;
+        }
+
+        return (int) ($row['c'] ?? 0) > 0;
+    }
+
+    /* -----------------------------------------------------------------
+       BAGIAN 1 - KONTRAK KOLOM TEMPLATE & PEMBACAAN FILE
+       ----------------------------------------------------------------- */
+
+    /** Judul kolom template import saldo awal piutang. */
+    private function piutangImportColumnMap(): array
+    {
+        return array(
+            // Nomor referensi invoice lama (menjadi source_docno pada ar_hd).
+            'NO REFERENSI INVOICE' => 'source_ref',
+            'NO REFERENSI' => 'source_ref',
+            'NO REF' => 'source_ref',
+            'REFERENSI' => 'source_ref',
+            'NOMOR REFERENSI' => 'source_ref',
+            'NO INVOICE' => 'source_ref',
+            'INVOICE' => 'source_ref',
+            'NO BUKTI' => 'source_ref',
+            'NO DOKUMEN' => 'source_ref',
+            'NOMOR DOKUMEN' => 'source_ref',
+            'DOCNO' => 'source_ref',
+            'DOC NO' => 'source_ref',
+            'KODE CUSTOMER' => 'kdcustomer',
+            'KD CUSTOMER' => 'kdcustomer',
+            'KODE PELANGGAN' => 'kdcustomer',
+            'CUSTOMER' => 'kdcustomer',
+            'NAMA CUSTOMER' => 'ncustomer',
+            'NAMA PELANGGAN' => 'ncustomer',
+            'TANGGAL DOKUMEN' => 'docdate',
+            'TGL DOKUMEN' => 'docdate',
+            'TANGGAL' => 'docdate',
+            'TANGGAL INVOICE' => 'docdate',
+            'JATUH TEMPO' => 'duedate',
+            'TANGGAL JATUH TEMPO' => 'duedate',
+            'TGL JATUH TEMPO' => 'duedate',
+            'MATA UANG' => 'currcode',
+            'CURRCODE' => 'currcode',
+            'KURS' => 'kurs',
+            'KURS NILAI TUKAR' => 'kurs',
+            'NILAI TUKAR' => 'kurs',
+            'NILAI PIUTANG' => 'nilai_piutang',
+            'SALDO PIUTANG' => 'nilai_piutang',
+            'NILAI' => 'nilai_piutang',
+            'KODE COA PIUTANG' => 'coa_piutang',
+            'COA PIUTANG' => 'coa_piutang',
+            'AKUN PIUTANG' => 'coa_piutang',
+            'NAMA COA PIUTANG' => 'nmcoa_piutang',
+            'NAMA AKUN PIUTANG' => 'nmcoa_piutang',
+            'KODE COA LAWAN' => 'coa_lawan',
+            'COA LAWAN' => 'coa_lawan',
+            'AKUN LAWAN' => 'coa_lawan',
+            'COA SALDO AWAL' => 'coa_lawan',
+            'NAMA COA LAWAN' => 'nmcoa_lawan',
+            'NAMA AKUN LAWAN' => 'nmcoa_lawan',
+            'KETERANGAN' => 'remarks',
+            'CATATAN' => 'remarks',
+            'REMARKS' => 'remarks',
+        );
+    }
+
+    /** Normalkan judul kolom: huruf besar, tanpa simbol ganda. */
+    private function piutangImportNormHeader($value): string
+    {
+        $v = strtoupper(trim((string) $value));
+        $v = str_replace(array("\xc2\xa0", "\r", "\n", "\t"), ' ', $v);
+        $v = preg_replace('/[^A-Z0-9 ]/', ' ', (string) $v);
+        $v = preg_replace('/\s+/', ' ', (string) $v);
+
+        return trim((string) $v);
+    }
+
+    /** Posisi bawaan kolom template (dipakai bila judul kolom tidak terbaca). */
+    private function piutangImportDefaultPositions(): array
+    {
+        return array(
+            'source_ref' => 0,
+            'kdcustomer' => 1,
+            'ncustomer' => 2,
+            'docdate' => 3,
+            'duedate' => 4,
+            'currcode' => 5,
+            'kurs' => 6,
+            'nilai_piutang' => 7,
+            'coa_piutang' => 8,
+            'nmcoa_piutang' => 9,
+            'coa_lawan' => 10,
+            'nmcoa_lawan' => 11,
+            'remarks' => 12,
+        );
+    }
+
+    /** Apakah baris file ini baris judul kolom template? */
+    private function piutangImportIsHeaderRow(array $judul): bool
+    {
+        $adaCustomer = in_array('KODE CUSTOMER', $judul, true) || in_array('KD CUSTOMER', $judul, true);
+        $adaNilai = in_array('NILAI PIUTANG', $judul, true) || in_array('SALDO PIUTANG', $judul, true);
+
+        return $adaCustomer && $adaNilai;
+    }
+
+    /** Petakan judul kolom file ke nama field internal. */
+    private function piutangImportHeaderMap(array $cells): array
+    {
+        $spec = $this->piutangImportColumnMap();
+        $map = array();
+        $terpakai = array();
+
+        foreach ($cells as $index => $cell) {
+            $judul = $this->piutangImportNormHeader($cell);
+            if ($judul === '' || !isset($spec[$judul])) {
+                continue;
+            }
+
+            $key = $spec[$judul];
+            if (!isset($map[$key])) {
+                $map[$key] = (int) $index;
+                $terpakai[] = (int) $index;
+            }
+        }
+
+        foreach ($this->piutangImportDefaultPositions() as $key => $posisi) {
+            if (isset($map[$key])) {
+                continue;
+            }
+            while (in_array($posisi, $terpakai, true)) {
+                $posisi++;
+            }
+            $map[$key] = $posisi;
+            $terpakai[] = $posisi;
+        }
+
+        return $map;
+    }
+
+    /** Baca file import (xlsx / xls / csv) menjadi array baris tanpa kunci kolom. */
+    private function piutangImportReadRows(string $path, string $ext): array
+    {
+        if ($ext === 'csv') {
+            $rows = array();
+            $handle = fopen($path, 'r');
+            if ($handle === false) {
+                return array();
+            }
+            $awal = (string) fgets($handle);
+            $delimiter = (strpos($awal, ';') !== false && strpos($awal, ',') === false) ? ';' : ',';
+            rewind($handle);
+            while (($data = fgetcsv($handle, 0, $delimiter)) !== false) {
+                $rows[] = $data;
+            }
+            fclose($handle);
+
+            return $rows;
+        }
+
+        if (!class_exists('\PhpOffice\PhpSpreadsheet\IOFactory')) {
+            throw new \RuntimeException('Library pembaca file Excel tidak tersedia pada server.');
+        }
+
+        $spreadsheet = \PhpOffice\PhpSpreadsheet\IOFactory::load($path);
+        $cadangan = array();
+
+        foreach ($spreadsheet->getAllSheets() as $index => $sheet) {
+            $rows = $sheet->toArray(null, true, true, false);
+            if ($index === 0) {
+                $cadangan = $rows;
+            }
+
+            foreach (array_slice($rows, 0, 10) as $row) {
+                $judul = array();
+                foreach ((array) $row as $cell) {
+                    $judul[] = $this->piutangImportNormHeader($cell);
+                }
+                if ($this->piutangImportIsHeaderRow($judul)) {
+                    return $rows;
+                }
+            }
+        }
+
+        return $cadangan;
+    }
+
+    /* -----------------------------------------------------------------
+       BAGIAN 2 - PARSING BARIS FILE MENJADI DATA PIUTANG
+       ----------------------------------------------------------------- */
+
+    /** Ubah isi file menjadi baris data piutang siap divalidasi. */
+    private function piutangImportParseRows(array $rows): array
+    {
+        $headerIndex = null;
+        $headerCells = array();
+
+        foreach ($rows as $index => $row) {
+            $judul = array();
+            foreach ((array) $row as $cell) {
+                $judul[] = $this->piutangImportNormHeader($cell);
+            }
+            if ($this->piutangImportIsHeaderRow($judul)) {
+                $headerIndex = $index;
+                $headerCells = (array) $row;
+                break;
+            }
+        }
+
+        if ($headerIndex === null) {
+            throw new \RuntimeException('Baris judul kolom tidak ditemukan. Gunakan file template import (kolom KODE CUSTOMER dan NILAI PIUTANG wajib ada).');
+        }
+
+        $map = $this->piutangImportHeaderMap($headerCells);
+        $hasil = array();
+        $total = count($rows);
+
+        for ($index = $headerIndex + 1; $index < $total; $index++) {
+            $row = (array) $rows[$index];
+            if ($this->piutangImportRowEmpty($row, $map)) {
+                continue;
+            }
+
+            $item = array(
+                'row' => $index + 1,
+                'source_ref' => $this->piutangImportRef($this->piutangImportCell($row, $map, 'source_ref')),
+                'kdcustomer' => strtoupper($this->piutangImportCell($row, $map, 'kdcustomer')),
+                'ncustomer' => $this->piutangImportCell($row, $map, 'ncustomer'),
+                'docdate' => $this->piutangImportParseDate($this->piutangImportCell($row, $map, 'docdate')),
+                'duedate' => $this->piutangImportParseDate($this->piutangImportCell($row, $map, 'duedate')),
+                'currcode' => strtoupper($this->piutangImportCell($row, $map, 'currcode')),
+                'kurs' => $this->piutangImportParseAmount($this->piutangImportCell($row, $map, 'kurs')),
+                'nilai_piutang' => $this->piutangImportParseAmount($this->piutangImportCell($row, $map, 'nilai_piutang')),
+                'coa_piutang' => strtoupper($this->piutangImportCell($row, $map, 'coa_piutang')),
+                'nmcoa_piutang' => $this->piutangImportCell($row, $map, 'nmcoa_piutang'),
+                'coa_lawan' => strtoupper($this->piutangImportCell($row, $map, 'coa_lawan')),
+                'nmcoa_lawan' => $this->piutangImportCell($row, $map, 'nmcoa_lawan'),
+                'remarks' => $this->piutangImportCell($row, $map, 'remarks'),
+            );
+
+            if ($item['remarks'] === '') {
+                $item['remarks'] = 'Saldo awal piutang';
+            }
+
+            $hasil[] = $item;
+        }
+
+        return $hasil;
+    }
+
+    /** Ambil satu sel berdasarkan peta kolom. */
+    private function piutangImportCell(array $row, array $map, string $key): string
+    {
+        if (!isset($map[$key])) {
+            return '';
+        }
+
+        $value = $row[$map[$key]] ?? null;
+        if ($value === null) {
+            return '';
+        }
+        if (is_bool($value)) {
+            $value = $value ? '1' : '0';
+        }
+
+        return trim((string) $value);
+    }
+
+    /** Apakah baris file tidak berisi data? */
+    private function piutangImportRowEmpty(array $row, array $map): bool
+    {
+        foreach (array_keys($this->piutangImportDefaultPositions()) as $key) {
+            if ($this->piutangImportCell($row, $map, $key) !== '') {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /** Rapikan nomor referensi invoice lama agar sama dengan kunci dokumen. */
+    private function piutangImportRef(string $value): string
+    {
+        $v = $this->piutangImportNormHeader($value);
+        $v = str_replace(' ', '-', $v);
+        $v = preg_replace('/-+/', '-', (string) $v);
+
+        return trim((string) $v, '-');
+    }
+
+    /** Ubah nilai sel menjadi tanggal format Y-m-d (null bila tidak valid). */
+    private function piutangImportParseDate($value): ?string
+    {
+        if ($value instanceof \DateTimeInterface) {
+            return $value->format('Y-m-d');
+        }
+
+        $raw = trim((string) $value);
+        if ($raw === '') {
+            return null;
+        }
+
+        if (preg_match('/^\d{8}$/', $raw) === 1) {
+            $tanggal = \DateTime::createFromFormat('!Ymd', $raw);
+
+            return $tanggal ? $tanggal->format('Y-m-d') : null;
+        }
+
+        if (is_numeric($raw)) {
+            $serial = (float) $raw;
+            if ($serial > 20000 && $serial < 80000 && class_exists('\PhpOffice\PhpSpreadsheet\Shared\Date')) {
+                try {
+                    return \PhpOffice\PhpSpreadsheet\Shared\Date::excelToDateTimeObject($serial)->format('Y-m-d');
+                } catch (\Throwable $e) {
+                    return null;
+                }
+            }
+
+            return null;
+        }
+
+        $bersih = str_replace(array('.', '/', ' '), '-', $raw);
+        $bersih = preg_replace('/-+/', '-', $bersih);
+
+        foreach (array('d-m-Y', 'd-m-y', 'Y-m-d', 'm-d-Y') as $format) {
+            $tanggal = \DateTime::createFromFormat('!' . $format, $bersih);
+            if ($tanggal instanceof \DateTimeInterface) {
+                return $tanggal->format('Y-m-d');
+            }
+        }
+
+        $timestamp = strtotime($raw);
+
+        return $timestamp ? date('Y-m-d', $timestamp) : null;
+    }
+
+    /** Ubah nilai sel menjadi angka (mendukung format 1.234,56 dan 1,234.56). */
+    private function piutangImportParseAmount($value): ?float
+    {
+        if (is_int($value) || is_float($value)) {
+            return (float) $value;
+        }
+
+        $raw = trim((string) $value);
+        if ($raw === '') {
+            return null;
+        }
+
+        $negatif = (strpos($raw, '(') !== false);
+        $raw = preg_replace('/[^0-9,\.]/', '', $raw);
+        if ($raw === '' || $raw === '.' || $raw === ',') {
+            return null;
+        }
+
+        $koma = strrpos($raw, ',');
+        $titik = strrpos($raw, '.');
+
+        if ($koma !== false && $titik !== false) {
+            if ($koma > $titik) {
+                $raw = str_replace('.', '', $raw);
+                $raw = str_replace(',', '.', $raw);
+            } else {
+                $raw = str_replace(',', '', $raw);
+            }
+        } elseif ($koma !== false) {
+            $desimal = strlen($raw) - $koma - 1;
+            $raw = ($desimal === 3) ? str_replace(',', '', $raw) : str_replace(',', '.', $raw);
+        }
+
+        if (!is_numeric($raw)) {
+            return null;
+        }
+
+        $angka = (float) $raw;
+
+        return $negatif ? -1 * abs($angka) : $angka;
+    }
+
+    /* -----------------------------------------------------------------
+       BAGIAN 3 - VALIDASI MASTER CUSTOMER, COA, PERIODE & DUPLIKASI
+       ----------------------------------------------------------------- */
+
+    /** Ambil referensi invoice lama yang sudah ada pada daftar piutang final. */
+    private function piutangImportExistingRefs(array $refs): array
+    {
+        $refs = array_values(array_unique(array_filter(array_map('trim', $refs))));
+        if (empty($refs)) {
+            return array();
+        }
+
+        $in = implode(',', array_fill(0, count($refs), '?'));
+        $rows = $this->db->query(
+            "SELECT BTRIM(source_docno) AS ref
+               FROM sc_trx.ar_hd
+              WHERE source_doctype = 'OPENING_AR'
+                AND UPPER(BTRIM(source_docno)) IN (" . $in . ")",
+            array_map('strtoupper', $refs)
+        )->getResultArray();
+
+        $hasil = array();
+        foreach ($rows as $row) {
+            $hasil[] = (string) $row['ref'];
+        }
+
+        return $hasil;
+    }
+
+    /** Peta master customer: kode => data customer. */
+    private function piutangImportCustomerMap(array $kodes): array
+    {
+        $kodes = array_values(array_unique(array_filter(array_map('trim', $kodes))));
+        if (empty($kodes)) {
+            return array();
+        }
+
+        $in = implode(',', array_fill(0, count($kodes), '?'));
+        $rows = $this->db->query(
+            "SELECT UPPER(BTRIM(kdcustomer)) AS kode,
+                    BTRIM(nmcustomer) AS nama,
+                    UPPER(BTRIM(COALESCE(status, ''))) AS status,
+                    UPPER(BTRIM(COALESCE(blacklist, ''))) AS blacklist
+               FROM sc_mst.customer
+              WHERE UPPER(BTRIM(kdcustomer)) IN (" . $in . ")",
+            array_map('strtoupper', $kodes)
+        )->getResultArray();
+
+        $peta = array();
+        foreach ($rows as $row) {
+            $peta[(string) $row['kode']] = $row;
+        }
+
+        return $peta;
+    }
+
+    /** Peta master COA: kode => data COA beserta jumlah anak akun. */
+    private function piutangImportCoaMap(array $kodes): array
+    {
+        $kodes = array_values(array_unique(array_filter(array_map('trim', $kodes))));
+        if (empty($kodes)) {
+            return array();
+        }
+
+        $in = implode(',', array_fill(0, count($kodes), '?'));
+        $rows = $this->db->query(
+            "SELECT UPPER(BTRIM(c.idcoa)) AS kode,
+                    BTRIM(c.nmcoa) AS nama,
+                    (SELECT COUNT(*) FROM sc_mst.coa x WHERE BTRIM(x.induk) = BTRIM(c.idcoa)) AS jmlanak
+               FROM sc_mst.coa c
+              WHERE UPPER(BTRIM(c.idcoa)) IN (" . $in . ")",
+            array_map('strtoupper', $kodes)
+        )->getResultArray();
+
+        $peta = array();
+        foreach ($rows as $row) {
+            $peta[(string) $row['kode']] = $row;
+        }
+
+        return $peta;
+    }
+
+    /** Daftar rentang periode yang sudah ditutup (closeperiod). */
+    private function piutangImportClosedPeriods(): array
+    {
+        $rows = $this->db->query(
+            "SELECT TO_CHAR(tanggal_mulai, 'YYYY-MM-DD') AS tanggal_mulai,
+                    TO_CHAR(tanggal_akhir, 'YYYY-MM-DD') AS tanggal_akhir
+               FROM sc_trx.closeperiod
+              WHERE (
+                        UPPER(BTRIM(COALESCE(status_closing, ''))) = 'CLOSED'
+                     OR UPPER(BTRIM(COALESCE(flagproses, ''))) IN ('TUTUP', 'CLOSED')
+                    )
+                AND tanggal_mulai IS NOT NULL
+                AND tanggal_akhir IS NOT NULL"
+        )->getResultArray();
+
+        return $rows;
+    }
+
+    /**
+     * Kroscek baris hasil parsing terhadap master customer, master COA,
+     * daftar piutang final, dan periode akuntansi yang sudah ditutup.
+     */
+    private function piutangImportValidate(array $items): array
+    {
+        $hasil = array(
+            'rows' => array(),
+            'errors' => array(),
+            'summary' => array('total' => 0, 'valid' => 0, 'error' => 0, 'nilai' => 0),
+            'ok' => false,
+        );
+
+        if (empty($items)) {
+            $hasil['errors'][] = 'File tidak memuat baris data piutang yang dapat dibaca.';
+
+            return $hasil;
+        }
+
+        $kodeCustomer = array();
+        $kodeCoa = array();
+        $refs = array();
+        foreach ($items as $item) {
+            $kodeCustomer[] = $item['kdcustomer'];
+            $kodeCoa[] = $item['coa_piutang'];
+            $kodeCoa[] = $item['coa_lawan'];
+            $refs[] = $item['source_ref'];
+        }
+
+        $customer = $this->piutangImportCustomerMap($kodeCustomer);
+        $coa = $this->piutangImportCoaMap($kodeCoa);
+        $existing = array_map('strtoupper', $this->piutangImportExistingRefs($refs));
+        $closed = $this->piutangImportClosedPeriods();
+
+        $terpakai = array();
+        $totalNilai = 0.0;
+        $jmlValid = 0;
+        $jmlError = 0;
+
+        foreach ($items as $item) {
+            $pesan = $this->piutangImportValidateRow($item, $customer, $coa, $existing, $closed, $terpakai);
+
+            $item['validation_message'] = implode('; ', $pesan);
+            $item['import_status'] = empty($pesan) ? 'V' : 'E';
+            $item['nilai_rupiah'] = round((float) $item['nilai_piutang'] * (float) $item['kurs'], 2);
+
+            if (empty($pesan)) {
+                $jmlValid++;
+                $totalNilai += (float) $item['nilai_piutang'];
+            } else {
+                $jmlError++;
+                $hasil['errors'][] = 'Baris ' . $item['row'] . ' (' . $item['kdcustomer'] . ' / ' . $item['source_ref'] . '): ' . $item['validation_message'];
+            }
+
+            $hasil['rows'][] = $item;
+        }
+
+        $hasil['summary'] = array(
+            'total' => count($items),
+            'valid' => $jmlValid,
+            'error' => $jmlError,
+            'nilai' => $totalNilai,
+        );
+        $hasil['ok'] = ($jmlValid > 0 && $jmlError === 0);
+
+        return $hasil;
+    }
+
+    /**
+     * Validasi satu baris piutang. Nilai turunan (nama customer, mata uang,
+     * kurs, nama COA) diisikan dari master bila pada file dikosongkan.
+     */
+    private function piutangImportValidateRow(array &$item, array $customer, array $coa, array $existing, array $closed, array &$terpakai): array
+    {
+        $pesan = array();
+
+        if ($item['source_ref'] === '') {
+            $pesan[] = 'NO REFERENSI INVOICE KOSONG';
+        } elseif (strlen($item['source_ref']) > 50) {
+            $pesan[] = 'NO REFERENSI INVOICE TERLALU PANJANG (MAKSIMAL 50 KARAKTER)';
+        }
+        if ($item['kdcustomer'] === '') {
+            $pesan[] = 'KODE CUSTOMER KOSONG';
+        }
+
+        $dataCustomer = $customer[$item['kdcustomer']] ?? null;
+        if ($item['kdcustomer'] !== '' && $dataCustomer === null) {
+            $pesan[] = 'KODE CUSTOMER (' . $item['kdcustomer'] . ') TIDAK TERDAFTAR';
+        } elseif (is_array($dataCustomer)) {
+            if ($dataCustomer['status'] !== '' && $dataCustomer['status'] !== 'F') {
+                $pesan[] = 'CUSTOMER TIDAK AKTIF';
+            }
+            if (in_array($dataCustomer['blacklist'], array('Y', 'YES', 'YA', '1', 'T'), true)) {
+                $pesan[] = 'CUSTOMER BERSTATUS BLACKLIST';
+            }
+            if ($item['ncustomer'] === '') {
+                $item['ncustomer'] = (string) $dataCustomer['nama'];
+            }
+        }
+
+        if ($item['currcode'] === '') {
+            $item['currcode'] = 'IDR';
+        }
+
+        if ($item['docdate'] === null) {
+            $pesan[] = 'TANGGAL DOKUMEN TIDAK VALID';
+        }
+        if ($item['duedate'] === null) {
+            $pesan[] = 'TANGGAL JATUH TEMPO TIDAK VALID';
+        }
+        if ($item['docdate'] !== null && $item['duedate'] !== null && $item['duedate'] < $item['docdate']) {
+            $pesan[] = 'JATUH TEMPO LEBIH KECIL DARI TANGGAL DOKUMEN';
+        }
+
+        if ($item['kurs'] === null && $item['currcode'] === 'IDR') {
+            $item['kurs'] = 1.0;
+        }
+        if ($item['kurs'] === null || $item['kurs'] <= 0) {
+            $pesan[] = 'KURS HARUS LEBIH BESAR DARI NOL';
+        }
+        if ($item['nilai_piutang'] === null || $item['nilai_piutang'] <= 0) {
+            $pesan[] = 'NILAI PIUTANG HARUS LEBIH BESAR DARI NOL';
+        }
+
+        foreach (array('coa_piutang' => 'COA PIUTANG', 'coa_lawan' => 'COA LAWAN') as $field => $label) {
+            $kode = $item[$field];
+            if ($kode === '') {
+                $pesan[] = $label . ' KOSONG';
+                continue;
+            }
+
+            $dataCoa = $coa[$kode] ?? null;
+            if ($dataCoa === null) {
+                $pesan[] = $label . ' (' . $kode . ') TIDAK TERDAFTAR';
+                continue;
+            }
+            if ((int) $dataCoa['jmlanak'] > 0) {
+                $pesan[] = $label . ' (' . $kode . ') BUKAN AKUN DETAIL';
+                continue;
+            }
+
+            $fieldNama = ($field === 'coa_piutang') ? 'nmcoa_piutang' : 'nmcoa_lawan';
+            if ($item[$fieldNama] === '') {
+                $item[$fieldNama] = (string) $dataCoa['nama'];
+            }
+        }
+
+        if ($item['coa_piutang'] !== '' && $item['coa_piutang'] === $item['coa_lawan']) {
+            $pesan[] = 'COA PIUTANG DAN COA LAWAN TIDAK BOLEH SAMA';
+        }
+
+        $kunci = $item['kdcustomer'] . '|' . $this->piutangImportNormHeader($item['source_ref']);
+        if (isset($terpakai[$kunci])) {
+            $pesan[] = 'BARIS GANDA (CUSTOMER DAN NO REFERENSI SAMA)';
+        }
+        $terpakai[$kunci] = true;
+
+        if (in_array(strtoupper($item['source_ref']), $existing, true)) {
+            $pesan[] = 'DOKUMEN SUDAH ADA DI DAFTAR PIUTANG';
+        }
+
+        if ($item['docdate'] !== null) {
+            foreach ($closed as $rentang) {
+                if ($item['docdate'] >= $rentang['tanggal_mulai'] && $item['docdate'] <= $rentang['tanggal_akhir']) {
+                    $pesan[] = 'PERIODE ' . substr($item['docdate'], 0, 7) . ' SUDAH DITUTUP';
+                    break;
+                }
+            }
+        }
+
+        return $pesan;
+    }
+
+    /* -----------------------------------------------------------------
+       BAGIAN 4 - BACAAN STAGING UNTUK KROSCEK DI LAYAR
+       ----------------------------------------------------------------- */
+
+    /**
+     * Baca staging batch aktif lalu kelompokkan menjadi dokumen piutang
+     * (satu dokumen = satu baris staging) beserta rincian jurnal saldo awal.
+     */
+    private function piutangImportStaging(): array
+    {
+        $hasil = array(
+            'docs' => array(),
+            'errors' => array(),
+            'summary' => array('total' => 0, 'valid' => 0, 'error' => 0, 'nilai' => 0),
+            'docno' => '',
+            'ok' => false,
+        );
+
+        $batch = $this->piutangImportBatch();
+        $batchId = trim((string) ($batch['batch_id'] ?? ''));
+        if ($batchId === '') {
+            return $hasil;
+        }
+
+        try {
+            $rows = $this->db->query(
+                "SELECT row_no, source_ref, kdcustomer, ncustomer, docdate, duedate,
+                        currcode, kurs, nilai_piutang, coa_piutang, nmcoa_piutang,
+                        coa_lawan, nmcoa_lawan, remarks, import_status,
+                        validation_message, docno, journal_status, ar_uniqueid
+                   FROM sc_im.ar_opening_piutang
+                  WHERE batch_id = ?
+                  ORDER BY row_no NULLS LAST, idurut",
+                array($batchId)
+            )->getResultArray();
+        } catch (\Throwable $e) {
+            log_message('error', 'piutangImportStaging gagal membaca staging: {pesan}', array('pesan' => $e->getMessage()));
+            $hasil['errors'][] = 'Data staging tidak dapat dibaca: ' . $this->piutangImportDbMessage($e);
+
+            return $hasil;
+        }
+
+        if (empty($rows)) {
+            return $hasil;
+        }
+
+        $total = 0;
+        $nilai = 0.0;
+
+        foreach ($rows as $row) {
+            $status = strtoupper(trim((string) $row['import_status']));
+            $ref = trim((string) $row['source_ref']);
+            $tanpaBukti = strncmp($ref, 'TANPA-REF-', 10) === 0;
+            if ($tanpaBukti) {
+                $ref = '';
+            }
+            $kurs = (float) $row['kurs'];
+            $nilaiPiutang = (float) $row['nilai_piutang'];
+            $nilaiRupiah = round($nilaiPiutang * $kurs, 2);
+
+            $total++;
+            $nilai += $nilaiPiutang;
+
+            if ($status === 'E') {
+                $hasil['errors'][] = 'Baris ' . (int) $row['row_no'] . ' (' . trim((string) $row['kdcustomer']) . ' / ' . ($ref !== '' ? $ref : 'tanpa no referensi') . '): ' . trim((string) $row['validation_message']);
+            }
+
+            $hasil['docs'][] = array(
+                'docno' => $ref,
+                'row_no' => (int) $row['row_no'],
+                'source_ref' => $ref,
+                'kdcustomer' => trim((string) $row['kdcustomer']),
+                'ncustomer' => trim((string) $row['ncustomer']),
+                'docdate' => (string) $row['docdate'],
+                'duedate' => (string) $row['duedate'],
+                'currcode' => trim((string) $row['currcode']),
+                'kurs' => $kurs,
+                'nilai_piutang' => $nilaiPiutang,
+                'nilai_rupiah' => $nilaiRupiah,
+                'remarks' => trim((string) $row['remarks']),
+                'status' => $status,
+                'validation_message' => trim((string) $row['validation_message']),
+                'jurnal_docno' => trim((string) $row['docno']),
+                'journal_status' => trim((string) $row['journal_status']),
+                'ar_uniqueid' => trim((string) $row['ar_uniqueid']),
+                'details' => array(
+                    array(
+                        'dk' => 'D',
+                        'coa' => trim((string) $row['coa_piutang']),
+                        'nmcoa' => trim((string) $row['nmcoa_piutang']),
+                        'nilai' => $nilaiRupiah,
+                    ),
+                    array(
+                        'dk' => 'K',
+                        'coa' => trim((string) $row['coa_lawan']),
+                        'nmcoa' => trim((string) $row['nmcoa_lawan']),
+                        'nilai' => $nilaiRupiah,
+                    ),
+                ),
+            );
+        }
+
+        $jmlValid = 0;
+        $jmlError = 0;
+        $jurnalDocno = '';
+        foreach ($hasil['docs'] as $doc) {
+            if ($jurnalDocno === '' && $doc['jurnal_docno'] !== '') {
+                $jurnalDocno = $doc['jurnal_docno'];
+            }
+            if ($doc['status'] === 'E') {
+                $jmlError++;
+            } elseif ($doc['status'] === 'V' || $doc['status'] === 'I') {
+                $jmlValid++;
+            }
+        }
+
+        $hasil['docno'] = $jurnalDocno;
+        $hasil['summary'] = array(
+            'total' => $total,
+            'valid' => $jmlValid,
+            'error' => $jmlError,
+            'nilai' => $nilai,
+        );
+        $hasil['ok'] = ($jmlValid > 0 && $jmlError === 0);
+
+        return $hasil;
+    }
+
+    /**
+     * Hapus staging batch tertentu.
+     *
+     * Baris yang sudah dibukukan (import_status = 'I') sengaja DIPERTAHANKAN
+     * sebagai jejak batch. Pembatalan manual menghapus staging lewat
+     * bersihkanImportPiutang().
+     */
+    private function piutangImportPurgeStaging(string $batchId): void
+    {
+        if ($batchId === '') {
+            return;
+        }
+
+        $this->db->table('sc_im.ar_opening_piutang')
+            ->where('batch_id', $batchId)
+            ->where('import_status !=', 'I')
+            ->delete();
+    }
+
+    /** Ambil pesan inti dari exception database agar layar tidak menampilkan detail teknis. */
+    private function piutangImportDbMessage(\Throwable $e): string
+    {
+        $pesan = $e->getMessage();
+
+        if (preg_match('/ERROR:\s*(.+?)(?:\r?\n|$)/i', $pesan, $cocok)) {
+            $pesan = trim($cocok[1]);
+        }
+
+        return trim($pesan);
+    }
+
+    /* -----------------------------------------------------------------
+       BAGIAN 5 - UNGGAH FILE KE STAGING IMPORT
+       ----------------------------------------------------------------- */
+
+    /**
+     * Unggah file, baca isi, validasi per baris, lalu simpan seluruh baris
+     * (valid maupun error) ke staging sc_im.ar_opening_piutang untuk dikroscek
+     * sebelum simpan final.
+     */
+    public function prosesImportPiutang()
+    {
+        set_time_limit(300);
+        $nama = trim((string) $this->session->get('nama'));
+        $redirect = base_url('arap/transaksi/import_piutang');
+
+        if ($nama === '') {
+            return redirect()->to($redirect)->with('error', 'Sesi pengguna tidak dikenali. Silakan login ulang.');
+        }
+        if (!$this->piutangImportCanInput()) {
+            return redirect()->to($redirect)->with('error', 'Anda tidak memiliki hak input pada menu Daftar Piutang.');
+        }
+
+        // Nomor bukti jurnal saldo awal wajib diisi manual (tidak dibuat
+        // otomatis). Nilai ini masuk ke staging.docno dan dipakai prosedur
+        // database sebagai docno jurnal OPENAR pada sc_trx.transaction_dt.
+        $docnoJurnal = $this->piutangImportJournalDocno($this->request->getPost('docno_jurnal'));
+        $docnoError = $this->piutangImportJournalDocnoError($docnoJurnal);
+        if ($docnoError !== '') {
+            return redirect()->to($redirect)->with('error', $docnoError);
+        }
+        if ($this->piutangImportJournalDocnoUsed($docnoJurnal)) {
+            return redirect()->to($redirect)
+                ->with('error', 'Nomor bukti jurnal ' . $docnoJurnal . ' sudah dipakai transaksi lain. Gunakan nomor bukti jurnal yang berbeda.');
+        }
+
+        $file = $this->request->getFile('file_import');
+        if (!$file || !$file->isValid()) {
+            return redirect()->to($redirect)->with('error', 'File tidak valid atau tidak ditemukan.');
+        }
+
+        $ext = strtolower($file->getExtension());
+        if (!in_array($ext, array('xlsx', 'xls', 'csv'), true)) {
+            return redirect()->to($redirect)->with('error', 'Format file harus XLSX, XLS, atau CSV.');
+        }
+        $clientName = (string) $file->getClientName();
+        if ($file->getSize() > 10 * 1024 * 1024) {
+            return redirect()->to($redirect)->with('error', 'Ukuran file maksimal 10 MB.');
+        }
+
+        $uploadPath = WRITEPATH . 'uploads/import_piutang/';
+        if (!is_dir($uploadPath) && !mkdir($uploadPath, 0775, true) && !is_dir($uploadPath)) {
+            return redirect()->to($redirect)->with('error', 'Folder upload tidak dapat dibuat.');
+        }
+
+        $safeUser = preg_replace('/[^A-Za-z0-9_-]/', '_', $nama);
+        $newName = $safeUser . '_' . date('YmdHis') . '_' . bin2hex(random_bytes(3)) . '.' . $ext;
+
+        try {
+            $file->move($uploadPath, $newName);
+        } catch (\Throwable $e) {
+            log_message('error', 'prosesImportPiutang gagal memindahkan file: {pesan}', array('pesan' => $e->getMessage()));
+
+            return redirect()->to($redirect)->with('error', 'File gagal diunggah: ' . $e->getMessage());
+        }
+
+        $path = $uploadPath . $newName;
+
+        try {
+            $rows = $this->piutangImportReadRows($path, $ext);
+        } catch (\Throwable $e) {
+            @unlink($path);
+            log_message('error', 'prosesImportPiutang gagal membaca file: {pesan}', array('pesan' => $e->getMessage()));
+
+            return redirect()->to($redirect)->with('error', 'File tidak dapat dibaca: ' . $e->getMessage());
+        }
+        @unlink($path);
+        unset($path);
+
+        try {
+            $items = $this->piutangImportParseRows($rows);
+        } catch (\Throwable $e) {
+            return redirect()->to($redirect)->with('error', 'File tidak dapat diproses: ' . $e->getMessage());
+        }
+        unset($rows);
+
+        if (empty($items)) {
+            return redirect()->to($redirect)->with('error', 'File tidak memuat baris data piutang. Periksa kembali isi file template.');
+        }
+
+        $validasi = $this->piutangImportValidate($items);
+
+        // Seluruh baris (valid maupun error) tetap dimasukkan ke staging agar
+        // pengguna dapat melihat temuan per baris pada layar kroscek. Baris
+        // berstatus E memblokir simpan final sampai file diperbaiki.
+        return $this->piutangImportStoreStaging($validasi['rows'], $clientName, $nama, $redirect, $docnoJurnal);
+    }
+
+    /**
+     * Tulis baris hasil validasi ke staging untuk batch baru dan simpan
+     * informasi batch pada session. Staging batch sebelumnya dibersihkan
+     * agar satu pengguna hanya memiliki satu batch aktif.
+     *
+     * $docnoJurnal adalah nomor bukti jurnal saldo awal (OPENAR) yang diisi
+     * manual oleh pengguna. Nomor ini disimpan pada setiap baris staging
+     * (sc_im.ar_opening_piutang.docno) karena prosedur database memerlukan
+     * tepat satu nomor bukti jurnal untuk seluruh batch.
+     */
+    private function piutangImportStoreStaging(array $rows, string $fileName, string $nama, string $redirect, string $docnoJurnal)
+    {
+        $batchId = 'SALDO-AWAL-AR-' . date('YmdHis') . '-' . strtoupper(bin2hex(random_bytes(3)));
+        $sebelum = $this->piutangImportBatch();
+        $now = date('Y-m-d H:i:s');
+        $tanggalHariIni = date('Y-m-d');
+
+        /* Identitas cabang pengguna untuk kolom staging idbranch/cabang. */
+        $dtlbranch = $this->m_global->q_branch()->getRowArray();
+        $idbranch = substr(trim((string) ($dtlbranch['branch'] ?? '')), 0, 20);
+        $cabang = substr(trim((string) ($dtlbranch['branchname'] ?? '')), 0, 30);
+
+        $staging = array();
+        $kunciTerpakai = array();
+
+        foreach ($rows as $row) {
+            $docdate = $row['docdate'] ?? null;
+            $duedate = $row['duedate'] ?? null;
+            $nilai = $row['nilai_piutang'];
+            $kurs = $row['kurs'];
+
+            $ref = trim((string) $row['source_ref']);
+            // source_ref bertipe NOT NULL dan unik per batch + docno + customer.
+            // Baris tanpa NO REFERENSI tetap disimpan (penanda sementara) supaya
+            // temuan validasinya tampil pada kroscek; status 'E' membuat baris
+            // ini tidak pernah ikut diposting.
+            if ($ref === '') {
+                $ref = 'TANPA-REF-' . (int) $row['row'];
+            }
+
+            // Kolom tanggal staging bertipe NOT NULL dengan CHECK
+            // (duedate >= docdate) dan nilai piutang CHECK (> 0). Baris yang
+            // tidak lolos tetap disimpan memakai nilai aman agar tampil pada
+            // kroscek, namun status 'E' + pesan validasinya dipertahankan
+            // sehingga tidak pernah ikut diposting.
+            if ($docdate === null) {
+                $docdate = $tanggalHariIni;
+            }
+            if ($duedate === null || $duedate < $docdate) {
+                $duedate = $docdate;
+            }
+            if ($nilai === null || (float) $nilai <= 0) {
+                $nilai = 0.01;
+            }
+            if ($kurs === null || (float) $kurs <= 0) {
+                $kurs = 1;
+            }
+
+            // UNIQUE (batch_id, docno, kdcustomer, source_ref): baris ganda
+            // dalam satu file diberi akhiran nomor baris agar tetap tersimpan
+            // sebagai baris ERROR dan tidak menggagalkan seluruh unggahan.
+            $kunci = strtoupper(trim((string) $row['kdcustomer'])) . '|' . $ref;
+            if (isset($kunciTerpakai[$kunci])) {
+                $ref = substr($ref, 0, 42) . '-D' . (int) $row['row'];
+            }
+            $kunciTerpakai[$kunci] = true;
+
+            $currcode = $row['currcode'] !== '' ? substr((string) $row['currcode'], 0, 3) : 'IDR';
+
+            $staging[] = array(
+                'batch_id' => $batchId,
+                'row_no' => (int) $row['row'],
+                'source_ref' => substr($ref, 0, 50),
+                'idbranch' => $idbranch,
+                'cabang' => $cabang,
+                'kdcustomer' => substr((string) $row['kdcustomer'], 0, 30),
+                'ncustomer' => substr((string) $row['ncustomer'], 0, 250),
+                'docdate' => $docdate,
+                'duedate' => $duedate,
+                'currcode' => $currcode,
+                'kurs' => (float) $kurs,
+                'nilai_piutang' => (float) $nilai,
+                'coa_piutang' => substr((string) $row['coa_piutang'], 0, 20),
+                'nmcoa_piutang' => substr((string) $row['nmcoa_piutang'], 0, 250),
+                'coa_lawan' => substr((string) $row['coa_lawan'], 0, 20),
+                'nmcoa_lawan' => substr((string) $row['nmcoa_lawan'], 0, 250),
+                'remarks' => $row['remarks'],
+                'docno' => $docnoJurnal,
+                'import_status' => ($row['import_status'] === 'E') ? 'E' : 'V',
+                'validation_message' => $row['validation_message'] !== '' ? $row['validation_message'] : null,
+                'journal_status' => 'PENDING',
+                'inputby' => $nama,
+                'inputdate' => $now,
+            );
+        }
+
+        $db = $this->db;
+        $db->transBegin();
+
+        try {
+            $this->piutangImportPurgeStaging(trim((string) ($sebelum['batch_id'] ?? '')));
+
+            foreach (array_chunk($staging, 100) as $chunk) {
+                $db->table('sc_im.ar_opening_piutang')->insertBatch($chunk);
+            }
+
+            if ($db->transStatus() === false) {
+                throw new \RuntimeException('Data staging gagal disimpan.');
+            }
+
+            $db->transCommit();
+        } catch (\Throwable $e) {
+            $db->transRollback();
+            log_message('error', 'prosesImportPiutang gagal menyimpan staging: {pesan}', array('pesan' => $e->getMessage()));
+
+            return redirect()->to($redirect)->with('error', 'Data staging gagal disimpan: ' . $this->piutangImportDbMessage($e));
+        }
+
+        // Minta basis data memvalidasi struktur baris staging (prosedur sc_im),
+        // lalu kembalikan status 'E' hasil validasi PHP: prosedur database hanya
+        // memeriksa struktur sehingga temuan master customer / COA / duplikat /
+        // periode tutup harus tetap menandai baris sebagai error.
+        $tolak = array();
+        try {
+            $db->query('CALL sc_im.sp_ar_opening_validate(?)', array($batchId));
+
+            foreach ($rows as $row) {
+                if (($row['import_status'] ?? '') !== 'E') {
+                    continue;
+                }
+
+                $db->table('sc_im.ar_opening_piutang')
+                    ->where('batch_id', $batchId)
+                    ->where('row_no', (int) $row['row'])
+                    ->update(array(
+                        'import_status' => 'E',
+                        'validation_message' => $row['validation_message'],
+                        'updatedate' => date('Y-m-d H:i:s'),
+                    ));
+            }
+
+            // Pesan 'VALID' dari view database tidak perlu ditampilkan pada
+            // kolom keterangan kroscek untuk baris yang siap dibukukan.
+            $db->table('sc_im.ar_opening_piutang')
+                ->where('batch_id', $batchId)
+                ->where('import_status', 'V')
+                ->where('validation_message', 'VALID')
+                ->update(array(
+                    'validation_message' => null,
+                    'updatedate' => date('Y-m-d H:i:s'),
+                ));
+
+            $tolak = $db->query(
+                "SELECT row_no, kdcustomer, source_ref, validation_message
+                   FROM sc_im.ar_opening_piutang
+                  WHERE batch_id = ?
+                    AND import_status = 'E'
+                  ORDER BY idurut",
+                array($batchId)
+            )->getResultArray();
+        } catch (\Throwable $e) {
+            log_message('error', 'prosesImportPiutang gagal menjalankan validasi staging: {pesan}', array('pesan' => $e->getMessage()));
+        }
+
+        $this->session->set('piutang_import_batch', array(
+            'batch_id' => $batchId,
+            'file' => $fileName,
+            'baris' => count($staging),
+            'uploaded' => $now,
+            'user' => $nama,
+            'docno' => $docnoJurnal,
+        ));
+
+        if (!empty($tolak)) {
+            $pesan = array();
+            foreach ($tolak as $baris) {
+                $refTampil = trim((string) $baris['source_ref']);
+                if (strncmp($refTampil, 'TANPA-REF-', 10) === 0) {
+                    $refTampil = 'tanpa no referensi';
+                }
+                $pesan[] = 'Baris ' . (int) $baris['row_no'] . ' (' . trim((string) $baris['kdcustomer']) . ' / ' . $refTampil . '): ' . trim((string) $baris['validation_message']);
+            }
+
+            return redirect()->to($redirect)
+                ->with('error', 'Upload tersimpan di staging, namun ' . count($tolak) . ' baris ditolak validasi basis data. Perbaiki file lalu unggah ulang.')
+                ->with('piutang_import_errors', $pesan);
+        }
+
+        return redirect()->to($redirect)->with(
+            'success',
+            'Upload berhasil: ' . count($staging) . ' dokumen piutang masuk staging. Periksa hasil kroscek sebelum simpan final.'
+        );
+    }
+
+    /* -----------------------------------------------------------------
+       BAGIAN 6 - SIMPAN FINAL KE DAFTAR PIUTANG & BATALKAN STAGING
+       ----------------------------------------------------------------- */
+
+    /**
+     * Posting seluruh baris staging yang valid menjadi dokumen saldo awal
+     * piutang (sc_trx.ar_hd) sekaligus jurnal saldo awal (journal_type OPENAR
+     * pada sc_trx.transaction_dt) melalui prosedur sc_im.sp_ar_opening_post.
+     *
+     * Prosedur mewajibkan tepat satu nomor bukti jurnal per batch
+     * (sc_im.ar_opening_piutang.docno, maksimal 20 karakter) dan menolak
+     * nomor bukti yang sudah dipakai transaksi lain. Nomor bukti diisi
+     * manual oleh pengguna, tidak dibuat otomatis oleh sistem.
+     */
+    public function simpanImportPiutang()
+    {
+        $nama = trim((string) $this->session->get('nama'));
+        $redirect = base_url('arap/transaksi/import_piutang');
+
+        if ($nama === '') {
+            return redirect()->to($redirect)->with('error', 'Sesi pengguna tidak dikenali. Silakan login ulang.');
+        }
+        if (!$this->piutangImportCanInput()) {
+            return redirect()->to($redirect)->with('error', 'Anda tidak memiliki hak input pada menu Daftar Piutang.');
+        }
+
+        $batchId = trim((string) ($this->piutangImportBatch()['batch_id'] ?? ''));
+        if ($batchId === '') {
+            return redirect()->to($redirect)->with('error', 'Tidak ada data staging aktif. Unggah file import terlebih dahulu.');
+        }
+
+        try {
+            $stat = $this->db->query(
+                "SELECT COUNT(*) AS total,
+                        COALESCE(COUNT(*) FILTER (WHERE import_status = 'V'), 0) AS valid,
+                        COALESCE(COUNT(*) FILTER (WHERE import_status = 'E'), 0) AS error,
+                        COALESCE(COUNT(*) FILTER (WHERE import_status = 'I'), 0) AS imported
+                   FROM sc_im.ar_opening_piutang
+                  WHERE batch_id = ?",
+                array($batchId)
+            )->getRowArray();
+        } catch (\Throwable $e) {
+            log_message('error', 'simpanImportPiutang gagal membaca staging: {pesan}', array('pesan' => $e->getMessage()));
+
+            return redirect()->to($redirect)->with('error', 'Data staging tidak dapat dibaca: ' . $this->piutangImportDbMessage($e));
+        }
+
+        $total = (int) ($stat['total'] ?? 0);
+        $jmlValid = (int) ($stat['valid'] ?? 0);
+        $jmlError = (int) ($stat['error'] ?? 0);
+        $jmlImported = (int) ($stat['imported'] ?? 0);
+
+        if ($total === 0) {
+            $this->session->remove('piutang_import_batch');
+
+            return redirect()->to($redirect)->with('error', 'Data staging batch ini sudah tidak tersedia. Silakan unggah ulang file template.');
+        }
+
+        if ($jmlError > 0) {
+            $tolak = array();
+            foreach ($this->db->query(
+                "SELECT row_no, kdcustomer, source_ref, validation_message
+                   FROM sc_im.ar_opening_piutang
+                  WHERE batch_id = ?
+                    AND import_status = 'E'
+                  ORDER BY idurut",
+                array($batchId)
+            )->getResultArray() as $baris) {
+                $refTampil = trim((string) $baris['source_ref']);
+                if (strncmp($refTampil, 'TANPA-REF-', 10) === 0) {
+                    $refTampil = 'tanpa no referensi';
+                }
+                $tolak[] = 'Baris ' . (int) $baris['row_no'] . ' (' . trim((string) $baris['kdcustomer']) . ' / ' . $refTampil . '): ' . trim((string) $baris['validation_message']);
+            }
+
+            return redirect()->to($redirect)
+                ->with('error', 'Simpan final dibatalkan: masih ada ' . $jmlError . ' baris tidak valid pada staging.')
+                ->with('piutang_import_errors', $tolak);
+        }
+
+        if ($jmlValid === 0 && $jmlImported > 0) {
+            return redirect()->to($redirect)->with('error', 'Seluruh baris batch ini sudah pernah dibukukan (' . $jmlImported . ' dokumen). Bersihkan staging untuk memulai import baru.');
+        }
+        if ($jmlValid === 0) {
+            return redirect()->to($redirect)->with('error', 'Tidak ada baris valid yang dapat dibukukan pada batch ini.');
+        }
+
+        // Nomor bukti jurnal saldo awal (OPENAR). Nilai pada form simpan final
+        // boleh mengoreksi nomor bukti saat unggah; bila dikosongkan, nomor
+        // bukti yang tersimpan di staging dipakai kembali.
+        $docnoJurnal = $this->piutangImportJournalDocno($this->request->getPost('docno_jurnal'));
+        if ($docnoJurnal === '') {
+            try {
+                $docnoJurnal = trim((string) ($this->db->query(
+                    "SELECT COALESCE(BTRIM(MAX(docno)), '') AS docno
+                       FROM sc_im.ar_opening_piutang
+                      WHERE batch_id = ?",
+                    array($batchId)
+                )->getRowArray()['docno'] ?? ''));
+            } catch (\Throwable $e) {
+                log_message('error', 'simpanImportPiutang gagal membaca nomor bukti jurnal staging: {pesan}', array('pesan' => $e->getMessage()));
+            }
+        }
+
+        $docnoError = $this->piutangImportJournalDocnoError($docnoJurnal);
+        if ($docnoError !== '') {
+            return redirect()->to($redirect)->with('error', $docnoError);
+        }
+        if ($this->piutangImportJournalDocnoUsed($docnoJurnal)) {
+            return redirect()->to($redirect)
+                ->with('error', 'Nomor bukti jurnal ' . $docnoJurnal . ' sudah dipakai transaksi lain. Gunakan nomor bukti jurnal yang berbeda.');
+        }
+
+        // Satu transaksi database: simpan nomor bukti jurnal ke staging,
+        // posting sc_trx.ar_hd + sc_trx.transaction_dt (OPENAR) lewat prosedur,
+        // lalu bersihkan staging batch. Bila prosedur gagal seluruh perubahan
+        // dibatalkan sehingga tidak ada AR/jurnal setengah jadi.
+        $db = $this->db;
+        $db->transBegin();
+
+        try {
+            $db->table('sc_im.ar_opening_piutang')
+                ->where('batch_id', $batchId)
+                ->update(array(
+                    'docno' => $docnoJurnal,
+                    'updatedate' => date('Y-m-d H:i:s'),
+                ));
+
+            $db->query('CALL sc_im.sp_ar_opening_post(?, ?)', array($batchId, substr($nama, 0, 50)));
+
+            if ($db->transStatus() === false) {
+                throw new \RuntimeException('Prosedur posting saldo awal piutang gagal dijalankan.');
+            }
+
+            $db->transCommit();
+        } catch (\Throwable $e) {
+            $db->transRollback();
+            log_message('error', 'simpanImportPiutang gagal posting AR/jurnal saldo awal: {pesan}', array('pesan' => $e->getMessage()));
+
+            return redirect()->to($redirect)->with('error', 'Simpan final dibatalkan: ' . $this->piutangImportDbMessage($e));
+        }
+
+        $jmlMasuk = 0;
+        $jmlSisa = 0;
+        $jmlJurnal = 0;
+        $totalDebet = 0.0;
+        $totalKredit = 0.0;
+        try {
+            $jmlMasuk = (int) ($this->db->query(
+                "SELECT COUNT(*) AS c FROM sc_im.ar_opening_piutang WHERE batch_id = ? AND import_status = 'I'",
+                array($batchId)
+            )->getRowArray()['c'] ?? 0);
+            $jmlSisa = (int) ($this->db->query(
+                "SELECT COUNT(*) AS c FROM sc_im.ar_opening_piutang WHERE batch_id = ? AND import_status <> 'I'",
+                array($batchId)
+            )->getRowArray()['c'] ?? 0);
+
+            $jurnal = $this->db->query(
+                "SELECT COUNT(*) AS baris,
+                        COALESCE(SUM(debet), 0) AS debet,
+                        COALESCE(SUM(kredit), 0) AS kredit
+                   FROM sc_trx.transaction_dt
+                  WHERE BTRIM(docno) = ?
+                    AND doctype = 'OPENAR'
+                    AND journal_type = 'OPENAR'
+                    AND source_table = 'sc_im.ar_opening_piutang'",
+                array($docnoJurnal)
+            )->getRowArray();
+            $jmlJurnal = (int) ($jurnal['baris'] ?? 0);
+            $totalDebet = (float) ($jurnal['debet'] ?? 0);
+            $totalKredit = (float) ($jurnal['kredit'] ?? 0);
+        } catch (\Throwable $e) {
+            log_message('error', 'simpanImportPiutang gagal menghitung hasil posting: {pesan}', array('pesan' => $e->getMessage()));
+        }
+
+        $this->piutangImportPurgeStaging($batchId);
+        $this->session->remove('piutang_import_batch');
+
+        if ($jmlMasuk === 0) {
+            return redirect()->to($redirect)->with('error', 'Tidak ada dokumen yang berhasil dibukukan. Kemungkinan referensi invoice sudah ada di Daftar Piutang.');
+        }
+
+        $pesanJurnal = ($jmlJurnal > 0)
+            ? ' Jurnal saldo awal OPENAR No. ' . $docnoJurnal . ' terposting ' . $jmlJurnal . ' baris (debet Rp '
+                . number_format($totalDebet, 2, ',', '.') . ' / kredit Rp ' . number_format($totalKredit, 2, ',', '.') . ').'
+            : ' Jurnal saldo awal OPENAR No. ' . $docnoJurnal . ' tidak terdeteksi pada sc_trx.transaction_dt; periksa prosedur sc_im.sp_ar_opening_post.';
+
+        if ($jmlSisa > 0) {
+            return redirect()->to($redirect)->with(
+                'success',
+                $jmlMasuk . ' dokumen saldo awal piutang berhasil dibukukan. ' . $jmlSisa . ' baris dilewati karena referensinya sudah ada di Daftar Piutang.' . $pesanJurnal
+            );
+        }
+
+        return redirect()->to($redirect)->with(
+            'success',
+            $jmlMasuk . ' dokumen saldo awal piutang berhasil dibukukan (status dokumen A).' . $pesanJurnal
+        );
+    }
+
+    /**
+     * Batalkan import saldo awal piutang: baris staging yang belum dibukukan
+     * dihapus dan batch aktif pada session dilepas.
+     */
+    public function bersihkanImportPiutang()
+    {
+        $nama = trim((string) $this->session->get('nama'));
+        $redirect = base_url('arap/transaksi/import_piutang');
+
+        if ($nama === '') {
+            return redirect()->to($redirect)->with('error', 'Sesi pengguna tidak dikenali. Silakan login ulang.');
+        }
+        if (!$this->piutangImportCanInput()) {
+            return redirect()->to($redirect)->with('error', 'Anda tidak memiliki hak input pada menu Daftar Piutang.');
+        }
+
+        $batchId = trim((string) ($this->piutangImportBatch()['batch_id'] ?? ''));
+        if ($batchId === '') {
+            return redirect()->to($redirect)->with('error', 'Tidak ada data staging yang dapat dibatalkan.');
+        }
+
+        try {
+            $this->db->table('sc_im.ar_opening_piutang')
+                ->where('batch_id', $batchId)
+                ->whereIn('import_status', array('P', 'V', 'E'))
+                ->delete();
+        } catch (\Throwable $e) {
+            log_message('error', 'bersihkanImportPiutang gagal menghapus staging: {pesan}', array('pesan' => $e->getMessage()));
+
+            return redirect()->to($redirect)->with('error', 'Staging gagal dibersihkan: ' . $this->piutangImportDbMessage($e));
+        }
+
+        $this->session->remove('piutang_import_batch');
+
+        return redirect()->to($redirect)->with('success', 'Import saldo awal piutang dibatalkan. Data staging batch tersebut sudah dibersihkan.');
+    }
 }

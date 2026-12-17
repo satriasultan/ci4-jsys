@@ -155,6 +155,9 @@ INSERT INTO sc_mst.menuprg (
 ('JTS', 1, 'I.L.A',   'TRANSAKSI',          'I.L',  '0',     'S', false, 'fa-list',    '#',                    'LEFT', 'NO'),
 ('JTS', 1, 'I.L.A.1', 'NOTA DEBIT / KREDIT','I.L',  'I.L.A', 'P', false, 'fa-tasks',   'arap/transaksi/ndk',   'LEFT', 'NO'),
 ('JTS', 2, 'I.L.A.2', 'TANDA TERIMA',       'I.L',  'I.L.A', 'P', false, 'fa-tasks',   'arap/transaksi/tterima','LEFT','NO'),
+('JTS', 3, 'I.L.A.3', 'DAFTAR HUTANG',       'I.L',  'I.L.A', 'P', false, 'fa-tasks',   'arap/transaksi/daftar_hutang','LEFT','NO'),
+('JTS', 4, 'I.L.A.4', 'DAFTAR PIUTANG',       'I.L',  'I.L.A', 'P', false, 'fa-tasks',   'arap/transaksi/daftar_piutang','LEFT','NO'),
+
 ('JTS', 2, 'I.L.B',   'LAPORAN',            'I.L',  '0',     'S', false, 'fa-file-text','#',                   'LEFT', 'NO'),
 ('JTS', 1, 'I.L.B.1', 'LAP. NOTA DEBIT & KREDIT','I.L','I.L.B','P', false,'fa-tasks', 'arap/report/lapndk',   'LEFT', 'NO');
 
@@ -246,19 +249,26 @@ INSERT INTO sc_mst.menuprg (
 ('JTS', 5, 'I.H.D.5', 'PEMAKAIAN BARANG','I.H', 'I.H.D', 'P', false, 'fa-lightbulb-o', 'report/trans/pmkbrng',  'LEFT', 'NO'),
 
 -- I.H.E children (HUTANG / AP)
-('JTS', 1, 'I.H.E.1', 'POSISI HUTANG',        'I.H', 'I.H.E', 'P', false, 'fa-lightbulb-o', 'report/trans/posisihutang',    'LEFT', 'NO'),
+--('JTS', 1, 'I.H.E.1', 'POSISI HUTANG',        'I.H', 'I.H.E', 'P', false, 'fa-lightbulb-o', 'report/trans/posisihutang',    'LEFT', 'NO'),
 ('JTS', 2, 'I.H.E.2', 'BUKU PEMBANTU HUTANG', 'I.H', 'I.H.E', 'P', false, 'fa-lightbulb-o', 'report/trans/bukuhutang',       'LEFT', 'NO'),
-('JTS', 3, 'I.H.E.3', 'PROYEKSI HUTANG',      'I.H', 'I.H.E', 'P', false, 'fa-lightbulb-o', 'report/trans/proyeksihutang',   'LEFT', 'NO'),
-('JTS', 4, 'I.H.E.4', 'UMUR HUTANG',          'I.H', 'I.H.E', 'P', false, 'fa-lightbulb-o', 'report/trans/umurhutang',       'LEFT', 'NO'),
+--('JTS', 3, 'I.H.E.3', 'PROYEKSI HUTANG',      'I.H', 'I.H.E', 'P', false, 'fa-lightbulb-o', 'report/trans/proyeksihutang',   'LEFT', 'NO'),
+--('JTS', 4, 'I.H.E.4', 'UMUR HUTANG',          'I.H', 'I.H.E', 'P', false, 'fa-lightbulb-o', 'report/trans/umurhutang',       'LEFT', 'NO'),
 ('JTS', 5, 'I.H.E.5', 'HISTORY NOTA HUTANG',  'I.H', 'I.H.E', 'P', false, 'fa-lightbulb-o', 'report/trans/historynotahutang','LEFT', 'NO'),
 
 -- I.H.F children (PIUTANG / AR)
-('JTS', 1, 'I.H.F.1', 'POSISI PIUTANG',           'I.H', 'I.H.F', 'P', false, 'fa-lightbulb-o', 'report/trans/posisipiutang',      'LEFT', 'NO'),
+--('JTS', 1, 'I.H.F.1', 'POSISI PIUTANG',           'I.H', 'I.H.F', 'P', false, 'fa-lightbulb-o', 'report/trans/posisipiutang',      'LEFT', 'NO'),
 ('JTS', 2, 'I.H.F.2', 'BUKU PEMBANTU PIUTANG',    'I.H', 'I.H.F', 'P', false, 'fa-lightbulb-o', 'report/trans/bukupiutang',        'LEFT', 'NO'),
-('JTS', 3, 'I.H.F.3', 'PROYEKSI PIUTANG',         'I.H', 'I.H.F', 'P', false, 'fa-lightbulb-o', 'report/trans/proyeksipiutang',    'LEFT', 'NO'),
-('JTS', 4, 'I.H.F.4', 'UMUR PIUTANG',             'I.H', 'I.H.F', 'P', false, 'fa-lightbulb-o', 'report/trans/umurpiutang',        'LEFT', 'NO'),
-('JTS', 5, 'I.H.F.5', 'UMUR PIUTANG GLOBAL',      'I.H', 'I.H.F', 'P', false, 'fa-lightbulb-o', 'report/trans/umurpiutangglobal',  'LEFT', 'NO'),
+--('JTS', 3, 'I.H.F.3', 'PROYEKSI PIUTANG',         'I.H', 'I.H.F', 'P', false, 'fa-lightbulb-o', 'report/trans/proyeksipiutang',    'LEFT', 'NO'),
+--('JTS', 4, 'I.H.F.4', 'UMUR PIUTANG',             'I.H', 'I.H.F', 'P', false, 'fa-lightbulb-o', 'report/trans/umurpiutang',        'LEFT', 'NO'),
+--('JTS', 5, 'I.H.F.5', 'UMUR PIUTANG GLOBAL',      'I.H', 'I.H.F', 'P', false, 'fa-lightbulb-o', 'report/trans/umurpiutangglobal',  'LEFT', 'NO'),
 ('JTS', 6, 'I.H.F.6', 'HISTORY NOTA PIUTANG',     'I.H', 'I.H.F', 'P', false, 'fa-lightbulb-o', 'report/trans/historynotapiutang', 'LEFT', 'NO'),
+delete from sc_mst.menuprg where kodemenu in ('I.H.E.1','I.H.E.3','I.H.E.4');
+delete from sc_mst.menuprg where kodemenu in ('I.H.F.1','I.H.F.3','I.H.F.4','I.H.F.5');
+delete from sc_mst.role_permissions where kodemenu in ('I.H.E.1','I.H.E.3','I.H.E.4','I.H.F.1','I.H.F.3','I.H.F.4','I.H.F.5');
+UPDATE sc_mst.menuprg SET namamenu='LAPORAN HUTANG' where kodemenu='I.H.E.2';
+UPDATE sc_mst.menuprg SET namamenu='KARTU HUTANG' where kodemenu='I.H.E.5';
+UPDATE sc_mst.menuprg SET namamenu='LAPORAN PIUTANG' where kodemenu='I.H.F.2';
+UPDATE sc_mst.menuprg SET namamenu='KARTU PIUTANG' where kodemenu='I.H.F.6';
 
 -- I.H.G children (KEUANGAN & ACCOUNTING)
 ('JTS', 1, 'I.H.G.1', 'BUKU BESAR DETAIL',        'I.H', 'I.H.G', 'P', false, 'fa-lightbulb-o', 'report/trans/bukubesar',       'LEFT', 'NO'),
@@ -270,4 +280,6 @@ INSERT INTO sc_mst.menuprg (
 -- I.H.H children (PRODUKSI)
 ('JTS', 1, 'I.H.H.1', 'LAPORAN WO',               'I.H', 'I.H.H', 'P', false, 'fa-lightbulb-o', 'report/trans/wo',              'LEFT', 'NO');
 
+('JTS', 9, 'I.H.I',   'LOG',             'I.H', '0',     'S', false, 'fa-industry',    '',                       'LEFT', 'NO'),
+('JTS', 1, 'I.H.I.1', 'LAPORAN LOG',               'I.H', 'I.H.I', 'P', false, 'fa-lightbulb-o', 'report/logtrans/historylog',              'LEFT', 'NO');
 COMMIT;

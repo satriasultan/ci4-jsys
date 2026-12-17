@@ -12,6 +12,15 @@ $pmkThemeVer = is_file($pmkThemeAbs) ? filemtime($pmkThemeAbs) : date('YmdHis');
 ?>
 <link rel="stylesheet" href="<?= base_url($pmkThemeRel) ?>?v=<?= $pmkThemeVer ?>">
 
+<style>
+    /* Kolom Harga & Nilai TIDAK ditampilkan pada input Pemakaian Barang.
+       Harga diambil otomatis dari average cost per item (barang + batch +
+       satuan s.d. tanggal dokumen) di server. Elemen input tetap berada di
+       DOM (display:none) agar perhitungan Qty x Harga, total, dan payload
+       simpan baris tetap berjalan seperti biasa. */
+    #pmkGrid .pmk-col-money {
+        display: none !important;
+    }
 </style>
 <div class="corp-form-container">
 
@@ -244,8 +253,8 @@ $pmkThemeVer = is_file($pmkThemeAbs) ? filemtime($pmkThemeAbs) : date('YmdHis');
                                             <th class="pmk-sortable" data-key="batch" style="min-width:150px;">Batch / Spec</th>
                                             <th class="pmk-sortable" data-key="unit" style="min-width:90px;">Satuan</th>
                                             <th class="pmk-sortable text-end" data-key="qty" style="min-width:100px;">Qty</th>
-                                            <th class="pmk-sortable text-end" data-key="val" style="min-width:120px;">Harga</th>
-                                            <th class="pmk-sortable text-end" data-key="valsum" style="min-width:140px;">Nilai</th>
+                                            <th class="pmk-sortable text-end pmk-col-money" data-key="val" style="min-width:120px;">Harga</th>
+                                            <th class="pmk-sortable text-end pmk-col-money" data-key="valsum" style="min-width:140px;">Nilai</th>
                                             <th class="pmk-sortable text-end" data-key="stok" style="min-width:120px;">Stok Tersedia</th>
                                             <th class="pmk-sortable" data-key="description" style="min-width:220px;">Keterangan</th>
                                             <th class="pmk-col-aksi">Aksi</th>
@@ -257,8 +266,8 @@ $pmkThemeVer = is_file($pmkThemeAbs) ? filemtime($pmkThemeAbs) : date('YmdHis');
                                         <tr>
                                             <td colspan="6" class="text-right">GRAND TOTAL :</td>
                                             <td class="text-end" id="totalQty">0</td>
-                                            <td></td>
-                                            <td class="text-end" id="totalNilai">0</td>
+                                            <td class="pmk-col-money"></td>
+                                            <td class="text-end pmk-col-money" id="totalNilai">0</td>
                                             <td colspan="3"></td>
                                         </tr>
                                         </tfoot>
