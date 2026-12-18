@@ -10375,8 +10375,16 @@ class Production extends BaseController
         $builder = $this->db->table('sc_tmp.woe');
         $exists = $builder->where('docno', $docno)->countAllResults();
 
-        // HEADER SUDAH ADA â†’ TIDAK PERLU RELOAD
+        // HEADER SUDAH ADA → pastikan cabang tidak tertinggal kosong.
         if ($exists > 0) {
+            $builder->where('docno', $docno)
+                ->where('inputby', $nama)
+                ->update([
+                    'cabang'     => $cabang,
+                    'updateby'   => $nama,
+                    'updatedate' => date('Y-m-d H:i:s'),
+                ]);
+
             return $this->response->setJSON([
                 'success' => true,
                 'reload'  => false
@@ -10446,31 +10454,59 @@ class Production extends BaseController
 
             $isinclusive = ($isinclusive === 'YES') ? 'YES' : 'NO';
 
-            $builderHeader->insert([
-                'docno'     => $docno,
-                'cabang'     => $this->request->getPost('cabang'),
-                'docdate'   => date('Y-m-d', strtotime(trim($this->request->getPost('docdate')))),
-                // 'senddate'   => date('Y-m-d', strtotime(trim($this->request->getPost('senddate')))),
-                'jthtempo'     => $this->request->getPost('jthtempo'),
-                'isinclusive'     => $isinclusive,
+            /*
+             * sc_tmp.woe hanya memiliki kolom header WOE.
+             * Jangan memasukkan kolom LPB (jthtempo, supplier, tax, kurs, dll)
+             * yang tidak ada di tabel ini.
+             */
+            $cabangInsert = trim((string) $this->request->getPost('cabang'));
+            if ($cabangInsert === '') {
+                $suffix = strtoupper(substr((string) strrchr(trim($docno), '/'), 1));
+                if (strpos($suffix, 'PA') === 0) {
+                    $cabangInsert = '01.01';
+                } elseif (strpos($suffix, 'PB') === 0) {
+                    $cabangInsert = '01.02';
+                }
+            }
 
-                'kdsupplier'    => strtoupper($this->request->getPost('kdsupplier')),
-                'alamatsupplier'    => strtoupper($this->request->getPost('alamatsupplier')),
-                // 'alamatkirim'    => strtoupper($this->request->getPost('alamatkirim')),
-                'idtax'    => strtoupper($this->request->getPost('idtax')),
-                'biayavol'    => ($this->request->getPost('biayavol')),
-                'biayavol2'    => ($this->request->getPost('biayavol2')),
-                'nosj'    => strtoupper($this->request->getPost('nosj')),
-                'nofaktur'    => strtoupper($this->request->getPost('nofaktur')),
-                'currcode'    => strtoupper($this->request->getPost('currcode')),
-                'kurs'    => ($this->request->getPost('kurs')),
-                'keterangan'    => strtoupper($this->request->getPost('keterangan')),
-                'status'    => 'E',
-                'inputby'   => $nama,
-                'inputdate' => date('Y-m-d H:i:s')
+            $builderHeader->insert([
+                'docno'      => $docno,
+                'cabang'     => $cabangInsert,
+                'docdate'    => date('Y-m-d', strtotime(trim($this->request->getPost('docdate')))),
+                'pemohon'    => strtoupper(trim((string) $this->request->getPost('pemohon'))),
+                'keterangan' => strtoupper((string) $this->request->getPost('keterangan')),
+                'status'     => 'E',
+                'inputby'    => $nama,
+                'inputdate'  => date('Y-m-d H:i:s')
             ]);
 
             $reload = true;
+        } else {
+            /*
+             * Header sudah ada: jangan biarkan cabang kosong/tertinggal
+             * saat user memilih/mengubah cabang setelah draft dibuat.
+             */
+            $cabangPost = trim((string) $this->request->getPost('cabang'));
+
+            if ($cabangPost === '') {
+                $suffix = strtoupper(substr((string) strrchr(trim($docno), '/'), 1));
+                if (strpos($suffix, 'PA') === 0) {
+                    $cabangPost = '01.01';
+                } elseif (strpos($suffix, 'PB') === 0) {
+                    $cabangPost = '01.02';
+                }
+            }
+
+            if ($cabangPost !== '') {
+                $builderHeader
+                    ->where('docno', $docno)
+                    ->where('inputby', $nama)
+                    ->update([
+                        'cabang'     => $cabangPost,
+                        'updateby'   => $nama,
+                        'updatedate' => date('Y-m-d H:i:s'),
+                    ]);
+            }
         }
 
         $builderDetail = $db->table('sc_tmp.woe_dtl');
@@ -10810,7 +10846,12 @@ class Production extends BaseController
 
         // Ambil semua data dari POST
         $cabang = trim($this->request->getPost('cabang'));
-        $docdate = date('Y-m-d', strtotime(trim($this->request->getPost('docdate'))));
+
+        $docdateRaw = trim((string) $this->request->getPost('docdate'));
+        $docdate = $docdateRaw !== ''
+            ? date('Y-m-d', strtotime($docdateRaw))
+            : '';
+
         $pemohon = trim($this->request->getPost('pemohon'));
         $bagian = strtoupper($this->request->getPost('bagian'));
         $wono = strtoupper($this->request->getPost('wono'));
@@ -10837,11 +10878,37 @@ class Production extends BaseController
             ->get()
             ->getRowArray();
 
+        /*
+         * Fallback update: jangan menimpa nilai lama dengan kosong/0
+         * jika field tidak ikut terkirim dari form.
+         */
+        if (trim((string) $this->request->getPost('buildfor')) === '') {
+            $buildfor_clean = $existingData['buildfor'] ?? $buildfor_clean;
+        }
+
+        if ($cabang === '') {
+            $cabang = trim((string) ($existingData['cabang'] ?? ''));
+        }
+
+        if ($cabang === '') {
+            $suffix = strtoupper(substr((string) strrchr(trim($docno), '/'), 1));
+            if (strpos($suffix, 'PA') === 0) {
+                $cabang = '01.01';
+            } elseif (strpos($suffix, 'PB') === 0) {
+                $cabang = '01.02';
+            }
+        }
+
+        if ($docdateph === null && !empty($existingData['docdate'])) {
+            $docdateph = $existingData['docdate'];
+        }
+
         $builder = $this->db->table('sc_tmp.woe');
 
         if ($existingData) {
             // **UPDATE DATA YANG SUDAH ADA**
             $updateHeader = [
+                'cabang' => $cabang,
                 'docdate' => $docdateph,
                 'pemohon' => $pemohon,
                 'bagian' => $bagian,

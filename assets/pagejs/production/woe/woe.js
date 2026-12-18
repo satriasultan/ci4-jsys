@@ -110,12 +110,15 @@ function documentReadable(){
     // });
     var docno = $('[name="docno"]').val()
 
-    /* Auto-fill WO hanya berjalan di entry baru; halaman update memakai data existing */
-    window.woeSuppressAutoFill = /updateWOE/i.test(window.location.href);
-
-    window.setTimeout(function () {
-        window.woeSuppressAutoFill = false;
-    }, 2000);
+    /*
+     * Auto-fill WO hanya berjalan di entry baru.
+     * Halaman update memakai data existing dan TIDAK boleh membuka
+     * kembali auto-fill setelah timeout, karena respons AJAX BOM/WO
+     * bisa datang terlambat dan menimpa buildfor yang sudah terisi.
+     */
+    window.woeSuppressAutoFill =
+        window.woeEditMode === true ||
+        /updateWOE/i.test(window.location.href);
 
     $.ajax({
         type: 'GET',
@@ -213,7 +216,6 @@ function documentReadable(){
                 $('[name="desc_bom"]').val(json.dataTables.items[0].desc_bom);
                 $('[name="buildfor"]').val(json.dataTables.items[0].buildfor);
                 $('[name="nmbarang_jadi"]').val(json.dataTables.items[0].nmbarang_jadi);
-                window.woeSuppressAutoFill = false;
             }, 1500);
 
 
@@ -590,6 +592,14 @@ $("#wono").select2({
     templateResult: formatWO, // omitted for brevity, see the source of this page
     templateSelection: formatWOSelection // omitted for brevity, see the source of this page
 }).on("select2:select", function (e) {
+    /*
+     * Mode update: jangan reset BOM/buildfor dan jangan auto-fill dari WO.
+     * Data edit sudah dimuat dari header existing.
+     */
+    if (window.woeSuppressAutoFill) {
+        return;
+    }
+
     resetBOM();
     enableBOM();
     var data = e.params.data;
@@ -600,18 +610,22 @@ $("#wono").select2({
 });
 
 $('#wono').on('select2:clear', function () {
+    if (window.woeSuppressAutoFill) {
+        return;
+    }
 
     resetBOM();
-
 });
 
 $('#bomno').on('select2:clear', function () {
+    if (window.woeSuppressAutoFill) {
+        return;
+    }
 
     $('[name="desc_bom"]').val('');
     $('[name="buildfor"]').val('');
 
     resetItem();
-
 });
 
 /* Format Group */
@@ -680,11 +694,26 @@ $("#bomno").select2({
     templateResult: formatBOM, // omitted for brevity, see the source of this page
     templateSelection: formatBOMSelection // omitted for brevity, see the source of this page
 }).on("select2:select", function (e) {
+    /*
+     * Mode update: jangan timpa desc_bom/buildfor dari header existing
+     * dengan nilai BOM yang bisa kosong/0.
+     */
+    if (window.woeSuppressAutoFill) {
+        return;
+    }
+
     resetItem();
     enableItem();
     var data = e.params.data;
-    $('[name="desc_bom"]').val(data.desc_bom.trim()).prop("readonly", true);
-    $('[name="buildfor"]').val(data.buildfor.trim()).prop("readonly", true);
+
+    $('[name="desc_bom"]')
+        .val(String(data.desc_bom || '').trim())
+        .prop("readonly", true);
+
+    $('[name="buildfor"]')
+        .val(String(data.buildfor || '').trim())
+        .prop("readonly", true);
+
     // $('[name="unit"]').val(data.unit.trim()).prop("readonly", true);
     // $("#batch").val(null).trigger('change');
 });
@@ -759,8 +788,19 @@ $("#idbarang_jadi").select2({
     templateResult: formatBRG, // omitted for brevity, see the source of this page
     templateSelection: formatBRGSelection // omitted for brevity, see the source of this page
 }).on("select2:select", function (e) {
+    /*
+     * Mode update: jangan timpa nama barang jadi dari header existing
+     * dengan respons AJAX yang bisa kosong.
+     */
+    if (window.woeSuppressAutoFill) {
+        return;
+    }
+
     var data = e.params.data;
-    $('[name="nmbarang_jadi"]').val(data.nmbarang.trim()).prop("readonly", true);
+    $('[name="nmbarang_jadi"]')
+        .val(String(data.nmbarang || '').trim())
+        .prop("readonly", true);
+
     // $('[name="unit"]').val(data.unit.trim()).prop("readonly", true);
     // $("#batch").val(null).trigger('change');
 });

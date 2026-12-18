@@ -1190,6 +1190,9 @@
 
 
 
+<script type="text/javascript">
+    window.woeEditMode = <?= (!empty($dtldata['docno']) && trim((string) $dtldata['docno']) !== '') ? 'true' : 'false' ?>;
+</script>
 <script type="application/javascript" src="<?= base_url('assets/pagejs/production/woe/woe.js') ?>"></script>
 <script type="text/javascript">
     /* ==========================================================
@@ -1385,6 +1388,13 @@
 
         /* AUTOFILL INPUT AWAL CABANG / JOB */
         var hasDraftDoc = dtldata && dtldata.docno && dtldata.docno.toString().trim() !== '';
+
+        /*
+         * Mode edit/draft: jangan biarkan auto-fill WO/BOM menimpa
+         * buildfor, desc_bom, dan nmbarang_jadi yang sudah tersimpan.
+         */
+        window.woeEditMode = hasDraftDoc === true;
+
         var draftCabang = hasDraftDoc ? (dtldata.cabang || '').toString().trim() : '';
 
         var $cabangInput = $('#cabang');
