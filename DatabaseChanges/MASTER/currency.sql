@@ -402,4 +402,184 @@ VALUES
     NOW()
 );
 
+/* TAMBAHAN CURRENCY EXCHANGE RATE IMPORT */
+
+
+alter table sc_mst.exchangerate add column currcode character(3);
+
+
+-- ============================================================
+-- ONE SHOT EXECUTE
+-- IMPORT EXCHANGE RATE
+-- PostgreSQL 18
+--
+-- SOURCE : sc_im.exchangerate_import
+-- TARGET : sc_mst.exchangerate
+--
+-- RULE:
+-- 1. MATCH BY exchangedate + idcurr
+-- 2. EXISTING DATA = UPDATE
+-- 3. NEW DATA      = INSERT
+-- 4. INVALID DATA  = SKIP
+-- 5. PROCESSED DATA WILL NOT BE IMPORTED AGAIN
+-- ============================================================
+
+BEGIN;
+
+-- ============================================================
+-- 1. CREATE STAGING TABLE
+-- ============================================================
+
+CREATE SCHEMA IF NOT EXISTS sc_im;
+
+CREATE TABLE IF NOT EXISTS sc_im.exchangerate_import
+(
+    id              BIGSERIAL PRIMARY KEY,
+    batchid         VARCHAR(50),
+    exchangedate    TIMESTAMP WITHOUT TIME ZONE NOT NULL,
+    currcode        VARCHAR(3) NOT NULL,
+    nilai           NUMERIC(18,4) NOT NULL,
+    isvalid         BOOLEAN DEFAULT FALSE,
+    errormessage    TEXT,
+    isprocessed     BOOLEAN DEFAULT FALSE,
+    processdate     TIMESTAMP WITHOUT TIME ZONE,
+    createdby       CHARACTER(20),
+    createddate     TIMESTAMP WITHOUT TIME ZONE DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX IF NOT EXISTS idx_exchangerate_import_batch
+ON sc_im.exchangerate_import(batchid);
+
+-- ============================================================
+-- 2. MASTER UNIQUE CONSTRAINT
+-- ============================================================
+
+CREATE UNIQUE INDEX IF NOT EXISTS uq_exchangerate_date_curr
+ON sc_mst.exchangerate(exchangedate, idcurr);
+
+-- ============================================================
+-- 3. VALIDATION
+-- ============================================================
+
+UPDATE sc_im.exchangerate_import i
+SET
+    isvalid = (
+        c.id IS NOT NULL
+        AND i.nilai > 0
+    ),
+    errormessage = CASE
+        WHEN c.id IS NULL
+            THEN 'Currency tidak ditemukan'
+        WHEN i.nilai <= 0
+            THEN 'Nilai exchange rate harus lebih besar dari 0'
+        ELSE NULL
+    END
+FROM (
+    SELECT id, currcode
+    FROM sc_mst.currency
+) c
+WHERE c.currcode = i.currcode
+  AND i.isprocessed = FALSE;
+
+UPDATE sc_im.exchangerate_import i
+SET
+    isvalid = FALSE,
+    errormessage = 'Currency tidak ditemukan'
+WHERE i.isprocessed = FALSE
+  AND NOT EXISTS (
+      SELECT 1
+      FROM sc_mst.currency c
+      WHERE c.currcode = i.currcode
+  );
+
+-- ============================================================
+-- 4. PREVENT DUPLICATE ROWS IN SAME BATCH
+-- ============================================================
+
+WITH duplicates AS
+(
+    SELECT
+        id,
+        ROW_NUMBER() OVER (
+            PARTITION BY batchid, exchangedate, currcode
+            ORDER BY id DESC
+        ) AS rn
+    FROM sc_im.exchangerate_import
+    WHERE isprocessed = FALSE
+      AND isvalid = TRUE
+)
+UPDATE sc_im.exchangerate_import i
+SET
+    isvalid = FALSE,
+    errormessage = 'Duplikasi tanggal dan currency dalam batch'
+FROM duplicates d
+WHERE i.id = d.id
+  AND d.rn > 1;
+
+-- ============================================================
+-- 5. UPSERT TO MASTER
+-- ============================================================
+
+INSERT INTO sc_mst.exchangerate
+(
+    exchangedate,
+    nilai,
+    idcurr,
+    createdby,
+    createddate
+)
+SELECT
+    i.exchangedate,
+    i.nilai,
+    c.id,
+    i.createdby,
+    CURRENT_TIMESTAMP
+FROM sc_im.exchangerate_import i
+JOIN sc_mst.currency c
+    ON c.currcode = i.currcode
+WHERE i.isprocessed = FALSE
+  AND i.isvalid = TRUE
+
+ON CONFLICT (exchangedate, idcurr)
+DO UPDATE SET
+    nilai = EXCLUDED.nilai,
+    updateby = EXCLUDED.createdby,
+    updatedate = CURRENT_TIMESTAMP;
+
+-- ============================================================
+-- 6. MARK PROCESSED
+-- ============================================================
+
+UPDATE sc_im.exchangerate_import
+SET
+    isprocessed = TRUE,
+    processdate = CURRENT_TIMESTAMP
+WHERE isprocessed = FALSE
+  AND isvalid = TRUE;
+
 COMMIT;
+
+-- ============================================================
+-- 7. IMPORT RESULT
+-- ============================================================
+
+SELECT
+    COUNT(*) AS total_import,
+    COUNT(*) FILTER (WHERE isvalid) AS valid,
+    COUNT(*) FILTER (WHERE NOT isvalid) AS invalid,
+    COUNT(*) FILTER (WHERE isprocessed) AS processed,
+    COUNT(*) FILTER (
+        WHERE NOT isvalid AND NOT isprocessed
+    ) AS failed
+FROM sc_im.exchangerate_import;
+
+
+
+
+
+
+COMMIT;
+
+
+
+

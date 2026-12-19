@@ -21,6 +21,15 @@
     </div><!-- /.container-fluid -->
 </div>
 
+<?php if (session()->getFlashdata('periode_error')): ?>
+    <div class="alert alert-warning alert-dismissible fade show" role="alert">
+        <i class="fa fa-lock"></i>
+        <?= esc(session()->getFlashdata('periode_error')) ?>
+        <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+    </div>
+<?php endif; ?>
+
+
 <?php echo $message;?>
 <?php echo $showUnfinish; ?>
 <div class="row">

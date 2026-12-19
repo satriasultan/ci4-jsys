@@ -5882,27 +5882,18 @@ ORDER BY
     }
 
     /**
-     * Panggil sc_trx.sp_ap_sync_lpb() saat halaman Daftar Hutang dibuka.
+     * Panggil sc_trx.sp_ap_sync_lpb() SETIAP kali halaman Daftar Hutang dibuka.
      *
+     * - Tanpa throttle: pemanggilan tidak dibatasi per session.
      * - Idempotent: prosedur memakai ON CONFLICT (source_doctype, source_docno)
-     *   + advisory lock  => tidak ada baris ap_hd ganda.
-     * - Dibatasi 60 detik per session agar refresh / klik ganda tidak memicu
-     *   sinkronisasi berulang.
+     *   + advisory lock  => tidak ada baris ap_hd ganda walau dipanggil berulang.
      *
-     * @return string ok|skip|error
+     * @return string ok|error
      */
     private function _sync_ap_lpb_on_open()
     {
-        $now  = time();
-        $last = (int) $this->session->get('ap_sync_lpb_last');
-
-        if ($last > 0 && ($now - $last) < 60) {
-            return 'skip';
-        }
-
         try {
             $this->m_arap->call_ap_sync_lpb();
-            $this->session->set('ap_sync_lpb_last', $now);
 
             return 'ok';
         } catch (\Throwable $e) {
@@ -6055,16 +6046,10 @@ ORDER BY
             ));
         }
 
-        $fmt = static function ($value) {
-            return number_format((float) $value, 2, '.', ',');
-        };
-
         try {
-            $header         = $this->m_arap->q_ap_outstanding_by_doc($docno);
-            $journal        = $this->m_arap->q_lpb_journal($docno);
-            $payments       = $this->m_arap->q_ap_payment_list($docno);
-            $paymentLines   = $this->m_arap->q_ap_payment_lines($docno);
-            $paymentJournal = $this->m_arap->q_ap_payment_journal($docno);
+            $header       = $this->m_arap->q_ap_outstanding_by_doc($docno);
+            $payments     = $this->m_arap->q_ap_payment_list($docno);
+            $paymentLines = $this->m_arap->q_ap_payment_lines($docno);
         } catch (\Throwable $e) {
             log_message('error', 'detail_daftar_hutang: {message}', array('message' => $e->getMessage()));
 
@@ -6074,7 +6059,7 @@ ORDER BY
             ));
         }
 
-        if (empty($header) && empty($journal) && empty($payments)) {
+        if (empty($header) && empty($payments) && empty($paymentLines)) {
             return $this->response->setJSON(array(
                 'success' => false,
                 'message' => 'Dokumen ' . $docno . ' tidak ditemukan pada data hutang.',
@@ -6095,10 +6080,10 @@ ORDER BY
             'docdate'            => $fmtDate($h['docdate'] ?? ''),
             'duedate'            => $fmtDate($h['duedate'] ?? ''),
             'currcode'           => (string) ($h['currcode'] ?? ''),
-            'kurs'               => $fmt($h['kurs'] ?? 0),
-            'nilai_hutang'       => $fmt($h['nilai_hutang'] ?? 0),
-            'total_bayar'        => $fmt($h['total_bayar'] ?? 0),
-            'outstanding'        => $fmt($h['outstanding'] ?? 0),
+            'kurs'               => (float) ($h['kurs'] ?? 0),
+            'nilai_hutang'       => (float) ($h['nilai_hutang'] ?? 0),
+            'total_bayar'        => (float) ($h['total_bayar'] ?? 0),
+            'outstanding'        => (float) ($h['outstanding'] ?? 0),
             'aging_days'         => (int) ($h['aging_days'] ?? 0),
             'payment_status'     => strtoupper(trim((string) ($h['payment_status'] ?? ''))),
             'jml_bukti_bayar'    => (int) ($h['jml_bukti_bayar'] ?? 0),
@@ -6110,79 +6095,52 @@ ORDER BY
         );
 
         /* Riwayat Bukti Kas/Bank Keluar yang melunasi hutang ini */
+        $payMeta     = array();
         $outPayments = array();
         foreach ($payments as $p) {
+            $bukti = trim((string) ($p['bukti'] ?? ''));
+            $tgl   = $fmtDate($p['tgl_bayar'] ?? '');
+            $stat  = strtoupper(trim((string) ($p['status'] ?? '')));
+
+            $payMeta[$bukti] = array('tgl_bayar' => $tgl, 'status' => $stat);
+
             $outPayments[] = array(
-                'bukti'       => (string) ($p['bukti'] ?? ''),
-                'tgl_bayar'   => $fmtDate($p['tgl_bayar'] ?? ''),
+                'bukti'       => $bukti,
+                'tgl_bayar'   => $tgl,
                 'prkkas'      => (string) ($p['prkkas'] ?? ''),
                 'nm_prkkas'   => (string) ($p['nm_prkkas'] ?? ''),
                 'keterangan'  => (string) ($p['keterangan'] ?? ''),
-                'status'      => strtoupper(trim((string) ($p['status'] ?? ''))),
-                'nilai_bayar' => $fmt($p['nilai_bayar'] ?? 0),
+                'status'      => $stat,
+                'nilai_bayar' => (float) ($p['nilai_bayar'] ?? 0),
                 'jml_baris'   => (int) ($p['jml_baris'] ?? 0),
             );
         }
 
-        /* Rincian COA pada baris penggunaan BKK */
+        /* Satu grid: baris debet / kredit dari penggunaan BKK (pembayaran) */
         $outPaymentLines = array();
         foreach ($paymentLines as $pl) {
-            $dk = strtoupper(trim((string) ($pl['dk'] ?? '')));
+            $bukti = trim((string) ($pl['bukti'] ?? ''));
+            $dk    = strtoupper(trim((string) ($pl['dk'] ?? '')));
 
             $outPaymentLines[] = array(
-                'bukti'      => (string) ($pl['bukti'] ?? ''),
+                'bukti'      => $bukti,
+                'tgl_bayar'  => $payMeta[$bukti]['tgl_bayar'] ?? '',
+                'status'     => $payMeta[$bukti]['status'] ?? '',
                 'idcoa'      => (string) ($pl['idcoa'] ?? ''),
                 'nmcoa'      => (string) ($pl['nmcoa'] ?? ''),
                 'dk'         => $dk,
                 'dk_label'   => $dk === 'K' ? 'Kredit' : 'Debet',
-                'nilai'      => $fmt($pl['nilai'] ?? 0),
+                'nilai'      => (float) ($pl['nilai'] ?? 0),
                 'keterangan' => (string) ($pl['keterangan'] ?? ''),
             );
         }
 
-        /* Jurnal pembayaran (jurnal_hd / jurnal_dt) milik BKK pelunasan */
-        $outPaymentJournal = array();
-        foreach ($paymentJournal as $pj) {
-            $outPaymentJournal[] = array(
-                'bukti'        => (string) ($pj['bukti'] ?? ''),
-                'trxdate'      => $fmtDate($pj['trxdate'] ?? ''),
-                'journal_type' => (string) ($pj['journal_type'] ?? ''),
-                'account_role' => (string) ($pj['account_role'] ?? ''),
-                'idcoa'        => (string) ($pj['idcoa'] ?? ''),
-                'nmcoa'        => (string) ($pj['nmcoa'] ?? ''),
-                'debet'        => $fmt($pj['debet'] ?? 0),
-                'kredit'       => $fmt($pj['kredit'] ?? 0),
-                'keterangan'   => (string) ($pj['keterangan'] ?? ''),
-            );
-        }
-
-        $outJournal = array();
-        foreach ($journal as $j) {
-            $outJournal[] = array(
-                'line_no'    => (int) ($j['line_no'] ?? 0),
-                'idcoa'      => (string) ($j['idcoa'] ?? ''),
-                'idbarang'   => (string) ($j['idbarang'] ?? ''),
-                'namabarang' => (string) ($j['namabarang'] ?? ''),
-                'keterangan' => (string) ($j['keterangan'] ?? ''),
-                'qty'        => $fmt($j['qty'] ?? 0),
-                'harga'      => $fmt($j['harga'] ?? 0),
-                'nilai'      => $fmt($j['nilai'] ?? 0),
-                'currcode'   => (string) ($j['currcode'] ?? ''),
-                'kurs'       => $fmt($j['kurs'] ?? 0),
-                'debet'      => $fmt($j['debet'] ?? 0),
-                'kredit'     => $fmt($j['kredit'] ?? 0),
-                'accounting' => (string) ($j['accounting_effect'] ?? ''),
-            );
-        }
-
         return $this->response->setJSON(array(
-            'success'         => true,
-            'docno'           => $docno,
-            'header'          => $outHeader,
-            'payments'        => $outPayments,
-            'payment_lines'   => $outPaymentLines,
-            'payment_journal' => $outPaymentJournal,
-            'journal'         => $outJournal,
+            'success'       => true,
+            'docno'         => $docno,
+            'header'        => $outHeader,
+            'payments'      => $outPayments,
+            'payment_lines' => $outPaymentLines,
         ));
     }
 

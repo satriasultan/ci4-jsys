@@ -1598,6 +1598,171 @@
         display: none !important;
     }
 
+    /* =========================================================================
+       TRANSFER LOKASI — proporsi kolom (khusus halaman input)
+       - ID Barang dilebarkan
+       - Qty Stock / Qty Sent / Unit Default dipersempit
+       - Qty Base disembunyikan (nilai tetap dihitung & disimpan)
+       - Keterangan dilebarkan + ditinggikan supaya isi panjang terlihat banyak
+       ========================================================================= */
+
+    .corp-form-container #tmp_transferlocationdtl .tl-col-idbarang {
+        width: 200px !important;
+        min-width: 200px !important;
+        max-width: 200px !important;
+    }
+
+    /* Batch / Spec — lebih lega, select2 dibatasi supaya kolom tidak melebar */
+    .corp-form-container #tmp_transferlocationdtl .tl-col-batch {
+        width: 150px !important;
+        min-width: 150px !important;
+        max-width: 150px !important;
+    }
+
+    .corp-form-container #tmp_transferlocationdtl td.tl-col-batch {
+        padding-left: 3px !important;
+        padding-right: 3px !important;
+        overflow: hidden;
+    }
+
+    .corp-form-container #tmp_transferlocationdtl .tl-batch-wrap {
+        width: 138px !important;
+        max-width: 138px !important;
+        overflow: hidden;
+    }
+
+    .corp-form-container #tmp_transferlocationdtl .tl-batch-wrap .select2-container,
+    .corp-form-container #tmp_transferlocationdtl td.tl-col-batch .select2-container {
+        width: 100% !important;
+        min-width: 0 !important;
+        max-width: 100% !important;
+    }
+
+    .corp-form-container #tmp_transferlocationdtl td.tl-col-batch .select2-selection__rendered {
+        padding-left: 5px !important;
+        padding-right: 22px !important;
+        overflow: hidden !important;
+        text-overflow: ellipsis !important;
+        white-space: nowrap !important;
+    }
+
+    /* teks batch baris tersimpan tidak boleh melebarkan kolom */
+    .corp-form-container #tmp_transferlocationdtl .tl-col-batch .tl-readonly-text {
+        max-width: 138px !important;
+    }
+
+    /* Satuan — lebih lega supaya kode unit panjang tidak terpotong */
+    .corp-form-container #tmp_transferlocationdtl th.tl-col-unit {
+        width: 150px !important;
+        min-width: 150px !important;
+        max-width: 150px !important;
+    }
+
+    .corp-form-container #tmp_transferlocationdtl td.tl-col-unit {
+        width: 150px !important;
+        min-width: 150px !important;
+        padding-left: 3px !important;
+        padding-right: 3px !important;
+        overflow: hidden;
+    }
+
+    /* wrapper tetap: select2 Satuan tidak boleh melebar menimpa kolom Qty Stock */
+    .corp-form-container #tmp_transferlocationdtl .tl-unit-wrap {
+        width: 138px !important;
+        max-width: 138px !important;
+        overflow: hidden;
+    }
+
+    .corp-form-container #tmp_transferlocationdtl .tl-unit-wrap .select2-container,
+    .corp-form-container #tmp_transferlocationdtl td.tl-col-unit .select2-container {
+        width: 100% !important;
+        min-width: 0 !important;
+        max-width: 100% !important;
+    }
+
+    .corp-form-container #tmp_transferlocationdtl td.tl-col-unit .select2-selection__rendered {
+        padding-left: 5px !important;
+        padding-right: 24px !important;
+        overflow: hidden !important;
+        text-overflow: ellipsis !important;
+        white-space: nowrap !important;
+    }
+
+    /* Qty Stock / Qty Sent / Unit Default — dilebarkan supaya angka
+       ber-pemisah ribuan (mis. 1,234,567.00) dan header tidak terpotong */
+    .corp-form-container #tmp_transferlocationdtl .tl-col-stock {
+        width: 150px !important;
+        min-width: 150px !important;
+        max-width: 150px !important;
+    }
+
+    .corp-form-container #tmp_transferlocationdtl .tl-col-qty {
+        width: 150px !important;
+        min-width: 150px !important;
+        max-width: 150px !important;
+    }
+
+    .corp-form-container #tmp_transferlocationdtl .tl-col-unitdef {
+        width: 122px !important;
+        min-width: 122px !important;
+        max-width: 122px !important;
+    }
+
+    /* Nama Barang — boleh turun baris (baris jadi lebih tinggi) supaya
+       nama panjang tetap terbaca utuh, tidak dipotong ellipsis */
+    .corp-form-container #tmp_transferlocationdtl .tl-col-nmbarang {
+        width: 260px !important;
+        min-width: 260px !important;
+        max-width: 260px !important;
+        white-space: normal !important;
+        word-break: break-word;
+        overflow-wrap: anywhere;
+        line-height: 1.35 !important;
+    }
+
+    .corp-form-container #tmp_transferlocationdtl .tl-col-nmbarang .tl-readonly-text {
+        display: block;
+        max-width: none !important;
+        overflow: visible !important;
+        text-overflow: clip !important;
+        white-space: normal !important;
+        line-height: 1.35 !important;
+    }
+
+    /* editor baris: nama barang readonly textarea (tinggi mengikuti isi) */
+    .corp-form-container #tmp_transferlocationdtl td.tl-col-nmbarang textarea.tl-nmbarang {
+        height: auto !important;
+        min-height: 46px !important;
+        padding: 4px 7px !important;
+        line-height: 1.35 !important;
+        white-space: pre-wrap !important;
+        overflow: hidden !important;
+        text-overflow: clip !important;
+        resize: none !important;
+    }
+
+    .corp-form-container #tmp_transferlocationdtl .tl-col-qtybase {
+        display: none !important;
+    }
+
+    .corp-form-container #tmp_transferlocationdtl .tl-col-ket {
+        width: 380px !important;
+        min-width: 380px !important;
+        max-width: 380px !important;
+    }
+
+    .corp-form-container #tmp_transferlocationdtl tbody td.tl-col-ket textarea.form-control {
+        height: auto !important;
+        min-height: 58px !important;
+        line-height: 1.35 !important;
+        resize: vertical;
+        white-space: pre-wrap !important;
+    }
+
+    .corp-form-container #tmp_transferlocationdtl tbody td.tl-col-ket .tl-readonly-text {
+        white-space: pre-wrap !important;
+    }
+
     /* input & select di dalam sel */
     .corp-form-container :is(#tmp_transferlocationdtl, #tmp_ajustmentdtl) tbody td .form-control,
     .corp-form-container :is(#tmp_transferlocationdtl, #tmp_ajustmentdtl) tbody td .form-select {

@@ -726,10 +726,23 @@
                             <?php if($typeform == 'UPDATE'){?>
                             <div class="row exchange-toolbar">
                                 <div class="col-sm-6">
-                                    <button type="button" id="btn_insert_" onclick="insertNewExchange()" class="btn btn-success"><i class="fa fa-plus"></i> Insert Exchange Rate</button>
-                                    <?php if (isset($exchange_setting['mode']) && strtolower($exchange_setting['mode']) === 'auto'): ?>
+                                    <div class="btn-group">
+                                        <button type="button" id="btn_insert_" onclick="insertNewExchange()" class="btn btn-success"><i class="fa fa-plus"></i> Insert Exchange Rate</button>
+                                        <button type="button" class="btn btn-success dropdown-toggle dropdown-toggle-split" data-bs-toggle="dropdown" aria-expanded="false">
+                                            <span class="visually-hidden">Menu Exchange Rate</span>
+                                        </button>
+                                        <ul class="dropdown-menu">
+                                            <li>
+                                                <a class="dropdown-item" href="<?= base_url('master/data/importExchangeRate') ?>">
+                                                    <i class="fa fa-upload me-1"></i> Import Exchange Rate
+                                                </a>
+                                            </li>
+                                        </ul>
+                                    </div>
+                                    <?php /* Tombol Ambil Kurs Otomatis disembunyikan (pembacaan otomatis harian tetap berjalan) */ ?>
+                                    <?php /* if (isset($exchange_setting['mode']) && strtolower($exchange_setting['mode']) === 'auto'): ?>
                                     <button type="button" id="btn_auto_exchange" onclick="autoFetchExchangeRate()" class="btn btn-info"><i class="fa fa-cloud-download"></i> Ambil Kurs Otomatis</button>
-                                    <?php endif; ?>
+                                    <?php endif; */ ?>
                                 </div>
                                 <div class="col-sm-6">
                                     <div class="float-right">

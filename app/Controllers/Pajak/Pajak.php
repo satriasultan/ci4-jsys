@@ -12,7 +12,10 @@ class Pajak extends BaseController
     {
         $data['title']="Laporan Pajak";
         $dtlbranch=$this->m_global->q_branch()->getRowArray();
-        $branch=$dtlbranch['branch'];
+        $branch=$dtlbranch['branch'] ?? '';
+        /* Identitas perusahaan untuk kepala laporan (corporate style) */
+        $data['branch'] = is_array($dtlbranch) ? $dtlbranch : array();
+        $data['printed_by'] = trim((string) $this->session->get('nama'));
         /* CODE UNTUK VERSI*/
         $nama=trim($this->session->get('nama'));
         $kodemenu='I.J.A.1'; $versirelease='I.J.A.1/01'; $releasedate=date('2025-04-12 00:00:00');
@@ -99,24 +102,25 @@ class Pajak extends BaseController
             /* Barang / jasa */
             $row[] = esc(trim((string) $lm->idbarang));
             $row[] = esc(trim((string) $lm->nmbarang));
-            $row[] = '<div class="ratakanan">' . number_format((float) $lm->qty, 2, '.', ',') . '</div>';
+            $row[] = '<div class="ratakanan">' . number_format((float) $lm->qty, 2, ',', '.') . '</div>';
             $row[] = esc(trim((string) $lm->unit));
 
             /* Perpajakan */
             $row[] = esc(trim((string) $lm->idtax));
             $row[] = esc(trim((string) $lm->nmgrouptax));
-            $row[] = '<div class="ratakanan">' . number_format((float) $lm->percentation, 2, '.', ',') . '</div>';
+            $row[] = '<div class="ratakanan">' . number_format((float) $lm->percentation, 2, ',', '.') . '</div>';
 
             /* Nilai (IDR) */
             $row[] = esc(trim((string) $lm->currcode));
-            $row[] = '<div class="ratakanan">' . number_format((float) $lm->kurs, 2, '.', ',') . '</div>';
-            $row[] = '<div class="ratakanan">' . number_format((float) $lm->harga, 2, '.', ',') . '</div>';
-            $row[] = '<div class="ratakanan">' . number_format((float) $lm->nilaikonversi, 2, '.', ',') . '</div>';
-            $row[] = '<div class="ratakanan">' . number_format((float) $lm->nilaipajak, 2, '.', ',') . '</div>';
-            $row[] = '<div class="ratakanan">' . number_format((float) $lm->totalpajak, 2, '.', ',') . '</div>';
+            $row[] = '<div class="ratakanan">' . number_format((float) $lm->kurs, 2, ',', '.') . '</div>';
+            $row[] = '<div class="ratakanan">' . number_format((float) $lm->harga, 2, ',', '.') . '</div>';
+            $row[] = '<div class="ratakanan">' . number_format((float) $lm->nilaikonversi, 2, ',', '.') . '</div>';
+            $row[] = '<div class="ratakanan">' . number_format((float) $lm->nilaipajak, 2, ',', '.') . '</div>';
+            $row[] = '<div class="ratakanan">' . number_format((float) $lm->totalpajak, 2, ',', '.') . '</div>';
 
             /* Nomor faktur pajak (pembelian) */
-            $row[] = esc(trim((string) $lm->nofaktur));
+            $nofaktur = trim((string) $lm->nofaktur);
+            $row[] = ($nofaktur !== '') ? esc($nofaktur) : '<span class="text-muted">-</span>';
 
             $data[] = $row;
         }

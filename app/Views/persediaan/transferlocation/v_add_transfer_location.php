@@ -32,6 +32,15 @@ $tlThemeVer = is_file($tlThemeAbs) ? filemtime($tlThemeAbs) : date('YmdHis');
     </div>
 
     <?php echo $message;?>
+    <?php if (session()->getFlashdata('success')) : ?>
+
+        <div class="alert alert-success alert-dismissible fade show" role="alert">
+            <i class="fa fa-check-circle"></i>
+            <?= esc(session()->getFlashdata('success')); ?>
+            <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+        </div>
+
+    <?php endif; ?>
     <?php if (session()->getFlashdata('error')) : ?>
 
         <div class="alert alert-danger">
@@ -256,15 +265,16 @@ $tlThemeVer = is_file($tlThemeAbs) ? filemtime($tlThemeAbs) : date('YmdHis');
                                     <th class="tl-col-no" style="width:46px;min-width:46px;">
                                         <input type="checkbox" id="checkAll" title="Pilih semua baris (hapus massal: Ctrl+D, ubah urutan: tombol ▲ / ▼)">
                                     </th>
-                                    <th class="tl-sortable tl-col-idbarang" data-key="idbarang">ID Barang</th>
-                                    <th class="tl-sortable" data-key="nmbarang" style="min-width:200px;">Nama Barang</th>
-                                    <th class="tl-sortable" data-key="batch" style="min-width:150px;">Batch / Spec</th>
-                                    <th class="tl-sortable" data-key="unit" style="min-width:95px;">Satuan</th>
+                                    <th class="tl-sortable tl-col-idbarang" data-key="idbarang" style="min-width:200px;">ID Barang</th>
+                                    <th class="tl-sortable tl-col-nmbarang" data-key="nmbarang" style="min-width:260px;">Nama Barang</th>
+                                    <th class="tl-sortable tl-col-batch" data-key="batch" style="min-width:150px;">Batch / Spec</th>
+                                    <th class="tl-sortable tl-col-unit" data-key="unit" style="min-width:150px;">Satuan</th>
                                     <?php /* Kolom Konversi disembunyikan (nilai tetap dipakai untuk hitung Qty Base) */ ?>
-                                    <th class="tl-sortable text-end" data-key="qtystock" style="min-width:120px;">Qty Stock</th>
-                                    <th class="tl-sortable text-end" data-key="qty" style="min-width:120px;">Qty Sent</th>
-                                    <th class="tl-sortable" data-key="unit_default" style="min-width:110px;">Unit Default</th>
-                                    <th class="tl-sortable text-end" data-key="qty_base" style="min-width:120px;">Qty Base</th>
+                                    <th class="tl-sortable text-end tl-col-stock" data-key="qtystock" style="min-width:150px;">Qty Stock</th>
+                                    <th class="tl-sortable text-end tl-col-qty" data-key="qty" style="min-width:150px;">Qty Sent</th>
+                                    <th class="tl-sortable tl-col-unitdef" data-key="unit_default" style="min-width:122px;">Unit Default</th>
+                                    <?php /* Kolom Qty Base disembunyikan (nilai tetap dihitung & disimpan) */ ?>
+                                    <th class="tl-sortable text-end tl-col-qtybase" data-key="qty_base" style="min-width:100px;">Qty Base</th>
                                     <th class="tl-sortable tl-col-ket" data-key="description">Keterangan</th>
                                     <th class="tl-col-aksi">Aksi</th>
                                 </tr>
@@ -536,6 +546,106 @@ $tlFormJsVer = is_file($tlFormJsAbs) ? filemtime($tlFormJsAbs) : date('YmdHis');
         }
 
 
+        /* ==========================================================
+         * BATAS TANGGAL TRANSFER (I.Q.A.2)
+         * - Posisi edit: tanggal TETAP boleh diubah
+         * - Hanya di periode BULAN tanggal login (session logindate)
+         * - Tidak boleh melebihi tanggal login
+         * - Tidak boleh masuk periode yang sudah TUTUP (closing bulan)
+         * ========================================================== */
+        var tlLoginDateRaw  = <?= json_encode($tlLogindate ?? '') ?>;
+        var tlClosingEndRaw = <?= json_encode($tlClosingEnd ?? '') ?>;
+        var tlPeriodeTutup  = <?= !empty($tlPeriodeTutup) ? 'true' : 'false' ?>;
+
+        function tlDateMoment(value) {
+            value = $.trim((value || '').toString());
+
+            if (value === '') { return null; }
+
+            var formats = ['DD-MM-YYYY', 'YYYY-MM-DD', 'DD/MM/YYYY'];
+
+            for (var i = 0; i < formats.length; i++) {
+                var d = moment(value, formats[i], true);
+                if (d.isValid()) { return d; }
+            }
+
+            return null;
+        }
+
+        window.tlDocdateBounds = function () {
+            var login    = tlDateMoment(tlLoginDateRaw);         // tanggal login
+            var maxDate  = login ? login.clone() : null;         // tidak boleh > tanggal login
+            var minDate  = login ? login.clone().startOf('month') : null; // hanya bulan login
+            var closeEnd = tlDateMoment(tlClosingEndRaw);        // akhir periode tutup
+
+            if (closeEnd) {
+                var afterClose = closeEnd.clone().add(1, 'day');
+
+                if (!minDate || afterClose.isAfter(minDate, 'day')) {
+                    minDate = afterClose;
+                }
+            }
+
+            if (minDate && maxDate && minDate.isAfter(maxDate, 'day')) {
+                minDate = maxDate.clone();
+            }
+
+            return { min: minDate, max: maxDate };
+        };
+
+        window.tlDocdateEditable = function () {
+            return !tlPeriodeTutup && tlDateMoment(tlLoginDateRaw) !== null;
+        };
+
+        window.tlDocdateAllowed = function (value) {
+            if (!window.tlDocdateEditable()) { return false; }
+
+            var d = tlDateMoment(value);
+
+            if (!d) { return false; }
+
+            var b = window.tlDocdateBounds();
+
+            if (b.max && d.isAfter(b.max, 'day')) { return false; }
+            if (b.min && d.isBefore(b.min, 'day')) { return false; }
+
+            return true;
+        };
+
+        window.tlDocdateRuleText = function () {
+            var b = window.tlDocdateBounds();
+            var info = [];
+
+            if (b.max) {
+                info.push('hanya bulan ' + b.max.format('MM-YYYY')
+                    + ', maksimal ' + b.max.format('DD-MM-YYYY') + ' (tanggal login)');
+            }
+            if (b.min) { info.push('minimal ' + b.min.format('DD-MM-YYYY')); }
+
+            return info.join(', ');
+        };
+
+        window.tlApplyDocdateBounds = function () {
+            var $el = $('#docdate');
+
+            if (!$el.length) { return; }
+
+            if (!window.tlDocdateEditable()) {
+                $el.prop('disabled', true);
+                return;
+            }
+
+            if ($el.prop('disabled')) { return; }
+
+            var drp = $el.data('daterangepicker');
+            var b = window.tlDocdateBounds();
+
+            if (!drp) { return; }
+
+            drp.minDate = b.min ? b.min.clone() : false;
+            drp.maxDate = b.max ? b.max.clone() : false;
+        };
+
         $('#docdate').daterangepicker({
             autoUpdateInput: false,
             singleDatePicker: true,
@@ -546,13 +656,68 @@ $tlFormJsVer = is_file($tlFormJsAbs) ? filemtime($tlFormJsAbs) : date('YmdHis');
 
         // handler apply/cancel
         $('#docdate').on('apply.daterangepicker', function(ev, picker) {
-            $(this).val(picker.startDate.format('DD-MM-YYYY'));
+            var picked = picker.startDate.format('DD-MM-YYYY');
+
+            if (!window.tlDocdateAllowed(picked)) {
+                Swal.fire({
+                    icon: 'warning',
+                    title: 'Tanggal tidak diizinkan',
+                    text: 'Tanggal transfer hanya boleh di periode bulan tanggal login, tidak boleh melebihi tanggal login / masuk periode TUTUP'
+                        + (window.tlDocdateRuleText() !== '' ? ' (' + window.tlDocdateRuleText() + ')' : '') + '.'
+                });
+
+                $(this).val($(this).data('tl-last-valid') || '');
+                return;
+            }
+
+            $(this).data('tl-last-valid', picked);
+            $(this).val(picked);
             // jika butuh validasi bootstrapValidator:
             // $('#formInputTransfers').bootstrapValidator('updateStatus', 'docdate', 'NOT_VALIDATED').bootstrapValidator('validateField', 'docdate');
         });
         $('#docdate').on('cancel.daterangepicker', function(ev, picker) {
             $(this).val('');
         });
+
+        /* input manual: kembalikan ke tanggal valid terakhir bila di luar batas */
+        $('#docdate').on('blur', function() {
+            var val = $.trim($(this).val() || '');
+
+            if (val === '') { return; }
+
+            if (!tlDateMoment(val)) {
+                Swal.fire({
+                    icon: 'warning',
+                    title: 'Format tanggal salah',
+                    text: 'Gunakan format DD-MM-YYYY.'
+                });
+
+                $(this).val($(this).data('tl-last-valid') || '');
+                return;
+            }
+
+            if (!window.tlDocdateAllowed(val)) {
+                Swal.fire({
+                    icon: 'warning',
+                    title: 'Tanggal tidak diizinkan',
+                    text: 'Tanggal transfer hanya boleh di periode bulan tanggal login, tidak boleh melebihi tanggal login / masuk periode TUTUP'
+                        + (window.tlDocdateRuleText() !== '' ? ' (' + window.tlDocdateRuleText() + ')' : '') + '.'
+                });
+
+                $(this).val($(this).data('tl-last-valid') || '');
+                return;
+            }
+
+            $(this).data('tl-last-valid', val);
+        });
+
+        window.tlApplyDocdateBounds();
+
+        var tlInitialDocdate = $.trim($('#docdate').val() || '');
+
+        if (tlInitialDocdate !== '' && window.tlDocdateAllowed(tlInitialDocdate)) {
+            $('#docdate').data('tl-last-valid', tlInitialDocdate);
+        }
 
 
 

@@ -228,7 +228,7 @@ function getMode() {
             type: 'BH',
             previewUrl: HOST_URL + 'report/trans/previewLaporanBukuHutang',
             bodyId: 'tblPreviewBHBody',
-            colspan: 17       // No + 16 data (saldo awal + mutasi + saldo berjalan)
+            colspan: 8        // No + kode + nama + saldo awal + penambahan + pembayaran + saldo akhir + sisa hutang (aging)
         };
     }
     if (jenis === 'bukupiutang') {
@@ -331,6 +331,7 @@ function tarikData(page) {
 
     var jenis      = $('#jenisLaporan').val();
     var tgl        = $('#lapTglRange').val();
+    var periode    = $('#lapPeriode').val() || '';
     var docno      = $('#lapDocno').val();
     var idbarang   = $('#lapIdbarang').val();
     var kdsupp     = $('#lapKdsupplier').val();
@@ -353,7 +354,7 @@ function tarikData(page) {
                     : (mode.type === 'MS' || mode.type === 'PH' || mode.type === 'UH' || mode.type === 'PSH') ? kdsupp
                     : kdsupp;
 
-    var modeBolehKosong = (mode.type === 'MB' || mode.type === 'MS' || mode.type === 'MC' || mode.type === 'UH' || mode.type === 'UP' || mode.type === 'UPG' || mode.type === 'HN');
+    var modeBolehKosong = (mode.type === 'MB' || mode.type === 'MS' || mode.type === 'MC' || mode.type === 'UH' || mode.type === 'UP' || mode.type === 'UPG' || mode.type === 'HN' || mode.type === 'BH');
 
 // validasi khusus LR: tanggal wajib
     if (mode.type === 'LR' && !tgl) {
@@ -361,7 +362,7 @@ function tarikData(page) {
         return;
     }
 
-    if (!modeBolehKosong && !tgl && !docno && !filterKhusus && !cabang && !pemohon) {
+    if (!modeBolehKosong && !tgl && !docno && !filterKhusus && !cabang && !pemohon && !periode) {
         Swal.fire({ icon: 'warning', title: 'Filter Kosong', text: 'Minimal isi salah satu filter.' });
         return;
     }
@@ -381,6 +382,7 @@ function tarikData(page) {
         data: {
             jenisLaporan: jenis,
             tglrange:     tgl,
+            periode:      periode,
             docno:        docno,
             idbarang:     idbarang,
             kdsupplier:   kdsupp,
@@ -424,9 +426,6 @@ function tarikData(page) {
             }
             if (mode.type === 'HN') {
                 renderRingkasanHN(res.ringkasan);
-            }
-            if (mode.type === 'BH') {
-                renderRingkasanBH(res.ringkasan);
             }
             if (mode.type === 'BP') {
                 renderRingkasanBP(res.ringkasan);
@@ -1138,8 +1137,8 @@ function renderPreview(rows, page, perpage, mode) {
                         '<td></td>' +
                         '<td>' + lblTotalHN + '</td>' +
                         '<td></td><td></td><td></td><td></td><td></td>' +
-                        '<td class="text-right">' + fmtNum(r.debet) + '</td>' +
                         '<td class="text-right">' + fmtNum(r.kredit) + '</td>' +
+                        '<td class="text-right">' + fmtNum(r.debet) + '</td>' +
                         '<td class="text-right hn-saldo"><b>' + fmtNum(r.saldo) + '</b></td>' +
                         '<td></td><td></td><td></td><td></td><td></td>' +
                     '</tr>';
@@ -1204,8 +1203,14 @@ function renderPreview(rows, page, perpage, mode) {
                 '<td>' + escapeHtml(r.nmprk) + '</td>' +
                 '<td class="text-center">' + (isNotaHN ? escapeHtml(r.currcode) : '') + '</td>' +
                 '<td class="text-right">' + (isNotaHN ? fmtNum(r.kurs) : '') + '</td>' +
-                '<td class="text-right">' + (debetHN > 0.004 ? fmtNum(debetHN) : '') + '</td>' +
-                '<td class="text-right">' + (kreditHN > 0.004 ? fmtNum(kreditHN) : '') + '</td>' +
+                '<td class="text-right">' +
+                    (mode.partyLeft
+                        ? (kreditHN > 0.004 ? fmtNum(kreditHN) : '')   /* AP: penambahan */
+                        : (debetHN  > 0.004 ? fmtNum(debetHN)  : '')) + '</td>' +
+                '<td class="text-right">' +
+                    (mode.partyLeft
+                        ? (debetHN  > 0.004 ? fmtNum(debetHN)  : '')   /* AP: pembayaran */
+                        : (kreditHN > 0.004 ? fmtNum(kreditHN) : '')) + '</td>' +
                 '<td class="text-right hn-saldo' + (saldoHN <= 0.005 ? ' text-success' : '') + '"><b>' +
                     fmtNum(saldoHN) + '</b></td>' +
                 '<td>' + (isNotaHN ? escapeHtml(uhDate(r.tgl_jt)) : '') + '</td>' +
@@ -1343,30 +1348,25 @@ function renderPreview(rows, page, perpage, mode) {
                 '<td>' + escapeHtml(r.cabang) + '</td>' +
                 '</tr>';
         } else if (mode.type === 'BH') {
-            /* ---------- BUKU PEMBANTU HUTANG: saldo awal + mutasi + saldo ---------- */
-            var isAwal = (parseInt(r.is_awal, 10) === 0);
-            var rowCls = '';
-            if (isAwal) rowCls = 'bh-row-awal';
-            else if ((r.jenis || '').toUpperCase() === 'PELUNASAN') rowCls = 'bh-row-bayar';
+            /* ---------- BUKU PEMBANTU HUTANG: rekap per supplier ---------- */
+            var saldoAkhirBH = parseFloat(r.saldo_akhir || 0);
+            if (isNaN(saldoAkhirBH)) saldoAkhirBH = 0;
 
-            html += '<tr' + (rowCls ? ' class="' + rowCls + '"' : '') + '>' +
+            /* kolom aging = umur hutang (hari): jumlah umur LPB yang masih bersisa */
+            var umurAgingBH = parseInt(r.umur_aging, 10);
+            if (isNaN(umurAgingBH)) umurAgingBH = 0;
+
+            html += '<tr>' +
                 '<td>' + (startNo + i) + '</td>' +
-                '<td>' + (isAwal ? '' : escapeHtml(uhDate(r.tgl))) + '</td>' +
                 '<td>' + escapeHtml(r.kdsupplier) + '</td>' +
                 '<td>' + escapeHtml(r.nmsupplier) + '</td>' +
-                '<td>' + escapeHtml(r.kdprk) + '</td>' +
-                '<td>' + escapeHtml(r.nmprk) + '</td>' +
-                '<td class="text-center">' + escapeHtml(r.jenis) + '</td>' +
-                '<td>' + escapeHtml(r.bukti) + '</td>' +
-                '<td>' + escapeHtml(r.nofaktur) + '</td>' +
-                '<td class="bh-wrap">' + escapeHtml(r.keterangan) + '</td>' +
-                '<td class="text-center">' + escapeHtml(r.currcode) + '</td>' +
-                '<td class="text-right">' + fmtNum(r.kurs) + '</td>' +
-                '<td>' + escapeHtml(uhDate(r.tgl_jt)) + '</td>' +
-                '<td class="text-right">' + fmtNum(r.debet) + '</td>' +
-                '<td class="text-right">' + fmtNum(r.kredit) + '</td>' +
-                '<td class="text-right"><b>' + fmtNum(r.saldo) + '</b></td>' +
-                '<td>' + escapeHtml(r.cabang) + '</td>' +
+                '<td class="text-right">' + fmtNum(r.saldo_awal) + '</td>' +
+                '<td class="text-right">' + fmtNum(r.penambahan) + '</td>' +
+                '<td class="text-right">' + fmtNum(r.pembayaran) + '</td>' +
+                '<td class="text-right' + (saldoAkhirBH <= 0.005 ? ' text-success' : '') +
+                    '"><b>' + fmtNum(saldoAkhirBH) + '</b></td>' +
+                '<td class="text-right" title="Total umur (hari) seluruh LPB yang masih bersisa">' +
+                    '<b>' + umurAgingBH + '</b></td>' +
                 '</tr>';
         } else if (mode.type === 'BP') {
             /* ---------- BUKU PEMBANTU PIUTANG: saldo awal + mutasi + saldo ---------- */
@@ -1783,19 +1783,6 @@ function renderRingkasanHN(ring) {
 }
 
 
-function renderRingkasanBH(ring) {
-
-    if (!ring) return;
-
-    $('#bhSaldoAwal').text(uhNum(ring.total_saldo_awal));
-    $('#bhTotalDebet').text(uhNum(ring.total_debet));
-    $('#bhTotalKredit').text(uhNum(ring.total_kredit));
-    $('#bhSaldoAkhir').text(uhNum(ring.total_saldo_akhir));
-    $('#bhJml').text(uhInt(ring.jml_supplier) + ' / ' + uhInt(ring.jml_baris));
-
-    $('#bhRingkasan').slideDown(150);
-}
-
 function renderRingkasanBP(ring) {
     if (!ring) return;
 
@@ -1984,6 +1971,15 @@ function resetLaporanParam() {
     $('#lapCabang').val(null).trigger('change');
     $('#lapKdcustomer').val(null).trigger('change');
     $('#lapTglRange').val('');
+    // Reset periode (laporan hutang, format YYYYMM) — kembali ke bulan berjalan
+    var defaultPeriode = $('#lapPeriode').data('default') || '';
+    if (defaultPeriode) {
+        $('#lapPeriode').val(defaultPeriode);
+        // sinkronkan date picker periode bila aktif (Tempusdominus)
+        if (window.moment && $.fn.datetimepicker && $('#lapPeriode').data('datetimepicker')) {
+            $('#lapPeriode').datetimepicker('date', moment(defaultPeriode, 'YYYYMM'));
+        }
+    }
 // Reset tanggal single untuk LR — kembali ke default (akhir bulan)
     var defaultLRDate = $('#lapTglSingle').data('default') || '';
     $('#lapTglSingle').val(defaultLRDate);
@@ -2000,7 +1996,6 @@ function resetLaporanParam() {
     $('#uhRingkasan').hide();
     $('#upRingkasan').hide();
     $('#upgRingkasan').hide();
-    $('#bhRingkasan').hide();
     $('#bpRingkasan').hide();
     $('#hnRingkasan').hide();
     $('#kbRingkasan').hide();
@@ -2025,6 +2020,13 @@ function resetLaporanParam() {
     $('#pagerPP').html('');
     $('#previewInfo').text('-');
     $('#btnCetakExcel').prop('disabled', true);
+
+    /* Buku pembantu hutang & piutang: filter utama hanya periode dan nilainya
+       selalu ada (default bulan berjalan), jadi setelah reset data default
+       langsung ditarik lagi supaya halaman kembali ke kondisi awal. */
+    if ((mode.type === 'BH' || mode.type === 'BP') && $('#lapPeriode').val()) {
+        tarikData(1);
+    }
 }
 
 /* =========================================================

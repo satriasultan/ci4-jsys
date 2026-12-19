@@ -114,7 +114,23 @@ function documentReadable() {
             $('[name="infix"]').val(prefixParts[1]).prop('readonly', true);
             $('[name="suffix"]').val(prefixParts[2]).prop('readonly', true);
 
-            $('[name="docdate"]').val(item.docdate).prop('disabled', true);
+            /* POSISI EDIT: tanggal tetap boleh diubah (tidak di-disable),
+               tetapi hanya di bulan tanggal login & tidak masuk periode TUTUP. */
+            var tlDateEditable = (typeof window.tlDocdateEditable === 'function')
+                ? window.tlDocdateEditable()
+                : true;
+
+            var $docdateEdit = $('[name="docdate"]');
+            $docdateEdit.val(item.docdate).prop('disabled', !tlDateEditable);
+
+            if (tlDateEditable && typeof window.tlApplyDocdateBounds === 'function') {
+                window.tlApplyDocdateBounds();
+
+                if (typeof window.tlDocdateAllowed === 'function'
+                    && window.tlDocdateAllowed(item.docdate)) {
+                    $docdateEdit.data('tl-last-valid', $.trim(item.docdate || ''));
+                }
+            }
             $('[name="keterangan"]').val(item.description);
 
             skipRoleChange = true;
@@ -396,7 +412,12 @@ $('#cabang').on('change', function () {
             var infix = (res.infix || '').toString();
 
             if (infix.length === 4) {
-                $('#docdate').prop('disabled', false);
+                /* tanggal hanya boleh diubah bila bulan login belum TUTUP */
+                var tlDateEditable = (typeof window.tlDocdateEditable === 'function')
+                    ? window.tlDocdateEditable()
+                    : true;
+
+                $('#docdate').prop('disabled', !tlDateEditable);
                 var yy = infix.substring(0, 2);
                 var mm = infix.substring(2, 4);
                 var year = 2000 + parseInt(yy, 10);
@@ -406,9 +427,37 @@ $('#cabang').on('change', function () {
                 var startDate = moment([year, month, 1]);
                 var endDate = moment(startDate).endOf('month');
 
-                var selectedDate = logindate.isBetween(startDate, endDate, 'day', '[]')
-                    ? logindate
-                    : startDate;
+                /* Batas tanggal: tidak boleh melebihi tanggal login dan
+                   tidak boleh masuk periode yang sudah TUTUP (closing bulan). */
+                var selectedDate = null;
+
+                if (typeof window.tlDocdateBounds === 'function') {
+                    var tlBounds = window.tlDocdateBounds();
+
+                    if (tlBounds.max && tlBounds.max.isBefore(endDate, 'day')) {
+                        endDate = tlBounds.max.clone();
+                    }
+
+                    if (tlBounds.min && tlBounds.min.isAfter(startDate, 'day')) {
+                        startDate = tlBounds.min.clone();
+                    }
+
+                    if (startDate.isAfter(endDate, 'day')) {
+                        startDate = endDate.clone();
+                    }
+
+                    if (tlBounds.max) {
+                        selectedDate = logindate.isBetween(startDate, endDate, 'day', '[]')
+                            ? logindate.clone()
+                            : endDate.clone();
+                    }
+                }
+
+                if (!selectedDate) {
+                    selectedDate = logindate.isBetween(startDate, endDate, 'day', '[]')
+                        ? logindate
+                        : startDate;
+                }
 
                 var $el = $('#docdate');
                 var drp = $el.data('daterangepicker');

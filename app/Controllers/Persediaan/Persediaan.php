@@ -1339,8 +1339,9 @@ $data[] = $row;
         /* ====== GUARD PERIODE TUTUP ====== */
         $periode = date('ym', strtotime($logindate));
         $dtlPeriode = $this->m_persediaan->q_cek_periode($periode)->getRowArray();
+        $tlPeriodeTutup = ($dtlPeriode && strtoupper(trim($dtlPeriode['flagproses'])) === 'TUTUP');
 
-        if ($dtlPeriode && strtoupper(trim($dtlPeriode['flagproses'])) === 'TUTUP') {
+        if ($tlPeriodeTutup) {
             // Set pesan error ke session flash, lalu redirect ke list
             session()->setFlashdata('periode_error',
                 'Periode ' . $periode . ' sudah TUTUP. Tidak dapat melakukan input.'
@@ -1356,9 +1357,82 @@ $data[] = $row;
         $logindate  = trim($this->session->get('logindate'));
         $ts    = strtotime($logindate);
 
+        /* ====== BATAS TANGGAL EDIT (BULAN TANGGAL LOGIN & PERIODE TUTUP) ======
+           Tanggal transfer tetap boleh diubah saat posisi edit, tetapi:
+           - hanya boleh di bulan tanggal login (session logindate)
+           - tidak boleh melebihi tanggal login
+           - tidak boleh masuk periode yang sudah TUTUP (closing bulan)        */
+        $tlClosing    = $this->m_persediaan->q_periode_closing_last()->getRowArray();
+        $tlClosingEnd = '';
+        $tlClosingRaw = trim((string) ($tlClosing['tanggal_akhir'] ?? ''));
+
+        if ($tlClosingRaw !== '') {
+            $tlTs = strtotime($tlClosingRaw);
+            if ($tlTs !== false) {
+                $tlClosingEnd = date('d-m-Y', $tlTs);
+            }
+        } elseif (preg_match('/^(\d{2})(\d{2})$/', trim((string) ($tlClosing['periode'] ?? '')), $tlM)) {
+            $tlClosingEnd = date('t-m-Y', strtotime('20' . $tlM[1] . '-' . $tlM[2] . '-01'));
+        }
+
+        $data['tlLogindate']    = $logindate;
+        $data['tlClosingEnd']   = $tlClosingEnd;
+        $data['tlPeriodeTutup'] = $tlPeriodeTutup ? 1 : 0;
+
         $pterror = " and userid='$nama'";
         $this->m_trxerror->q_deltrxerror($pterror);
         return $this->template->render('persediaan/transferlocation/v_add_transfer_location',$data);
+    }
+
+
+    /* ============================================================
+       VALIDASI TANGGAL TRANSFER ANTAR LOKASI (I.Q.A.2)
+       - Harus di periode BULAN tanggal login (session logindate)
+       - Tidak boleh melebihi tanggal login
+       - Tidak boleh masuk periode yang sudah TUTUP (closing bulan)
+       Return: pesan error ('' = valid)
+       ============================================================ */
+    private function tlValidateDocdate($docdate)
+    {
+        $docdate = substr(trim((string) $docdate), 0, 10);
+
+        if ($docdate === '') {
+            return '';
+        }
+
+        $ts = strtotime($docdate);
+
+        if ($ts === false) {
+            return 'Format tanggal transfer tidak valid.';
+        }
+
+        $logindate = trim((string) $this->session->get('logindate'));
+        $tsLogin   = $logindate !== '' ? strtotime($logindate) : false;
+
+        /* wajib di bulan yang sama dengan tanggal login */
+        if ($tsLogin !== false && date('Y-m', $ts) !== date('Y-m', $tsLogin)) {
+            return 'Tanggal transfer harus dalam periode bulan tanggal login ('
+                . date('m-Y', $tsLogin) . ').';
+        }
+
+        if ($tsLogin !== false && date('Y-m-d', $ts) > date('Y-m-d', $tsLogin)) {
+            return 'Tanggal transfer tidak boleh melebihi tanggal login (' . date('d-m-Y', $tsLogin) . ').';
+        }
+
+        $closing = $this->m_persediaan->q_periode_closing_last()->getRowArray();
+
+        if (!empty($closing) && $this->m_persediaan->isPeriodeClosed($docdate, $closing)) {
+            $label = trim((string) ($closing['periode'] ?? ''));
+
+            if ($label === '') {
+                $label = trim((string) ($closing['tanggal_akhir'] ?? ''));
+            }
+
+            return 'Tanggal transfer sudah masuk periode TUTUP'
+                . ($label !== '' ? ' (' . $label . ')' : '') . '.';
+        }
+
+        return '';
     }
 
 
@@ -1401,11 +1475,23 @@ $data[] = $row;
         $reload = false;
 
         if ($exists == 0) {
+            $insertDocdate = trim((string) $this->request->getPost('docdate'));
+            $docdateErr    = $this->tlValidateDocdate($insertDocdate);
+
+            if ($docdateErr !== '') {
+                $db->transRollback();
+
+                return $this->response->setJSON([
+                    'success' => false,
+                    'message' => $docdateErr
+                ]);
+            }
+
             $builderHeader->insert([
                 'docno'         => $docno,
                 'doctype'       => 'TRFWHS',
                 'docref'        => trim($this->request->getPost('docref')),
-                'docdate'       => trim($this->request->getPost('docdate')),
+                'docdate'       => $insertDocdate,
                 'cabang'        => trim($this->request->getPost('cabang')),
                 'cabang_sent'   => trim($this->request->getPost('cabang_sent')),
                 'pemohon'       => strtoupper(trim($this->request->getPost('pemohon'))),
@@ -1442,7 +1528,19 @@ $data[] = $row;
                 $headerUpdate['docref'] = trim((string) $this->request->getPost('docref'));
             }
             if ($this->request->getPost('docdate') !== null) {
-                $headerUpdate['docdate'] = trim((string) $this->request->getPost('docdate'));
+                $postDocdate = trim((string) $this->request->getPost('docdate'));
+                $docdateErr  = $this->tlValidateDocdate($postDocdate);
+
+                if ($docdateErr !== '') {
+                    $db->transRollback();
+
+                    return $this->response->setJSON([
+                        'success' => false,
+                        'message' => $docdateErr
+                    ]);
+                }
+
+                $headerUpdate['docdate'] = $postDocdate;
             }
             if ($this->request->getPost('cabang') !== null) {
                 $headerUpdate['cabang'] = trim((string) $this->request->getPost('cabang'));
@@ -1740,6 +1838,18 @@ $data[] = $row;
            ================================================================== */
         $docdateFinalize = trim((string) ($tmpHeader['docdate'] ?? ''));
         $origDocdate     = '';
+        $postDocdateFinal = trim((string) $this->request->getPost('docdate'));
+
+        /* GUARD TANGGAL: tanggal yang diposting / tersimpan tidak boleh
+           melebihi tanggal login dan tidak boleh masuk periode TUTUP. */
+        $docdateChecked = $postDocdateFinal !== '' ? $postDocdateFinal : $docdateFinalize;
+        $docdateError   = $this->tlValidateDocdate($docdateChecked);
+
+        if ($docdateError !== '') {
+            session()->setFlashdata('periode_error', $docdateError . ' Dokumen tidak dapat disimpan/diupdate.');
+
+            return redirect()->to(base_url('/persediaan/trans/addTransferLokasi'));
+        }
 
         if (!empty($tmpHeader['docno'])) {
             $orig = $this->db->query(
@@ -1816,6 +1926,13 @@ $data[] = $row;
 //                'estpakai' => $estpakaiph,
             ];
 
+            /* Tanggal transfer boleh diubah saat posisi edit (sudah divalidasi:
+               tidak boleh melebihi tanggal login & bukan periode TUTUP). */
+            if ($postDocdateFinal !== '') {
+                $updateHeader['docdate'] = $postDocdateFinal;
+            }
+
+
             $builder->where('inputby', $nama);
             $builder->update($updateHeader);
 
@@ -1853,6 +1970,17 @@ $data[] = $row;
                     $this->inventoryLogWrite($logDocno, $logIsUpdate ? 'U' : 'I', 'I.Q.A.2', $logData);
                 }
 
+                /* ====== ALERT SUKSES (SERTAKAN NO. DOKUMEN) ======
+                   Supaya user tahu dokumen terakhir yang ditambahkan /
+                   diupdate saat kembali ke daftar Transfer Antar Lokasi. */
+                $flashDocno  = $logDocno !== ''
+                    ? $logDocno
+                    : trim((string) ($tmpHeader['docno'] ?? ''));
+                $flashAction = $logIsUpdate ? 'diupdate' : 'ditambahkan';
+                $flashMsg    = 'Data Transfer Antar Lokasi berhasil ' . $flashAction
+                    . ($flashDocno !== '' ? '. No. Dokumen : ' . $flashDocno : '') . '.';
+
+                session()->setFlashdata('success', $flashMsg);
 
                 // $docno = trim(bin2hex(trim($dtlerror['nomorakhir1'])));
 
@@ -2008,6 +2136,41 @@ $data[] = $row;
                     'qtystock'          => (float) ($row['qtystock'] ?? 0),
                     'description'       => trim((string) ($row['description'] ?? '')),
                 ];
+            }
+
+            /* ==========================================================
+               REFRESH QTY STOCK BARIS TERSIMPAN
+               ----------------------------------------------------------
+               Qty stock di sc_tmp.transfer_location_dtl adalah snapshot
+               saat baris diinput. Ambil ulang saldo akhir ledger
+               (status F, IN/OUT) supaya kolom Qty Stock selalu sama
+               dengan saldo akhir laporan Analisa Mutasi Stock.
+               ========================================================== */
+            if (!empty($items)) {
+                $headerTmp = $this->m_persediaan
+                    ->q_tmp_transfer_location_mst($param)
+                    ->getRowArray();
+
+                $locFrom = trim((string) ($headerTmp['idlocation_from'] ?? ''));
+
+                if ($locFrom !== '') {
+                    $stockMap = $this->m_balance->stock_onhand_by_item_batch(
+                        $locFrom,
+                        array_column($items, 'idbarang')
+                    );
+
+                    if (!empty($stockMap)) {
+                        foreach ($items as &$it) {
+                            $key = strtoupper(trim((string) $it['idbarang']))
+                                 . '|' . strtoupper(trim((string) $it['batch']));
+
+                            if (array_key_exists($key, $stockMap)) {
+                                $it['qtystock'] = $stockMap[$key];
+                            }
+                        }
+                        unset($it);
+                    }
+                }
             }
         } catch (\Throwable $e) {
             log_message('error',
@@ -2243,6 +2406,11 @@ $data[] = $row;
             $logData['mode']        = 'EDIT ULANG TRANSFER ANTAR LOKASI';
 
             $this->inventoryLogWrite($docno, 'E', 'I.Q.A.2', $logData);
+
+            /* ALERT: tampilkan nomor dokumen yang sedang dibuka untuk edit. */
+            session()->setFlashdata('success',
+                'Transaksi ' . $docno . ' berhasil dibuka untuk diupdate. '
+                . 'Ubah data bila perlu lalu klik Simpan Final Data.');
 
             // Redirect ke halaman addStdUsage
             return redirect()->to(base_url('persediaan/trans/addTransferLokasi'));
@@ -2969,6 +3137,11 @@ $data[] = $row;
 
         $this->inventoryLogWrite($docno, 'D', 'I.Q.A.2', $logData);
 
+        /* ALERT SUKSES DI HALAMAN DAFTAR (SETELAH REDIRECT DARI DETAIL):
+           user dapat melihat nomor dokumen terakhir yang dihapus. */
+        session()->setFlashdata('success',
+            'Transaksi ' . $docno . ' berhasil dihapus. Stok dan jurnal terkait telah dibalik.');
+
         return $this->response->setJSON([
             'status'   => true,
             'success'  => true,
@@ -3135,8 +3308,17 @@ $data[] = $row;
                 $msg[] = $totalReset . ' dokumen dikembalikan ke status F';
             }
 
+            /* Sertakan nomor dokumen yang ikut di-clear agar user tahu
+               dokumen terakhir yang dihapus / dikembalikan statusnya. */
+            $docnoInfo = '';
+            if (count($docnos) > 0) {
+                $docnoInfo = ' No. Dokumen : '
+                    . implode(', ', array_slice($docnos, 0, 5))
+                    . (count($docnos) > 5 ? ', ...' : '') . '.';
+            }
+
             $pesan = count($msg) > 0
-                ? 'Clear berhasil. ' . implode(', ', $msg) . '.'
+                ? 'Clear berhasil. ' . implode(', ', $msg) . '.' . $docnoInfo
                 : 'Tidak ada entry menggantung untuk di-clear.';
 
             log_message('info',

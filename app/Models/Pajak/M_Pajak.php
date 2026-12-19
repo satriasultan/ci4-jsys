@@ -10,8 +10,9 @@ class M_Pajak extends Model
      * LAPORAN PAJAK TRANSAKSI (Pajak Masukan / Pajak Keluaran)
      *
      * Kaidah ERP perpajakan yang diterapkan:
-     *  1. Hanya dokumen POSTED (status 'F'). Draft ('E') dan batal ('C') tidak diakui
-     *     karena belum/tidak menimbulkan kewajiban pajak.
+     *  1. Hanya dokumen POSTED/FINAL (status A = approved, F = final user,
+     *     P = cetak/print). Draft (E/I) dan batal (C/D) tidak diakui karena
+     *     belum/tidak menimbulkan kewajiban pajak.
      *  2. Hanya baris yang benar-benar mengandung pajak
      *     (idtax tidak kosong / bukan NON dan nilaipajak <> 0).
      *  3. DPP = nilaikonversi (nilai barang/jasa setelah diskon, sebelum pajak, dalam IDR).
@@ -119,7 +120,7 @@ class M_Pajak extends Model
                 INNER JOIN sc_trx.lpb l ON BTRIM(l.docno) = BTRIM(a.docno)
                 LEFT JOIN sc_mst.mstsupplier s ON BTRIM(s.kdsupplier) = BTRIM(l.kdsupplier)
                 LEFT JOIN {$tax} tx ON tx.idtax = BTRIM(a.idtax)
-                WHERE COALESCE(BTRIM(l.status), '') = 'F'
+                WHERE UPPER(BTRIM(l.status)) IN ('A', 'F', 'P')
                   AND COALESCE(BTRIM(a.idtax), '') NOT IN ('', 'NON')
                   AND COALESCE(a.nilaipajak, 0) <> 0
             ) as x";
@@ -155,7 +156,7 @@ class M_Pajak extends Model
             INNER JOIN sc_trx.penjualan p ON BTRIM(p.docno) = BTRIM(a.docno)
             LEFT JOIN sc_mst.customer c ON BTRIM(c.kdcustomer) = BTRIM(p.kdcustomer)
             LEFT JOIN {$tax} tx ON tx.idtax = BTRIM(a.idtax)
-            WHERE COALESCE(BTRIM(p.status), '') = 'F'
+            WHERE UPPER(BTRIM(p.status)) IN ('A', 'F', 'P')
               AND COALESCE(BTRIM(a.idtax), '') NOT IN ('', 'NON')
               AND COALESCE(a.nilaipajak, 0) <> 0
         ) as x";
@@ -279,43 +280,85 @@ class M_Pajak extends Model
     /**
      * Rekap pajak per kelompok pajak untuk periode & filter yang sedang aktif.
      * Dipakai untuk kartu ringkasan dan tabel rekap.
+     *
+     * Catatan perbaikan:
+     *  - Total keseluruhan dihitung langsung dari baris transaksi (tidak dijumlahkan
+     *    dari rekap kelompok) supaya DPP tidak double-count saat satu kode pajak
+     *    mengandung beberapa kelompok (mis. BBB11 = PPH22 + PPN).
+     *  - Nilai pajak per kelompok dipecah proporsional terhadap tarif masing-masing
+     *    kelompok, sehingga PPH22 dan PPN pada kode pajak gabungan tampil terpisah
+     *    dan akurat.
+     *  - Ditambahkan jumlah dokumen (distinct docno).
      */
     public function get_pajak_summary()
     {
-        $rows = $this->_get_query_front_pajak(true, false)
+        $totals = $this->_get_query_front_pajak(true, false)
             ->select(
-                "x.nmgrouptax AS nmgrouptax,
-                 COALESCE(SUM(x.nilaikonversi), 0) AS dpp,
+                "COALESCE(SUM(x.nilaikonversi), 0) AS dpp,
                  COALESCE(SUM(x.nilaipajak), 0) AS pajak,
-                 COUNT(*) AS baris",
+                 COUNT(*) AS baris,
+                 COUNT(DISTINCT BTRIM(x.docno)) AS dokumen",
                 false
             )
-            ->groupBy('x.nmgrouptax')
-            ->orderBy('x.nmgrouptax', 'ASC')
             ->get()
-            ->getResultArray();
+            ->getRowArray();
 
-        $dpp   = 0;
-        $pajak = 0;
-        $baris = 0;
+        $dpp     = (float) ($totals['dpp'] ?? 0);
+        $pajak   = (float) ($totals['pajak'] ?? 0);
+        $baris   = (int) ($totals['baris'] ?? 0);
+        $dokumen = (int) ($totals['dokumen'] ?? 0);
+
+        /* Rekap per kelompok pajak: pecah nilai pajak sesuai tarif tiap kelompok. */
+        $sub = $this->_get_query_front_pajak(true, false)
+            ->select('x.*')
+            ->getCompiledSelect(false);
+
+        $rekapSql = "
+            SELECT td.nmgrouptax AS nmgrouptax,
+                   COUNT(*) AS baris,
+                   COALESCE(SUM(l.nilaikonversi), 0) AS dpp,
+                   COALESCE(SUM(
+                       CASE WHEN COALESCE(tp.totpercent, 0) = 0 THEN 0
+                            ELSE l.nilaipajak * COALESCE(td.percentation, 0) / tp.totpercent
+                       END
+                   ), 0) AS pajak
+              FROM ({$sub}) l
+              INNER JOIN (
+                    SELECT BTRIM(idtax) AS idtax,
+                           BTRIM(nmgrouptax) AS nmgrouptax,
+                           SUM(COALESCE(percentation, 0)) AS percentation
+                      FROM sc_mst.tax_dtl
+                     WHERE COALESCE(BTRIM(status), '') <> 'C'
+                     GROUP BY BTRIM(idtax), BTRIM(nmgrouptax)
+              ) td ON td.idtax = BTRIM(l.idtax)
+              LEFT JOIN (
+                    SELECT BTRIM(idtax) AS idtax,
+                           SUM(COALESCE(percentation, 0)) AS totpercent
+                      FROM sc_mst.tax_dtl
+                     WHERE COALESCE(BTRIM(status), '') <> 'C'
+                     GROUP BY BTRIM(idtax)
+              ) tp ON tp.idtax = BTRIM(l.idtax)
+             GROUP BY td.nmgrouptax
+             ORDER BY td.nmgrouptax ASC";
+
+        $rows = $this->db->query($rekapSql)->getResultArray();
 
         foreach ($rows as $key => $row) {
-            $rows[$key]['dpp']   = (float) $row['dpp'];
-            $rows[$key]['pajak'] = (float) $row['pajak'];
-            $rows[$key]['total'] = $rows[$key]['dpp'] + $rows[$key]['pajak'];
-
-            $dpp   += $rows[$key]['dpp'];
-            $pajak += $rows[$key]['pajak'];
-            $baris += (int) $row['baris'];
+            $rows[$key]['nmgrouptax'] = trim((string) $row['nmgrouptax']);
+            $rows[$key]['baris']      = (int) $row['baris'];
+            $rows[$key]['dpp']        = (float) $row['dpp'];
+            $rows[$key]['pajak']      = (float) $row['pajak'];
+            $rows[$key]['total']      = $rows[$key]['dpp'] + $rows[$key]['pajak'];
         }
 
         return array(
-            'rekap'  => $rows,
-            'dpp'    => $dpp,
-            'pajak'  => $pajak,
-            'total'  => $dpp + $pajak,
-            'baris'  => $baris,
-            'posisi' => $this->get_posisi_ppn(),
+            'rekap'   => $rows,
+            'dpp'     => $dpp,
+            'pajak'   => $pajak,
+            'total'   => $dpp + $pajak,
+            'baris'   => $baris,
+            'dokumen' => $dokumen,
+            'posisi'  => $this->get_posisi_ppn(),
         );
     }
 
@@ -363,7 +406,7 @@ class M_Pajak extends Model
                   FROM sc_trx.penjualan_dtl d
                   INNER JOIN sc_trx.penjualan h ON BTRIM(h.docno) = BTRIM(d.docno)
                   LEFT JOIN taxpct t ON t.idtax = BTRIM(d.idtax)
-                 WHERE COALESCE(BTRIM(h.status), '') = 'F'
+                 WHERE UPPER(BTRIM(h.status)) IN ('A', 'F', 'P')
                    AND COALESCE(BTRIM(d.idtax), '') NOT IN ('', 'NON')
                    AND COALESCE(d.nilaipajak, 0) <> 0
                    {$dateSql}
@@ -376,7 +419,7 @@ class M_Pajak extends Model
                   FROM sc_trx.lpb_dtl d
                   INNER JOIN sc_trx.lpb h ON BTRIM(h.docno) = BTRIM(d.docno)
                   LEFT JOIN taxpct t ON t.idtax = BTRIM(d.idtax)
-                 WHERE COALESCE(BTRIM(h.status), '') = 'F'
+                 WHERE UPPER(BTRIM(h.status)) IN ('A', 'F', 'P')
                    AND COALESCE(BTRIM(d.idtax), '') NOT IN ('', 'NON')
                    AND COALESCE(d.nilaipajak, 0) <> 0
                    {$dateSql}

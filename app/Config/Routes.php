@@ -497,6 +497,33 @@ $routes->group('/tools/konfigurasi', ["namespace" => "App\Controllers\Tools"], f
 
 
 
+/* REBALANCE TOOLS (menu I.T.D.99) - koreksi nilai persediaan per periode.
+   Halaman: /tools/rebalancetools ; tombol APPLY: POST /tools/rebalancetools/run
+   Prosedur DB: assets/sql/procedure_rebalance_persediaan.sql */
+$routes->group('/tools/rebalancetools', ["namespace" => "App\\Controllers\\Tools"], function ($routes) {
+    $routes->add('/', 'RebalanceTools::index');
+    $routes->post('run', 'RebalanceTools::run');
+    $routes->post('run-kurs', 'RebalanceTools::runkurs');
+    $routes->post('run-jurnal', 'RebalanceTools::runjurnal');
+});
+
+/* QTOOLS (mini pgAdmin 4) - autentikasi ERP + PostgreSQL terpisah. */
+$routes->group('/tools/qtools', ["namespace" => "App\\Controllers\\Tools"], function ($routes) {
+    $routes->get('', 'QTools::index');
+    $routes->get('/', 'QTools::index');
+    $routes->get('status', 'QTools::status');
+    $routes->get('explorer', 'QTools::explorer');
+    $routes->get('history', 'QTools::history');
+    $routes->post('test-connection', 'QTools::testConnection');
+    $routes->post('connect', 'QTools::connect');
+    $routes->post('disconnect', 'QTools::disconnect');
+    $routes->post('change-connection', 'QTools::changeConnection');
+    $routes->post('reconnect', 'QTools::reconnect');
+    $routes->post('execute', 'QTools::execute');
+    $routes->post('format', 'QTools::format');
+    $routes->post('history/clear', 'QTools::clearHistory');
+});
+
 $routes->group('/tools/proses', ["namespace" => "App\Controllers\Tools"], function ($routes) {
     /* Proses Tutup Bulan (Accounting Closing) - 4 tahap:
        Registrasi -> Diagnostik -> Mulai Closing -> Tutup Periode */
@@ -1248,6 +1275,13 @@ $routes->group('/master/data', ["namespace" => "App\Controllers\Master"], functi
     $routes->post("update_exchangerate", "Currency::update_exchangerate");
     $routes->add('deleteExchangeRate', 'Currency::deleteExchangeRate');
 
+    /* Import exchange rate (staging sc_im.exchangerate_import) */
+    $routes->get('importExchangeRate', 'Currency::importExchangeRate');
+    $routes->get('templateImportExchangeRate', 'Currency::templateImportExchangeRate');
+    $routes->post('prosesImportExchangeRate', 'Currency::prosesImportExchangeRate');
+    $routes->post('simpanFinalImportExchangeRate', 'Currency::simpanFinalImportExchangeRate');
+    $routes->post('cancelImportExchangeRate', 'Currency::cancelImportExchangeRate');
+
     /* Pengaturan & sinkronisasi exchange rate otomatis */
     $routes->get('getExchangeSetting', 'Currency::getExchangeSetting');
     $routes->post('saveExchangeSetting', 'Currency::saveExchangeSetting');
@@ -1509,6 +1543,9 @@ $routes->group('api', ["namespace" => "App\Controllers\Api"], function ($routes)
 
     /* LIST STOCK BY LOCATION */
     $routes->add('globalmodule/list_stock_by_location', 'Globalmodule::list_stock_by_location');
+
+    /* SALDO AKHIR MUTASI STOCK (per barang / per batch, gudang tertentu) */
+    $routes->add('globalmodule/stock_akhir_mutasi', 'Globalmodule::stock_akhir_mutasi');
 
     /* STOCK dari sc_mst.stkgdw per idbarang + gudang + batch */
     $routes->add('globalmodule/stock_stkgdw_item', 'Globalmodule::stock_stkgdw_item');

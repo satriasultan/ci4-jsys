@@ -2001,6 +2001,9 @@ class Report extends BaseController
       - sc_trx.jurnal_dt account_role 'AP', sisi KREDIT, status POSTED
       - jurnal_dt.source_uniqueid -> transaction_dt.uniqueid
         -> transaction_dt.source_uniqueid = lpb_dtl.uniqueid
+    Laporan hanya menampilkan LPB yang jurnal hutangnya POSTED.
+    Jurnal dicocokkan per dokumen LPB (transaction_dt.docno) karena
+    lpb_dtl.uniqueid dapat terpakai ulang di lebih dari satu dokumen LPB.
     ========================================================= */
     private function lpbCteSql()
     {
@@ -2015,7 +2018,8 @@ class Report extends BaseController
                 GROUP BY TRIM(ld2.uniqueidpo)
             ),
             jurnal_ap AS (
-                SELECT TRIM(td.source_uniqueid)               AS uniqueidlpbdtl,
+                SELECT TRIM(td.docno)                          AS docno,
+                       TRIM(td.source_uniqueid)               AS uniqueidlpbdtl,
                        MIN(jh.trxdate)                        AS tgl_jurnal,
                        STRING_AGG(DISTINCT TRIM(jd.idcoa), ', ') AS idcoa_hutang,
                        STRING_AGG(DISTINCT TRIM(c.nmcoa), ', ')  AS nmcoa_hutang,
@@ -2034,7 +2038,7 @@ class Report extends BaseController
                   AND TRIM(td.source_table) = 'sc_trx.lpb_dtl'
                   AND TRIM(jd.account_role) = 'AP'
                   AND COALESCE(jd.kredit, 0) > 0
-                GROUP BY TRIM(td.source_uniqueid)
+                GROUP BY TRIM(td.docno), TRIM(td.source_uniqueid)
             )
         ";
     }
@@ -2060,6 +2064,7 @@ class Report extends BaseController
                 ON dtr.uniqueidpo = TRIM(ld.uniqueidpo)
             LEFT JOIN jurnal_ap ja
                 ON ja.uniqueidlpbdtl = TRIM(ld.uniqueid)
+               AND ja.docno          = TRIM(ld.docno)
         ";
     }
 
@@ -2116,14 +2121,12 @@ class Report extends BaseController
         $docno        = $this->request->getPost('docno');
         $kdsupplier   = $this->request->getPost('kdsupplier');
         $cabang       = $this->request->getPost('cabang');
-        $statusJurnal = strtoupper(trim((string) $this->request->getPost('statusJurnal')));
-
-        if (!in_array($statusJurnal, ['POSTED', 'BELUM', 'ALL'], true)) {
-            $statusJurnal = 'POSTED';
-        }
 
         /* LPB yang dibatalkan tidak pernah masuk laporan */
         $where = ["COALESCE(TRIM(lh.status), '') <> 'C'"];
+
+        /* Laporan pembelian hanya menampilkan jurnal hutang yang sudah POSTED */
+        $where[] = "ja.uniqueidlpbdtl IS NOT NULL";
 
         if (!empty($tglrange)) {
             $parts = explode(' - ', $tglrange);
@@ -2151,12 +2154,6 @@ class Report extends BaseController
         if (!empty($cabang)) {
             $where[] = "TRIM(lh.cabang) = ?";
             $bind[]  = trim(strtoupper($cabang));
-        }
-
-        if ($statusJurnal === 'POSTED') {
-            $where[] = "ja.uniqueidlpbdtl IS NOT NULL";
-        } elseif ($statusJurnal === 'BELUM') {
-            $where[] = "ja.uniqueidlpbdtl IS NULL";
         }
 
         return ' WHERE ' . implode(' AND ', $where);
@@ -3372,7 +3369,11 @@ base_rn AS (
         b.*,
         ROW_NUMBER() OVER (
             PARTITION BY b.idbarang, b.batch, b.idunit
-            ORDER BY b.docdate, b.trxdate, b.id
+            /* tanggal sama: baris IN (debet) didahulukan,
+               sisanya urut tanggal, jam, detik (trxdate, id) */
+            ORDER BY b.docdate,
+                     CASE WHEN b.type_in_out = 'IN' THEN 0 ELSE 1 END,
+                     b.trxdate, b.id
         ) AS rn
     FROM base b
 ),
@@ -3492,7 +3493,8 @@ gabung AS (
         0::numeric                 AS nilai_kredit,
         COALESCE(sa.qty_awal, 0)   AS saldo_qty_akhir,
         COALESCE(sa.nilai_awal, 0) AS saldo_nilai_akhir,
-        NULL::bigint               AS trx_id
+        NULL::bigint               AS trx_id,
+        0::integer                 AS urut_tipe
     FROM stock_list sl
     CROSS JOIN parameter p
     LEFT JOIN saldo_awal sa
@@ -3517,7 +3519,8 @@ gabung AS (
         CASE WHEN m.type_in_out = 'OUT' THEN m.hpp ELSE 0 END,
         m.saldo_qty,
         m.saldo_nilai,
-        m.id AS trx_id
+        m.id AS trx_id,
+        CASE WHEN m.type_in_out = 'IN' THEN 0 ELSE 1 END AS urut_tipe
     FROM mutasi m
 ),
 
@@ -3546,7 +3549,8 @@ detail AS (
         COALESCE(TRIM(coa.nmcoa), '') AS nama_perkiraan,
         0 AS is_total,
         g.urut,
-        g.trx_id
+        g.trx_id,
+        g.urut_tipe
     FROM gabung g
     LEFT JOIN sc_mst.mbarang   mb  ON TRIM(mb.idbarang)    = g.idbarang
     LEFT JOIN sc_mst.principal pr  ON TRIM(pr.idprincipal) = TRIM(mb.idprincipal)
@@ -3607,13 +3611,14 @@ FROM (
         MAX(d.nama_perkiraan) AS nama_perkiraan,
         1 AS is_total,
         NULL::integer AS urut,
-        NULL::bigint  AS trx_id
+        NULL::bigint  AS trx_id,
+        NULL::integer AS urut_tipe
     FROM detail d
     GROUP BY d.idbarang, d.batch, d.unit
 ) x
 ORDER BY
     x.idbarang, x.batch, x.unit, x.is_total,
-    x.urut, x.docdate, x.trxdate, x.trx_id, x.docno";
+    x.urut, x.docdate, x.urut_tipe, x.trxdate, x.trx_id, x.docno";
 
         return $sql;
     }
@@ -4156,14 +4161,16 @@ ORDER BY
            terpecah/restart sehingga tampak minus selisih).
            Urutan: saldo awal dulu, lalu tanggal transaksi naik.
            Bila tanggal sama, baris DEBET (qty masuk) selalu di atas baris
-           KREDIT supaya saldo berjalan tidak pernah minus; setelah itu baru
-           urutan posting sebenarnya (createddate, idsort, id baris). */
+           KREDIT (mekanisme sama dengan Analisa Mutasi), setelah itu baru
+           urutan tanggal + jam + detik posting sebenarnya (trxdate),
+           lalu createddate, idsort, id baris. */
         final AS (
             SELECT
                 g.*,
                 SUM(COALESCE(g.qty_in, 0) - COALESCE(g.qty_out, 0)) OVER (
                     PARTITION BY g.idlocation, g.idbarang, g.unit, g.batch
                     ORDER BY g.urut, g.trxdate::date, g.is_debet,
+                             g.trxdate,
                              g.createddate NULLS FIRST, g.idsort NULLS LAST,
                              g.stkid NULLS LAST,
                              g.docno NULLS FIRST, g.docref NULLS FIRST, g.doctype
@@ -4255,10 +4262,13 @@ ORDER BY
             GROUP BY d.idlocation, d.job
         ) x
         /* urutan akhir: grup gudang+barang+satuan+batch, lalu tanggal naik,
-           pada tanggal yang sama debet tampil lebih dulu */
+           pada tanggal yang sama debet tampil lebih dulu (mekanisme sama
+           dengan Analisa Mutasi), baru kemudian urutan tanggal+jam+detik
+           transaksi (trxdate), createddate, idsort, id baris */
         ORDER BY
             x.idlocation, x.is_total, x.idbarang, x.unit, x.batch,
             x.urut, x.trxdate_ts::date, x.is_debet,
+            x.trxdate_ts,
             x.createddate, x.idsort, x.stkid,
             x.docno, x.docref, x.doctype";
 
@@ -7513,7 +7523,7 @@ ORDER BY
     {
         /* kode menu mengikuti sc_mst.menuprg : I.H.F.2 */
         $data = $this->commonData('I.H.F.2', 'I.H.F.2/01');
-        $data['title']        = "Buku Pembantu Piutang";
+        $data['title']        = "Laporan Piutang";
         $data['jenisLaporan'] = 'bukupiutang';
         $data['pagejs']       = 'report/report.js';
         return $this->template->render('report/trans/v_bukupiutang', $data);
@@ -7840,9 +7850,18 @@ ORDER BY
         ];
     }
 
+    /* Periode laporan piutang mengikuti laporan hutang: format YYYYMM
+       (default bulan berjalan s/d tanggal login). Fallback tglrange
+       dd-mm-yyyy - dd-mm-yyyy tetap diterima untuk kompatibilitas. */
+    private function parsePeriodeBukuPiutang()
+    {
+        return $this->parsePeriodeBukuHutang();
+    }
+
     public function previewLaporanBukuPiutang()
     {
-        $tglrange   = $this->request->getPost('tglrange');
+        [$tglAwal, $tglAkhir] = $this->parsePeriodeBukuPiutang();
+
         $cabang     = trim((string) $this->request->getPost('cabang'));
         $kdprk      = trim((string) $this->request->getPost('kdprk'));
         $kdcustomer = trim((string) $this->request->getPost('kdcustomer'));
@@ -7851,25 +7870,8 @@ ORDER BY
         $perpage = (int) ($this->request->getPost('perpage') ?? 25);
         if ($perpage < 1 || $perpage > 200) $perpage = 25;
 
-        /* ---------- Parse tglrange ---------- */
-        $tglAwal  = null;
-        $tglAkhir = null;
-        if (!empty($tglrange) && strpos($tglrange, ' - ') !== false) {
-            [$a, $b] = array_map('trim', explode(' - ', $tglrange, 2));
-            $ta = date('Y-m-d', strtotime(str_replace('/', '-', $a)));
-            $tb = date('Y-m-d', strtotime(str_replace('/', '-', $b)));
-            if ($ta) $tglAwal  = $ta;
-            if ($tb) $tglAkhir = $tb;
-        }
-        if (empty($tglAkhir)) $tglAkhir = date('Y-m-d');
-
-        /* minimal salah satu filter wajib */
-        if (empty($tglAwal) && $cabang === '' && $kdprk === '' && $kdcustomer === '') {
-            return $this->response->setJSON([
-                'status'  => 'error',
-                'message' => 'Minimal isi salah satu filter: Tanggal, Cabang, Perkiraan, atau Customer.',
-            ]);
-        }
+        /* filter cabang/perkiraan/customer opsional;
+           periode selalu terisi (default bulan berjalan) */
 
         $bind = [$tglAwal, $tglAkhir, $cabang ?: null, $kdprk ?: null, $kdcustomer ?: null];
 
@@ -7893,6 +7895,7 @@ ORDER BY
             'filter'     => [
                 'tgl_awal'   => $tglAwal,
                 'tgl_akhir'  => $tglAkhir,
+                'periode'    => substr($tglAwal, 0, 7),
                 'cabang'     => $cabang,
                 'kdprk'      => $kdprk,
                 'kdcustomer' => $kdcustomer,
@@ -7903,26 +7906,11 @@ ORDER BY
 
     public function downloadLaporanBukuPiutang()
     {
-        $tglrange   = $this->request->getPost('tglrange');
+        [$tglAwal, $tglAkhir] = $this->parsePeriodeBukuPiutang();
+
         $cabang     = trim((string) $this->request->getPost('cabang'));
         $kdprk      = trim((string) $this->request->getPost('kdprk'));
         $kdcustomer = trim((string) $this->request->getPost('kdcustomer'));
-
-        /* ---------- Parse tglrange ---------- */
-        $tglAwal  = null;
-        $tglAkhir = null;
-        if (!empty($tglrange) && strpos($tglrange, ' - ') !== false) {
-            [$a, $b] = array_map('trim', explode(' - ', $tglrange, 2));
-            $ta = date('Y-m-d', strtotime(str_replace('/', '-', $a)));
-            $tb = date('Y-m-d', strtotime(str_replace('/', '-', $b)));
-            if ($ta) $tglAwal  = $ta;
-            if ($tb) $tglAkhir = $tb;
-        }
-        if (empty($tglAkhir)) $tglAkhir = date('Y-m-d');
-
-        if (empty($tglAwal) && $cabang === '' && $kdprk === '' && $kdcustomer === '') {
-            exit('Minimal isi salah satu filter: Tanggal, Cabang, Perkiraan, atau Customer.');
-        }
 
         $bind = [$tglAwal, $tglAkhir, $cabang ?: null, $kdprk ?: null, $kdcustomer ?: null];
 
@@ -11593,7 +11581,7 @@ ORDER BY
     {
         /* kode menu mengikuti sc_mst.menuprg : I.H.E.2 */
         $data = $this->commonData('I.H.E.2', 'I.H.E.2/01');
-        $data['title']        = "Buku Pembantu Hutang";
+        $data['title']        = "Laporan Hutang";
         $data['jenisLaporan'] = 'bukuhutang';
         $data['pagejs']       = 'report/report.js';
         return $this->template->render('report/trans/v_bukuhutang', $data);
@@ -11831,6 +11819,71 @@ ORDER BY
                     FROM bayar_line b
                 ),
 
+                /* ---------- 3B. AGING PER LPB (UMUR HUTANG PER BUKU) ----------
+                   Aging dihitung per buku hutang (LPB / OPENAP), bukan
+                   per periode: nilai hutang buku dikurangi pelunasan buku
+                   tersebut s/d HARI INI, umur = tanggal kedatangan LPB
+                   (sc_trx.lpb.docdate) s/d hari ini. Buku yang belum datang
+                   atau sudah lunas / minus tidak dihitung, lalu sisanya
+                   dijumlahkan per supplier. */
+                nilai_doc AS (
+                    SELECT
+                        h.idcoa,
+                        h.kdsupplier,
+                        MAX(h.nmsupplier)                AS nmsupplier,
+                        h.bukti,
+                        MIN(COALESCE(lp.docdate, h.tgl)) AS tgl_datang,
+                        SUM(h.kredit)                    AS nilai_hutang
+                    FROM hutang_line h
+                    LEFT JOIN (
+                        /* 1 baris per dokumen LPB agar nilai hutang tidak dobel */
+                        SELECT TRIM(docno) AS docno, MIN(docdate) AS docdate
+                        FROM sc_trx.lpb
+                        GROUP BY TRIM(docno)
+                    ) lp
+                        ON lp.docno = TRIM(h.bukti)
+                    WHERE COALESCE(lp.docdate, h.tgl) <= CURRENT_DATE
+                    GROUP BY h.idcoa, h.kdsupplier, h.bukti
+                ),
+
+                bayar_semua_doc AS (
+                    SELECT
+                        u.idcoa,
+                        u.nobukti,
+                        SUM(u.nilai) AS nilai_bayar
+                    FROM pemakaian_gab u
+                    WHERE u.tgl <= CURRENT_DATE
+                    GROUP BY u.idcoa, u.nobukti
+                ),
+
+                sisa_doc AS (
+                    SELECT
+                        d.kdsupplier,
+                        d.nmsupplier,
+                        d.bukti,
+                        d.tgl_datang,
+                        (CURRENT_DATE - d.tgl_datang)                 AS umur_hari,
+                        d.nilai_hutang,
+                        COALESCE(b.nilai_bayar, 0)                    AS nilai_bayar,
+                        (d.nilai_hutang - COALESCE(b.nilai_bayar, 0)) AS sisa_doc
+                    FROM nilai_doc d
+                    LEFT JOIN bayar_semua_doc b
+                        ON b.idcoa   = d.idcoa
+                       AND b.nobukti = d.bukti
+                ),
+
+                /* Aging = UMUR HUTANG (hari), bukan nilai rupiah: umur tiap
+                   LPB/buku yang masih bersisa (umur = tanggal kedatangan LPB
+                   s/d hari ini) direkap per LPB lalu dijumlahkan per supplier. */
+                umur_aging AS (
+                    SELECT
+                        d.kdsupplier,
+                        SUM(CASE WHEN d.sisa_doc > 0.005 THEN d.umur_hari ELSE 0 END)
+                                                AS umur_aging
+                    FROM sisa_doc d
+                    GROUP BY d.kdsupplier
+                ),
+
                 kunci AS (
                     SELECT
                         m.idcoa,
@@ -11912,39 +11965,72 @@ ORDER BY
                 )";
     }
 
-    /* Detail buku pembantu hutang (baris saldo awal + mutasi + saldo berjalan) */
+    /* Rekap buku pembantu hutang PER SUPPLIER:
+       saldo awal periode + akumulasi penambahan (LPB yang terbit sebagai hutang)
+       - pembayaran/pelunasan = saldo akhir hutang supplier.
+       Kolom umur_aging = AGING / UMUR HUTANG (dalam hari), bukan nilai rupiah:
+       umur tiap LPB/buku yang masih bersisa (umur = tanggal kedatangan LPB s/d
+       hari ini) direkap per LPB lalu dijumlahkan per supplier.
+       Rincian tiap LPB tersedia pada sheet "Aging per LPB" file Excel. */
     private function buildQueryBukuHutang()
     {
         $sql = $this->cteBukuHutang() . "
 
                 SELECT
-                    TRIM(f.idcoa)                                AS kdprk,
-                    COALESCE(TRIM(c.nmcoa), '')                  AS nmprk,
-                    TRIM(f.kdsupplier)                           AS kdsupplier,
-                    COALESCE(NULLIF(TRIM(s.nmsupplier), ''),
-                             NULLIF(TRIM(f.nmsupplier), ''), '') AS nmsupplier,
-                    f.tgl                                        AS tgl,
-                    f.is_awal                                    AS is_awal,
-                    f.jenis                                      AS jenis,
-                    TRIM(f.bukti)                                AS bukti,
-                    TRIM(f.nofaktur)                             AS nofaktur,
-                    TRIM(REPLACE(REPLACE(f.keterangan, CHR(13), ' '), CHR(10), ' '))
-                                                                 AS keterangan,
-                    TRIM(f.currcode)                             AS currcode,
-                    f.kurs                                       AS kurs,
-                    f.tgl_jt                                     AS tgl_jt,
-                    f.debet                                      AS debet,
-                    f.kredit                                     AS kredit,
-                    f.saldo                                      AS saldo,
-                    f.nilai_saldo                                AS mutasi_nilai,
-                    TRIM(f.cabang)                               AS cabang
-                FROM final f
-                LEFT JOIN sc_mst.coa c
-                    ON TRIM(c.idcoa) = TRIM(f.idcoa)
-                LEFT JOIN sc_mst.mstsupplier s
-                    ON TRIM(s.kdsupplier) = TRIM(f.kdsupplier)
-                WHERE f.is_awal = 1 OR f.saldo <> 0
-                ORDER BY f.kdsupplier, f.idcoa, f.is_awal, f.tgl, f.bukti, f.jenis";
+                    TRIM(x.kdsupplier)                  AS kdsupplier,
+                    COALESCE(x.nmsupplier, '')          AS nmsupplier,
+                    x.saldo_awal                        AS saldo_awal,
+                    x.penambahan                        AS penambahan,
+                    x.pembayaran                        AS pembayaran,
+                    x.saldo_akhir                       AS saldo_akhir,
+                    COALESCE(ua.umur_aging, 0)          AS umur_aging
+                FROM (
+                    SELECT
+                        TRIM(f.kdsupplier)                  AS kdsupplier,
+                        MAX(COALESCE(NULLIF(TRIM(s.nmsupplier), ''),
+                                     NULLIF(TRIM(f.nmsupplier), ''), ''))
+                                                            AS nmsupplier,
+                        SUM(CASE WHEN f.is_awal = 0
+                                 THEN f.nilai_saldo ELSE 0 END)
+                                                            AS saldo_awal,
+                        SUM(f.kredit)                       AS penambahan,
+                        SUM(f.debet)                        AS pembayaran,
+                        SUM(f.nilai_saldo)                  AS saldo_akhir
+                    FROM final f
+                    LEFT JOIN sc_mst.mstsupplier s
+                        ON TRIM(s.kdsupplier) = TRIM(f.kdsupplier)
+                    GROUP BY TRIM(f.kdsupplier)
+                ) x
+                LEFT JOIN umur_aging ua
+                    ON TRIM(ua.kdsupplier) = TRIM(x.kdsupplier)
+                WHERE x.saldo_awal <> 0
+                   OR x.penambahan <> 0
+                   OR x.pembayaran <> 0
+                   OR x.saldo_akhir <> 0
+                ORDER BY x.kdsupplier";
+
+        return rtrim($sql, " \t\n\r\0\x0B;");
+    }
+
+    /* Rincian aging per buku hutang (LPB / OPENAP) untuk sheet "Aging per LPB":
+       umur dihitung dari tanggal kedatangan LPB s/d hari ini, hanya buku yang
+       masih bersisa (belum lunas) yang ditampilkan. */
+    private function buildQueryBukuHutangAgingDetail()
+    {
+        $sql = $this->cteBukuHutang() . "
+
+                SELECT
+                    TRIM(d.kdsupplier)          AS kdsupplier,
+                    COALESCE(d.nmsupplier, '')  AS nmsupplier,
+                    TRIM(d.bukti)               AS bukti,
+                    d.tgl_datang                AS tgl_datang,
+                    d.umur_hari                 AS umur_hari,
+                    d.nilai_hutang              AS nilai_hutang,
+                    d.nilai_bayar               AS nilai_bayar,
+                    d.sisa_doc                  AS sisa
+                FROM sisa_doc d
+                WHERE d.sisa_doc > 0.005
+                ORDER BY TRIM(d.kdsupplier), d.tgl_datang, TRIM(d.bukti)";
 
         return rtrim($sql, " \t\n\r\0\x0B;");
     }
@@ -11953,33 +12039,15 @@ ORDER BY
     private function buildRingkasanBukuHutang($sqlDetail)
     {
         return "SELECT
-                    COUNT(*)                                                      AS jml_tampil,
-                    COUNT(*) FILTER (WHERE x.is_awal = 1)                         AS jml_baris,
-                    COUNT(DISTINCT CASE WHEN x.is_awal = 1
-                                        THEN x.kdsupplier END)                    AS jml_supplier,
-                    SUM(CASE WHEN x.is_awal = 0
-                             THEN x.mutasi_nilai ELSE 0 END)                      AS total_saldo_awal,
-                    SUM(x.debet)                                                  AS total_debet,
-                    SUM(x.kredit)                                                 AS total_kredit,
-                    SUM(x.mutasi_nilai)                                           AS total_saldo_akhir
+                    COUNT(*)                AS jml_tampil,
+                    COUNT(*)                AS jml_supplier,
+                    COUNT(*)                AS jml_baris,
+                    SUM(x.saldo_awal)       AS total_saldo_awal,
+                    SUM(x.penambahan)       AS total_penambahan,
+                    SUM(x.pembayaran)       AS total_pembayaran,
+                    SUM(x.saldo_akhir)      AS total_saldo_akhir,
+                    SUM(x.umur_aging)       AS total_umur_aging
                 FROM (" . $sqlDetail . ") x";
-    }
-
-    /* Rekap buku pembantu per supplier (sheet 2 Excel) */
-    private function buildQueryBukuHutangRekap($sqlDetail)
-    {
-        return "SELECT
-                    TRIM(x.kdsupplier)                                    AS kdsupplier,
-                    COALESCE(NULLIF(TRIM(x.nmsupplier), ''), '')          AS nmsupplier,
-                    SUM(CASE WHEN x.is_awal = 0
-                             THEN x.mutasi_nilai ELSE 0 END)               AS saldo_awal,
-                    SUM(x.debet)                                          AS debet,
-                    SUM(x.kredit)                                         AS kredit,
-                    SUM(x.mutasi_nilai)                                   AS saldo_akhir,
-                    COUNT(*) FILTER (WHERE x.is_awal = 1)                  AS jml_baris
-                FROM (" . $sqlDetail . ") x
-                GROUP BY x.kdsupplier, x.nmsupplier
-                ORDER BY x.kdsupplier";
     }
 
     /* Normalisasi ringkasan menjadi angka */
@@ -11994,44 +12062,56 @@ ORDER BY
             'jml_baris'          => $i('jml_baris'),
             'jml_supplier'       => $i('jml_supplier'),
             'total_saldo_awal'   => $f('total_saldo_awal'),
-            'total_debet'        => $f('total_debet'),
-            'total_kredit'       => $f('total_kredit'),
+            'total_penambahan'   => $f('total_penambahan'),
+            'total_pembayaran'   => $f('total_pembayaran'),
             'total_saldo_akhir'  => $f('total_saldo_akhir'),
+            'total_umur_aging'   => $i('total_umur_aging'),
         ];
+    }
+
+    /* Periode laporan hutang.
+       Menerima format dari date picker (YYYYMM / 202612) maupun YYYY-MM / YYYY/MM.
+       Default: bulan berjalan s/d tanggal login. */
+    private function parsePeriodeBukuHutang()
+    {
+        $periode = trim((string) $this->request->getPost('periode'));
+
+        if ($periode !== '' && preg_match('/^(\d{4})\D?(\d{1,2})$/', $periode, $m)) {
+            $bulan = (int) $m[2];
+
+            if ($bulan >= 1 && $bulan <= 12) {
+                $awal  = sprintf('%04d-%02d-01', (int) $m[1], $bulan);
+                $akhir = date('Y-m-t', strtotime($awal));
+                if ($akhir > date('Y-m-d')) {
+                    $akhir = date('Y-m-d');
+                }
+                return [$awal, $akhir];
+            }
+        }
+
+        /* kompatibilitas: terima tglrange dd-mm-yyyy - dd-mm-yyyy */
+        $tglrange = (string) $this->request->getPost('tglrange');
+        if ($tglrange !== '' && strpos($tglrange, ' - ') !== false) {
+            [$a, $b] = array_map('trim', explode(' - ', $tglrange, 2));
+            $ta = date('Y-m-d', strtotime(str_replace('/', '-', $a)));
+            $tb = date('Y-m-d', strtotime(str_replace('/', '-', $b)));
+            if ($ta && $tb) {
+                return [$ta, $tb];
+            }
+        }
+
+        return [date('Y-m-01'), date('Y-m-d')];
     }
 
     public function previewLaporanBukuHutang()
     {
-        $tglrange   = $this->request->getPost('tglrange');
-        $cabang     = trim((string) $this->request->getPost('cabang'));
-        $kdprk      = trim((string) $this->request->getPost('kdprk'));
-        $kdsupplier = trim((string) $this->request->getPost('kdsupplier'));
+        [$tglAwal, $tglAkhir] = $this->parsePeriodeBukuHutang();
 
         $page    = max(1, (int) ($this->request->getPost('page') ?? 1));
         $perpage = (int) ($this->request->getPost('perpage') ?? 25);
         if ($perpage < 1 || $perpage > 200) $perpage = 25;
 
-        /* ---------- Parse tglrange ---------- */
-        $tglAwal  = null;
-        $tglAkhir = null;
-        if (!empty($tglrange) && strpos($tglrange, ' - ') !== false) {
-            [$a, $b] = array_map('trim', explode(' - ', $tglrange, 2));
-            $ta = date('Y-m-d', strtotime(str_replace('/', '-', $a)));
-            $tb = date('Y-m-d', strtotime(str_replace('/', '-', $b)));
-            if ($ta) $tglAwal  = $ta;
-            if ($tb) $tglAkhir = $tb;
-        }
-        if (empty($tglAkhir)) $tglAkhir = date('Y-m-d');
-
-        /* minimal salah satu filter wajib */
-        if (empty($tglAwal) && $cabang === '' && $kdprk === '' && $kdsupplier === '') {
-            return $this->response->setJSON([
-                'status'  => 'error',
-                'message' => 'Minimal isi salah satu filter: Tanggal, Cabang, Perkiraan, atau Supplier.',
-            ]);
-        }
-
-        $bind = [$tglAwal, $tglAkhir, $cabang ?: null, $kdprk ?: null, $kdsupplier ?: null];
+        $bind = [$tglAwal, $tglAkhir, null, null, null];
 
         $sql   = $this->buildQueryBukuHutang();
         $rekap = $this->db->query($this->buildRingkasanBukuHutang($sql), $bind)->getRowArray();
@@ -12051,39 +12131,18 @@ ORDER BY
             'total_page' => $totalPage,
             'ringkasan'  => $this->normalisasiRingkasanBukuHutang($rekap),
             'filter'     => [
-                'tgl_awal'   => $tglAwal,
-                'tgl_akhir'  => $tglAkhir,
-                'cabang'     => $cabang,
-                'kdprk'      => $kdprk,
-                'kdsupplier' => $kdsupplier,
+                'tgl_awal'  => $tglAwal,
+                'tgl_akhir' => $tglAkhir,
+                'periode'   => substr($tglAwal, 0, 7),
             ],
         ]);
     }
 
     public function downloadLaporanBukuHutang()
     {
-        $tglrange   = $this->request->getPost('tglrange');
-        $cabang     = trim((string) $this->request->getPost('cabang'));
-        $kdprk      = trim((string) $this->request->getPost('kdprk'));
-        $kdsupplier = trim((string) $this->request->getPost('kdsupplier'));
+        [$tglAwal, $tglAkhir] = $this->parsePeriodeBukuHutang();
 
-        /* ---------- Parse tglrange ---------- */
-        $tglAwal  = null;
-        $tglAkhir = null;
-        if (!empty($tglrange) && strpos($tglrange, ' - ') !== false) {
-            [$a, $b] = array_map('trim', explode(' - ', $tglrange, 2));
-            $ta = date('Y-m-d', strtotime(str_replace('/', '-', $a)));
-            $tb = date('Y-m-d', strtotime(str_replace('/', '-', $b)));
-            if ($ta) $tglAwal  = $ta;
-            if ($tb) $tglAkhir = $tb;
-        }
-        if (empty($tglAkhir)) $tglAkhir = date('Y-m-d');
-
-        if (empty($tglAwal) && $cabang === '' && $kdprk === '' && $kdsupplier === '') {
-            exit('Minimal isi salah satu filter: Tanggal, Cabang, Perkiraan, atau Supplier.');
-        }
-
-        $bind = [$tglAwal, $tglAkhir, $cabang ?: null, $kdprk ?: null, $kdsupplier ?: null];
+        $bind = [$tglAwal, $tglAkhir, null, null, null];
 
         ini_set('memory_limit', '512M');
         set_time_limit(0);
@@ -12096,47 +12155,35 @@ ORDER BY
 
         $spreadsheet = new \PhpOffice\PhpSpreadsheet\Spreadsheet();
         $sheet = $spreadsheet->getActiveSheet();
-        $sheet->setTitle('Buku Pembantu Hutang');
+        $sheet->setTitle('Laporan Hutang');
 
-        $periodeInfo = date('d-m-Y', strtotime($tglAkhir));
-        if (!empty($tglAwal)) {
-            $periodeInfo = date('d-m-Y', strtotime($tglAwal)) . ' s/d ' . $periodeInfo;
-        } else {
-            $periodeInfo = 's/d ' . $periodeInfo;
-        }
-        $infoFilter = 'Cabang : ' . ($cabang !== '' ? $cabang : 'SEMUA')
-                    . '   |   Perkiraan : ' . ($kdprk !== '' ? $kdprk : 'SEMUA')
-                    . '   |   Supplier : ' . ($kdsupplier !== '' ? $kdsupplier : 'SEMUA');
+        $periodeInfo = date('d-m-Y', strtotime($tglAwal)) . ' s/d ' . date('d-m-Y', strtotime($tglAkhir));
 
-        $sheet->setCellValue('A1', 'BUKU PEMBANTU HUTANG (AP SUBSIDIARY LEDGER)');
-        $sheet->mergeCells('A1:Q1');
+        $sheet->setCellValue('A1', 'LAPORAN HUTANG PER SUPPLIER');
+        $sheet->mergeCells('A1:H1');
         $sheet->getStyle('A1')->getFont()->setBold(true)->setSize(14);
         $sheet->getStyle('A1')->getAlignment()->setHorizontal('center');
 
         $sheet->setCellValue('A2', 'Periode : ' . $periodeInfo);
-        $sheet->mergeCells('A2:Q2');
-        $sheet->setCellValue('A3', $infoFilter);
-        $sheet->mergeCells('A3:Q3');
-        $sheet->setCellValue('A4', 'Saldo Awal : ' . number_format($kpi['total_saldo_awal'], 2, ',', '.')
-            . '   |   Total Debet (Pelunasan) : ' . number_format($kpi['total_debet'], 2, ',', '.')
-            . '   |   Total Kredit (Hutang LPB) : ' . number_format($kpi['total_kredit'], 2, ',', '.')
+        $sheet->mergeCells('A2:H2');
+        $sheet->setCellValue('A3', 'Saldo Awal : ' . number_format($kpi['total_saldo_awal'], 2, ',', '.')
+            . '   |   Penambahan : ' . number_format($kpi['total_penambahan'], 2, ',', '.')
+            . '   |   Pembayaran : ' . number_format($kpi['total_pembayaran'], 2, ',', '.')
             . '   |   Saldo Akhir : ' . number_format($kpi['total_saldo_akhir'], 2, ',', '.')
-            . '   |   Supplier : ' . $kpi['jml_supplier']
-            . '   |   Baris Mutasi : ' . $kpi['jml_baris']);
-        $sheet->mergeCells('A4:Q4');
-        $sheet->getStyle('A4')->getFont()->setBold(true);
+            . '   |   Aging / Umur Hutang s/d ' . date('d-m-Y') . ' (hari) : ' . number_format($kpi['total_umur_aging'], 0, ',', '.')
+            . '   |   Supplier : ' . $kpi['jml_supplier']);
+        $sheet->mergeCells('A3:H3');
+        $sheet->getStyle('A3')->getFont()->setBold(true);
 
-        $headers = [
-            'No', 'Tanggal', 'Kode Supplier', 'Nama Supplier', 'Kode Prk', 'Nama Prk',
-            'Jenis', 'No. Bukti', 'No. Faktur', 'Keterangan', 'Mata Uang', 'Kurs',
-            'Tgl JT', 'Debet', 'Kredit', 'Saldo', 'Cabang'
-        ];
-        $sheet->fromArray($headers, null, 'A6');
-        $sheet->getStyle('A6:Q6')->getFont()->setBold(true);
-        $sheet->getStyle('A6:Q6')->getFill()
+        $headers = ['No', 'Kode Supplier', 'Nama Supplier',
+            'Saldo Awal Hutang', 'Penambahan', 'Pembayaran', 'Saldo Akhir',
+            'Aging (Umur Hutang - Hari)'];
+        $sheet->fromArray($headers, null, 'A5');
+        $sheet->getStyle('A5:H5')->getFont()->setBold(true);
+        $sheet->getStyle('A5:H5')->getFill()
             ->setFillType(\PhpOffice\PhpSpreadsheet\Style\Fill::FILL_SOLID)
             ->getStartColor()->setARGB('FFCCE5FF');
-        $sheet->getStyle('A6:Q6')->getAlignment()
+        $sheet->getStyle('A5:H5')->getAlignment()
             ->setHorizontal('center')->setVertical('center')->setWrapText(true);
 
         $query = $this->db->query($sql, $bind);
@@ -12145,180 +12192,182 @@ ORDER BY
             exit('Query gagal. Hubungi administrator.');
         }
 
-        $rowNum = 7;
+        $rowNum = 6;
         $no     = 0;
-        $tot    = ['debet' => 0, 'kredit' => 0];
+        $tot    = ['awal' => 0, 'tambah' => 0, 'bayar' => 0, 'akhir' => 0, 'umur' => 0];
+        $supplierTampil = [];
 
         while ($r = $query->getUnbufferedRow('array')) {
             $no++;
 
-            $tgl   = !empty($r['tgl']) ? date('d-m-Y', strtotime($r['tgl'])) : '';
-            $tglJt = !empty($r['tgl_jt']) ? date('d-m-Y', strtotime($r['tgl_jt'])) : '';
+            $saldoAwal = (float) ($r['saldo_awal'] ?? 0);
+            $tambah    = (float) ($r['penambahan'] ?? 0);
+            $bayar     = (float) ($r['pembayaran'] ?? 0);
+            $akhir     = (float) ($r['saldo_akhir'] ?? 0);
+            $umurAging = (int) round((float) ($r['umur_aging'] ?? 0));
 
-            $debet  = (float) ($r['debet'] ?? 0);
-            $kredit = (float) ($r['kredit'] ?? 0);
-            $saldo  = (float) ($r['saldo'] ?? 0);
+            $supplierTampil[trim((string) ($r['kdsupplier'] ?? ''))] = true;
 
             $sheet->fromArray([
                 $no,
-                $tgl,
                 trim((string) ($r['kdsupplier'] ?? '')),
                 trim((string) ($r['nmsupplier'] ?? '')),
-                trim((string) ($r['kdprk'] ?? '')),
-                trim((string) ($r['nmprk'] ?? '')),
-                trim((string) ($r['jenis'] ?? '')),
-                trim((string) ($r['bukti'] ?? '')),
-                trim((string) ($r['nofaktur'] ?? '')),
-                trim((string) ($r['keterangan'] ?? '')),
-                trim((string) ($r['currcode'] ?? '')),
-                (float) ($r['kurs'] ?? 0),
-                $tglJt,
-                $debet,
-                $kredit,
-                $saldo,
-                trim((string) ($r['cabang'] ?? '')),
+                $saldoAwal, $tambah, $bayar, $akhir, $umurAging,
             ], null, 'A' . $rowNum, true);
 
-            $tot['debet']  += $debet;
-            $tot['kredit'] += $kredit;
-
-            /* pewarnaan: baris saldo awal & pelunasan */
-            if ((int) ($r['is_awal'] ?? 1) === 0) {
-                $sheet->getStyle("A{$rowNum}:Q{$rowNum}")->getFont()->setBold(true);
-                $sheet->getStyle("A{$rowNum}:Q{$rowNum}")->getFill()
-                    ->setFillType(\PhpOffice\PhpSpreadsheet\Style\Fill::FILL_SOLID)
-                    ->getStartColor()->setARGB('FFF2F2F2');
-            } elseif (strtoupper(trim((string) ($r['jenis'] ?? ''))) === 'PELUNASAN') {
-                $sheet->getStyle("A{$rowNum}:Q{$rowNum}")->getFill()
-                    ->setFillType(\PhpOffice\PhpSpreadsheet\Style\Fill::FILL_SOLID)
-                    ->getStartColor()->setARGB('FFE8F5E9');
-            }
+            $tot['awal']   += $saldoAwal;
+            $tot['tambah'] += $tambah;
+            $tot['bayar']  += $bayar;
+            $tot['akhir']  += $akhir;
+            $tot['umur']   += $umurAging;
 
             $rowNum++;
         }
 
         if ($no === 0) {
-            $sheet->setCellValue('A7', 'Tidak ada data untuk filter yang dipilih.');
-            $sheet->mergeCells('A7:Q7');
-            $rowNum = 8;
+            $sheet->setCellValue('A6', 'Tidak ada data untuk periode yang dipilih.');
+            $sheet->mergeCells('A6:H6');
+            $rowNum = 7;
         } else {
             $sheet->fromArray([
-                '', '', '', '', '', '', '', '', '', 'TOTAL', '', '', '',
-                $tot['debet'], $tot['kredit'], $kpi['total_saldo_akhir'], '',
+                '', '', 'TOTAL',
+                $tot['awal'], $tot['tambah'], $tot['bayar'], $tot['akhir'], $tot['umur'],
             ], null, 'A' . $rowNum, true);
-            $sheet->getStyle("A{$rowNum}:Q{$rowNum}")->getFont()->setBold(true);
-            $sheet->getStyle("A{$rowNum}:Q{$rowNum}")->getFill()
+            $sheet->getStyle("A{$rowNum}:H{$rowNum}")->getFont()->setBold(true);
+            $sheet->getStyle("A{$rowNum}:H{$rowNum}")->getFill()
                 ->setFillType(\PhpOffice\PhpSpreadsheet\Style\Fill::FILL_SOLID)
                 ->getStartColor()->setARGB('FFFFF2CC');
             $rowNum++;
         }
 
-        $firstData = 7;
+        $firstData = 6;
         $lastData  = max($firstData, $rowNum - 1);
-        foreach (['L', 'N', 'O', 'P'] as $col) {
+        foreach (['D', 'E', 'F', 'G'] as $col) {
             $sheet->getStyle("{$col}{$firstData}:{$col}{$lastData}")
                 ->getNumberFormat()->setFormatCode('#,##0.00');
         }
+        /* kolom H = aging/umur hutang dalam hari (bilangan bulat) */
+        $sheet->getStyle("H{$firstData}:H{$lastData}")
+            ->getNumberFormat()->setFormatCode('0');
 
         $widths = [
-            'A' => 6, 'B' => 12, 'C' => 15, 'D' => 30, 'E' => 12, 'F' => 30,
-            'G' => 12, 'H' => 20, 'I' => 18, 'J' => 38, 'K' => 9, 'L' => 12,
-            'M' => 12, 'N' => 15, 'O' => 15, 'P' => 15, 'Q' => 10,
+            'A' => 6, 'B' => 15, 'C' => 40, 'D' => 18, 'E' => 16, 'F' => 16, 'G' => 16,
+            'H' => 20,
         ];
         foreach ($widths as $col => $w) {
             $sheet->getColumnDimension($col)->setWidth($w);
         }
-        $sheet->freezePane('A7');
+        $sheet->freezePane('A6');
 
-        /* ================= SHEET 2 : REKAP PER SUPPLIER ================= */
+        /* ============ SHEET 2 : AGING PER LPB (BUKU HUTANG) ============
+           Aging = umur hutang per dokumen/buku: umur = tanggal kedatangan LPB
+           s/d hari ini. Kolom Aging (Umur Hutang - Hari) pada sheet 1 adalah
+           jumlah kolom Umur (Hari) sheet ini per supplier. */
         $sheet2 = $spreadsheet->createSheet();
-        $sheet2->setTitle('Rekap Supplier');
+        $sheet2->setTitle('Aging per LPB');
 
-        $sheet2->setCellValue('A1', 'REKAP BUKU PEMBANTU HUTANG PER SUPPLIER');
-        $sheet2->mergeCells('A1:H1');
+        $sheet2->setCellValue('A1', 'AGING HUTANG PER LPB (UMUR DARI TANGGAL KEDATANGAN S/D HARI INI)');
+        $sheet2->mergeCells('A1:I1');
         $sheet2->getStyle('A1')->getFont()->setBold(true)->setSize(14);
         $sheet2->getStyle('A1')->getAlignment()->setHorizontal('center');
-        $sheet2->setCellValue('A2', 'Periode : ' . $periodeInfo);
-        $sheet2->mergeCells('A2:H2');
-        $sheet2->setCellValue('A3', $infoFilter);
-        $sheet2->mergeCells('A3:H3');
 
-        $headers2 = ['No', 'Kode Supplier', 'Nama Supplier',
-            'Saldo Awal', 'Debet (Pelunasan)', 'Kredit (Hutang LPB)',
-            'Saldo Akhir', 'Baris Mutasi'];
-        $sheet2->fromArray($headers2, null, 'A5');
-        $sheet2->getStyle('A5:H5')->getFont()->setBold(true);
-        $sheet2->getStyle('A5:H5')->getFill()
+        $sheet2->setCellValue('A2', 'Periode laporan : ' . $periodeInfo
+            . '   |   Cut-off aging : ' . date('d-m-Y')
+            . '   |   Hanya LPB/buku yang masih bersisa'
+            . '   |   Jumlah kolom Umur (Hari) = kolom Aging pada sheet Laporan Hutang');
+        $sheet2->mergeCells('A2:I2');
+
+        $headers2 = ['No', 'Kode Supplier', 'Nama Supplier', 'No Buku (LPB)',
+            'Tgl Kedatangan', 'Umur (Hari)', 'Nilai Hutang', 'Sudah Dibayar', 'Sisa Hutang'];
+        $sheet2->fromArray($headers2, null, 'A4');
+        $sheet2->getStyle('A4:I4')->getFont()->setBold(true);
+        $sheet2->getStyle('A4:I4')->getFill()
             ->setFillType(\PhpOffice\PhpSpreadsheet\Style\Fill::FILL_SOLID)
             ->getStartColor()->setARGB('FFCCE5FF');
-        $sheet2->getStyle('A5:H5')->getAlignment()
+        $sheet2->getStyle('A4:I4')->getAlignment()
             ->setHorizontal('center')->setVertical('center')->setWrapText(true);
 
-        $query2 = $this->db->query($this->buildQueryBukuHutangRekap($sql), $bind);
+        $query2 = $this->db->query($this->buildQueryBukuHutangAgingDetail(), $bind);
         if ($query2 === false) {
-            log_message('error', 'Buku Hutang rekap query failed: ' . print_r($this->db->error(), true));
-            exit('Query gagal. Hubungi administrator.');
-        }
-
-        $row2 = 6;
-        $no2  = 0;
-        $tot2 = ['awal' => 0, 'debet' => 0, 'kredit' => 0, 'akhir' => 0, 'baris' => 0];
-
-        while ($s = $query2->getUnbufferedRow('array')) {
-            $no2++;
-
-            $saldoAwal  = (float) ($s['saldo_awal'] ?? 0);
-            $debet      = (float) ($s['debet'] ?? 0);
-            $kredit     = (float) ($s['kredit'] ?? 0);
-            $saldoAkhir = (float) ($s['saldo_akhir'] ?? 0);
-            $jmlBaris   = (int) ($s['jml_baris'] ?? 0);
-
-            $sheet2->fromArray([
-                $no2,
-                trim((string) ($s['kdsupplier'] ?? '')),
-                trim((string) ($s['nmsupplier'] ?? '')),
-                $saldoAwal, $debet, $kredit, $saldoAkhir, $jmlBaris,
-            ], null, 'A' . $row2, true);
-
-            $tot2['awal']   += $saldoAwal;
-            $tot2['debet']  += $debet;
-            $tot2['kredit'] += $kredit;
-            $tot2['akhir']  += $saldoAkhir;
-            $tot2['baris']  += $jmlBaris;
-
-            $row2++;
-        }
-
-        if ($no2 === 0) {
-            $sheet2->setCellValue('A6', 'Tidak ada data untuk filter yang dipilih.');
-            $sheet2->mergeCells('A6:H6');
-            $row2 = 7;
+            log_message('error', 'Buku Hutang aging per LPB query failed: '
+                . print_r($this->db->error(), true));
         } else {
-            $sheet2->fromArray([
-                '', '', 'TOTAL',
-                $tot2['awal'], $tot2['debet'], $tot2['kredit'], $tot2['akhir'], $tot2['baris'],
-            ], null, 'A' . $row2, true);
-            $sheet2->getStyle("A{$row2}:H{$row2}")->getFont()->setBold(true);
-            $sheet2->getStyle("A{$row2}:H{$row2}")->getFill()
-                ->setFillType(\PhpOffice\PhpSpreadsheet\Style\Fill::FILL_SOLID)
-                ->getStartColor()->setARGB('FFFFF2CC');
-            $row2++;
-        }
+            $rowNum2 = 5;
+            $no2     = 0;
+            $tot2    = ['umur' => 0, 'nilai' => 0, 'bayar' => 0, 'sisa' => 0];
 
-        $sheet2->getStyle('D6:G' . max(6, $row2 - 1))
-            ->getNumberFormat()->setFormatCode('#,##0.00');
+            while ($d = $query2->getUnbufferedRow('array')) {
+                /* hanya supplier yang tampil pada sheet 1 (punya mutasi periode) */
+                if (!isset($supplierTampil[trim((string) ($d['kdsupplier'] ?? ''))])) {
+                    continue;
+                }
 
-        $widths2 = ['A' => 6, 'B' => 16, 'C' => 40, 'D' => 16,
-            'E' => 18, 'F' => 20, 'G' => 16, 'H' => 13];
-        foreach ($widths2 as $col => $w) {
-            $sheet2->getColumnDimension($col)->setWidth($w);
+                $no2++;
+
+                $nilai = (float) ($d['nilai_hutang'] ?? 0);
+                $bayar = (float) ($d['nilai_bayar'] ?? 0);
+                $sisa  = (float) ($d['sisa'] ?? 0);
+                $umur  = (int) ($d['umur_hari'] ?? 0);
+                $tglDt = !empty($d['tgl_datang'])
+                    ? date('d-m-Y', strtotime((string) $d['tgl_datang'])) : '';
+
+                $sheet2->fromArray([
+                    $no2,
+                    trim((string) ($d['kdsupplier'] ?? '')),
+                    trim((string) ($d['nmsupplier'] ?? '')),
+                    trim((string) ($d['bukti'] ?? '')),
+                    $tglDt,
+                    $umur,
+                    $nilai, $bayar, $sisa,
+                ], null, 'A' . $rowNum2, true);
+
+                $tot2['umur']  += $umur;
+                $tot2['nilai'] += $nilai;
+                $tot2['bayar'] += $bayar;
+                $tot2['sisa']  += $sisa;
+
+                $rowNum2++;
+            }
+
+            if ($no2 === 0) {
+                $sheet2->setCellValue('A5', 'Tidak ada buku hutang yang masih bersisa.');
+                $sheet2->mergeCells('A5:I5');
+                $rowNum2 = 6;
+            } else {
+                $sheet2->fromArray([
+                    '', '', 'TOTAL', '', '',
+                    $tot2['umur'],
+                    $tot2['nilai'], $tot2['bayar'], $tot2['sisa'],
+                ], null, 'A' . $rowNum2, true);
+                $sheet2->getStyle("A{$rowNum2}:I{$rowNum2}")->getFont()->setBold(true);
+                $sheet2->getStyle("A{$rowNum2}:I{$rowNum2}")->getFill()
+                    ->setFillType(\PhpOffice\PhpSpreadsheet\Style\Fill::FILL_SOLID)
+                    ->getStartColor()->setARGB('FFFFF2CC');
+                $rowNum2++;
+            }
+
+            $last2 = max(5, $rowNum2 - 1);
+            foreach (['G', 'H', 'I'] as $col) {
+                $sheet2->getStyle("{$col}5:{$col}{$last2}")
+                    ->getNumberFormat()->setFormatCode('#,##0.00');
+            }
+            $sheet2->getStyle("F5:F{$last2}")->getNumberFormat()->setFormatCode('0');
+            $sheet2->getStyle("E5:F{$last2}")->getAlignment()->setHorizontal('center');
+
+            $widths2 = [
+                'A' => 6, 'B' => 15, 'C' => 40, 'D' => 18, 'E' => 15,
+                'F' => 11, 'G' => 18, 'H' => 18, 'I' => 18,
+            ];
+            foreach ($widths2 as $col => $w) {
+                $sheet2->getColumnDimension($col)->setWidth($w);
+            }
+            $sheet2->freezePane('A5');
         }
-        $sheet2->freezePane('A6');
 
         /* ================= OUTPUT FILE ================= */
         $spreadsheet->setActiveSheetIndex(0);
 
-        $namaFile = 'Laporan_BukuPembantuHutang_' . date('Ymd_His') . '.xlsx';
+        $namaFile = 'Laporan_Hutang_' . date('Ymd_His') . '.xlsx';
         $writer = new \PhpOffice\PhpSpreadsheet\Writer\Xlsx($spreadsheet);
         header('Content-Type: application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
         header('Content-Disposition: attachment; filename="' . $namaFile . '"');
@@ -14980,8 +15029,8 @@ ORDER BY
         $sheet->setCellValue('A2', $infoFilter);
         $sheet->mergeCells('A2:R2');
         $sheet->setCellValue('A3', 'Jumlah Nota : ' . $kpi['jml_nota']
-            . '   |   ' . $lblDebetKpi . ' : ' . number_format($kpiDebet, 2, ',', '.')
             . '   |   ' . $lblKreditKpi . ' : ' . number_format($kpiKredit, 2, ',', '.')
+            . '   |   ' . $lblDebetKpi . ' : ' . number_format($kpiDebet, 2, ',', '.')
             . '   |   Saldo (Sisa) : ' . number_format($kpi['total_sisa'], 2, ',', '.')
             . '   |   Lunas : ' . $kpi['jml_lunas']
             . '   |   Sebagian : ' . $kpi['jml_sebagian']
@@ -14994,8 +15043,8 @@ ORDER BY
                 'No', 'Kode ' . $lblParty, 'Nama ' . $lblParty,
                 'Tanggal', 'No. Nota / No. Bukti', $lblBukti,
                 'Kode Prk', 'Nama Prk', 'Mata Uang', 'Kurs',
-                'Pembayaran', 'Penambahan', 'Saldo',
-                'Tgl JT', 'Umur (Hari)', 'Status', 'Cabang', 'Nama Job'
+                'Penambahan', 'Pembayaran', 'Saldo',
+                'Tgl JT', 'Aging', 'Status', 'Cabang', 'Nama Job'
             ]
             : [
                 'No', 'Tanggal', 'No. Nota / No. Bukti', $lblBukti,
@@ -15033,8 +15082,8 @@ ORDER BY
 
                 $dataTotal = $partyLeft
                     ? ['', $kdTotal, $nmTotal, '', $lblTotal, '', '', '', '', '',
-                       (float) ($r['debet'] ?? 0),
                        (float) ($r['kredit'] ?? 0),
+                       (float) ($r['debet'] ?? 0),
                        (float) ($r['saldo'] ?? 0),
                        '', '', '', '', '']
                     : ['', '', $lblTotal, '', $kdTotal, $nmTotal, '', '', '', '',
@@ -15076,7 +15125,11 @@ ORDER BY
                 $isNota ? $r['currcode'] : '',
                 $isNota ? (float) ($r['kurs'] ?? 0) : '',
             ];
-            $dataMutasi  = [$debet, $kredit, $saldo];
+            /* AP: kolom Penambahan (kredit) lebih dulu, lalu Pembayaran (debet) */
+            $dataMutasi  = $partyLeft
+                ? [$kredit, $debet, $saldo]
+                : [$debet, $kredit, $saldo];
+
             $dataTail    = [
                 $isNota ? $tglJt : '',
                 $isNota ? (int) ($r['umur'] ?? 0) : '',

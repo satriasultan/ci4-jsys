@@ -1905,7 +1905,11 @@ $('#cabang').on('change', function () {
                     var year = 2000 + parseInt(yy,10);
                     var month = parseInt(mm,10) - 1;
 
-                    var logindate = res.logindate ? moment(res.logindate, 'DD-MM-YYYY') : moment();
+                    var logindate = res.logindate ? moment(res.logindate, ['DD-MM-YYYY', 'D-M-YYYY', 'YYYY-MM-DD'], true) : moment();
+
+                    if (!logindate.isValid()) {
+                        logindate = moment();
+                    }
 
                     var startDate = moment([year, month, 1]);
                     var endDate = moment(startDate).endOf('month');

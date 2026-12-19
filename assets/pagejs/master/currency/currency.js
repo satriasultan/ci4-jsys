@@ -47,7 +47,7 @@ function tableCurrency(){
             //Set column definition initialisation properties.
             "columnDefs": [
                 {
-                    "targets": [ -2 ], //last column
+                    "targets": [ 0, 1 ], //No. dan Action (bukan data currency)
                     "orderable": false, //set not orderable
                 },
             ],

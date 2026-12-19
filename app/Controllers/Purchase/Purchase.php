@@ -11000,6 +11000,14 @@ class Purchase extends BaseController
         $periode = date('ym', strtotime($logindate));
         $dtlPeriode = $this->m_purchase->q_cek_periode($periode)->getRowArray();
 
+        /* informasi periode login untuk validasi tanggal dokumen (view + JS) */
+        $data['periodeTutup'] = ($dtlPeriode && strtoupper(trim((string) ($dtlPeriode['flagproses'] ?? ''))) === 'TUTUP');
+        $data['periodeInfo']  = [
+            'periode'    => trim((string) ($dtlPeriode['periode'] ?? $periode)),
+            'keterangan' => trim((string) ($dtlPeriode['keterangan'] ?? '')),
+        ];
+
+
         if ($dtlPeriode && strtoupper(trim($dtlPeriode['flagproses'])) === 'TUTUP') {
             // Set pesan error ke session flash, lalu redirect ke list
             session()->setFlashdata('periode_error',
@@ -12986,6 +12994,55 @@ class Purchase extends BaseController
     }
 
 
+    /**
+     * Validasi periode transaksi LPB saat simpan final.
+     *  - Bila $mustSamePeriod = true (simpan final manual), tanggal dokumen
+     *    wajib berada pada bulan/periode yang sama dengan periode login.
+     *  - Bila $mustSamePeriod = false (import), tanggal dokumen tidak boleh
+     *    melewati periode bulan login.
+     *  - Tanggal dokumen tidak boleh berada pada periode yang sudah TUTUP
+     *    (sc_trx.closeperiod.flagproses = 'TUTUP').
+     *
+     * @param string $docdate Tanggal dokumen (DD-MM-YYYY atau Y-m-d).
+     * @return string|null Pesan kesalahan, atau null bila lolos validasi.
+     */
+    private function lpbPeriodeError($docdate, $mustSamePeriod = false)
+    {
+        $docdate   = trim((string) $docdate);
+        $logindate = trim((string) $this->session->get('logindate'));
+
+        $docTs = ($docdate !== '') ? strtotime($docdate) : false;
+
+        if ($docTs === false) {
+            return 'Tanggal dokumen wajib diisi dengan format tanggal yang benar.';
+        }
+
+        $loginTs = ($logindate !== '') ? strtotime($logindate) : false;
+
+        if ($mustSamePeriod && $loginTs !== false && date('Ym', $docTs) !== date('Ym', $loginTs)) {
+            return 'Tanggal dokumen (' . date('d-m-Y', $docTs) . ') tidak sama dengan periode login '
+                . date('m-Y', $loginTs) . '.';
+        }
+
+        if ($loginTs !== false && date('Ym', $docTs) > date('Ym', $loginTs)) {
+            return 'Tanggal dokumen (' . date('d-m-Y', $docTs) . ') tidak boleh melebihi periode login '
+                . date('m-Y', $loginTs) . '.';
+        }
+
+        $dtlPeriode = $this->m_purchase->q_cek_periode(date('ym', $docTs))->getRowArray();
+
+        if ($dtlPeriode && strtoupper(trim((string) ($dtlPeriode['flagproses'] ?? ''))) === 'TUTUP') {
+            $keterangan = trim((string) ($dtlPeriode['keterangan'] ?? ''));
+
+            return 'Periode ' . date('m-Y', $docTs) . ' sudah TUTUP'
+                . ($keterangan !== '' ? ' (' . $keterangan . ')' : '')
+                . '. Transaksi tidak dapat disimpan pada periode yang sudah ditutup.';
+        }
+
+        return null;
+    }
+
+
     function finalEntryLPB(){
         $nama = trim($this->session->get('nama'));
         // $loccode = trim($this->session->get('loccode'));
@@ -12996,6 +13053,26 @@ class Purchase extends BaseController
         $header = $this->m_purchase->q_lpb_master_temp($param);
         $headerRow = $header->getRowArray() ?: [];
         $status = trim($headerRow['status'] ?? '');
+
+        /* ====== GUARD PERIODE SAAT SIMPAN FINAL ======
+         * Transaksi LPB tidak boleh disimpan:
+         *  - bila tanggal dokumen bukan pada bulan periode login, atau
+         *  - bila periode tanggal dokumen sudah TUTUP (Tools > Closing Periode).
+         */
+        $docdatePeriode = trim((string) $this->request->getPost('docdate'));
+
+        if ($docdatePeriode === '') {
+            $docdatePeriode = trim((string) ($headerRow['docdate'] ?? ''));
+        }
+
+        $periodeError = $this->lpbPeriodeError($docdatePeriode, true);
+
+        if ($periodeError !== null) {
+            return redirect()->to(base_url('/purchase/trans/addLPB'))
+                ->with('periode_error', $periodeError);
+        }
+        /* ============================================ */
+
         $cek = $this->m_purchase->q_lpb_dtl_temp($paramdtl);
         $cek2 = $this->m_purchase->q_lpb_dtl_temp($paramdtl2);
 
@@ -14342,6 +14419,22 @@ class Purchase extends BaseController
         }
 
         $docs = $crosscheck['docs'];
+
+        /* ====== GUARD PERIODE SAAT SIMPAN FINAL IMPORT ======
+         * Tanggal dokumen tidak boleh melewati periode login dan tidak boleh
+         * berada pada periode yang sudah TUTUP (sc_trx.closeperiod).
+         */
+        foreach ($docs as $doc) {
+            $periodeError = $this->lpbPeriodeError($doc['docdate'] ?? '');
+
+            if ($periodeError !== null) {
+                return redirect()->to($redirect)
+                    ->with('error', 'Simpan final dibatalkan pada JURNAL '
+                        . ($doc['docno'] ?? '-') . ': ' . $periodeError);
+            }
+        }
+        /* ==================================================== */
+
         $docnos = [];
         foreach ($docs as $doc) {
             $docnos[] = $doc['docno'];

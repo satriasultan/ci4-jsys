@@ -3813,8 +3813,11 @@ class Globalmodule extends BaseController
             /* ✅ parameter baru: include barang walau stok 0 */
             $include_zero = (int) ($this->request->getPost('include_zero') ?? 0);
 
-            /* ✅ filter by idbarang (khusus untuk edit) */
+            /* ✅ filter by idbarang (dipakai mode edit & load batch per barang) */
             $idbarang     = trim($this->request->getPost('_parameterx_')  ?? '');
+            if ($idbarang === '') {
+                $idbarang = trim($this->request->getPost('idbarang') ?? '');
+            }
 
             if ($perpage <= 0) $perpage = 30;
             if ($page    <= 0) $page    = 1;
@@ -3849,11 +3852,11 @@ class Globalmodule extends BaseController
             else {
 
                 $items = $this->m_balance->q_stock_onhand_by_location(
-                    $idlocation, '', $search, $perpage, $offset
+                    $idlocation, '', $search, $perpage, $offset, $idbarang
                 );
 
                 $total = $this->m_balance->q_stock_onhand_by_location_count(
-                    $idlocation, '', $search
+                    $idlocation, '', $search, $idbarang
                 );
             }
 
@@ -3875,7 +3878,13 @@ class Globalmodule extends BaseController
                     'lotno'      => trim($row['lotno']      ?? ''),
                     'unit'       => trim($row['unit']       ?? ''),
                     'idlocation' => trim($row['idlocation'] ?? ''),
-                    'sisaonhand' => (float) ($row['sisaonhand'] ?? 0),
+                    /* sisaonhand = saldo akhir ledger (sama dengan saldo akhir
+                       laporan Analisa Mutasi Stock). qty_reserved/qty_available
+                       hanya informasi reservasi draft TMP. */
+                    'on_hand'       => (float) ($row['on_hand']       ?? $row['sisaonhand'] ?? 0),
+                    'sisaonhand'    => (float) ($row['sisaonhand']    ?? 0),
+                    'qty_reserved'  => (float) ($row['qty_reserved']  ?? 0),
+                    'qty_available' => (float) ($row['qty_available'] ?? $row['sisaonhand'] ?? 0),
                 ];
             }
 
@@ -3893,6 +3902,104 @@ class Globalmodule extends BaseController
             ]);
         }
     }
+
+    /* ============================================================
+       SALDO AKHIR MUTASI STOCK PER BARANG / BATCH
+       ------------------------------------------------------------
+       Sumber: query laporan mutasi stock (sc_trx.stkblc), lihat
+       M_Balance::stockAkhirMutasiSql().
+         mode = item  -> saldo akhir per barang (dropdown barang)
+         mode = batch -> saldo akhir per batch untuk 1 barang
+                         (informasi Qty Stock di grid Transfer Lokasi)
+       ============================================================ */
+    public function stock_akhir_mutasi()
+    {
+        try {
+            $loccode  = trim((string) ($this->request->getPost('loccode') ?? ''));
+            $mode     = strtolower(trim((string) ($this->request->getPost('mode') ?? 'item')));
+            $search   = strtoupper(trim((string) ($this->request->getPost('_search_') ?? '')));
+            $idbarang = trim((string) ($this->request->getPost('idbarang') ?? ''));
+
+            if ($idbarang === '') {
+                $idbarang = trim((string) ($this->request->getPost('_parameterx_') ?? ''));
+            }
+
+            $perpage = (int) ($this->request->getPost('_perpage_') ?? 30);
+            $page    = (int) ($this->request->getPost('_page_') ?? 1);
+
+            if ($perpage <= 0) { $perpage = 30; }
+            if ($page    <= 0) { $page    = 1; }
+
+            $offset = ($page - 1) * $perpage;
+
+            if ($loccode === '') {
+                return $this->response->setJSON([
+                    'total_count' => 0,
+                    'items'       => [],
+                    'message'     => 'Gudang asal belum dipilih',
+                ]);
+            }
+
+            if ($mode === 'batch') {
+                if ($idbarang === '') {
+                    return $this->response->setJSON([
+                        'total_count' => 0,
+                        'items'       => [],
+                        'message'     => 'Barang belum dipilih',
+                    ]);
+                }
+
+                $rows  = $this->m_balance->stock_akhir_mutasi_batch(
+                    $loccode, $idbarang, $perpage, $offset
+                );
+                $total = $this->m_balance->stock_akhir_mutasi_count(
+                    $loccode, $idbarang, '', 'batch'
+                );
+            } else {
+                $rows  = $this->m_balance->stock_akhir_mutasi_item(
+                    $loccode, $search, $perpage, $offset
+                );
+                $total = $this->m_balance->stock_akhir_mutasi_count(
+                    $loccode, '', $search, 'item'
+                );
+            }
+
+            $items = [];
+            foreach ($rows as $row) {
+                $idb = trim((string) ($row['idbarang'] ?? ''));
+                $btc = trim((string) ($row['batch'] ?? ''));
+                $qty = (float) ($row['on_hand'] ?? 0);
+
+                $items[] = [
+                    'id'            => $idb . '|' . $btc . '|' . '||' . $loccode,
+                    'idbarang'      => $idb,
+                    'nmbarang'      => (string) ($row['nmbarang'] ?? ''),
+                    'batch'         => $btc,
+                    'lotno'         => '',
+                    'unit'          => trim((string) ($row['unit'] ?? '')),
+                    'idlocation'    => $loccode,
+                    'on_hand'       => $qty,
+                    'sisaonhand'    => $qty,
+                    'qty_reserved'  => 0,
+                    'qty_available' => $qty,
+                ];
+            }
+
+            return $this->response->setJSON([
+                'total_count' => $total,
+                'items'       => $items,
+            ]);
+
+        } catch (\Throwable $e) {
+            log_message('error', '[stock_akhir_mutasi] ' . $e->getMessage());
+            return $this->response->setJSON([
+                'total_count' => 0,
+                'items'       => [],
+                'error'       => $e->getMessage(),
+            ]);
+        }
+    }
+
 
     /**
      * Total stok (saldo) dari sc_trx.stkblc untuk idbarang + gudang (idlocation) + batch.

@@ -1,0 +1,870 @@
+/* ==========================================================================
+   QTools - mini pgAdmin 4 (JSYS ERP)
+   Scoped styles; memakai Bootstrap 3 / AdminLTE yang sudah ada.
+   ========================================================================== */
+
+.qtools-app {
+    position: relative;
+    background: #f4f6f8;
+    border: 1px solid #d2d6de;
+    border-radius: 4px;
+    overflow: hidden;
+    margin-top: 8px;
+    min-height: 680px;
+    display: flex;
+    flex-direction: column;
+    font-size: 13px;
+}
+
+.qtools-topbar {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    background: #22313f;
+    background: linear-gradient(90deg, #22313f 0%, #2d4356 100%);
+    color: #fff;
+    padding: 10px 14px;
+    min-height: 56px;
+    flex-wrap: wrap;
+}
+
+.qtools-brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 150px;
+}
+
+.qtools-logo {
+    width: 34px;
+    height: 34px;
+    border-radius: 4px;
+    background: #0a6332;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 17px;
+}
+
+.qtools-brand strong {
+    display: block;
+    font-size: 16px;
+    letter-spacing: .4px;
+    line-height: 17px;
+}
+
+.qtools-brand small {
+    color: #9fb3c8;
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+}
+
+.qtools-connection {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex: 1 1 auto;
+    flex-wrap: wrap;
+    color: #d7e2ec;
+}
+
+.qtools-status-dot {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: #27ae60;
+    box-shadow: 0 0 0 3px rgba(39, 174, 96, .18);
+    display: inline-block;
+}
+
+.qtools-status-dot.offline {
+    background: #e74c3c;
+    box-shadow: 0 0 0 3px rgba(231, 76, 60, .2);
+}
+
+.qtools-status-label {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: .6px;
+    color: #a8e6bf;
+}
+
+.qtools-status-label.offline { color: #ff9a8e; }
+.qtools-sep { width: 1px; height: 20px; background: rgba(255,255,255,.18); }
+
+.qtools-conn-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    white-space: nowrap;
+}
+
+.qtools-conn-item i { color: #7fb7e8; }
+.qtools-conn-item strong { color: #fff; }
+.qtools-conn-host { color: #9fb3c8; font-size: 12px; }
+
+.qtools-topbar-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-left: auto;
+}
+
+.qtools-topbar-actions .btn { border-color: rgba(255,255,255,.25); }
+
+.qtools-body {
+    display: flex;
+    flex: 1 1 auto;
+    min-height: 0;
+    align-items: stretch;
+}
+
+.qtools-explorer {
+    width: 300px;
+    min-width: 240px;
+    max-width: 42%;
+    background: #fff;
+    border-right: 1px solid #d2d6de;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+}
+
+.qtools-panel-title {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 9px 11px;
+    border-bottom: 1px solid #e3e7ec;
+    font-weight: 600;
+    color: #33475b;
+    background: #f8fafc;
+}
+
+.qtools-search {
+    position: relative;
+    padding: 8px 10px;
+    border-bottom: 1px solid #eef1f4;
+}
+
+.qtools-search i {
+    position: absolute;
+    left: 19px;
+    top: 16px;
+    color: #9aa7b4;
+    font-size: 12px;
+}
+
+.qtools-search input {
+    width: 100%;
+    border: 1px solid #d8dee5;
+    border-radius: 3px;
+    padding: 5px 8px 5px 26px;
+    font-size: 12px;
+    outline: none;
+}
+
+.qtools-tree {
+    flex: 1 1 auto;
+    overflow: auto;
+    padding: 4px 2px 8px;
+    min-height: 160px;
+    line-height: 1.2;
+}
+
+.qtools-tree ul { list-style: none; margin: 0; padding-left: 12px; }
+.qtools-tree > ul.qt-tree-root { padding-left: 2px; }
+
+.qt-node-row {
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    min-height: 20px;
+    padding: 1px 5px;
+    line-height: 18px;
+    border-radius: 4px;
+    cursor: pointer;
+    white-space: nowrap;
+    overflow: hidden;
+}
+
+.qt-node-row:hover { background: #eef6ff; }
+.qt-node-row.qt-selected { background: #dceeff; }
+
+.qt-caret {
+    width: 12px;
+    height: 18px;
+    line-height: 18px;
+    text-align: center;
+    color: #7b8a99;
+    font-size: 10px;
+    flex: 0 0 12px;
+}
+
+.qt-caret.qt-empty { visibility: hidden; }
+.qt-node.qt-open > .qt-node-row .qt-caret i { transform: rotate(90deg); }
+.qt-node.qt-open > .qt-children { display: block; }
+.qt-node > .qt-children { display: none; }
+
+.qt-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    min-width: 0;
+    line-height: 18px;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    color: #2f3e4d;
+}
+
+.qt-label .qt-ico {
+    width: 13px;
+    line-height: 18px;
+    text-align: center;
+    color: #5b7c99;
+}
+
+.qt-kind-badge {
+    font-size: 10px;
+    line-height: 14px;
+    color: #8a97a5;
+    margin-left: 2px;
+}
+
+.qt-node.qt-current > .qt-node-row .qt-label { font-weight: 600; color: #0a6332; }
+.qt-node.qt-muted > .qt-node-row .qt-label { color: #8a97a5; }
+.qt-node.qt-hidden { display: none !important; }
+
+.qtools-tree-hint {
+    margin: 12px 10px 0;
+    padding-top: 8px;
+    border-top: 1px dashed #e3e7ec;
+    color: #8a97a5;
+    font-size: 11px;
+    line-height: 15px;
+}
+
+.qtools-main {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    background: #fff;
+}
+
+.qtools-toolbar {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 10px;
+    border-bottom: 1px solid #e3e7ec;
+    background: #f8fafc;
+    flex-wrap: wrap;
+}
+
+.qtools-toolbar .btn { margin: 0; }
+
+.qtools-toolbar-right {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-left: auto;
+    color: #6f7b87;
+}
+
+.qtools-toolbar-right label {
+    margin: 0;
+    font-weight: 500;
+    font-size: 12px;
+}
+
+.qtools-toolbar-right select { width: auto; }
+
+.qtools-editor {
+    border-bottom: 1px solid #e3e7ec;
+    min-height: 150px;
+}
+
+.qtools-editor .CodeMirror {
+    height: 250px;
+    font-family: Consolas, "Courier New", monospace;
+    font-size: 13px;
+    line-height: 1.5;
+}
+
+.qtools-editor textarea.qtools-sql {
+    width: 100%;
+    min-height: 250px;
+    border: 0;
+    padding: 12px;
+    font-family: Consolas, "Courier New", monospace;
+    font-size: 13px;
+    resize: vertical;
+    outline: none;
+}
+
+.qtools-output {
+    flex: 1 1 auto;
+    display: flex;
+    flex-direction: column;
+    min-height: 260px;
+}
+
+.qtools-tabs {
+    margin: 0;
+    padding: 0 6px;
+    background: #f8fafc;
+    border-bottom: 1px solid #d2d6de;
+}
+
+.qtools-tabs > li > a {
+    border: 0;
+    border-radius: 0;
+    color: #52616f;
+    padding: 9px 12px;
+    font-size: 12px;
+}
+
+.qtools-tabs > li.active > a,
+.qtools-tabs > li.active > a:hover,
+.qtools-tabs > li.active > a:focus {
+    color: #0a6332;
+    background: #fff;
+    border: 0;
+    border-bottom: 2px solid #0a6332;
+}
+
+.qtools-tabs .badge {
+    background: #cfd8e0;
+    color: #38495a;
+    font-size: 10px;
+    margin-left: 3px;
+}
+
+.qtools-tab-content {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    padding: 0;
+}
+
+.qtools-tab-content > .tab-pane {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: none;
+}
+
+.qtools-tab-content > .tab-pane.active { display: flex; flex-direction: column; }
+
+.qt-data-toolbar,
+.qt-history-toolbar {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 7px 10px;
+    border-bottom: 1px solid #eef1f4;
+    color: #6f7b87;
+    font-size: 12px;
+    flex-wrap: wrap;
+}
+
+.qt-data-toolbar #qt-data-summary { flex: 1 1 auto; }
+.qt-data-actions {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    margin-left: auto;
+}
+
+.qt-data-actions select { width: auto; }
+
+.qt-empty {
+    flex: 1 1 auto;
+    min-height: 140px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    color: #9aa7b4;
+    font-size: 13px;
+    gap: 8px;
+}
+
+.qt-empty i { font-size: 30px; color: #cfd8e0; }
+.qt-empty p { margin: 0; }
+
+.qt-table-wrap {
+    flex: 1 1 auto;
+    min-height: 0;
+    max-height: 380px;
+    overflow: auto;
+    border-bottom: 1px solid #eef1f4;
+}
+
+.qt-result-table {
+    margin-bottom: 0;
+    font-size: 12px;
+    white-space: nowrap;
+}
+
+.qt-result-table > thead > tr > th {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    background: #eef3f7;
+    color: #33475b;
+    border-bottom: 1px solid #cfd8e0 !important;
+    font-weight: 600;
+}
+
+.qt-result-table > tbody > tr > td {
+    max-width: 480px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.qt-result-table .qt-row-number {
+    color: #9aa7b4;
+    text-align: right;
+    width: 46px;
+    background: #fafbfc;
+}
+
+.qt-null {
+    color: #a2aab3;
+    font-style: italic;
+    font-size: 11px;
+}
+
+.qt-table-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 5px 10px;
+    color: #6f7b87;
+    font-size: 12px;
+    background: #f8fafc;
+}
+
+.qt-table-footer .pagination { margin: 0; }
+
+.qt-log {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: auto;
+    padding: 8px 10px;
+    font-family: Consolas, "Courier New", monospace;
+    font-size: 12px;
+    background: #1e2a35;
+    color: #d6e2ec;
+}
+
+.qt-log-empty { color: #7d8d9c; font-family: inherit; }
+
+.qt-log-line {
+    padding: 3px 0;
+    border-bottom: 1px dashed rgba(255,255,255,.06);
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+
+.qt-log-time { color: #7d8d9c; margin-right: 8px; }
+
+.qt-notice {
+    display: flex;
+    gap: 10px;
+    padding: 9px 10px;
+    margin-bottom: 7px;
+    border-radius: 3px;
+    background: #2a3947;
+    border-left: 3px solid #4aa3df;
+    color: #d6e2ec;
+}
+
+.qt-notice-success { border-left-color: #27ae60; }
+.qt-notice-danger { border-left-color: #e74c3c; }
+.qt-notice-warning { border-left-color: #f39c12; }
+
+.qt-notice-icon { font-size: 15px; line-height: 18px; }
+.qt-notice-success .qt-notice-icon { color: #2ecc71; }
+.qt-notice-danger .qt-notice-icon { color: #ff7b6b; }
+.qt-notice-warning .qt-notice-icon { color: #f1c40f; }
+.qt-notice-info .qt-notice-icon { color: #5dade2; }
+
+.qt-notice-body { flex: 1 1 auto; }
+.qt-notice-title { font-weight: 600; color: #fff; margin-bottom: 2px; }
+.qt-notice-meta { color: #8fa3b5; font-size: 11px; margin-top: 3px; }
+.qt-notice-detail {
+    margin-top: 5px;
+    padding: 6px 8px;
+    background: rgba(0,0,0,.18);
+    border-radius: 3px;
+    color: #c3d0dc;
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+
+.qt-history-table { margin-bottom: 0; font-size: 12px; }
+.qt-history-table > thead > tr > th {
+    background: #eef3f7;
+    color: #33475b;
+    vertical-align: middle;
+}
+.qt-history-table > tbody > tr > td { vertical-align: middle; }
+.qt-history-sql {
+    max-width: 520px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-family: Consolas, "Courier New", monospace;
+    color: #455a64;
+}
+
+.qtools-statusbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 4px 12px;
+    background: #22313f;
+    color: #b7c7d6;
+    font-size: 11px;
+    min-height: 28px;
+}
+
+.qtools-statusbar kbd {
+    background: #3d5568;
+    color: #fff;
+    box-shadow: none;
+    font-size: 10px;
+}
+
+.qtools-shortcut { color: #8fa3b5; }
+
+.qtools-loading {
+    position: absolute;
+    inset: 0;
+    background: rgba(20, 30, 40, .42);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    flex-direction: column;
+    gap: 10px;
+    color: #fff;
+    z-index: 50;
+    font-size: 13px;
+}
+
+.qtools-loading.qt-visible { display: flex; }
+.qtools-spinner { font-size: 32px; }
+
+.qt-confirm-modal .modal-content { border-radius: 3px; }
+.qtools-confirm-header {
+    background: #f5e5e2;
+    color: #9c2c1e;
+    border-bottom-color: #eed4cf;
+}
+
+.qtools-confirm-sql {
+    max-height: 220px;
+    overflow: auto;
+    background: #2b3a47;
+    color: #e8f0f6;
+    border: 0;
+    font-size: 12px;
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+
+/* --------------------------------------------------------------------------
+   Database Authentication (login kedua)
+   -------------------------------------------------------------------------- */
+
+.qtools-auth-wrap {
+    display: flex;
+    justify-content: center;
+    padding: 26px 10px 50px;
+}
+
+.qtools-auth-card {
+    width: 100%;
+    max-width: 540px;
+    background: #fff;
+    border: 1px solid #d2d6de;
+    border-radius: 6px;
+    box-shadow: 0 8px 26px rgba(28, 45, 62, .14);
+    overflow: hidden;
+}
+
+.qtools-auth-head {
+    background: linear-gradient(90deg, #22313f 0%, #2d4356 100%);
+    color: #fff;
+    text-align: center;
+    padding: 24px 20px 20px;
+}
+
+.qtools-auth-icon {
+    width: 52px;
+    height: 52px;
+    margin: 0 auto 12px;
+    border-radius: 50%;
+    background: rgba(255,255,255,.12);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 23px;
+}
+
+.qtools-auth-head h3 { margin: 0 0 6px; font-size: 20px; font-weight: 600; }
+.qtools-auth-head p { margin: 0; color: #b9c9d8; font-size: 12px; }
+
+.qtools-auth-body { padding: 20px 24px 24px; }
+
+.qtools-auth-section { margin-bottom: 18px; }
+
+.qtools-auth-section-title {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 10px;
+    padding-bottom: 6px;
+    border-bottom: 1px dashed #dbe3ef;
+    color: #33475b;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: .06em;
+    text-transform: uppercase;
+}
+
+.qtools-auth-section-title i { color: #3c8dbc; }
+
+.qtools-auth-body code {
+    color: #0b3d91;
+    background: #eef4ff;
+    padding: 1px 4px;
+    border-radius: 4px;
+    font-size: 11.5px;
+}
+
+.qtools-conn-summary {
+    display: flex;
+    gap: 8px;
+    margin-bottom: 14px;
+}
+
+.qtools-conn-summary > div {
+    flex: 1 1 33%;
+    background: #f5f7fa;
+    border: 1px solid #e3e8ee;
+    border-radius: 4px;
+    padding: 8px 10px;
+    min-width: 0;
+}
+
+.qtools-conn-summary span {
+    display: block;
+    color: #8a97a5;
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: .6px;
+}
+
+.qtools-conn-summary strong {
+    display: block;
+    color: #2f3e4d;
+    font-size: 13px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.qtools-auth-note {
+    color: #7c8a98;
+    font-size: 11px;
+    line-height: 16px;
+    margin-bottom: 16px;
+}
+
+.qtools-auth-note i { color: #3c8dbc; }
+
+.qtools-auth-alert { margin-bottom: 14px; }
+
+.qtools-auth-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-top: 18px;
+}
+
+.qtools-auth-actions .btn { min-width: 130px; }
+
+.qtools-header-button { margin: 0; }
+
+/* --------------------------------------------------------------------------
+   Responsive
+   -------------------------------------------------------------------------- */
+
+@media (max-width: 991px) {
+    .qtools-body { flex-direction: column; }
+
+    .qtools-explorer {
+        width: 100%;
+        max-width: none;
+        border-right: 0;
+        border-bottom: 1px solid #d2d6de;
+        max-height: 230px;
+    }
+
+    .qtools-tree { min-height: 120px; }
+
+    .qtools-connection { order: 3; flex-basis: 100%; gap: 8px; }
+
+    .qtools-topbar-actions { order: 2; }
+
+    .qtools-conn-host { display: none; }
+
+    .qtools-toolbar-right { margin-left: 0; flex-basis: 100%; }
+
+    .qtools-editor .CodeMirror { height: 200px; }
+}
+
+@media (max-width: 600px) {
+    .qtools-conn-summary { flex-direction: column; }
+    .qtools-auth-actions { flex-direction: column; }
+    .qtools-auth-actions .btn { width: 100%; }
+    .qtools-tabs > li > a { padding: 8px 7px; font-size: 11px; }
+    .qtools-tabs .badge { display: none; }
+}
+
+
+/* --------------------------------------------------------------------------
+   Bootstrap 5 compatibility layer
+   (project ci4-85 memakai Bootstrap 5 / AdminLTE modern)
+   -------------------------------------------------------------------------- */
+
+.qtools-app .btn-xs {
+    padding: .2rem .45rem;
+    font-size: 11px;
+    line-height: 1.2;
+    border-radius: 4px;
+}
+
+.qtools-app .input-sm {
+    height: 30px;
+    padding: 4px 8px;
+    font-size: 12px;
+}
+
+.qtools-app .table-condensed > thead > tr > th,
+.qtools-app .table-condensed > tbody > tr > th,
+.qtools-app .table-condensed > tbody > tr > td {
+    padding: 4px 6px;
+}
+
+.qtools-app .label {
+    display: inline-block;
+    padding: .25em .6em;
+    font-size: 75%;
+    font-weight: 700;
+    line-height: 1;
+    color: #fff;
+    text-align: center;
+    white-space: nowrap;
+    vertical-align: baseline;
+    border-radius: .25rem;
+}
+
+.qtools-app .label-default { background-color: #6c757d; }
+
+.qtools-app .pagination > li > a,
+.qtools-app .pagination > li > span {
+    position: relative;
+    display: block;
+    padding: .35rem .6rem;
+    margin-left: -1px;
+    line-height: 1.25;
+    color: #0d6efd;
+    background-color: #fff;
+    border: 1px solid #dee2e6;
+    text-decoration: none;
+    cursor: pointer;
+}
+
+.qtools-app .pagination > li.active > a,
+.qtools-app .pagination > li.active > span {
+    z-index: 2;
+    color: #fff;
+    background-color: #0d6efd;
+    border-color: #0d6efd;
+}
+
+.qtools-app .pagination > li.disabled > a,
+.qtools-app .pagination > li.disabled > span {
+    color: #6c757d;
+    pointer-events: none;
+    background-color: #fff;
+}
+
+.qtools-app .close {
+    float: right;
+    padding: 0;
+    font-size: 1.5rem;
+    font-weight: 700;
+    line-height: 1;
+    color: #000;
+    text-shadow: 0 1px 0 #fff;
+    background: transparent;
+    border: 0;
+    opacity: .5;
+}
+
+.qtools-app .close:hover { opacity: .8; }
+
+.qtools-auth-body .form-group { margin-bottom: 1rem; }
+
+.qtools-auth-body .input-group-addon {
+    display: flex;
+    align-items: center;
+    padding: .375rem .75rem;
+    font-size: 1rem;
+    font-weight: 400;
+    line-height: 1.5;
+    color: #212529;
+    text-align: center;
+    white-space: nowrap;
+    background-color: #e9ecef;
+    border: 1px solid #ced4da;
+    border-radius: .25rem 0 0 .25rem;
+}
+
+.qtools-auth-body .input-group > .form-control {
+    border-top-left-radius: 0;
+    border-bottom-left-radius: 0;
+}
+
+.qtools-app .modal-content { border-radius: 6px; }
+.qtools-app .modal-header .modal-title { font-size: 16px; }
+.qtools-app .modal-footer { gap: 6px; }
+
+/* Tab Bootstrap 5: anchor memakai nav-link. */
+.qtools-app .qtools-tabs > li > a.nav-link {
+    border: 0;
+    border-bottom: 2px solid transparent;
+    border-radius: 0;
+    background: transparent;
+    color: #52616f;
+    padding: 9px 12px;
+    font-size: 12px;
+    margin: 0;
+}
+
+.qtools-app .qtools-tabs > li > a.nav-link.active {
+    color: #0a6332;
+    background: #fff;
+    border-bottom-color: #0a6332;
+}
+

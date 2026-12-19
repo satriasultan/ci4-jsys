@@ -41,15 +41,22 @@
                                 <i class="fa fa-plus"></i> Input
                             </a>
                         <?php endif; ?>
+                        <div class="dropdown-divider"></div>
+                        <a class="dropdown-item" href="<?= base_url('master/data/importExchangeRate') ?>">
+                            <i class="fa fa-upload"></i> Import Exchange Rate
+                        </a>
                         <!-- <a class="dropdown-item disabled" data-bs-toggle="modal" data-bs-target="#filter"  href="#"><i class="fa fa-filter"></i><?php echo '   Filter'; ?></a> -->
                         <a class="dropdown-item" href="#"  onclick="reload_table()"><i class="fa fa-refresh"></i><?php echo '    Reload'; ?> </a>
                     </div>
                 </div>
+                <!-- Pengaturan Kurs Otomatis & badge mode disembunyikan (tidak ditampilkan di halaman list) -->
+                <!--
                 <a class="btn btn-warning btn-sm" href="#" data-bs-toggle="modal" data-bs-target="#modal_exchange_setting"
                     title="Pengaturan pengambilan exchange rate otomatis">
                     <i class="fa fa-cog"></i> Pengaturan Kurs Otomatis
                 </a>
                 <span class="badge bg-secondary" id="exchange_mode_badge" style="margin-left:5px;vertical-align:middle;color:#000 !important;font-weight:600;">MANUAL</span>
+                -->
             </div><!-- /.card-header -->
 			<div class="card-body table-responsive m-t-40" style='overflow-x:scroll;' cellspacing="0" width="100%">
 				<table id="tcurrency" class="table table-bordered table-striped" >
@@ -61,10 +68,12 @@
                             <th style="max-width:200px; text-align:center; vertical-align:middle;">Nama Currency</th>
                             <!-- <th style="max-width:250px; text-align:center; vertical-align:middle;">Alamat</th>
                             <th style="max-width:80px; text-align:center; vertical-align:middle;">Telepon</th> -->
+                            <!-- Kolom dibuat/diubah disembunyikan
                             <th style="max-width:80px; text-align:center; vertical-align:middle;">Dibuat oleh</th>
                             <th style="max-width:100px; text-align:center; vertical-align:middle;">Dibuat tanggal</th>
                             <th style="max-width:80px; text-align:center; vertical-align:middle;">Diubah oleh</th>
                             <th style="max-width:100px; text-align:center; vertical-align:middle;">Diubah tanggal</th>
+                            -->
 						</tr>
 					</thead>
 					<tbody>

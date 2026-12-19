@@ -31,31 +31,32 @@
         transform: none; cursor: not-allowed;
     }
     /* ===== Preview Table ===== */
-    #previewWrapper .card-header { background: #f8fafc; }
-    #tblPreviewLPB_wrapper {
-        overflow-x: auto;
-        overflow-y: auto;
-        max-height: 68vh;
-        border: 1px solid #e2e8f0;
-        border-radius: 8px;
-    }
-    #tblPreviewLPB { font-size: 12.5px; margin-bottom: 0; }
+    #tblPreviewLPB_wrapper { overflow-x: auto; }
+    #tblPreviewLPB { font-size: 12.5px; }
     #tblPreviewLPB thead th {
-        position: sticky;
-        top: 0;
-        z-index: 2;
         white-space: nowrap;
         vertical-align: middle;
         color: #fff !important;
-        border-color: #374151 !important;
         background: linear-gradient(135deg, #1f2937, #374151) !important;
     }
     #tblPreviewLPB tbody td { white-space: nowrap; vertical-align: middle; }
-    #tblPreviewLPB tbody tr:hover { background: #eef6ff; }
     .preview-info {
         font-size: 12px; color: #64748b;
         padding: 6px 10px; background: #f8fafc;
         border-radius: 6px; display: inline-block;
+    }
+
+    /* Paksa dropdown Select2 muncul di paling atas */
+    .select2-container--open {
+        z-index: 99999 !important;
+    }
+    .select2-dropdown {
+        z-index: 99999 !important;
+    }
+
+    /* Kadang perlu ini juga kalau masih ketutup */
+    .select2-container {
+        z-index: 9999 !important;
     }
 </style>
 
@@ -93,23 +94,11 @@
 
 <div class="row">
     <div class="col-md-12">
-        <div class="card card-outline card-primary">
-            <div class="card-header d-flex justify-content-between align-items-center flex-wrap">
-                <h3 class="card-title mb-0" style="color:white;">
+        <div class="card card-primary">
+            <div class="card-header">
+                <h3 class="card-title mb-0" style="color: white;">
                     <i class="fa fa-filter"></i> Filter
                 </h3>
-                <div class="d-flex flex-wrap" style="gap:8px;">
-                    <button type="button" class="btn btn-tarik-modern" id="btnTarikData" onclick="tarikData()">
-                        <i class="fa fa-search"></i> Tarik Data
-                    </button>
-                    <button type="button" class="btn btn-excel-modern" id="btnCetakExcel"
-                            onclick="submitLaporan()" disabled>
-                        <i class="fa fa-file-excel-o"></i> Cetak Excel
-                    </button>
-                    <button type="button" class="btn btn-default" onclick="resetLaporanParam()">
-                        <i class="fa fa-refresh"></i> Reset
-                    </button>
-                </div>
             </div>
 
             <div class="card-body">
@@ -139,38 +128,35 @@
                                        style="text-transform:uppercase;" autocomplete="off">
                             </div>
                         </div>
-                        <div class="col-md-2">
+                        <div class="col-md-3">
                             <div class="form-group">
                                 <label>Supplier</label>
                                 <select name="kdsupplier" id="lapKdsupplier"
-                                        class="form-control select2" style="width:100%"></select>
+                                        class="form-control select2"></select>
                             </div>
                         </div>
-                        <div class="col-md-2">
+                        <div class="col-md-3">
                             <div class="form-group">
                                 <label>Cabang / Job</label>
                                 <select name="cabang" id="lapCabang"
-                                        class="form-control select2" style="width:100%"></select>
-                            </div>
-                        </div>
-                        <div class="col-md-2">
-                            <div class="form-group">
-                                <label>Status Jurnal Hutang</label>
-                                <select name="statusJurnal" id="lapStatusJurnal" class="form-control">
-                                    <option value="POSTED" selected>Sudah Terjurnal (POSTED)</option>
-                                    <option value="BELUM">Belum Terjurnal</option>
-                                    <option value="ALL">Semua</option>
-                                </select>
+                                        class="form-control select2"></select>
                             </div>
                         </div>
                     </div>
                 </form>
-
-                <div class="alert alert-info py-2 px-3 mb-0 mt-2" style="font-size:12.5px;">
-                    <i class="fa fa-info-circle"></i>
-                    Laporan pembelian bersumber dari <b>LPB</b> (penerimaan barang) yang sudah diposting ke
-                    <b>jurnal hutang</b> (GRNREC / akun AP). Data PP, PO, No. Capex dan keterangan ditampilkan
-                    sebagai <i>outer join</i> untuk kebutuhan tracking. Jatuh tempo = tanggal LPB + termin hari.
+            </div>
+            <div class="card-footer  d-flex justify-content-between align-items-center flex-wrap">
+                <div class="d-flex flex-wrap" style="gap:8px;">
+                    <button type="button" class="btn btn-tarik-modern" id="btnTarikData" onclick="tarikData()">
+                        <i class="fa fa-search"></i> Tarik Data
+                    </button>
+                    <button type="button" class="btn btn-excel-modern" id="btnCetakExcel"
+                            onclick="submitLaporan()" disabled>
+                        <i class="fa fa-file-excel-o"></i> Cetak Excel
+                    </button>
+                    <button type="button" class="btn btn-secondary" onclick="resetLaporanParam()">
+                        <i class="fa fa-refresh"></i> Reset
+                    </button>
                 </div>
             </div>
         </div>
@@ -182,7 +168,7 @@
     <div class="col-md-12">
         <div class="card card-outline card-info">
             <div class="card-header d-flex justify-content-between align-items-center">
-                <h3 class="card-title mb-0">
+                <h3 class="card-title mb-0" style="color:white">
                     <i class="fa fa-table"></i> Preview Data
                 </h3>
                 <span class="preview-info" id="previewInfo">-</span>
@@ -190,7 +176,7 @@
             <div class="card-body">
                 <div id="tblPreviewLPB_wrapper">
                     <table id="tblPreviewLPB" class="table table-bordered table-striped table-hover" style="width:100%">
-                        <thead class="bg-primary text-white">
+                        <thead>
                             <tr>
                                 <th>No</th>
                                 <th>No. LPB</th>

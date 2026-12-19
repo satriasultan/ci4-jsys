@@ -133,10 +133,11 @@ class Currency extends BaseController
             // $row[] = $lm->id;
             $row[] = $lm->currcode;
             $row[] = $lm->currname;
-            $row[] = $lm->createdby;
-            $row[] = $lm->createddate;
-            $row[] = $lm->updateby;
-            $row[] = $lm->updatedate;
+            // Kolom dibuat/diubah tidak ditampilkan pada list (header view disembunyikan)
+            // $row[] = $lm->createdby;
+            // $row[] = $lm->createddate;
+            // $row[] = $lm->updateby;
+            // $row[] = $lm->updatedate;
             // $row[] = $lm->alamat;
             // $row[] = $lm->tarif;
             //$row[] = '<div align="right">'.number_format($lm->nominal, 2,',','.').'</div>';
@@ -1692,6 +1693,800 @@ class Currency extends BaseController
         return null;
     }
 
+
+    /* =========================================================
+       IMPORT EXCHANGE RATE (staging sc_im.exchangerate_import)
+       ========================================================= */
+
+    /**
+     * Nama file template import (assets/files/template_import_jaccounting).
+     */
+    private function erImportTemplateFile()
+    {
+        return 'template_import_exchangerate.xlsx';
+    }
+
+    /**
+     * Batchid staging yang sedang aktif pada session.
+     */
+    private function erImportSessionBatch()
+    {
+        return trim((string) $this->session->get('exchangerate_import_batch'));
+    }
+
+    /**
+     * Simpan / bersihkan batchid staging pada session.
+     */
+    private function erImportSetSessionBatch($batchid)
+    {
+        $this->session->set('exchangerate_import_batch', trim((string) $batchid));
+    }
+
+    /**
+     * Ambil baris staging milik user yang belum diproses.
+     */
+    private function erImportLoadStaging($nama)
+    {
+        $builder = $this->db->table('sc_im.exchangerate_import')
+            ->select('id, batchid, exchangedate, currcode, nilai, isvalid, errormessage, isprocessed, createdby, createddate')
+            ->where('isprocessed', false)
+            ->orderBy('id', 'ASC');
+
+        $batchid = $this->erImportSessionBatch();
+        if ($batchid !== '') {
+            $builder->where('batchid', $batchid);
+        } else {
+            $builder->where('createdby', substr($nama, 0, 20));
+        }
+
+        return $builder->get()->getResultArray();
+    }
+
+    /**
+     * Pemetaan judul kolom template ke kunci internal.
+     */
+    private function erImportColumnMap()
+    {
+        return [
+            'CURRCODE'   => 'currcode',
+            'TANGGAL'    => 'tanggal',
+            'NILAI_KURS' => 'nilai_kurs',
+        ];
+    }
+
+    /**
+     * Baca seluruh baris file (semua sheet) dengan PhpSpreadsheet.
+     */
+    private function erImportReadRows($path)
+    {
+        if (!class_exists('\\PhpOffice\\PhpSpreadsheet\\IOFactory')) {
+            return [];
+        }
+
+        $spreadsheet = \PhpOffice\PhpSpreadsheet\IOFactory::load($path);
+        $fallback = [];
+
+        foreach ($spreadsheet->getAllSheets() as $index => $sheet) {
+            $rows = $sheet->toArray(null, true, true, false);
+            if ($index === 0) {
+                $fallback = $rows;
+            }
+
+            foreach (array_slice($rows, 0, 10) as $row) {
+                $cells = array_map(function ($cell) {
+                    return strtoupper(trim((string) $cell));
+                }, (array) $row);
+
+                if (in_array('CURRCODE', $cells, true) && in_array('NILAI_KURS', $cells, true)) {
+                    return $rows;
+                }
+            }
+        }
+
+        return $fallback;
+    }
+
+    /**
+     * Normalisasi tanggal: MM/DD/YYYY (template), YYYY-MM-DD, atau serial Excel.
+     */
+    private function erImportParseDate($value)
+    {
+        if ($value === null) {
+            return null;
+        }
+
+        if ((is_int($value) || is_float($value)) && class_exists('\\PhpOffice\\PhpSpreadsheet\\Shared\\Date')) {
+            try {
+                return \PhpOffice\PhpSpreadsheet\Shared\Date::excelToDateTimeObject((float) $value)->format('Y-m-d');
+            } catch (\Throwable $e) {
+                return null;
+            }
+        }
+
+        $value = trim((string) $value);
+        if ($value === '') {
+            return null;
+        }
+
+        if (is_numeric($value) && (float) $value > 0 && class_exists('\\PhpOffice\\PhpSpreadsheet\\Shared\\Date')) {
+            try {
+                return \PhpOffice\PhpSpreadsheet\Shared\Date::excelToDateTimeObject((float) $value)->format('Y-m-d');
+            } catch (\Throwable $e) {
+                return null;
+            }
+        }
+
+        if (preg_match('/^(\d{4})[-\/.](\d{1,2})[-\/.](\d{1,2})$/', $value, $m)) {
+            $y = (int) $m[1];
+            $a = (int) $m[2];
+            $b = (int) $m[3];
+
+            return checkdate($a, $b, $y) ? sprintf('%04d-%02d-%02d', $y, $a, $b) : null;
+        }
+
+        if (preg_match('/^(\d{1,2})[-\/.](\d{1,2})[-\/.](\d{2,4})$/', $value, $m)) {
+            $a = (int) $m[1];
+            $b = (int) $m[2];
+            $y = (int) $m[3];
+            if (strlen($m[3]) === 2) {
+                $y += 2000;
+            }
+
+            // Template memakai MM/DD/YYYY; bila hanya valid sebagai DD/MM/YYYY pakai format tersebut.
+            if (checkdate($a, $b, $y)) {
+                return sprintf('%04d-%02d-%02d', $y, $a, $b);
+            }
+            if (checkdate($b, $a, $y)) {
+                return sprintf('%04d-%02d-%02d', $y, $b, $a);
+            }
+
+            return null;
+        }
+
+        return null;
+    }
+
+    /**
+     * Normalisasi nilai kurs menjadi float (mendukung 15,416.00 / 15.416,00 / 15416).
+     */
+    private function erImportParseAmount($value)
+    {
+        if ($value === null) {
+            return 0.0;
+        }
+
+        if (is_int($value) || is_float($value)) {
+            return (float) $value;
+        }
+
+        $text = trim((string) $value);
+        if ($text === '') {
+            return 0.0;
+        }
+
+        $text = preg_replace('/[^0-9,\.\-]/', '', $text);
+        if ($text === '' || $text === '-' || $text === '.' || $text === ',') {
+            return 0.0;
+        }
+
+        $negatif = strpos($text, '-') !== false;
+        $text = str_replace('-', '', $text);
+
+        $lastComma = strrpos($text, ',');
+        $lastDot = strrpos($text, '.');
+
+        if ($lastComma !== false && $lastDot !== false) {
+            if ($lastComma > $lastDot) {
+                $text = str_replace('.', '', $text);
+                $text = str_replace(',', '.', $text);
+            } else {
+                $text = str_replace(',', '', $text);
+            }
+        } elseif ($lastComma !== false) {
+            if (substr_count($text, ',') === 1 && strlen(substr($text, (int) $lastComma + 1)) <= 2) {
+                $text = str_replace(',', '.', $text);
+            } else {
+                $text = str_replace(',', '', $text);
+            }
+        } elseif ($lastDot !== false && substr_count($text, '.') > 1) {
+            $text = str_replace('.', '', $text);
+        }
+
+        if (!is_numeric($text)) {
+            return 0.0;
+        }
+
+        $hasil = (float) $text;
+
+        return $negatif ? -$hasil : $hasil;
+    }
+
+    /**
+     * Ubah baris file menjadi baris staging (tanpa akses database).
+     * Baris yang tidak dapat dibaca sama sekali dikembalikan pada kunci errors.
+     */
+    private function erImportParseRows(array $rows)
+    {
+        $staged = [];
+        $errors = [];
+
+        if (empty($rows)) {
+            return [
+                'rows'   => [],
+                'errors' => [['row' => 0, 'currcode' => '', 'tanggal' => '', 'message' => 'File kosong, tidak ada baris yang dapat dibaca.']],
+            ];
+        }
+
+        $columnMap = $this->erImportColumnMap();
+        $headerIndex = null;
+        $headerCells = [];
+
+        foreach (array_slice($rows, 0, 10, true) as $idx => $row) {
+            $cells = array_map(function ($cell) {
+                return strtoupper(trim((string) $cell));
+            }, (array) $row);
+
+            if (in_array('CURRCODE', $cells, true) && in_array('NILAI_KURS', $cells, true)) {
+                $headerIndex = $idx;
+                $headerCells = $cells;
+                break;
+            }
+        }
+
+        if ($headerIndex === null) {
+            return [
+                'rows'   => [],
+                'errors' => [['row' => 1, 'currcode' => '', 'tanggal' => '', 'message' => 'Baris header template (currcode, tanggal, nilai_kurs) tidak ditemukan. Gunakan template import exchange rate.']],
+            ];
+        }
+
+        $index = [];
+        foreach ($headerCells as $i => $label) {
+            if (isset($columnMap[$label])) {
+                $index[$columnMap[$label]] = $i;
+            }
+        }
+
+        $missing = [];
+        foreach ($columnMap as $label => $key) {
+            if (!array_key_exists($key, $index)) {
+                $missing[] = $label;
+            }
+        }
+        if (!empty($missing)) {
+            return [
+                'rows'   => [],
+                'errors' => [['row' => (int) $headerIndex + 1, 'currcode' => '', 'tanggal' => '', 'message' => 'Kolom template belum lengkap: ' . implode(', ', $missing) . '.']],
+            ];
+        }
+
+        foreach ($rows as $idx => $row) {
+            if ($idx <= $headerIndex) {
+                continue;
+            }
+
+            $rowNo = (int) $idx + 1;
+            $cells = (array) $row;
+            $currcode = strtoupper(trim((string) ($cells[$index['currcode']] ?? '')));
+            $rawTanggal = $cells[$index['tanggal']] ?? '';
+            $rawNilai = $cells[$index['nilai_kurs']] ?? '';
+
+            if ($currcode === '' && trim((string) $rawTanggal) === '' && trim((string) $rawNilai) === '') {
+                continue; // baris kosong
+            }
+
+            if ($currcode === '') {
+                $errors[] = ['row' => $rowNo, 'currcode' => '', 'tanggal' => '', 'message' => 'Kode currency wajib diisi.'];
+                continue;
+            }
+
+            if (!preg_match('/^[A-Z]{2,3}$/', $currcode)) {
+                $errors[] = ['row' => $rowNo, 'currcode' => $currcode, 'tanggal' => '', 'message' => 'Kode currency ' . $currcode . ' tidak valid (2-3 huruf).'];
+                continue;
+            }
+
+            $tanggal = $this->erImportParseDate($rawTanggal);
+            if ($tanggal === null) {
+                $errors[] = ['row' => $rowNo, 'currcode' => $currcode, 'tanggal' => trim((string) $rawTanggal), 'message' => 'Tanggal "' . trim((string) $rawTanggal) . '" tidak valid. Gunakan format MM/DD/YYYY atau YYYY-MM-DD.'];
+                continue;
+            }
+
+            $nilai = $this->erImportParseAmount($rawNilai);
+            $isvalid = true;
+            $errormessage = '';
+            if ($nilai <= 0) {
+                $isvalid = false;
+                $errormessage = 'Nilai kurs wajib diisi dan harus lebih besar dari 0.';
+            }
+
+            $staged[] = [
+                'row'          => $rowNo,
+                'currcode'     => $currcode,
+                'exchangedate' => $tanggal,
+                'nilai'        => $nilai,
+                'isvalid'      => $isvalid,
+                'errormessage' => $errormessage,
+            ];
+        }
+
+        return ['rows' => $staged, 'errors' => $errors];
+    }
+
+    /**
+     * Peta kode currency (uppercase) => idcurrecy pada sc_mst.currency.
+     */
+    private function erImportCurrencyMap()
+    {
+        $map = [];
+        $rows = $this->db->table('sc_mst.currency')
+            ->select('id, currcode')
+            ->get()
+            ->getResultArray();
+
+        foreach ($rows as $row) {
+            $code = strtoupper(trim((string) $row['currcode']));
+            if ($code === '') {
+                continue;
+            }
+            $map[$code] = (int) $row['id'];
+        }
+
+        return $map;
+    }
+
+    /**
+     * Kurs yang sudah ada pada sc_mst.exchangerate untuk pasangan idcurr + tanggal.
+     */
+    private function erImportExistingRates(array $idcurrs, array $dates)
+    {
+        $existing = [];
+        if (empty($idcurrs) || empty($dates)) {
+            return $existing;
+        }
+
+        sort($dates);
+        $minDate = $dates[0];
+        $maxDate = $dates[count($dates) - 1];
+        $maxDatePlus = date('Y-m-d 00:00:00', strtotime($maxDate . ' +1 day'));
+
+        $rows = $this->db->table('sc_mst.exchangerate')
+            ->select('id, idcurr, exchangedate, nilai')
+            ->whereIn('idcurr', array_values(array_unique($idcurrs)))
+            ->where('exchangedate >=', $minDate . ' 00:00:00')
+            ->where('exchangedate <', $maxDatePlus)
+            ->orderBy('id', 'ASC')
+            ->get()
+            ->getResultArray();
+
+        foreach ($rows as $row) {
+            $key = (int) $row['idcurr'] . '|' . date('Y-m-d', strtotime((string) $row['exchangedate']));
+            if (!isset($existing[$key])) {
+                $existing[$key] = $row;
+            }
+        }
+
+        return $existing;
+    }
+
+    /**
+     * Kroscek staging: currency terdaftar, duplikat file, dan kurs yang sudah ada.
+     */
+    private function erImportCrosscheck(array $rows)
+    {
+        $out = [];
+        $errors = [];
+        $seen = [];
+        $insertCount = 0;
+        $updateCount = 0;
+
+        $currencyMap = $this->erImportCurrencyMap();
+        $idcurrs = [];
+        $dates = [];
+
+        foreach ($rows as $row) {
+            $code = strtoupper(trim((string) $row['currcode']));
+            if (isset($currencyMap[$code])) {
+                $idcurrs[] = $currencyMap[$code];
+            }
+            $dates[] = substr((string) $row['exchangedate'], 0, 10);
+        }
+
+        $existing = $this->erImportExistingRates($idcurrs, $dates);
+
+        foreach ($rows as $i => $row) {
+            $rowNo = (int) $i + 1;
+            $code = strtoupper(trim((string) $row['currcode']));
+            $tanggal = substr((string) $row['exchangedate'], 0, 10);
+            $nilai = (float) $row['nilai'];
+
+            $messages = [];
+            $isvalid = (bool) $row['isvalid'];
+            $stored = trim((string) ($row['errormessage'] ?? ''));
+            if ($stored !== '') {
+                $messages[] = $stored;
+            }
+
+            $idcurr = isset($currencyMap[$code]) ? $currencyMap[$code] : null;
+            if ($idcurr === null) {
+                $isvalid = false;
+                $messages[] = 'Kode currency ' . $code . ' tidak terdaftar pada Master Currency.';
+            }
+
+            if ($nilai <= 0) {
+                $isvalid = false;
+                if ($stored === '') {
+                    $messages[] = 'Nilai kurs wajib diisi dan harus lebih besar dari 0.';
+                }
+            }
+
+            $keyRow = $code . '|' . $tanggal;
+            if (isset($seen[$keyRow])) {
+                $isvalid = false;
+                $messages[] = 'Duplikat dengan baris kroscek ke-' . $seen[$keyRow] . ' pada file yang sama.';
+            } else {
+                $seen[$keyRow] = $rowNo;
+            }
+
+            $existingRow = ($idcurr !== null) ? ($existing[$idcurr . '|' . $tanggal] ?? null) : null;
+
+            $status = 'ERROR';
+            if ($isvalid) {
+                if ($existingRow !== null) {
+                    $status = 'UPDATE';
+                    $updateCount++;
+                } else {
+                    $status = 'INSERT';
+                    $insertCount++;
+                }
+            }
+
+            if (!$isvalid) {
+                $errors[] = [
+                    'row'     => $rowNo,
+                    'currcode' => $code,
+                    'tanggal' => $tanggal,
+                    'message' => implode(' ', array_unique($messages)),
+                ];
+            }
+
+            $out[] = [
+                'row'            => $rowNo,
+                'id'             => $row['id'] ?? null,
+                'currcode'       => $code,
+                'idcurr'         => $idcurr,
+                'exchangedate'   => $tanggal,
+                'nilai'          => $nilai,
+                'isvalid'        => $isvalid,
+                'status'         => $status,
+                'message'        => implode(' ', array_unique($messages)),
+                'existing_id'    => $existingRow !== null ? $existingRow['id'] : null,
+                'existing_nilai' => $existingRow !== null ? (float) $existingRow['nilai'] : null,
+            ];
+        }
+
+        return [
+            'rows'         => $out,
+            'errors'       => $errors,
+            'ok'           => (empty($errors) && !empty($out)),
+            'insert_count' => $insertCount,
+            'update_count' => $updateCount,
+        ];
+    }
+
+    /**
+     * Halaman import exchange rate (upload -> staging -> simpan final).
+     */
+    public function importExchangeRate()
+    {
+        $nama = trim((string) $this->session->get('nama'));
+
+        $data['title'] = 'Import Exchange Rate';
+        $kodemenu = 'I.M.B.4';
+        $versirelease = 'I.M.B.4/01';
+        $releasedate = date('2024-04-12 00:00:00');
+        $versidb = $this->fiky_version->version($kodemenu, $versirelease, $releasedate, $nama);
+        $x = $this->fiky_menu->menus($kodemenu, $versirelease, $releasedate);
+        $data['x'] = $x['rows'];
+        $data['y'] = $x['res'];
+        $data['t'] = $x['xn'];
+        $data['kodemenu'] = $kodemenu;
+        $data['version'] = $versidb;
+
+        $role = trim($this->session->get('roleid'));
+        $data['dtl_akses'] = $this->m_role->detail_user_akses($role, $kodemenu)->getRowArray();
+        $data['userinfo'] = $this->m_user->getUser(" and username = '$nama'")->getRowArray();
+        $data['nama'] = $nama;
+
+        $message = '';
+        $flashSuccess = $this->session->getFlashdata('success');
+        $flashError = $this->session->getFlashdata('error');
+        if (!empty($flashSuccess)) {
+            $message .= "<div class='alert alert-success'>" . $flashSuccess . "</div>";
+        }
+        if (!empty($flashError)) {
+            $message .= "<div class='alert alert-danger'>" . $flashError . "</div>";
+        }
+        $data['message'] = $message;
+
+        $staging = $this->erImportLoadStaging($nama);
+        $crosscheck = $this->erImportCrosscheck($staging);
+
+        $flashErrors = $this->session->getFlashdata('exchangerate_import_errors');
+
+        $data['docs'] = $crosscheck['rows'];
+        $data['importErrors'] = (is_array($flashErrors) && !empty($flashErrors)) ? $flashErrors : $crosscheck['errors'];
+        $data['canSave'] = !empty($crosscheck['ok']);
+        $data['jumlahInsert'] = $crosscheck['insert_count'];
+        $data['jumlahUpdate'] = $crosscheck['update_count'];
+        $data['batchid'] = $this->erImportSessionBatch();
+        $data['templateFile'] = $this->erImportTemplateFile();
+
+        return $this->template->render('master/currency/v_import_exchangerate', $data);
+    }
+
+    /**
+     * Unduh template import exchange rate (file statis pada assets/files).
+     */
+    public function templateImportExchangeRate()
+    {
+        $fileName = $this->erImportTemplateFile();
+        $path = FCPATH . 'assets/files/template_import_jaccounting/' . $fileName;
+
+        if (!is_file($path)) {
+            log_message('error', 'Template import exchange rate tidak ditemukan: {path}', ['path' => $path]);
+            return redirect()->to(base_url('master/data/importExchangeRate'))
+                ->with('error', 'File template import tidak ditemukan pada server. Hubungi administrator.');
+        }
+
+        return $this->response->download($path, null, true)->setFileName($fileName);
+    }
+
+    /**
+     * Upload file -> baca Excel -> simpan ke staging sc_im.exchangerate_import.
+     */
+    public function prosesImportExchangeRate()
+    {
+        set_time_limit(300);
+
+        $nama = trim((string) $this->session->get('nama'));
+        $redirect = base_url('master/data/importExchangeRate');
+
+        if ($nama === '') {
+            return redirect()->to($redirect)->with('error', 'Sesi pengguna tidak dikenali. Silakan login ulang.');
+        }
+
+        $file = $this->request->getFile('file_import');
+        if ($file === null || !$file->isValid()) {
+            return redirect()->to($redirect)->with('error', 'File import tidak ditemukan atau gagal diunggah.');
+        }
+
+        $ext = strtolower((string) $file->getExtension());
+        if (!in_array($ext, ['xlsx', 'xls', 'csv'], true)) {
+            return redirect()->to($redirect)->with('error', 'Format file harus XLSX, XLS, atau CSV.');
+        }
+
+        if ((int) $file->getSize() > 10 * 1024 * 1024) {
+            return redirect()->to($redirect)->with('error', 'Ukuran file melebihi batas 10 MB.');
+        }
+
+        $uploadPath = WRITEPATH . 'uploads/import_exchangerate/';
+        if (!is_dir($uploadPath) && !mkdir($uploadPath, 0775, true) && !is_dir($uploadPath)) {
+            return redirect()->to($redirect)->with('error', 'Folder upload import tidak dapat dibuat pada server.');
+        }
+
+        $safeUser = preg_replace('/[^A-Za-z0-9_\-]/', '_', $nama !== '' ? $nama : 'user');
+        $newName = $safeUser . '_' . date('YmdHis') . '_' . bin2hex(random_bytes(3)) . '.' . $ext;
+
+        try {
+            $file->move($uploadPath, $newName);
+        } catch (\Throwable $e) {
+            log_message('error', 'prosesImportExchangeRate gagal menyimpan file: {pesan}', ['pesan' => $e->getMessage()]);
+            return redirect()->to($redirect)->with('error', 'File gagal diunggah: ' . $e->getMessage());
+        }
+
+        try {
+            $rows = $this->erImportReadRows($uploadPath . $newName);
+            $parsed = $this->erImportParseRows($rows);
+        } catch (\Throwable $e) {
+            log_message('error', 'prosesImportExchangeRate gagal membaca file: {pesan}', ['pesan' => $e->getMessage()]);
+            return redirect()->to($redirect)->with('error', 'File gagal dibaca: ' . $e->getMessage());
+        }
+
+        if (empty($parsed['rows'])) {
+            return redirect()->to($redirect)
+                ->with('error', 'Tidak ada baris yang dapat diproses dari file yang diunggah.')
+                ->with('exchangerate_import_errors', $parsed['errors']);
+        }
+
+        $batchid = 'ER' . date('YmdHis') . strtoupper(bin2hex(random_bytes(2)));
+        $now = date('Y-m-d H:i:s');
+        $createdBy = substr($nama, 0, 20);
+
+        $insertRows = [];
+        foreach ($parsed['rows'] as $row) {
+            $insertRows[] = [
+                'batchid'      => $batchid,
+                'exchangedate' => $row['exchangedate'] . ' 00:00:00',
+                'currcode'     => $row['currcode'],
+                'nilai'        => number_format((float) $row['nilai'], 4, '.', ''),
+                'isvalid'      => $row['isvalid'],
+                'errormessage' => $row['errormessage'] !== '' ? $row['errormessage'] : null,
+                'isprocessed'  => false,
+                'createdby'    => $createdBy,
+                'createddate'  => $now,
+            ];
+        }
+
+        $this->db->transBegin();
+        try {
+            // Bersihkan staging lama milik user yang belum diproses.
+            $this->db->table('sc_im.exchangerate_import')
+                ->where('createdby', $createdBy)
+                ->where('isprocessed', false)
+                ->delete();
+
+            foreach (array_chunk($insertRows, 200) as $chunk) {
+                $this->db->table('sc_im.exchangerate_import')->insertBatch($chunk);
+            }
+
+            if ($this->db->transStatus() === false) {
+                throw new \RuntimeException('Data staging gagal disimpan.');
+            }
+
+            $this->db->transCommit();
+        } catch (\Throwable $e) {
+            $this->db->transRollback();
+            log_message('error', 'prosesImportExchangeRate gagal menyimpan staging: {pesan}', ['pesan' => $e->getMessage()]);
+            return redirect()->to($redirect)->with('error', 'Data staging gagal disimpan: ' . $e->getMessage());
+        }
+
+        $this->erImportSetSessionBatch($batchid);
+
+        $pesan = 'Upload berhasil: ' . count($insertRows) . ' baris masuk staging. Periksa hasil kroscek sebelum simpan final.';
+        if (!empty($parsed['errors'])) {
+            $pesan .= ' ' . count($parsed['errors']) . ' baris tidak dapat dibaca.';
+        }
+
+        return redirect()->to($redirect)
+            ->with('success', $pesan)
+            ->with('exchangerate_import_errors', $parsed['errors']);
+    }
+
+    /**
+     * Simpan final staging ke sc_mst.exchangerate (insert / update).
+     */
+    public function simpanFinalImportExchangeRate()
+    {
+        set_time_limit(300);
+
+        $nama = trim((string) $this->session->get('nama'));
+        $redirect = base_url('master/data/importExchangeRate');
+
+        if ($nama === '') {
+            return redirect()->to($redirect)->with('error', 'Sesi pengguna tidak dikenali. Silakan login ulang.');
+        }
+
+        $batchid = $this->erImportSessionBatch();
+        $staging = $this->erImportLoadStaging($nama);
+
+        if (empty($staging)) {
+            return redirect()->to($redirect)->with('error', 'Tidak ada data import yang siap disimpan. Silakan unggah file terlebih dahulu.');
+        }
+
+        $crosscheck = $this->erImportCrosscheck($staging);
+        if (empty($crosscheck['ok'])) {
+            return redirect()->to($redirect)
+                ->with('error', 'Simpan final dibatalkan karena masih ada baris yang belum valid.')
+                ->with('exchangerate_import_errors', $crosscheck['errors']);
+        }
+
+        $now = date('Y-m-d H:i:s');
+        $createdBy = substr($nama, 0, 20);
+        $inserted = 0;
+        $updated = 0;
+        $perCurrency = [];
+
+        $this->db->transBegin();
+        try {
+            foreach ($crosscheck['rows'] as $row) {
+                $nilai = number_format((float) $row['nilai'], 4, '.', '');
+                $code = strtoupper(trim((string) $row['currcode']));
+                if (!isset($perCurrency[$code])) {
+                    $perCurrency[$code] = ['insert' => 0, 'update' => 0];
+                }
+
+                if (!empty($row['existing_id'])) {
+                    $this->db->table('sc_mst.exchangerate')
+                        ->where('id', $row['existing_id'])
+                        ->update([
+                            'nilai'      => $nilai,
+                            'updateby'   => $createdBy,
+                            'updatedate' => $now,
+                        ]);
+                    $updated++;
+                    $perCurrency[$code]['update']++;
+                } else {
+                    $this->db->table('sc_mst.exchangerate')
+                        ->insert([
+                            'idcurr'       => $row['idcurr'],
+                            'exchangedate' => $row['exchangedate'] . ' 00:00:00',
+                            'nilai'        => $nilai,
+                            'createdby'    => $createdBy,
+                            'createddate'  => $now,
+                        ]);
+                    $inserted++;
+                    $perCurrency[$code]['insert']++;
+                }
+            }
+
+            // Tandai staging batch ini sudah diproses.
+            $builder = $this->db->table('sc_im.exchangerate_import')->where('isprocessed', false);
+            if ($batchid !== '') {
+                $builder->where('batchid', $batchid);
+            } else {
+                $builder->where('createdby', $createdBy);
+            }
+            $builder->update(['isprocessed' => true, 'processdate' => $now]);
+
+            if ($this->db->transStatus() === false) {
+                throw new \RuntimeException('Data exchange rate gagal disimpan.');
+            }
+
+            $this->db->transCommit();
+        } catch (\Throwable $e) {
+            $this->db->transRollback();
+            log_message('error', 'simpanFinalImportExchangeRate gagal: {pesan}', ['pesan' => $e->getMessage()]);
+            return redirect()->to($redirect)->with('error', 'Simpan final gagal: ' . $e->getMessage());
+        }
+
+        foreach ($perCurrency as $code => $stat) {
+            $this->logingdata->insert($code, 'I.M', 'I.M.B.4', [
+                'import'   => 'EXCHANGE RATE',
+                'batchid'  => $batchid,
+                'currcode' => $code,
+                'insert'   => $stat['insert'],
+                'update'   => $stat['update'],
+            ]);
+        }
+
+        $this->erImportSetSessionBatch('');
+
+        return redirect()->to($redirect)->with('success',
+            'Simpan final berhasil: ' . $inserted . ' kurs baru ditambahkan dan ' . $updated . ' kurs diperbarui.');
+    }
+
+    /**
+     * Batalkan import: hapus staging yang belum diproses milik user.
+     */
+    public function cancelImportExchangeRate()
+    {
+        $nama = trim((string) $this->session->get('nama'));
+        $redirect = base_url('master/data/importExchangeRate');
+
+        if ($nama === '') {
+            return redirect()->to($redirect)->with('error', 'Sesi pengguna tidak dikenali. Silakan login ulang.');
+        }
+
+        $batchid = $this->erImportSessionBatch();
+        $createdBy = substr($nama, 0, 20);
+
+        try {
+            $builder = $this->db->table('sc_im.exchangerate_import')->where('isprocessed', false);
+            if ($batchid !== '') {
+                $builder->where('batchid', $batchid);
+            } else {
+                $builder->where('createdby', $createdBy);
+            }
+            $builder->delete();
+        } catch (\Throwable $e) {
+            log_message('error', 'cancelImportExchangeRate gagal: {pesan}', ['pesan' => $e->getMessage()]);
+            return redirect()->to($redirect)->with('error', 'Gagal membersihkan staging: ' . $e->getMessage());
+        }
+
+        $this->erImportSetSessionBatch('');
+
+        return redirect()->to($redirect)->with('success', 'Data import dibatalkan dan staging dibersihkan.');
+    }
 
     //END CURRENCY
 

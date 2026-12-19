@@ -35,32 +35,23 @@
     }
     #tblPreviewBH tbody td { white-space: nowrap; }
     #tblPreviewBH td.text-right { text-align: right; font-variant-numeric: tabular-nums; }
-    #tblPreviewBH td.text-center { text-align: center; }
-    #tblPreviewBH tbody tr.bh-row-awal {
-        background: #f1f5f9; font-weight: 600;
-    }
-    #tblPreviewBH tbody tr.bh-row-bayar { background: #f0fdf4; }
-    #tblPreviewBH td.bh-wrap { white-space: normal; min-width: 200px; }
 
-    /* ringkasan */
-    .bh-summary { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
-    .bh-summary-item {
-        flex: 1 1 170px; border: 1px solid #e2e8f0; border-radius: 8px;
-        padding: 8px 12px; background: #f8fafc;
+    /* periode picker (format YYYYMM) */
+    #lapPeriode {
+        max-width: 200px; font-weight: 600; text-align: center;
+        letter-spacing: .8px; background: #fff; cursor: pointer;
     }
-    .bh-summary-item span { display: block; font-size: 11px; color: #64748b; text-transform: uppercase; }
-    .bh-summary-item b { display: block; font-size: 14px; font-variant-numeric: tabular-nums; }
-    .bh-summary-item.blue   { border-color:#bfdbfe; background:#eff6ff; }
-    .bh-summary-item.green  { border-color:#bbf7d0; background:#f0fdf4; }
-    .bh-summary-item.orange { border-color:#fde68a; background:#fffbeb; }
-    .bh-summary-item.slate  { border-color:#cbd5e1; background:#f1f5f9; }
+    #bhPeriodeBtn { cursor: pointer; }
 </style>
+<link rel="stylesheet"
+      href="<?= base_url('assets/plugins/tempusdominus-bootstrap-4/css/tempusdominus-bootstrap-4.min.css') ?>">
+
 
 <div class="content-header">
     <div class="container-fluid">
         <div class="row mb-2">
             <div class="col-sm-6">
-                <h1 class="m-0"><?= ucwords(strtolower(trim($title))) ?></h1>
+                <h1 class="m-0">Laporan Hutang</h1>
             </div>
             <div class="col-sm-6">
                 <ol class="breadcrumb float-sm-right">
@@ -96,63 +87,24 @@
                     <input type="hidden" id="jenisLaporan" name="jenisLaporan" value="<?= esc($jenisLaporan) ?>">
 
                     <div class="row">
-                        <div class="col-md-3">
+                        <div class="col-md-4">
                             <div class="form-group">
-                                <label>Tanggal</label>
-                                <input type="text" class="form-control" id="lapTglRange"
-                                       name="tglrange" placeholder="dd-mm-yyyy - dd-mm-yyyy" autocomplete="off">
-                                <small class="text-muted">Saldo awal dihitung dari tanggal awal</small>
+                                <label>Periode <span class="text-muted">(YYYYMM)</span></label>
+                                <div class="input-group" id="bhPeriodeGroup">
+                                    <input type="text" class="form-control" id="lapPeriode"
+                                           name="periode" value="<?= date('Ym') ?>"
+                                           data-default="<?= date('Ym') ?>"
+                                           placeholder="YYYYMM" maxlength="6"
+                                           autocomplete="off" inputmode="numeric">
+                                    <div class="input-group-append" id="bhPeriodeBtn" title="Pilih periode">
+                                        <span class="input-group-text"><i class="fa fa-calendar"></i></span>
+                                    </div>
+                                </div>
+                                <small class="text-muted">Klik field untuk memilih bulan. Default: bulan berjalan (data s/d tanggal login)</small>
                             </div>
                         </div>
-                        <div class="col-md-3">
-                            <div class="form-group">
-                                <label>Cabang / Job</label>
-                                <select name="cabang" id="lapCabang" class="form-control select2" style="width:100%"></select>
-                            </div>
-                        </div>
-                        <div class="col-md-3">
-                            <div class="form-group">
-                                <label>Perkiraan (COA)</label>
-                                <select name="kdprk" id="lapKdprk" class="form-control select2" style="width:100%"></select>
-                            </div>
-                        </div>
-                        <div class="col-md-3">
-                            <div class="form-group">
-                                <label>Supplier</label>
-                                <select name="kdsupplier" id="lapKdsupplier" class="form-control select2" style="width:100%"></select>
-                            </div>
-                        </div>
-                    </div>
-
-                    <div class="alert alert-info py-2 mb-0" style="font-size:12.5px;">
-                        <i class="fa fa-info-circle"></i>
-                        <b>Buku Pembantu Hutang (menu I.H.E.2).</b>
-                        Kartu hutang per supplier + perkiraan: <b>saldo awal</b>,
-                        mutasi <b>kredit</b> (hutang dari LPB / jurnal <code>GRNREC</code> / saldo awal <code>OPENAP</code>)
-                        dan <b>debet</b> (pelunasan dari pemakaian hutang TTS/BKK/BKT), serta <b>saldo berjalan</b>.
-                        Minimal isi salah satu filter.
                     </div>
                 </form>
-            </div>
-
-            <div class="card-body pt-0" id="bhRingkasan" style="display:none;">
-                <div class="bh-summary">
-                    <div class="bh-summary-item slate">
-                        <span>Saldo Awal</span><b id="bhSaldoAwal">0,00</b>
-                    </div>
-                    <div class="bh-summary-item green">
-                        <span>Total Debet (Pelunasan)</span><b id="bhTotalDebet">0,00</b>
-                    </div>
-                    <div class="bh-summary-item orange">
-                        <span>Total Kredit (Hutang LPB)</span><b id="bhTotalKredit">0,00</b>
-                    </div>
-                    <div class="bh-summary-item blue">
-                        <span>Saldo Akhir</span><b id="bhSaldoAkhir">0,00</b>
-                    </div>
-                    <div class="bh-summary-item">
-                        <span>Supplier / Baris Mutasi</span><b id="bhJml">0 / 0</b>
-                    </div>
-                </div>
             </div>
 
             <div class="card-footer d-flex flex-wrap" style="gap:8px;">
@@ -173,26 +125,17 @@
                         <thead>
                         <tr>
                             <th>No</th>
-                            <th>Tanggal</th>
                             <th>Kode Supplier</th>
                             <th>Nama Supplier</th>
-                            <th>Kode Prk</th>
-                            <th>Nama Prk</th>
-                            <th>Jenis</th>
-                            <th>No. Bukti</th>
-                            <th>No. Faktur</th>
-                            <th>Keterangan</th>
-                            <th>Mata Uang</th>
-                            <th>Kurs</th>
-                            <th>Tgl JT</th>
-                            <th>Debet</th>
-                            <th>Kredit</th>
-                            <th>Saldo</th>
-                            <th>Cabang</th>
+                            <th>Saldo Awal Hutang</th>
+                            <th>Penambahan</th>
+                            <th>Pembayaran</th>
+                            <th>Saldo Akhir</th>
+                            <th title="Aging = UMUR HUTANG (hari), bukan nilai rupiah: umur tiap LPB/buku yang masih bersisa (umur = tanggal kedatangan LPB s/d hari ini) direkap per LPB lalu dijumlahkan per supplier. Rincian tiap LPB ada pada sheet 'Aging per LPB' di file Excel">Aging (Umur Hutang, Hari)</th>
                         </tr>
                         </thead>
                         <tbody id="tblPreviewBHBody">
-                        <tr><td colspan="17" class="text-center text-muted">Belum ada data.</td></tr>
+                        <tr><td colspan="8" class="text-center text-muted">Belum ada data.</td></tr>
                         </tbody>
                     </table>
                 </div>
@@ -217,5 +160,67 @@
 
 <iframe name="downloadFrame" style="display:none;"></iframe>
 <script src="<?= base_url('assets/pagejs/' . $pagejs) ?>"></script>
+<script>
+    /* ---------------------------------------------------------------
+       Periode (format YYYYMM)
+       Input bulan bawaan browser (type=month) tidak bisa diklik pada
+       sebagian browser, jadi dipakai date picker bulan (Tempusdominus
+       Bootstrap 4) yang sudah tersedia di assets/plugins.
+       Picker hanya alat bantu: field tetap bisa diketik manual (202612).
+       --------------------------------------------------------------- */
+    $(function () {
+        var $periode = $('#lapPeriode');
+
+        if ($periode.length && window.moment && typeof $periode.datetimepicker === 'function') {
+            $periode.datetimepicker({
+                format: 'YYYYMM',
+                viewMode: 'months',
+                allowInputToggle: true,
+                keepInvalid: true,
+                icons: {
+                    previous: 'fas fa-chevron-left',
+                    next: 'fas fa-chevron-right',
+                    up: 'fas fa-chevron-up',
+                    down: 'fas fa-chevron-down'
+                }
+            });
+
+            /* Klik/fokus pada field atau tombol kalender membuka picker,
+               dan picker dibuka pada bulan yang sedang tertulis. */
+            var syncPickerDate = function () {
+                var v = ($periode.val() || '').trim();
+                if (/^\d{6}$/.test(v)) {
+                    $periode.datetimepicker('date', moment(v, 'YYYYMM'));
+                }
+            };
+
+            $periode.add('#bhPeriodeBtn').on('focus click', function () {
+                syncPickerDate();
+                $periode.datetimepicker('show');
+            });
+
+            /* klik di luar picker menutup widget */
+            $(document).on('click', function (e) {
+                if (!$(e.target).closest('#lapPeriode, #bhPeriodeBtn, .bootstrap-datetimepicker-widget').length) {
+                    $periode.datetimepicker('hide');
+                }
+            });
+
+            /* input hanya boleh berisi 6 digit (YYYYMM) */
+            $periode.on('input', function () {
+                var v = (this.value || '').replace(/\D/g, '').substring(0, 6);
+                if (v !== this.value) {
+                    this.value = v;
+                }
+            });
+        }
+
+        /* Auto-load: laporan hutang cukup filter periode,
+           jadi data langsung ditarik saat halaman dibuka. */
+        if ($periode.val()) {
+            tarikData(1);
+        }
+    });
+</script>
 
 

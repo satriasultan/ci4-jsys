@@ -169,176 +169,72 @@ $(function () {
 });
 
 /* =====================================================================
-   DETAIL JURNAL GRNREC (sc_trx.transaction_dt)
+   DETAIL RIWAYAT PEMBAYARAN HUTANG (debet / kredit)
    ===================================================================== */
 
 function lpbEsc(value) {
     return $('<div>').text(value === null || value === undefined ? '' : value).html();
 }
 
-function renderLpbJournal(journal) {
-    var body = $('#tblLpbJournal tbody');
+function hutangPayDk(value) {
+    return String(value === null || value === undefined ? '' : value).toUpperCase();
+}
+
+/* Satu grid: baris debet/kredit pembayaran + ringkasan di footer grid */
+function renderHutangPayGrid(payload) {
+    var data  = payload || {};
+    var lines = data.payment_lines || [];
+    var pays  = data.payments || [];
+    var head  = data.header || {};
+    var body  = $('#tblHutangPayGrid tbody');
+    var totalDebet = 0;
+    var totalKredit = 0;
+
     body.empty();
-    $('#lpb_modal_lines').text((journal.length || 0) + ' baris');
+    $('#hutang_pay_count').text(hutangInt(pays.length) + ' bukti');
 
-    if (!journal.length) {
-        body.append('<tr><td colspan="12" class="text-center text-muted">'
-            + 'Tidak ada jurnal GRNREC untuk dokumen ini.</td></tr>');
-        return;
-    }
-
-    $.each(journal, function (i, j) {
-        body.append('<tr>'
-            + '<td class="text-center">' + (i + 1) + '</td>'
-            + '<td>' + lpbEsc(j.idcoa) + '</td>'
-            + '<td>' + lpbEsc(j.idbarang) + '</td>'
-            + '<td>' + lpbEsc(j.namabarang) + '</td>'
-            + '<td class="lpb-ket">' + lpbEsc(j.keterangan) + '</td>'
-            + '<td class="text-end">' + lpbEsc(j.qty) + '</td>'
-            + '<td class="text-end">' + lpbEsc(j.harga) + '</td>'
-            + '<td class="text-end">' + lpbEsc(j.nilai) + '</td>'
-            + '<td class="text-center">' + lpbEsc(j.currcode) + '</td>'
-            + '<td class="text-end">' + lpbEsc(j.kurs) + '</td>'
-            + '<td class="text-end">' + lpbEsc(j.debet) + '</td>'
-            + '<td class="text-end">' + lpbEsc(j.kredit) + '</td>'
-            + '</tr>');
-    });
-}
-
-function hutangStatusClass(status) {
-    switch ((status || '').toUpperCase()) {
-        case 'PAID':
-            return 'success';
-        case 'PARTIAL':
-            return 'warning';
-        case 'OVERDUE':
-            return 'danger';
-        case 'OPEN':
-            return 'info';
-        case 'VOID':
-            return 'dark';
-        default:
-            return 'secondary';
-    }
-}
-
-function hutangInfoRow(label1, value1, label2, value2) {
-    return '<tr>'
-        + '<td class="hutang-info-label">' + lpbEsc(label1) + '</td>'
-        + '<td class="hutang-info-value">' + lpbEsc(value1 === null || value1 === undefined ? '-' : value1) + '</td>'
-        + '<td class="hutang-info-label">' + lpbEsc(label2) + '</td>'
-        + '<td class="hutang-info-value">' + lpbEsc(value2 === null || value2 === undefined ? '-' : value2) + '</td>'
-        + '</tr>';
-}
-
-/* Ringkasan hutang: nilai, total bayar (BKK), sisa, status, dan info header */
-function renderHutangHeader(header) {
-    var h = header || {};
-    var status = (h.payment_status || '').toUpperCase();
-
-    $('#hutangSumHutang').text(hutangNum(h.nilai_hutang));
-    $('#hutangSumBayar').text(hutangNum(h.total_bayar));
-    $('#hutangSumSisa').text(hutangNum(h.outstanding));
-    $('#hutangSumStatus').html('<span class="badge bg-' + hutangStatusClass(status) + '">'
-        + lpbEsc(status || '-') + '</span>');
-
-    var kas = h.prkkas_bayar
-        ? lpbEsc(h.prkkas_bayar) + (h.nm_prkkas_bayar ? ' - ' + lpbEsc(h.nm_prkkas_bayar) : '')
-        : '-';
-
-    var body = $('#tblHutangInfo tbody');
-    body.empty();
-    body.append(hutangInfoRow('Jenis Dokumen', h.source_doctype, 'No. Dokumen', h.source_docno));
-    body.append(hutangInfoRow('Kode Supplier', h.kdsupplier, 'Nama Supplier', h.nsupplier));
-    body.append(hutangInfoRow('Tgl Dokumen', h.docdate, 'Jatuh Tempo', h.duedate));
-    body.append(hutangInfoRow('Mata Uang', h.currcode, 'Kurs', hutangNum(h.kurs)));
-    body.append(hutangInfoRow('Aging (Hari)', hutangInt(h.aging_days), 'Jumlah Bukti Bayar', hutangInt(h.jml_bukti_bayar)));
-    body.append(hutangInfoRow('Pembayaran Terakhir', h.bukti_bayar_last, 'Tanggal Bayar', h.tgl_bayar_last));
-    body.append(hutangInfoRow('Kas / Bank Pembayaran', kas, 'Daftar Bukti', h.daftar_bukti_bayar));
-}
-
-/* Riwayat Bukti Kas/Bank Keluar yang melunasi hutang */
-function renderHutangPayments(payments) {
-    var list = payments || [];
-    var body = $('#tblHutangPayments tbody');
-    body.empty();
-    $('#hutang_pay_count').text((list.length || 0) + ' bukti');
-
-    if (!list.length) {
-        body.append('<tr><td colspan="7" class="text-center text-muted">'
+    if (!lines.length) {
+        body.append('<tr><td colspan="8" class="text-center text-muted">'
             + 'Belum ada pembayaran Bukti Kas/Bank Keluar untuk hutang ini.</td></tr>');
-        return;
+    } else {
+        $.each(lines, function (i, l) {
+            var nilai = parseFloat(l.nilai) || 0;
+            var debet = '';
+            var kredit = '';
+
+            if (hutangPayDk(l.dk) === 'K') {
+                totalKredit += nilai;
+                kredit = hutangNum(nilai);
+            } else {
+                totalDebet += nilai;
+                debet = hutangNum(nilai);
+            }
+
+            body.append('<tr>'
+                + '<td class="text-center">' + (i + 1) + '</td>'
+                + '<td class="fw-semibold">' + lpbEsc(l.bukti) + '</td>'
+                + '<td class="text-center">' + lpbEsc(l.tgl_bayar || '-') + '</td>'
+                + '<td>' + lpbEsc(l.idcoa) + '</td>'
+                + '<td>' + lpbEsc(l.nmcoa) + '</td>'
+                + '<td class="hutang-ket">' + lpbEsc(l.keterangan) + '</td>'
+                + '<td class="text-end">' + debet + '</td>'
+                + '<td class="text-end">' + kredit + '</td>'
+                + '</tr>');
+        });
     }
 
-    $.each(list, function (i, p) {
-        var kas = p.prkkas
-            ? lpbEsc(p.prkkas) + (p.nm_prkkas ? '<br><small class="text-muted">' + lpbEsc(p.nm_prkkas) + '</small>' : '')
-            : '-';
+    var jmlPelunasan = parseInt(head.jml_bukti_bayar, 10);
 
-        body.append('<tr>'
-            + '<td class="text-center">' + (i + 1) + '</td>'
-            + '<td><span class="fw-semibold">' + lpbEsc(p.bukti) + '</span></td>'
-            + '<td class="text-center">' + lpbEsc(p.tgl_bayar) + '</td>'
-            + '<td>' + kas + '</td>'
-            + '<td class="hutang-ket">' + lpbEsc(p.keterangan) + '</td>'
-            + '<td class="text-end">' + lpbEsc(p.nilai_bayar) + '</td>'
-            + '<td class="text-center">' + lpbEsc(p.status || '-') + '</td>'
-            + '</tr>');
-    });
-}
-
-/* Rincian COA pada baris penggunaan BKK */
-function renderHutangPayCoa(lines) {
-    var list = lines || [];
-    var body = $('#tblHutangPayCoa tbody');
-    body.empty();
-    $('#hutang_paycoa_count').text((list.length || 0) + ' baris');
-
-    if (!list.length) {
-        body.append('<tr><td colspan="7" class="text-center text-muted">'
-            + 'Tidak ada rincian COA pembayaran.</td></tr>');
-        return;
+    if (isNaN(jmlPelunasan) || jmlPelunasan <= 0) {
+        jmlPelunasan = pays.length;
     }
 
-    $.each(list, function (i, l) {
-        body.append('<tr>'
-            + '<td class="text-center">' + (i + 1) + '</td>'
-            + '<td>' + lpbEsc(l.bukti) + '</td>'
-            + '<td>' + lpbEsc(l.idcoa) + '</td>'
-            + '<td>' + lpbEsc(l.nmcoa) + '</td>'
-            + '<td class="text-center">' + lpbEsc(l.dk) + '</td>'
-            + '<td class="text-end">' + lpbEsc(l.nilai) + '</td>'
-            + '<td class="hutang-ket">' + lpbEsc(l.keterangan) + '</td>'
-            + '</tr>');
-    });
-}
-
-/* Jurnal pembayaran (jurnal_hd / jurnal_dt) milik BKK pelunasan */
-function renderHutangPayJurnal(lines) {
-    var list = lines || [];
-    var body = $('#tblHutangPayJurnal tbody');
-    body.empty();
-    $('#hutang_payjurnal_count').text((list.length || 0) + ' baris');
-
-    if (!list.length) {
-        body.append('<tr><td colspan="9" class="text-center text-muted">'
-            + 'Jurnal pembayaran belum diposting (jurnal_hd / jurnal_dt).</td></tr>');
-        return;
-    }
-
-    $.each(list, function (i, j) {
-        body.append('<tr>'
-            + '<td class="text-center">' + (i + 1) + '</td>'
-            + '<td>' + lpbEsc(j.bukti) + '</td>'
-            + '<td class="text-center">' + lpbEsc(j.trxdate) + '</td>'
-            + '<td class="text-center">' + lpbEsc(j.account_role) + '</td>'
-            + '<td>' + lpbEsc(j.idcoa) + '</td>'
-            + '<td>' + lpbEsc(j.nmcoa) + '</td>'
-            + '<td class="text-end">' + lpbEsc(j.debet) + '</td>'
-            + '<td class="text-end">' + lpbEsc(j.kredit) + '</td>'
-            + '<td class="hutang-ket">' + lpbEsc(j.keterangan) + '</td>'
-            + '</tr>');
-    });
+    $('#hutangPayFootDebet').text(hutangNum(totalDebet));
+    $('#hutangPayFootKredit').text(hutangNum(totalKredit));
+    $('#hutangPayHutang').text(hutangNum(head.nilai_hutang));
+    $('#hutangPayJml').text(hutangInt(jmlPelunasan) + ' kali');
+    $('#hutangPayBayar').text(hutangNum(head.total_bayar));
+    $('#hutangPaySisa').text(hutangNum(head.outstanding));
 }
 
 function openDetailLpbModal() {
@@ -365,17 +261,11 @@ function showDetailHutang(docno) {
     $('#lpb_modal_docno').text(docno || '-');
     $('#lpb_detail_error').addClass('d-none').text('');
     $('#lpb_detail_content').addClass('d-none');
-    $('#tblLpbJournal tbody').empty();
-    $('#lpb_modal_lines').text('0 baris');
-    $('#tblHutangInfo tbody').empty();
-    $('#tblHutangPayments tbody').empty();
-    $('#tblHutangPayCoa tbody').empty();
-    $('#tblHutangPayJurnal tbody').empty();
+    $('#tblHutangPayGrid tbody').empty();
     $('#hutang_pay_count').text('0 bukti');
-    $('#hutang_paycoa_count').text('0 baris');
-    $('#hutang_payjurnal_count').text('0 baris');
-    $('#hutangSumHutang, #hutangSumBayar, #hutangSumSisa').text('0.00');
-    $('#hutangSumStatus').text('-');
+    $('#hutangPayFootDebet, #hutangPayFootKredit').text('0.00');
+    $('#hutangPayHutang, #hutangPayBayar, #hutangPaySisa').text('0.00');
+    $('#hutangPayJml').text('0 kali');
     $('#lpb_detail_loading').removeClass('d-none');
 
     $.ajax({
@@ -392,11 +282,7 @@ function showDetailHutang(docno) {
         }
 
         $('#lpb_modal_docno').text(res.docno || docno || '-');
-        renderHutangHeader(res.header || {});
-        renderHutangPayments(res.payments || []);
-        renderHutangPayCoa(res.payment_lines || []);
-        renderHutangPayJurnal(res.payment_journal || []);
-        renderLpbJournal(res.journal || []);
+        renderHutangPayGrid(res);
 
         $('#lpb_detail_loading').addClass('d-none');
         $('#lpb_detail_content').removeClass('d-none');

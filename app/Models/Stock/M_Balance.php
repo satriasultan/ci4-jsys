@@ -1741,191 +1741,168 @@ FROM (
 
 
     /**
-     * Stock on-hand per batch untuk gudang tertentu
-     * Sumber: sc_trx.stkblc (stock ledger)
-     */
-    /**
-     * Stock on-hand per batch untuk gudang tertentu.
-     * Sumber:
-     *   - sc_trx.stkblc                     → on_hand
-     *   - sc_tmp.v_all_tmp_reservation      → reserved dari TMP draft
+     * Kondisi WHERE standar ledger stock.
      *
-     * qty_display = on_hand - reserved_tmp
+     * Aturan ini DISAMAKAN dengan laporan Analisa Mutasi Stock
+     * (Report::buildQueryAnalisaMutasi):
+     *   - status  = 'F'  (hanya transaksi final; draft TMP tidak masuk ledger)
+     *   - type_in_out hanya 'IN' / 'OUT'
+     *   - kunci dinormalisasi dengan TRIM
+     *
+     * Tujuannya supaya qty stock yang tampil di lookup barang / batch
+     * selalu sama dengan saldo akhir pada laporan mutasi stock.
      */
-    public function q_stock_onhand_by_location(
-        $idlocation, $idbranch = '', $search = '', $limit = 30, $offset = 0
-    )
+    private function stockLedgerWhere($idlocation, $idbranch = '', $search = '', $idbarang = '')
     {
-        $builder = $this->db->table('sc_trx.stkblc sb');
+        $db = $this->db;
 
-        /* ⚠️ Gunakan ekspresi SQL untuk subquery reserved */
-        $builder->select("
-        (TRIM(sb.idbarang) 
-         || '|' || TRIM(COALESCE(sb.batch,'')) 
-         || '|' || TRIM(COALESCE(sb.lotno,'')) 
-         || '|' || TRIM(COALESCE(sb.bin,'')) 
-         || '|' || TRIM(sb.idlocation)) AS id,
-
-        TRIM(sb.idbarang)                     AS idbarang,
-        TRIM(COALESCE(sb.unit,''))            AS unit,
-        TRIM(COALESCE(sb.batch,''))           AS batch,
-        TRIM(COALESCE(sb.lotno,''))           AS lotno,
-        TRIM(sb.idbranch)                     AS idbranch,
-        TRIM(sb.idlocation)                   AS idlocation,
-        TRIM(COALESCE(sb.idarea,''))          AS idarea,
-        TRIM(COALESCE(sb.bin,''))             AS bin,
-
-        SUM(COALESCE(sb.qty_in,0)) 
-            - SUM(COALESCE(sb.qty_out,0))     AS on_hand,
-
-        COALESCE((
-            SELECT SUM(tmp.qty_reserved)
-            FROM sc_tmp.v_all_tmp_reservation tmp
-            WHERE TRIM(tmp.idlocation) = TRIM(sb.idlocation)
-              AND TRIM(tmp.idbarang)   = TRIM(sb.idbarang)
-              AND TRIM(COALESCE(tmp.batch,'')) 
-                    = TRIM(COALESCE(sb.batch,''))
-              AND TRIM(COALESCE(tmp.lotno,'')) 
-                    = TRIM(COALESCE(sb.lotno,''))
-        ), 0)                                  AS qty_reserved,
-
-        SUM(COALESCE(sb.qty_in,0)) 
-            - SUM(COALESCE(sb.qty_out,0))
-            - COALESCE((
-                SELECT SUM(tmp.qty_reserved)
-                FROM sc_tmp.v_all_tmp_reservation tmp
-                WHERE TRIM(tmp.idlocation) = TRIM(sb.idlocation)
-                  AND TRIM(tmp.idbarang)   = TRIM(sb.idbarang)
-                  AND TRIM(COALESCE(tmp.batch,'')) 
-                        = TRIM(COALESCE(sb.batch,''))
-                  AND TRIM(COALESCE(tmp.lotno,'')) 
-                        = TRIM(COALESCE(sb.lotno,''))
-            ), 0)                              AS sisaonhand,
-
-        MAX(sb.docdate)                        AS last_movement
-    ");
-
-        $builder->where('TRIM(sb.idlocation)', $idlocation);
-        $builder->where('TRIM(sb.idbarang) <>', '');
+        $where  = " UPPER(TRIM(sb.status)) = 'F'";
+        $where .= " AND UPPER(TRIM(sb.type_in_out)) IN ('IN','OUT')";
+        $where .= " AND TRIM(COALESCE(NULLIF(TRIM(sb.warehouse), ''), sb.idlocation, '')) = "
+                . $db->escape($idlocation);
+        $where .= " AND TRIM(sb.idbarang) <> ''";
 
         if (!empty($idbranch)) {
-            $builder->where('TRIM(sb.idbranch)', $idbranch);
+            $where .= " AND TRIM(COALESCE(sb.idbranch, '')) = " . $db->escape($idbranch);
         }
 
-        if (!empty($search)) {
-            $escaped = $this->db->escape('%' . $search . '%');
-            $builder->where("(
-            TRIM(sb.idbarang) ILIKE {$escaped}
-            OR TRIM(COALESCE(sb.batch,'')) ILIKE {$escaped}
-            OR TRIM(COALESCE(sb.lotno,'')) ILIKE {$escaped}
-            OR TRIM(sb.idbarang) IN (
-                SELECT TRIM(mb.idbarang)
-                FROM sc_mst.mbarang mb
-                WHERE TRIM(COALESCE(mb.nmbarang,'')) ILIKE {$escaped}
-            )
-        )", null, false);
+        if (!empty($idbarang)) {
+            /* filter tepat satu barang (dipakai saat memuat batch / mode edit) */
+            $where .= " AND TRIM(sb.idbarang) = " . $db->escape($idbarang);
+        } elseif (!empty($search)) {
+            $s = $db->escape('%' . $search . '%');
+            $where .= " AND (
+                TRIM(sb.idbarang) ILIKE {$s}
+                OR TRIM(COALESCE(sb.batch,'')) ILIKE {$s}
+                OR TRIM(COALESCE(sb.lotno,'')) ILIKE {$s}
+                OR TRIM(sb.idbarang) IN (
+                    SELECT TRIM(mb.idbarang)
+                    FROM sc_mst.mbarang mb
+                    WHERE TRIM(COALESCE(mb.nmbarang,'')) ILIKE {$s}
+                )
+            )";
         }
 
-        $builder->groupBy(
-            'sb.idbarang, sb.unit, sb.batch, sb.lotno, '
-            . 'sb.idbranch, sb.idlocation, sb.idarea, sb.bin'
-        );
-
-        /* HANYA tampil kalau qty_display > 0 */
-        $builder->having(
-            "SUM(COALESCE(sb.qty_in,0)) 
-         - SUM(COALESCE(sb.qty_out,0))
-         - COALESCE((
-             SELECT SUM(tmp.qty_reserved)
-             FROM sc_tmp.v_all_tmp_reservation tmp
-             WHERE TRIM(tmp.idlocation) = TRIM(sb.idlocation)
-               AND TRIM(tmp.idbarang)   = TRIM(sb.idbarang)
-               AND TRIM(COALESCE(tmp.batch,'')) 
-                     = TRIM(COALESCE(sb.batch,''))
-               AND TRIM(COALESCE(tmp.lotno,'')) 
-                     = TRIM(COALESCE(sb.lotno,''))
-         ), 0) > 0",
-            null, false
-        );
-
-        $builder->orderBy('sb.idbarang', 'ASC')
-            ->orderBy('sb.batch',    'ASC')
-            ->limit($limit, $offset);
-
-        return $builder->get()->getResultArray();
+        return $where;
     }
 
     /**
-     * Count total untuk pagination
+     * Ekspresi baris ledger (dipakai bersama oleh query stock & count).
+     * Grouping sengaja HANYA per idbarang + unit + batch + lotno + idbranch +
+     * idlocation (bin / idarea tidak dipakai) supaya saldo yang tampil adalah
+     * total per batch di gudang tersebut — sama seperti laporan mutasi stock
+     * yang juga tidak memecah per bin / area.
      */
-    public function q_stock_onhand_by_location_count(
-        $idlocation, $idbranch = '', $search = ''
+    private function stockLedgerSelect($where)
+    {
+        return "
+        SELECT
+            TRIM(sb.idbarang) AS idbarang,
+            TRIM(COALESCE(NULLIF(TRIM(sb.unit), ''), sb.idunit, '')) AS unit,
+            TRIM(COALESCE(sb.batch, '')) AS batch,
+            TRIM(COALESCE(sb.lotno, '')) AS lotno,
+            TRIM(COALESCE(sb.idbranch, '')) AS idbranch,
+            TRIM(COALESCE(NULLIF(TRIM(sb.warehouse), ''), sb.idlocation, '')) AS idlocation,
+            SUM(COALESCE(sb.qty_in, 0)) - SUM(COALESCE(sb.qty_out, 0)) AS on_hand,
+            MAX(sb.docdate) AS last_movement
+        FROM sc_trx.stkblc sb
+        WHERE {$where}
+        GROUP BY 1, 2, 3, 4, 5, 6
+        ";
+    }
+
+    /**
+     * Stock on-hand per batch untuk gudang tertentu.
+     * Sumber: sc_trx.stkblc (stock ledger).
+     *
+     * sisaonhand = saldo akhir ledger (SUM qty_in - SUM qty_out) → identik
+     * dengan saldo akhir laporan Analisa Mutasi Stock.
+     *
+     * qty_reserved / qty_available hanya informasi tambahan (reservasi draft
+     * TMP). Nilai ini TIDAK lagi mengurangi sisaonhand supaya qty stock yang
+     * ditampilkan tidak "salah ambil qty" ketika ada draft berjalan.
+     */
+    public function q_stock_onhand_by_location(
+        $idlocation, $idbranch = '', $search = '', $limit = 30, $offset = 0, $idbarang = ''
     )
     {
         $db = $this->db;
 
-        $where  = "TRIM(sb.idlocation) = " . $db->escape($idlocation);
-        $where .= " AND TRIM(sb.idbarang) <> ''";
+        $where  = $this->stockLedgerWhere($idlocation, $idbranch, $search, $idbarang);
+        $ledger = $this->stockLedgerSelect($where);
+        $limit  = max(1, (int) $limit);
+        $offset = max(0, (int) $offset);
 
-        if (!empty($idbranch)) {
-            $where .= " AND TRIM(sb.idbranch) = " . $db->escape($idbranch);
+        $sql = "
+        WITH ledger AS (
+            {$ledger}
+            HAVING SUM(COALESCE(sb.qty_in, 0)) - SUM(COALESCE(sb.qty_out, 0)) > 0
+        ),
+        reserved AS (
+            SELECT
+                TRIM(tmp.idlocation) AS idlocation,
+                TRIM(tmp.idbarang)   AS idbarang,
+                TRIM(COALESCE(tmp.batch, '')) AS batch,
+                TRIM(COALESCE(tmp.lotno, '')) AS lotno,
+                SUM(COALESCE(tmp.qty_reserved, 0)) AS qty_reserved
+            FROM sc_tmp.v_all_tmp_reservation tmp
+            GROUP BY 1, 2, 3, 4
+        )
+        SELECT
+            l.idbarang || '|' || l.batch || '|' || l.lotno || '||' || l.idlocation AS id,
+            l.idbarang,
+            l.unit,
+            l.batch,
+            l.lotno,
+            l.idbranch,
+            l.idlocation,
+            ''::text AS idarea,
+            ''::text AS bin,
+            l.on_hand,
+            l.on_hand AS sisaonhand,
+            COALESCE(r.qty_reserved, 0) AS qty_reserved,
+            l.on_hand - COALESCE(r.qty_reserved, 0) AS qty_available,
+            l.last_movement
+        FROM ledger l
+        LEFT JOIN reserved r
+               ON r.idlocation = l.idlocation
+              AND r.idbarang   = l.idbarang
+              AND r.batch      = l.batch
+              AND r.lotno      = l.lotno
+        ORDER BY l.idbarang, l.batch, l.lotno
+        LIMIT {$limit} OFFSET {$offset}
+        ";
+
+        $query = $db->query($sql);
+
+        if ($query === false) {
+            log_message('error',
+                '[q_stock_onhand_by_location] SQL Error: ' . json_encode($db->error()));
+            return [];
         }
 
-        if (!empty($search)) {
-            $s = $db->escape('%' . $search . '%');
-            $where .= " AND (
-            TRIM(sb.idbarang) ILIKE {$s}
-            OR TRIM(COALESCE(sb.batch,'')) ILIKE {$s}
-            OR TRIM(COALESCE(sb.lotno,'')) ILIKE {$s}
-            OR TRIM(sb.idbarang) IN (
-                SELECT TRIM(mb.idbarang)
-                FROM sc_mst.mbarang mb
-                WHERE TRIM(COALESCE(mb.nmbarang,'')) ILIKE {$s}
-            )
-        )";
-        }
+        return $query->getResultArray();
+    }
+
+    /**
+     * Count total untuk pagination
+     * (grouping & filter DISAMAKAN dengan q_stock_onhand_by_location()).
+     */
+    public function q_stock_onhand_by_location_count(
+        $idlocation, $idbranch = '', $search = '', $idbarang = ''
+    )
+    {
+        $db = $this->db;
+
+        $where  = $this->stockLedgerWhere($idlocation, $idbranch, $search, $idbarang);
+        $ledger = $this->stockLedgerSelect($where);
 
         $sql = "
         SELECT COUNT(*) AS total FROM (
-            SELECT
-                sb.idbarang,
-                sb.unit,
-                sb.batch,
-                sb.lotno,
-                sb.bin
-            FROM sc_trx.stkblc sb
-            WHERE {$where}
-            GROUP BY
-                sb.idbarang,
-                sb.unit,
-                sb.batch,
-                sb.lotno,
-                sb.bin,
-                /* ⚠️ Kolom yang dipakai subquery korelasi di HAVING
-                   (sb.idlocation / sb.idbarang / sb.batch / sb.lotno)
-                   WAJIB ikut di GROUP BY, kalau tidak PostgreSQL error:
-                   subquery uses ungrouped column sb.idlocation from outer query.
-                   Grouping ini juga disamakan dengan
-                   q_stock_onhand_by_location() supaya total pagination
-                   = jumlah baris yang ditampilkan. */
-                sb.idbranch,
-                sb.idlocation,
-                sb.idarea
-            HAVING 
-                SUM(COALESCE(sb.qty_in,0))
-                - SUM(COALESCE(sb.qty_out,0))
-                - COALESCE((
-                    SELECT SUM(tmp.qty_reserved)
-                    FROM sc_tmp.v_all_tmp_reservation tmp
-                    WHERE TRIM(tmp.idlocation) = TRIM(sb.idlocation)
-                      AND TRIM(tmp.idbarang)   = TRIM(sb.idbarang)
-                      AND TRIM(COALESCE(tmp.batch,'')) 
-                            = TRIM(COALESCE(sb.batch,''))
-                      AND TRIM(COALESCE(tmp.lotno,'')) 
-                            = TRIM(COALESCE(sb.lotno,''))
-                ), 0) > 0
+            {$ledger}
+            HAVING SUM(COALESCE(sb.qty_in, 0)) - SUM(COALESCE(sb.qty_out, 0)) > 0
         ) x
-    ";
+        ";
 
         $query = $db->query($sql);
         if ($query === false) {
@@ -1940,6 +1917,222 @@ FROM (
     }
 
     /**
+     * SQL dasar saldo akhir ledger mutasi stock (sc_trx.stkblc).
+     *
+     * Basis perhitungan DISAMAKAN dengan laporan mutasi stock / kartu stock:
+     *   - hanya transaksi final  : UPPER(TRIM(status)) = 'F'
+     *   - hanya baris IN / OUT   : UPPER(TRIM(type_in_out)) IN ('IN','OUT')
+     *   - key dinormalisasi      : TRIM / UPPER
+     *   - saldo akhir            : SUM(qty_in) - SUM(qty_out)
+     *
+     * Catatan gudang: mutasi transfer antar gudang (journal TRFWHS) TETAP
+     * dihitung karena mengubah saldo per gudang. Bila dijumlahkan seluruh
+     * gudang, hasilnya sama dengan saldo akhir laporan Analisa Mutasi Stock
+     * (laporan tersebut company-wide dan netral terhadap transfer).
+     *
+     * @param  string $idlocation   gudang (warehouse / idlocation)
+     * @param  string $idbarang     filter tepat satu barang (opsional)
+     * @param  string $search       pencarian kode / nama barang / batch
+     * @param  string $groupBy      'item' = per barang, 'batch' = per barang+batch
+     * @param  array  $idbarangList filter daftar barang (opsional)
+     * @return string SQL (belum LIMIT)
+     */
+    private function stockAkhirMutasiSql(
+        $idlocation, $idbarang = '', $search = '', $groupBy = 'batch', array $idbarangList = []
+    ) {
+        $db  = $this->db;
+        $loc = trim((string) $idlocation);
+
+        $where  = " AND TRIM(COALESCE(NULLIF(TRIM(s.warehouse), ''), s.idlocation, '')) = "
+                . $db->escape($loc);
+        $where .= " AND TRIM(s.idbarang) <> ''";
+
+        $idbarang = trim((string) $idbarang);
+
+        if ($idbarang !== '') {
+            $where .= " AND TRIM(s.idbarang) = " . $db->escape($idbarang);
+        } elseif (!empty($idbarangList)) {
+            $ids = [];
+            foreach ($idbarangList as $v) {
+                $v = trim((string) $v);
+                if ($v !== '') { $ids[$v] = $db->escape($v); }
+            }
+
+            if (!empty($ids)) {
+                $where .= " AND TRIM(s.idbarang) IN (" . implode(', ', $ids) . ")";
+            }
+        } elseif (trim((string) $search) !== '') {
+            $like = $db->escape('%' . strtoupper(trim((string) $search)) . '%');
+
+            $where .= " AND (
+                UPPER(TRIM(s.idbarang)) LIKE {$like}
+                OR UPPER(TRIM(COALESCE(s.batch, ''))) LIKE {$like}
+                OR TRIM(s.idbarang) IN (
+                    SELECT TRIM(mb.idbarang)
+                    FROM sc_mst.mbarang mb
+                    WHERE UPPER(TRIM(COALESCE(mb.nmbarang, ''))) LIKE {$like}
+                )
+            )";
+        }
+
+        $isItem    = ($groupBy === 'item');
+        $batchExpr = $isItem ? "''::text" : "TRIM(COALESCE(s.batch, ''))";
+        $groupExpr = $isItem
+            ? "TRIM(s.idbarang)"
+            : "TRIM(s.idbarang), TRIM(COALESCE(s.batch, ''))";
+
+        return "
+        SELECT
+            TRIM(s.idbarang) AS idbarang,
+            {$batchExpr} AS batch,
+            MAX(TRIM(COALESCE(NULLIF(TRIM(s.unit), ''), s.idunit, ''))) AS unit,
+            SUM(COALESCE(s.qty_in, 0)) - SUM(COALESCE(s.qty_out, 0)) AS on_hand
+        FROM sc_trx.stkblc s
+        WHERE UPPER(TRIM(s.status)) = 'F'
+          AND UPPER(TRIM(s.type_in_out)) IN ('IN', 'OUT')
+          {$where}
+        GROUP BY {$groupExpr}
+        ";
+    }
+
+
+    /**
+     * Saldo akhir mutasi stock per barang untuk satu gudang.
+     * Dipakai dropdown barang pada grid Transfer Antar Lokasi.
+     */
+    public function stock_akhir_mutasi_item($idlocation, $search = '', $limit = 30, $offset = 0)
+    {
+        return $this->stockAkhirMutasiRows(
+            $this->stockAkhirMutasiSql($idlocation, '', $search, 'item'),
+            'idbarang',
+            $limit,
+            $offset,
+            true
+        );
+    }
+
+    /**
+     * Saldo akhir mutasi stock per batch untuk satu barang + gudang.
+     * Dipakai pemilihan batch (Qty Stock) pada grid Transfer Antar Lokasi.
+     */
+    public function stock_akhir_mutasi_batch($idlocation, $idbarang, $limit = 0, $offset = 0)
+    {
+        return $this->stockAkhirMutasiRows(
+            $this->stockAkhirMutasiSql($idlocation, $idbarang, '', 'batch'),
+            'batch',
+            $limit,
+            $offset,
+            true
+        );
+    }
+
+    /**
+     * Jumlah baris saldo akhir mutasi (untuk pagination Select2).
+     */
+    public function stock_akhir_mutasi_count(
+        $idlocation, $idbarang = '', $search = '', $groupBy = 'batch', array $idbarangList = []
+    ) {
+        $ledger = $this->stockAkhirMutasiSql($idlocation, $idbarang, $search, $groupBy, $idbarangList);
+        $sql    = "SELECT COUNT(*) AS total FROM ({$ledger}) x WHERE x.on_hand > 0";
+
+        $query = $this->db->query($sql);
+
+        if ($query === false) {
+            log_message('error',
+                '[stock_akhir_mutasi_count] SQL Error: ' . json_encode($this->db->error()));
+            return 0;
+        }
+
+        $row = $query->getRowArray();
+        return (int) ($row['total'] ?? 0);
+    }
+
+    /**
+     * Eksekusi SQL saldo akhir mutasi + join nama barang.
+     *
+     * @param string $ledger       hasil stockAkhirMutasiSql()
+     * @param string $orderBy      'idbarang' | 'batch' (internal, bukan input user)
+     * @param int    $limit        0 = tanpa limit
+     * @param int    $offset
+     * @param bool   $onlyPositive true = hanya saldo > 0 (lookup stok)
+     */
+    private function stockAkhirMutasiRows(
+        $ledger, $orderBy = 'idbarang', $limit = 0, $offset = 0, $onlyPositive = true
+    ) {
+        $limit  = max(0, (int) $limit);
+        $offset = max(0, (int) $offset);
+        $filter = $onlyPositive ? " WHERE x.on_hand > 0" : '';
+
+        $sql = "
+        SELECT
+            x.idbarang,
+            COALESCE(NULLIF(TRIM(mb.nmbarang), ''), x.idbarang) AS nmbarang,
+            x.batch,
+            x.unit,
+            x.on_hand
+        FROM ({$ledger}) x
+        LEFT JOIN sc_mst.mbarang mb ON TRIM(mb.idbarang) = x.idbarang
+        {$filter}
+        ORDER BY x.{$orderBy}";
+
+        if ($limit > 0) {
+            $sql .= " LIMIT {$limit} OFFSET {$offset}";
+        }
+
+        $query = $this->db->query($sql);
+
+        if ($query === false) {
+            log_message('error',
+                '[stockAkhirMutasiRows] SQL Error: ' . json_encode($this->db->error()));
+            return [];
+        }
+
+        return $query->getResultArray();
+    }
+
+
+    /**
+     * Saldo akhir ledger per idbarang + batch untuk beberapa barang sekaligus.
+     * Dipakai untuk me-refresh kolom "Qty Stock" baris detail yang sudah
+     * tersimpan (snapshot lama) supaya selalu sama dengan saldo akhir
+     * laporan mutasi stock (sc_trx.stkblc).
+     *
+     * @param  string $idlocation
+     * @param  array  $idbarangList
+     * @return array  ["IDBARANG|BATCH" => float]
+     */
+    public function stock_onhand_by_item_batch($idlocation, array $idbarangList)
+    {
+        $ids = [];
+        foreach ($idbarangList as $v) {
+            $v = trim((string) $v);
+            if ($v !== '') { $ids[$v] = $v; }
+        }
+
+        if (trim((string) $idlocation) === '' || empty($ids)) {
+            return [];
+        }
+
+        $rows = $this->stockAkhirMutasiRows(
+            $this->stockAkhirMutasiSql($idlocation, '', '', 'batch', array_values($ids)),
+            'idbarang',
+            0,
+            0,
+            false
+        );
+
+        $map = [];
+        foreach ($rows as $row) {
+            $key = strtoupper(trim((string) $row['idbarang']))
+                 . '|' . strtoupper(trim((string) $row['batch']));
+
+            $map[$key] = (float) ($row['on_hand'] ?? 0);
+        }
+
+        return $map;
+    }
+
+    /**
      * Ambil stock by location DENGAN include barang walau stok 0.
      * Khusus untuk mode edit: paksa tampil idbarang yang dipilih.
      */
@@ -1947,42 +2140,42 @@ FROM (
         $idlocation, $idbarang, $search = '', $limit = 30, $offset = 0
     )
     {
-        $builder = $this->db->table('sc_trx.stkblc sb');
+        $db = $this->db;
 
-        $builder->select("
-        (TRIM(sb.idbarang) || '|' || TRIM(COALESCE(sb.batch,'')) || '|' 
-         || TRIM(COALESCE(sb.lotno,'')) || '|' || TRIM(sb.bin) || '|' 
-         || TRIM(sb.warehouse)) AS id,
-        TRIM(sb.idbarang)  AS idbarang,
-        TRIM(sb.idunit)    AS unit,
-        TRIM(sb.batch)     AS batch,
-        TRIM(sb.lotno)     AS lotno,
-        TRIM(sb.idbranch)  AS idbranch,
-        TRIM(sb.warehouse) AS idlocation,
-        TRIM(sb.bin)       AS bin,
-        SUM(COALESCE(sb.qty_in,0)) - SUM(COALESCE(sb.qty_out,0)) AS sisaonhand,
-        MAX(sb.docdate)    AS last_movement
-    ");
+        /* filter sama dengan q_stock_onhand_by_location(): status F + IN/OUT
+           sehingga sisaonhand = saldo akhir laporan mutasi stock */
+        $where  = $this->stockLedgerWhere($idlocation, '', $search, $idbarang);
+        $ledger = $this->stockLedgerSelect($where);
 
-        $builder->where('TRIM(sb.warehouse)', $idlocation);
-        $builder->where('TRIM(sb.idbarang)',  $idbarang);   // ← fokus 1 barang
+        $limit  = max(1, (int) $limit);
+        $offset = max(0, (int) $offset);
 
-        if (!empty($search)) {
-            $escaped = $this->db->escape('%' . $search . '%');
-            $builder->where("(
-            TRIM(sb.idbarang) ILIKE {$escaped}
-            OR TRIM(COALESCE(sb.batch,'')) ILIKE {$escaped}
-            OR TRIM(COALESCE(sb.lotno,'')) ILIKE {$escaped}
-        )", null, false);
+        $sql = "
+        SELECT
+            l.idbarang || '|' || l.batch || '|' || l.lotno || '||' || l.idlocation AS id,
+            l.idbarang,
+            l.unit,
+            l.batch,
+            l.lotno,
+            l.idbranch,
+            l.idlocation,
+            ''::text AS bin,
+            l.on_hand AS sisaonhand,
+            l.last_movement
+        FROM ({$ledger}) l
+        ORDER BY l.idbarang, l.batch, l.lotno
+        LIMIT {$limit} OFFSET {$offset}
+        ";
+
+        $query = $db->query($sql);
+
+        if ($query === false) {
+            log_message('error',
+                '[q_stock_by_location_with_zero] SQL Error: ' . json_encode($db->error()));
+            $rows = [];
+        } else {
+            $rows = $query->getResultArray();
         }
-
-        $builder->groupBy('sb.idbarang, sb.idunit, sb.batch, sb.lotno, sb.idbranch, sb.warehouse, sb.bin');
-        // ❌ TIDAK ada HAVING > 0 — biarkan muncul walau 0
-        $builder->orderBy('sb.idbarang', 'ASC')
-            ->orderBy('sb.batch',    'ASC')
-            ->limit($limit, $offset);
-
-        $rows = $builder->get()->getResultArray();
 
         /* -----------------------------------------------------
            Jika tidak ada baris stkblc sama sekali → fallback
@@ -2018,6 +2211,7 @@ FROM (
 
     /**
      * Count untuk q_stock_by_location_with_zero
+     * (grouping & filter disamakan dengan q_stock_by_location_with_zero()).
      */
     public function q_stock_by_location_with_zero_count(
         $idlocation, $idbarang, $search = ''
@@ -2025,25 +2219,12 @@ FROM (
     {
         $db = $this->db;
 
-        $where  = "TRIM(sb.warehouse) = " . $db->escape($idlocation);
-        $where .= " AND TRIM(sb.idbarang) = " . $db->escape($idbarang);
-
-        if (!empty($search)) {
-            $s = $db->escape('%' . $search . '%');
-            $where .= " AND (
-            TRIM(sb.idbarang) ILIKE {$s}
-            OR TRIM(COALESCE(sb.batch,'')) ILIKE {$s}
-            OR TRIM(COALESCE(sb.lotno,'')) ILIKE {$s}
-        )";
-        }
+        $where  = $this->stockLedgerWhere($idlocation, '', $search, $idbarang);
+        $ledger = $this->stockLedgerSelect($where);
 
         $sql = "
         SELECT COUNT(*) AS total FROM (
-            SELECT
-                sb.idbarang, sb.idunit, sb.batch, sb.lotno, sb.bin
-            FROM sc_trx.stkblc sb
-            WHERE {$where}
-            GROUP BY sb.idbarang, sb.idunit, sb.batch, sb.lotno, sb.bin
+            {$ledger}
         ) x
     ";
 

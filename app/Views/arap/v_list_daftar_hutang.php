@@ -109,68 +109,32 @@
         white-space: nowrap;
     }
 
-    /* Kartu ringkasan di dalam modal detail */
-    .hutang-sum-card {
-        border: 1px solid #0d6efd;
-        background: #eef4ff;
-    }
-
-    .hutang-sum-card .hutang-sum-label {
-        font-size: 11px;
-        text-transform: uppercase;
-        letter-spacing: .04em;
-        color: #4b5563;
-        font-weight: 600;
-        white-space: nowrap;
-    }
-
-    .hutang-sum-card .hutang-sum-value {
-        font-size: 15px;
-        font-weight: 700;
-        font-variant-numeric: tabular-nums;
-        color: #052c65;
-        white-space: nowrap;
-    }
-
-    #tblHutangInfo td {
-        padding: .25rem .5rem;
+    /* Grid tunggal riwayat pembayaran (debet / kredit) */
+    #tblHutangPayGrid td {
+        padding: .3rem .5rem;
         font-size: 12px;
-        vertical-align: top;
-    }
-
-    #tblHutangInfo td.hutang-info-label {
-        color: #4b5563;
-        font-weight: 600;
-        width: 150px;
-        white-space: nowrap;
-    }
-
-    #tblHutangInfo td.hutang-info-value {
-        color: #111827;
-    }
-
-    #tblHutangPayments td,
-    #tblHutangPayCoa td,
-    #tblHutangPayJurnal td {
         vertical-align: middle;
     }
 
-    #tblHutangPayments td.hutang-ket,
-    #tblHutangPayCoa td.hutang-ket,
-    #tblHutangPayJurnal td.hutang-ket {
-        white-space: normal;
-        min-width: 180px;
-        font-size: 12px;
-    }
-
-    #tblLpbJournal td {
-        vertical-align: middle;
-    }
-
-    #tblLpbJournal td.lpb-ket {
+    #tblHutangPayGrid td.hutang-ket {
         white-space: normal;
         min-width: 220px;
+    }
+
+    #tblHutangPayGrid tfoot th {
+        background: #dbe7ff;
+        color: #052c65;
         font-size: 12px;
+        vertical-align: middle;
+    }
+
+    #tblHutangPayGrid tfoot tr.hutang-pay-sum th span {
+        margin-right: 28px;
+        white-space: nowrap;
+    }
+
+    #tblHutangPayGrid tfoot tr.hutang-pay-sum th b {
+        font-variant-numeric: tabular-nums;
     }
 </style>
 <div class="content-header">
@@ -224,8 +188,8 @@
                 <a class="btn btn-outline-primary btn-sm ms-2"
                    href="<?= base_url('report/trans/historynotahutang') ?>"
                    target="_blank" rel="noopener"
-                   title="History inquiry pelunasan hutang">
-                    <i class="fa fa-history me-1"></i>History Pelunasan
+                   title="Kartu Hutang">
+                    <i class="fa fa-history me-1"></i>Kartu Hutang
                 </a>
             </div><!-- /.card-header -->
 
@@ -348,14 +312,14 @@
 </div>
 <!-- /.modal -->
 
-<!-- Modal Detail Jurnal GRNREC -->
+<!-- Modal Riwayat Pembayaran Hutang (debet / kredit) -->
 <div class="modal fade" id="modalDetailLpb" tabindex="-1" aria-labelledby="modalDetailLpbLabel" aria-hidden="true">
     <div class="modal-dialog modal-xl modal-dialog-scrollable">
         <div class="modal-content">
             <div class="modal-header hutang-modal-header">
                 <div>
                     <h5 class="modal-title mb-0" id="modalDetailLpbLabel">
-                        <i class="fa fa-book me-2"></i>Detail Hutang &amp; Pembayaran
+                        <i class="fa fa-money me-2"></i>Riwayat Pembayaran Hutang
                     </h5>
                     <small class="opacity-75" id="lpb_modal_docno">-</small>
                 </div>
@@ -367,158 +331,48 @@
                 </div>
                 <div id="lpb_detail_error" class="alert alert-danger d-none"></div>
                 <div id="lpb_detail_content" class="d-none">
-                    <div class="row g-2 mb-3">
-                        <div class="col-6 col-md-3">
-                            <div class="card hutang-sum-card h-100 mb-0">
-                                <div class="card-body py-2">
-                                    <div class="hutang-sum-label">Nilai Hutang</div>
-                                    <div class="hutang-sum-value" id="hutangSumHutang">0.00</div>
-                                </div>
-                            </div>
-                        </div>
-                        <div class="col-6 col-md-3">
-                            <div class="card hutang-sum-card h-100 mb-0">
-                                <div class="card-body py-2">
-                                    <div class="hutang-sum-label">Total Bayar (BKK)</div>
-                                    <div class="hutang-sum-value text-primary" id="hutangSumBayar">0.00</div>
-                                </div>
-                            </div>
-                        </div>
-                        <div class="col-6 col-md-3">
-                            <div class="card hutang-sum-card h-100 mb-0">
-                                <div class="card-body py-2">
-                                    <div class="hutang-sum-label">Sisa Hutang</div>
-                                    <div class="hutang-sum-value text-danger" id="hutangSumSisa">0.00</div>
-                                </div>
-                            </div>
-                        </div>
-                        <div class="col-6 col-md-3">
-                            <div class="card hutang-sum-card h-100 mb-0">
-                                <div class="card-body py-2">
-                                    <div class="hutang-sum-label">Status</div>
-                                    <div class="hutang-sum-value" id="hutangSumStatus">-</div>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-
-                    <div class="card hutang-modal-card mb-3">
-                        <div class="card-header">
-                            <i class="fa fa-info-circle me-1"></i>Informasi Hutang
-                        </div>
-                        <div class="card-body p-2">
-                            <table class="table table-sm table-borderless mb-0" id="tblHutangInfo">
-                                <tbody></tbody>
-                            </table>
-                        </div>
-                    </div>
-
-                    <div class="card hutang-modal-card mb-3">
+                    <div class="card hutang-modal-card mb-0">
                         <div class="card-header d-flex justify-content-between align-items-center">
-                            <span><i class="fa fa-money me-1"></i>Riwayat Pembayaran (Bukti Kas/Bank Keluar)</span>
+                            <span><i class="fa fa-exchange me-1"></i>Pembayaran (Debet / Kredit)</span>
                             <span class="badge bg-light text-primary" id="hutang_pay_count">0 bukti</span>
                         </div>
                         <div class="card-body p-0">
                             <div class="table-responsive">
-                                <table class="table table-sm table-bordered table-striped mb-0" id="tblHutangPayments">
+                                <table class="table table-sm table-bordered table-striped mb-0" id="tblHutangPayGrid">
                                     <thead class="table-light text-center">
                                         <tr>
-                                            <th>No.</th>
+                                            <th style="width:45px;">No.</th>
                                             <th>Bukti</th>
                                             <th>Tanggal</th>
-                                            <th>Kas / Bank</th>
-                                            <th>Keterangan</th>
-                                            <th>Nilai Bayar</th>
-                                            <th>Status</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody></tbody>
-                                </table>
-                            </div>
-                        </div>
-                    </div>
-
-                    <div class="card hutang-modal-card mb-3">
-                        <div class="card-header d-flex justify-content-between align-items-center">
-                            <span><i class="fa fa-sitemap me-1"></i>Rincian COA Pembayaran</span>
-                            <span class="badge bg-light text-primary" id="hutang_paycoa_count">0 baris</span>
-                        </div>
-                        <div class="card-body p-0">
-                            <div class="table-responsive">
-                                <table class="table table-sm table-bordered table-striped mb-0" id="tblHutangPayCoa">
-                                    <thead class="table-light text-center">
-                                        <tr>
-                                            <th>No.</th>
-                                            <th>Bukti</th>
                                             <th>COA</th>
                                             <th>Nama COA</th>
-                                            <th>D/K</th>
-                                            <th>Nilai</th>
                                             <th>Keterangan</th>
+                                            <th class="text-end">Debet</th>
+                                            <th class="text-end">Kredit</th>
                                         </tr>
                                     </thead>
                                     <tbody></tbody>
+
+                                    <tfoot>
+                                        <tr class="hutang-pay-total">
+                                            <th colspan="6" class="text-end">TOTAL</th>
+                                            <th class="text-end" id="hutangPayFootDebet">0.00</th>
+                                            <th class="text-end" id="hutangPayFootKredit">0.00</th>
+                                        </tr>
+                                        <tr class="hutang-pay-sum">
+                                            <th colspan="8">
+                                                <span>Nilai Hutang: <b id="hutangPayHutang">0.00</b></span>
+                                                <span>Pelunasan: <b id="hutangPayJml">0 kali</b></span>
+                                                <span>Total Bayar: <b id="hutangPayBayar">0.00</b></span>
+                                                <span>Sisa Hutang: <b id="hutangPaySisa">0.00</b></span>
+                                            </th>
+                                        </tr>
+                                    </tfoot>
                                 </table>
                             </div>
                         </div>
                     </div>
 
-                    <div class="card hutang-modal-card mb-3">
-                        <div class="card-header d-flex justify-content-between align-items-center">
-                            <span><i class="fa fa-book me-1"></i>Jurnal Pembayaran (jurnal_hd / jurnal_dt)</span>
-                            <span class="badge bg-light text-primary" id="hutang_payjurnal_count">0 baris</span>
-                        </div>
-                        <div class="card-body p-0">
-                            <div class="table-responsive">
-                                <table class="table table-sm table-bordered table-striped mb-0" id="tblHutangPayJurnal">
-                                    <thead class="table-light text-center">
-                                        <tr>
-                                            <th>No.</th>
-                                            <th>Bukti</th>
-                                            <th>Tanggal</th>
-                                            <th>Role</th>
-                                            <th>COA</th>
-                                            <th>Nama COA</th>
-                                            <th>Debet</th>
-                                            <th>Kredit</th>
-                                            <th>Keterangan</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody></tbody>
-                                </table>
-                            </div>
-                        </div>
-                    </div>
-
-                    <div class="card hutang-modal-card">
-                        <div class="card-header d-flex justify-content-between align-items-center">
-                            <span><i class="fa fa-book me-1"></i>Jurnal GRNREC</span>
-                            <span class="badge bg-light text-primary" id="lpb_modal_lines">0 baris</span>
-                        </div>
-                        <div class="card-body p-0">
-                            <div class="table-responsive">
-                                <table class="table table-sm table-bordered table-striped mb-0" id="tblLpbJournal">
-                                    <thead class="table-light text-center">
-                                        <tr>
-                                            <th>No.</th>
-                                            <th>COA</th>
-                                            <th>Kode Barang</th>
-                                            <th>Nama Barang</th>
-                                            <th>Keterangan</th>
-                                            <th>Qty</th>
-                                            <th>Harga</th>
-                                            <th>Nilai</th>
-                                            <th>Cur</th>
-                                            <th>Kurs</th>
-                                            <th>Debet</th>
-                                            <th>Kredit</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody></tbody>
-                                </table>
-                            </div>
-                        </div>
-                    </div>
                 </div>
             </div>
             <div class="modal-footer">
@@ -527,7 +381,7 @@
         </div>
     </div>
 </div>
-<!-- /.modal Detail Jurnal GRNREC -->
+<!-- /.modal Riwayat Pembayaran Hutang -->
 
 <script src="<?= base_url('assets/pagejs/report/reportcolfilter.js') ?>"></script>
 <script type="application/javascript" src="<?= base_url('assets/pagejs/arap/daftar_hutang.js') ?>"></script>

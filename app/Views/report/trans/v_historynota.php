@@ -112,18 +112,6 @@
                         </div>
                         <div class="col-md-2">
                             <div class="form-group">
-                                <label>Cabang / Job</label>
-                                <select name="cabang" id="lapCabang" class="form-control select2" style="width:100%"></select>
-                            </div>
-                        </div>
-                        <div class="col-md-3">
-                            <div class="form-group">
-                                <label>Perkiraan (COA)</label>
-                                <select name="kdprk" id="lapKdprk" class="form-control select2" style="width:100%"></select>
-                            </div>
-                        </div>
-                        <div class="col-md-2">
-                            <div class="form-group">
                                 <label><?= $isP ? 'Customer' : 'Supplier' ?></label>
                                 <?php if ($isP) { ?>
                                     <select name="kdcustomer" id="lapKdcustomer" class="form-control select2" style="width:100%"></select>
@@ -132,21 +120,11 @@
                                 <?php } ?>
                             </div>
                         </div>
-                        <div class="col-md-2">
-                            <div class="form-group">
-                                <label>Status Nota</label>
-                                <select name="status_nota" id="lapStatusNota" class="form-control">
-                                    <option value="SEMUA" selected>SEMUA</option>
-                                    <option value="LUNAS">LUNAS</option>
-                                    <option value="SEBAGIAN">SEBAGIAN</option>
-                                    <option value="BELUM">BELUM DIBAYAR</option>
-                                </select>
-                            </div>
-                        </div>
-
+                    </div>
                 </form>
             </div>
 
+            <?php if ($isP) { ?>
             <div class="card-body pt-0" id="hnRingkasan" style="display:none;">
                 <div class="hn-summary">
                     <div class="hn-summary-item blue">
@@ -166,6 +144,7 @@
                     </div>
                 </div>
             </div>
+            <?php } ?>
 
             <div class="card-footer d-flex flex-wrap" style="gap:8px;">
                 <button type="button" class="btn btn-tarik-modern" id="btnTarikData" onclick="tarikData()">
@@ -202,11 +181,16 @@
                             <th>Nama Prk</th>
                             <th>Mata Uang</th>
                             <th>Kurs</th>
-                            <th title="<?= $isP ? 'Nilai nota / invoice (debet)' : 'Pelunasan hutang (debet)' ?>"><?= $isP ? 'Debet' : 'Pembayaran' ?></th>
-                            <th title="<?= $isP ? 'Penerimaan pembayaran (kredit)' : 'Nota / penambahan hutang (kredit)' ?>"><?= $isP ? 'Kredit' : 'Penambahan' ?></th>
+<?php if ($isP) { ?>
+                            <th title="Nilai nota / invoice (debet)">Debet</th>
+                            <th title="Penerimaan pembayaran (kredit)">Kredit</th>
+<?php } else { ?>
+                            <th title="Nota / penambahan hutang (kredit)">Penambahan</th>
+                            <th title="Pelunasan hutang (debet)">Pembayaran</th>
+<?php } ?>
                             <th>Saldo</th>
                             <th>Tgl JT</th>
-                            <th>Umur (Hari)</th>
+                            <th><?= $isP ? 'Umur (Hari)' : 'Aging' ?></th>
                             <th>Status</th>
                             <th>Cabang</th>
                             <th>Nama Job</th>
@@ -240,4 +224,3 @@
 <?php $jsPath = FCPATH . 'assets/pagejs/report/report.js'; ?>
 <script src="<?= base_url('assets/pagejs/report/report.js') ?>?v=<?= is_file($jsPath) ? filemtime($jsPath) : time() ?>"></script>
 
-                    </div>

@@ -1786,6 +1786,15 @@
         </div><!-- /.container-fluid -->
     </div>
 
+    <?php if (session()->getFlashdata('periode_error')): ?>
+        <div class="alert alert-warning alert-dismissible fade show" role="alert">
+            <i class="fa fa-lock"></i>
+            <?= esc(session()->getFlashdata('periode_error')) ?>
+            <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+        </div>
+    <?php endif; ?>
+
+
     <?php echo $message;?>
     <?php
     $isIT = isset($userinfo['rolename']) && trim($userinfo['rolename']) === 'IT';
@@ -1803,6 +1812,21 @@
     $sessionBranchKey = preg_replace('/[^A-Z0-9]/', '', $sessionBranchName);
     $canChooseBranch  = $sessionBranchKey !== ''
             && strpos($sessionBranchKey, 'PTJATIMTAMANSTEEL') === 0;
+
+    /* =====================================================
+     * PERIODE LOGIN UNTUK VALIDASI TANGGAL DOKUMEN
+     * Dipakai datepicker & guard "Simpan Final Data"
+     * (docdate wajib di bulan login & periode belum TUTUP).
+     * ===================================================== */
+    $loginDateRaw   = trim((string) session()->get('logindate'));
+    $loginDateTs    = ($loginDateRaw !== '') ? strtotime($loginDateRaw) : time();
+    $loginDateText  = date('d-m-Y', $loginDateTs);
+    $loginStartText = date('01-m-Y', $loginDateTs);
+    $loginEndText   = date('t-m-Y', $loginDateTs);
+    $loginPeriodTxt = date('m-Y', $loginDateTs);
+    $lpbPeriodeTutup      = !empty($periodeTutup);
+    $lpbPeriodeKeterangan = trim((string) ($periodeInfo['keterangan'] ?? ''));
+
     ?>
     <div class="row">
         <!-- left column -->
@@ -1865,7 +1889,13 @@
                                                name="docdate"
                                                id="docdate"
                                                class="form-control"
-                                               placeholder="Tanggal">
+                                               placeholder="DD-MM-YYYY"
+                                               data-login-date="<?= esc($loginDateText) ?>"
+                                               data-login-period="<?= esc($loginPeriodTxt) ?>"
+                                               data-login-start="<?= esc($loginStartText) ?>"
+                                               data-login-end="<?= esc($loginEndText) ?>"
+                                               data-periode-tutup="<?= $lpbPeriodeTutup ? '1' : '0' ?>"
+                                               data-periode-keterangan="<?= esc($lpbPeriodeKeterangan) ?>">
                                     </div>
 
                                     <div class="form-group mb-0">
@@ -2182,7 +2212,7 @@
 
                         <?php if ($typeform != 'DETAIL' && $dtldata != null): ?>
                             <button type="submit"
-                                    onclick="return confirm('Finish Entry?')"
+                                    data-lpb-final="1"
                                     class="btn btn-success btn-lg float-right">
                                 <i class="fa fa-save"></i> Simpan Final Data
                             </button>
@@ -2659,7 +2689,12 @@
         $('#docno').val($.trim(String(hdr.docno))).prop('readonly', true);
 
         if ($.trim(String($('#docdate').val() || '')) === '' && hdr.docdate) {
-            $('#docdate').val(String(hdr.docdate).substring(0, 10));
+            /* docdate tersimpan sebagai DATE (YYYY-MM-DD) -> tampil DD-MM-YYYY */
+            var hdrDocdate = moment(String(hdr.docdate).substring(0, 10), ['YYYY-MM-DD', 'DD-MM-YYYY'], true);
+
+            if (hdrDocdate.isValid()) {
+                $('#docdate').val(hdrDocdate.format('DD-MM-YYYY'));
+            }
         }
 
         if ($.trim(String($('#jthtempo').val() || '')) === '' && hdr.jthtempo != null) {
@@ -2702,7 +2737,28 @@
         // ============================
         // DOC DATE
         // ============================
+        /* ====== PERIODE LOGIN ======
+           Tanggal yang bisa dipilih harus berada di bulan periode login,
+           sehingga nilai picker selalu sama dengan tanggal yang tampil. */
+        var lpbDocdateEl     = $('#docdate');
+        var lpbLoginDateTxt  = $.trim(String(lpbDocdateEl.attr('data-login-date') || ''));
+        var lpbLoginStartTxt = $.trim(String(lpbDocdateEl.attr('data-login-start') || ''));
+        var lpbLoginEndTxt   = $.trim(String(lpbDocdateEl.attr('data-login-end') || ''));
+        var lpbDateFormats   = ['DD-MM-YYYY', 'D-M-YYYY'];
+
+        var lpbLoginMoment = (lpbLoginDateTxt !== '') ? moment(lpbLoginDateTxt, lpbDateFormats, true) : moment();
+        if (!lpbLoginMoment.isValid()) { lpbLoginMoment = moment(); }
+
+        var lpbMinMoment = (lpbLoginStartTxt !== '') ? moment(lpbLoginStartTxt, lpbDateFormats, true) : moment(lpbLoginMoment).startOf('month');
+        if (!lpbMinMoment.isValid()) { lpbMinMoment = moment(lpbLoginMoment).startOf('month'); }
+
+        var lpbMaxMoment = (lpbLoginEndTxt !== '') ? moment(lpbLoginEndTxt, lpbDateFormats, true) : moment(lpbLoginMoment).endOf('month');
+        if (!lpbMaxMoment.isValid()) { lpbMaxMoment = moment(lpbLoginMoment).endOf('month'); }
+
         $('#docdate').daterangepicker({
+            startDate: lpbLoginMoment,
+            minDate: lpbMinMoment,
+            maxDate: lpbMaxMoment,
             autoUpdateInput: false,
             singleDatePicker: true,
             showDropdowns: true,
@@ -2713,6 +2769,12 @@
         $('#docdate').on('apply.daterangepicker', function(ev, picker) {
             $(this).val(picker.startDate.format('DD-MM-YYYY'));
         });
+        /* bila tanggal belum terisi (mis. draft tanpa docdate), tampilkan
+           tanggal login supaya input sama dengan tanggal pada picker */
+        if ($.trim(String($('#docdate').val() || '')) === '') {
+            $('#docdate').val(lpbLoginMoment.format('DD-MM-YYYY'));
+        }
+
         $('#docdate').on('cancel.daterangepicker', function(ev, picker) {
             $(this).val('');
         });

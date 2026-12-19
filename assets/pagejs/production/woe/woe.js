@@ -223,7 +223,7 @@ function documentReadable(){
             $('[name="docdate"]')
                 .val(moment(json.dataTables.items[0].docdate).format('DD-MM-YYYY'))
                 .prop('readonly', true);
-            
+
             $('[name="keterangan"]').val(json.dataTables.items[0].keterangan)
             $('[name="wono"]').val(json.dataTables.items[0].wono)
             $('[name="bomno"]').val(json.dataTables.items[0].bomno)
@@ -234,7 +234,7 @@ function documentReadable(){
             // $('[name="biayavol2"]').val(json.dataTables.items[0].biayavol2)
             $('[name="batchno"]').val(json.dataTables.items[0].batchno)
             $('[name="buildfor"]').val(json.dataTables.items[0].buildfor)
-            
+
             //$('[name="idbarang"]').prop('readonly', true);
             $("#loadMe").modal("hide");
 
@@ -373,7 +373,7 @@ function saveWOEDetail() {
         formData.set('descriptionpo', $('#descriptionpo').val());
         formData.set('uniqueid', $('#uniqueid').val());
         formData.set('docnopo', $('#docnopo').val());
-        
+
         // formData.set('descriptionpo', convertToDbNumber(qty));
 
         $.ajax({
@@ -880,85 +880,85 @@ $('#cabang').on('change', function () {
 
     if(idbranch){
         $.ajax({
-                url: HOST_URL + '/production/trans/getBranchInfoWOE',
-                method: 'GET',
-                data: { idbranch: idbranch },
-                dataType: 'json',
-                success: function (res) {
-                    if (!res.success) {
-                        Swal.fire('Error', res.message, 'warning');
-                        return;
-                    }
-
-                    currentKodeSuffix = res.kode_suffix; // PT / PA / PB
-                    $('#infix').val(res.infix);          // YYMM
-                    var prefix = res.prefix;
-                    $('#prefix').val(prefix);
-                    loadNextSuffixWOE()
-
-                    var infix = (res.infix || '').toString();
-                    if (infix.length === 4) {
-                        $('#docdate').prop('disabled', false);
-                        var yy = infix.substring(0, 2);
-                        var mm = infix.substring(2, 4);
-                        var year = 2000 + parseInt(yy, 10);
-                        var month = parseInt(mm, 10) - 1;
-
-                        // Default: logindate dari server, fallback ke hari ini
-                        var logindate = res.logindate ? moment(res.logindate, 'DD-MM-YYYY') : moment();
-
-                        var startDate = moment([year, month, 1]);
-                        var endDate = moment(startDate).endOf('month');
-
-                        // Kalau logindate di luar range, pakai startDate
-                        var selectedDate = logindate.isBetween(startDate, endDate, 'day', '[]')
-                            ? logindate
-                            : startDate;
-
-                        var $el = $('#docdate');
-                        var drp = $el.data('daterangepicker');
-
-                        if (drp) {
-                            drp.minDate = startDate;
-                            drp.maxDate = endDate;
-                            drp.setStartDate(selectedDate);
-                            drp.setEndDate(selectedDate);
-                        } else {
-                            $el.daterangepicker({
-                                autoUpdateInput: false,
-                                singleDatePicker: true,
-                                showDropdowns: true,
-                                startDate: selectedDate,
-                                minDate: startDate,
-                                maxDate: endDate,
-                                locale: { format: 'DD-MM-YYYY' },
-                                cancelLabel: 'Clear'
-                            });
-                            $el.on('apply.daterangepicker', function (ev, picker) {
-                                $(this).val(picker.startDate.format('DD-MM-YYYY'));
-                                $(this).trigger('change');
-                            });
-                            $el.on('cancel.daterangepicker', function (ev, picker) {
-                                $(this).val('');
-                                $(this).trigger('change');
-                            });
-                        }
-
-                        $el.val(selectedDate.format('DD-MM-YYYY'));
-                    }
-
-                    $('#docno').val(
-                        prefix + '/' + res.infix + '/' + currentKodeSuffix + '0001'
-                    );
+            url: HOST_URL + '/production/trans/getBranchInfoWOE',
+            method: 'GET',
+            data: { idbranch: idbranch },
+            dataType: 'json',
+            success: function (res) {
+                if (!res.success) {
+                    Swal.fire('Error', res.message, 'warning');
+                    return;
                 }
-            });
+
+                currentKodeSuffix = res.kode_suffix; // PT / PA / PB
+                $('#infix').val(res.infix);          // YYMM
+                var prefix = res.prefix;
+                $('#prefix').val(prefix);
+                loadNextSuffixWOE()
+
+                var infix = (res.infix || '').toString();
+                if (infix.length === 4) {
+                    $('#docdate').prop('disabled', false);
+                    var yy = infix.substring(0, 2);
+                    var mm = infix.substring(2, 4);
+                    var year = 2000 + parseInt(yy, 10);
+                    var month = parseInt(mm, 10) - 1;
+
+                    // Default: logindate dari server, fallback ke hari ini
+                    var logindate = res.logindate ? moment(res.logindate, 'DD-MM-YYYY') : moment();
+
+                    var startDate = moment([year, month, 1]);
+                    var endDate = moment(startDate).endOf('month');
+
+                    // Kalau logindate di luar range, pakai startDate
+                    var selectedDate = logindate.isBetween(startDate, endDate, 'day', '[]')
+                        ? logindate
+                        : startDate;
+
+                    var $el = $('#docdate');
+                    var drp = $el.data('daterangepicker');
+
+                    if (drp) {
+                        drp.minDate = startDate;
+                        drp.maxDate = endDate;
+                        drp.setStartDate(selectedDate);
+                        drp.setEndDate(selectedDate);
+                    } else {
+                        $el.daterangepicker({
+                            autoUpdateInput: false,
+                            singleDatePicker: true,
+                            showDropdowns: true,
+                            startDate: selectedDate,
+                            minDate: startDate,
+                            maxDate: endDate,
+                            locale: { format: 'DD-MM-YYYY' },
+                            cancelLabel: 'Clear'
+                        });
+                        $el.on('apply.daterangepicker', function (ev, picker) {
+                            $(this).val(picker.startDate.format('DD-MM-YYYY'));
+                            $(this).trigger('change');
+                        });
+                        $el.on('cancel.daterangepicker', function (ev, picker) {
+                            $(this).val('');
+                            $(this).trigger('change');
+                        });
+                    }
+
+                    $el.val(selectedDate.format('DD-MM-YYYY'));
+                }
+
+                $('#docno').val(
+                    prefix + '/' + res.infix + '/' + currentKodeSuffix + '0001'
+                );
+            }
+        });
     }
-    
+
 });
 
 
 function loadNextSuffixWOE() {
-    
+
     let prefix = $.trim($('#prefix').val()).toUpperCase();
     let infix = $.trim($('#infix').val());
 
@@ -1196,7 +1196,7 @@ $(document).ready(function() {
     // }
     //console.log($('[name="type"]').val());
     // if ($('[name="typeform"]').val() === 'INPUT' || $('[name="typeform"]').val() === 'UPDATE' || $('[name="typeform"]').val() === 'DELETE' ) {
-        documentReadable();
+    documentReadable();
     // }
     $("#loadMe").modal("hide");
 

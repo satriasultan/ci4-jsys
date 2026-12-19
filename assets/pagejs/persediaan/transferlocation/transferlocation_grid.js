@@ -59,6 +59,15 @@ function tlGridDec(value, dec) {
     });
 }
 
+/* textarea Nama Barang: tinggi mengikuti isi supaya nama panjang tidak terpotong
+   (pakai prioritas important karena tema memaksa height:30px !important) */
+function tlGridAutoSizeNama($root) {
+    ($root || tlGridBody()).find('textarea.tl-nmbarang').each(function () {
+        this.style.setProperty('height', 'auto', 'important');
+        this.style.setProperty('height', Math.max(this.scrollHeight + 2, 46) + 'px', 'important');
+    });
+}
+
 /* isi angka ke input + format pemisah ribuan (jaccseparator, fallback lama) */
 function tlGridSetNum($el, value) {
     if (!$el || !$el.length) { return; }
@@ -131,6 +140,15 @@ function tlGridClearInvalid($el) {
         .find('.select2-selection--single')
         .removeClass('tl-invalid')
         .removeAttr('title');
+}
+
+/* Keterangan header (form) → default keterangan baris detail baru */
+function tlGridHeaderKeterangan() {
+    var $ket = $('#keterangan');
+
+    if (!$ket.length) { return ''; }
+
+    return $.trim(($ket.val() || '').toString()).substring(0, 200);
 }
 
 /* Nomor dokumen dari prefix / infix / suffix */
@@ -284,7 +302,7 @@ function tlGridEmptyState() {
 
     tlGridBody().append(
         '<tr class="tl-empty-row">' +
-        '  <td colspan="11" tabindex="0">' + pesan + '</td>' +
+        '  <td colspan="10" tabindex="0">' + pesan + '</td>' +
         '</tr>'
     );
 }
@@ -328,14 +346,14 @@ function tlGridSavedRow(row) {
         '<tr class="tl-row-saved" data-iduniq="' + id + '" data-idurut="' + tlGridEsc(row.idurut || '') + '">' +
         '  <td class="tl-col-no"><input type="checkbox" class="row-check" value="' + id + '" title="Pilih baris (hapus massal: Ctrl+D)"></td>' +
         '  <td class="tl-col-idbarang" title="' + tlGridEsc(row.idbarang) + '">' + tlGridEsc(row.idbarang) + '</td>' +
-        '  <td title="' + tlGridEsc(nmb) + '"><span class="tl-readonly-text">' + tlGridEsc(nmb) + '</span></td>' +
-        '  <td title="' + tlGridEsc(batch) + '"><span class="tl-readonly-text">' + tlGridEsc(batch) + '</span></td>' +
-        '  <td class="text-center">' + tlGridEsc(row.unit) + '</td>' +
+        '  <td class="tl-col-nmbarang" title="' + tlGridEsc(nmb) + '"><span class="tl-readonly-text">' + tlGridEsc(nmb) + '</span></td>' +
+        '  <td class="tl-col-batch" title="' + tlGridEsc(batch) + '"><span class="tl-readonly-text">' + tlGridEsc(batch) + '</span></td>' +
+        '  <td class="text-center tl-col-unit">' + tlGridEsc(row.unit) + '</td>' +
         '  <td class="tl-col-conv" style="display:none;"><span class="tl-readonly-number">' + tlGridDec(row.conversion_factor, 2) + '</span></td>' +
-        '  <td class="text-end"><span class="tl-readonly-number">' + tlGridDec(row.qtystock, 2) + '</span></td>' +
-        '  <td class="text-end"><span class="tl-readonly-number">' + tlGridDec(row.qty, 2) + '</span></td>' +
-        '  <td class="text-center">' + tlGridEsc(row.unit_default || row.unit) + '</td>' +
-        '  <td class="text-end"><span class="tl-readonly-number">' + tlGridDec(row.qty_base, 2) + '</span></td>' +
+        '  <td class="text-end tl-col-stock"><span class="tl-readonly-number">' + tlGridDec(row.qtystock, 2) + '</span></td>' +
+        '  <td class="text-end tl-col-qty"><span class="tl-readonly-number">' + tlGridDec(row.qty, 2) + '</span></td>' +
+        '  <td class="text-center tl-col-unitdef">' + tlGridEsc(row.unit_default || row.unit) + '</td>' +
+        '  <td class="text-end tl-col-qtybase" style="display:none;"><span class="tl-readonly-number">' + tlGridDec(row.qty_base, 2) + '</span></td>' +
         '  <td class="tl-col-ket" title="' + tlGridEsc(desc) + '"><span class="tl-readonly-text">' + tlGridEsc(desc) + '</span></td>' +
         '  <td class="tl-col-aksi">' +
         '      <button type="button" class="tl-btn tl-btn-edit" data-act="edit" title="Edit baris">' +
@@ -373,16 +391,20 @@ function tlGridEditorRow(data) {
     /* 2. ID Barang (select2) */
     $tr.append($('<td class="tl-cell tl-col-idbarang"></td>').append('<select class="form-select tl-item"></select>'));
 
-    /* 3. Nama Barang (readonly) */
-    $tr.append($('<td></td>').append(
-        $('<input type="text" class="form-control tl-nmbarang" readonly tabindex="-1">').val(data.nmbarang || '')
+    /* 3. Nama Barang (readonly, textarea: nama panjang boleh turun baris / tinggi) */
+    $tr.append($('<td class="tl-col-nmbarang"></td>').append(
+        $('<textarea class="form-control tl-nmbarang" rows="2" readonly tabindex="-1" placeholder="-"></textarea>').val(data.nmbarang || '')
     ));
 
-    /* 4. Batch / Spec (select2) */
-    $tr.append($('<td class="tl-cell"></td>').append('<select class="form-select tl-batch"></select>'));
+    /* 4. Batch / Spec (select2) — dibungkus wrapper tetap supaya kolom tidak melebar */
+    $tr.append($('<td class="tl-cell tl-col-batch"></td>').append(
+        $('<div class="tl-batch-wrap"></div>').append('<select class="form-select tl-batch"></select>')
+    ));
 
-    /* 5. Satuan (select2) */
-    $tr.append($('<td class="tl-cell"></td>').append('<select class="form-select tl-unit"></select>'));
+    /* 5. Satuan (select2) — dibungkus wrapper tetap supaya tidak melebar menimpa kolom lain */
+    $tr.append($('<td class="tl-cell tl-col-unit"></td>').append(
+        $('<div class="tl-unit-wrap"></div>').append('<select class="form-select tl-unit"></select>')
+    ));
 
     /* 6. Konversi (readonly, kolom disembunyikan — nilai tetap dipakai hitung qty base) */
     $tr.append($('<td class="tl-col-conv" style="display:none;"></td>').append(
@@ -390,29 +412,36 @@ function tlGridEditorRow(data) {
     ));
 
     /* 7. Qty Stock (readonly) */
-    $tr.append($('<td></td>').append(
+    $tr.append($('<td class="tl-col-stock"></td>').append(
         $('<input type="text" class="form-control text-end tl-stock" readonly tabindex="-1">').val(tlGridDec(data.qtystock, 2))
     ));
 
     /* 8. Qty Sent (editable) */
-    $tr.append($('<td></td>').append(
+    $tr.append($('<td class="tl-col-qty"></td>').append(
         $('<input type="text" class="form-control text-end jaccseparator tl-qty" autocomplete="off" placeholder="0.00">')
     ));
 
     /* 9. Unit Default (readonly) */
-    $tr.append($('<td></td>').append(
+    $tr.append($('<td class="tl-col-unitdef"></td>').append(
         $('<input type="text" class="form-control text-center tl-unit-default" readonly tabindex="-1">').val(data.unit_default || data.unit || '')
     ));
 
-    /* 10. Qty Base (readonly) */
-    $tr.append($('<td></td>').append(
+    /* 10. Qty Base (readonly, kolom disembunyikan — nilai tetap dihitung & disimpan) */
+    $tr.append($('<td class="tl-col-qtybase" style="display:none;"></td>').append(
         $('<input type="text" class="form-control text-end tl-qtybase" readonly tabindex="-1">').val(tlGridDec(data.qty_base, 2))
     ));
 
-    /* 11. Keterangan */
+    /* 11. Keterangan (textarea: tinggi supaya isi panjang tetap terlihat)
+           Baris baru otomatis mengikuti Keterangan header bila header terisi. */
+    var descDefault = $.trim((data.description || '').toString());
+
+    if (descDefault === '' && !isEdit) {
+        descDefault = tlGridHeaderKeterangan();
+    }
+
     $tr.append($('<td class="tl-col-ket"></td>').append(
-        $('<input type="text" class="form-control tl-description" maxlength="200" style="text-transform:uppercase" placeholder="Keterangan">')
-            .val(data.description || '')
+        $('<textarea class="form-control tl-description" rows="2" maxlength="200" style="text-transform:uppercase" placeholder="Keterangan"></textarea>')
+            .val(descDefault)
     ));
 
     /* 12. Aksi */
@@ -428,7 +457,7 @@ function tlGridEditorRow(data) {
 
 /* Field yang bisa difokus (urutan Tab) */
 function tlGridFields($tr) {
-    return $tr.find('select.tl-item, select.tl-batch, select.tl-unit, input.tl-qty, input.tl-description')
+    return $tr.find('select.tl-item, select.tl-batch, select.tl-unit, input.tl-qty, textarea.tl-description, input.tl-description')
         .filter(function () { return !this.disabled; });
 }
 
@@ -468,6 +497,7 @@ function tlGridNewDraft(focus) {
     tlGridBody().append(tlGridEditorRow({}));
 
     tlGridBindEditor(tlGridEditor());
+    tlGridAutoSizeNama(tlGridEditor());
     tlGridTable().addClass('tl-editing');
     tlGridUpdateSelectedInfo();
 
@@ -572,12 +602,13 @@ function tlGridInitItemSelect($tr, preselect) {
         dropdownParent: $(document.body),
         escapeMarkup: function (markup) { return markup; },
         ajax: {
-            url: HOST_URL + 'api/globalmodule/list_stock_by_location',
+            url: HOST_URL + 'api/globalmodule/stock_akhir_mutasi',
             type: 'POST',
             dataType: 'json',
             delay: 250,
             data: function (params) {
                 return {
+                    mode:      'item',
                     _search_:  params.term || '',
                     _page_:    params.page || 1,
                     _perpage_: 30,
@@ -653,6 +684,7 @@ function tlGridBindItemEvents($tr) {
 
         $tr.attr('data-idbarang', $.trim(it.idbarang || ''));
         $tr.find('.tl-nmbarang').val($.trim(it.nmbarang || ''));
+        tlGridAutoSizeNama($tr);
         $tr.find('.tl-stock').val('');
         $tr.attr('data-stock', 0);
         $tr.find('.tl-conv').val(1);
@@ -673,6 +705,7 @@ function tlGridBindItemEvents($tr) {
     $item.on('select2:clear.tlitem', function () {
         $tr.attr('data-idbarang', '');
         $tr.find('.tl-nmbarang').val('');
+        tlGridAutoSizeNama($tr);
         $tr.find('.tl-stock').val('');
         $tr.attr('data-stock', 0);
         $tr.find('.tl-qty').val('');
@@ -718,13 +751,17 @@ function tlGridLoadBatches($tr, idbarang, preselect) {
 
     $.ajax({
         type: 'POST',
-        url: HOST_URL + 'api/globalmodule/list_stock_by_location',
+        url: HOST_URL + 'api/globalmodule/stock_akhir_mutasi',
         dataType: 'json',
         data: {
-            _search_:  idbarang,
-            _page_:    1,
-            _perpage_: 200,
-            loccode:   $('#idlocation_from').val() || ''
+            /* basis query laporan mutasi stock: saldo akhir per batch
+               (SUM qty_in - qty_out dari sc_trx.stkblc, gudang asal) */
+            mode:         'batch',
+            _parameterx_: idbarang,
+            idbarang:     idbarang,
+            _page_:       1,
+            _perpage_:    500,
+            loccode:      $('#idlocation_from').val() || ''
         }
     }).done(function (data) {
 
@@ -873,7 +910,11 @@ function tlGridLoadUnits($tr, idbarang, preselectUnit) {
             minimumInputLength: 0,
             closeOnSelect: true,
             multiple: false,
-            dropdownParent: $(document.body)
+            dropdownParent: $(document.body),
+            /* kolom satuan sempit: tampilkan kode unit saja (deskripsi konversi tetap ada di dropdown) */
+            templateSelection: function (data) {
+                return data.id || data.text;
+            }
         });
 
         var pre = null;
@@ -960,9 +1001,15 @@ function tlGridBindEditor($tr) {
         if ($select.length) { tlGridOpenSelect2($select); }
     });
 
-    /* Tab / Enter pindah kolom; Tab / Enter di kolom terakhir = simpan + baris baru */
-    $tr.on('keydown.tlgrid', 'input, select', function (e) {
+    /* Tab / Enter pindah kolom; Tab / Enter di kolom terakhir = simpan + baris baru.
+       Di textarea Keterangan, Enter tetap membuat baris baru (multi-line),
+       sedangkan Tab pada kolom terakhir menyimpan baris. */
+    $tr.on('keydown.tlgrid', 'input, select, textarea', function (e) {
         var isLastField = $(this).is(tlGridFields($tr).last());
+
+        if ($(this).is('textarea') && e.key === 'Enter' && !e.ctrlKey) {
+            return;
+        }
 
         if (e.key === 'Enter') {
             e.preventDefault();
@@ -1039,7 +1086,7 @@ function tlGridMoveNext($el) {
             tlGridOpenSelect2($next);
         } else {
             $next.focus();
-            if ($next.is('input')) { $next.select(); }
+            if ($next.is('input, textarea')) { $next.select(); }
         }
 
         return;
@@ -1325,6 +1372,7 @@ function tlGridEditRowNow(row) {
     }
 
     tlGridBindEditor($editor);
+    tlGridAutoSizeNama($editor);
 
     /* isi angka (format ribuan) */
     tlGridSetNum($editor.find('.tl-qty'), row.qty);
@@ -1557,6 +1605,22 @@ $(function () {
         e.preventDefault();
         tlGridNewDraft(true);
     });
+
+    /* Keterangan header berubah → isi otomatis kolom keterangan baris baru
+       (hanya bila kolom keterangan baris tersebut masih kosong). */
+    $(document)
+        .off('input.tlgridket change.tlgridket')
+        .on('input.tlgridket change.tlgridket', '#keterangan', function () {
+            var $tr = tlGridEditor();
+
+            if (!$tr.length || $tr.attr('data-mode') !== 'new') { return; }
+
+            var $desc = $tr.find('.tl-description');
+
+            if (!$desc.length || $.trim($desc.val() || '') !== '') { return; }
+
+            $desc.val(tlGridHeaderKeterangan());
+        });
 
     /* tombol hapus (sama dengan shortcut Ctrl+D) */
     $(document).off('click.tlgriddel').on('click.tlgriddel', '#btnDeleteDetail', function (e) {

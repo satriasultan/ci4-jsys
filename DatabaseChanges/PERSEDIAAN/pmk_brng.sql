@@ -2188,3 +2188,256 @@ END;
 $$;
 
 COMMIT;
+
+
+
+/* patch2# PLAN PATCH IDAREA */
+
+-- ============================================================================
+-- PATCH PMK BRNG: JANGAN PERNAH MENGISI transaction_dt.idarea
+-- Berdasarkan fungsi final pada pmk_brng.sql (PATCH 02).
+-- UPDATE: idarea dikosongkan (NULL).
+-- INSERT: kolom idarea tidak disertakan; warehouse tetap diisi idlocation.
+-- Trigger modul lain dan struktur tabel tidak diubah.
+-- ============================================================================
+
+BEGIN;
+
+CREATE OR REPLACE FUNCTION sc_trx.fn_sync_pmk_dtl_to_transaction(
+    p_docno    TEXT,
+    p_uniqueid TEXT
+)
+RETURNS VOID
+LANGUAGE plpgsql
+AS $$
+DECLARE
+    v_mst        sc_trx.pmk_brng_mst%ROWTYPE;
+    v_dtl        sc_trx.pmk_brng_dtl%ROWTYPE;
+    v_journal    CHAR(6) := 'STKOUT';
+    v_type       CHAR(3) := 'OUT';
+    v_tx_uid     TEXT;
+    v_idbranch   CHAR(20);
+    v_idlocation TEXT;
+    v_currcode   CHAR(3);
+    v_kurs       NUMERIC(18,6);
+    v_idtax      VARCHAR(20);
+    v_isincl     CHAR(3);
+    v_qty        NUMERIC(18,6);
+    v_harga      NUMERIC(18,6);
+    v_nilai      NUMERIC(18,2);
+    v_dpp        NUMERIC(18,2);
+    v_pajak      NUMERIC(18,2);
+    v_total      NUMERIC(18,2);
+    v_bruto      NUMERIC(18,2);
+    v_line_no    INTEGER;
+    v_keterangan TEXT;
+    v_idcoa      VARCHAR(20);
+    v_counter    VARCHAR(20);
+BEGIN
+    SELECT * INTO v_mst
+    FROM sc_trx.pmk_brng_mst
+    WHERE BTRIM(docno) = BTRIM(p_docno);
+    IF NOT FOUND THEN RETURN; END IF;
+
+    SELECT * INTO v_dtl
+    FROM sc_trx.pmk_brng_dtl
+    WHERE BTRIM(docno) = BTRIM(p_docno)
+      AND iduniq = p_uniqueid;
+    IF NOT FOUND THEN RETURN; END IF;
+
+    v_idbranch := CASE BTRIM(COALESCE(v_mst.cabang, ''))
+        WHEN 'JTS1' THEN 'JTS'::CHAR(20)
+        WHEN 'JTS2' THEN 'JTS'::CHAR(20)
+        ELSE BTRIM(COALESCE(v_mst.cabang, ''))::CHAR(20)
+    END;
+
+    v_idlocation := BTRIM(COALESCE(v_dtl.idlocation, ''));
+    v_currcode   := 'IDR'::CHAR(3);
+    v_kurs       := 1;
+    v_idtax      := 'NON';
+    v_isincl     := 'NO'::CHAR(3);
+
+    v_qty   := COALESCE(v_dtl.qty, 0);
+    v_harga := COALESCE(NULLIF(v_dtl.val, 0), 0);
+    v_nilai := COALESCE(NULLIF(v_dtl.valsum, 0), v_harga * v_qty, 0);
+
+    -- FALLBACK avg_cost
+    IF COALESCE(v_nilai, 0) <= 0
+       AND NULLIF(BTRIM(v_dtl.idbarang::TEXT), '') IS NOT NULL
+       AND NULLIF(v_idlocation, '') IS NOT NULL
+    THEN
+        SELECT ROUND(COALESCE(ac.avg_cost, 0) * v_qty, 2)
+        INTO v_nilai
+        FROM sc_trx.stkblc_avgcost ac
+        WHERE BTRIM(ac.idbarang::TEXT) = BTRIM(v_dtl.idbarang::TEXT)
+          AND BTRIM(ac.idlocation::TEXT) = v_idlocation
+          AND BTRIM(COALESCE(ac.batch::TEXT, ''))
+              = BTRIM(COALESCE(v_dtl.batch::TEXT, ''))
+        LIMIT 1;
+
+        v_nilai := COALESCE(v_nilai, 0);
+        IF v_nilai > 0 AND v_qty > 0 THEN
+            v_harga := ROUND(v_nilai / v_qty, 6);
+        END IF;
+    END IF;
+
+    v_bruto := v_nilai;
+    v_dpp   := v_nilai;
+    v_pajak := 0;
+    v_total := v_nilai + v_pajak;
+
+    -- idcoa = COA BEBAN
+    v_idcoa := COALESCE(NULLIF(BTRIM(v_dtl.idcoa::TEXT), ''), '');
+    IF v_idcoa = '' THEN
+        v_idcoa := sc_trx.fn_resolve_pmk_expense_coa(
+            v_dtl.idcostcenter::TEXT,
+            v_dtl.idbarang::TEXT,
+            COALESCE(v_dtl.pbiaya::TEXT, '')
+        );
+    END IF;
+    IF v_idcoa IS NULL THEN
+        RAISE EXCEPTION
+            'COA beban tidak ter-resolve untuk PMK % line %. cost center=%, barang=%',
+            p_docno, v_dtl.idurut,
+            COALESCE(v_dtl.idcostcenter::TEXT, ''),
+            COALESCE(v_dtl.idbarang::TEXT, '');
+    END IF;
+
+    -- counter_idcoa = COA PERSEDIAAN
+    v_counter := COALESCE(NULLIF(BTRIM(v_dtl.counter_idcoa::TEXT), ''), '');
+    IF v_counter = '' THEN
+        SELECT NULLIF(BTRIM(to_jsonb(b)->>'ppersediaan'), '')
+        INTO v_counter
+        FROM sc_mst.mbarang b
+        WHERE BTRIM(to_jsonb(b)->>'idbarang') = BTRIM(v_dtl.idbarang::TEXT)
+        LIMIT 1;
+    END IF;
+    IF v_counter IS NULL THEN
+        RAISE EXCEPTION
+            'COA persediaan tidak ditemukan untuk barang %',
+            COALESCE(v_dtl.idbarang::TEXT, '');
+    END IF;
+
+    v_keterangan := TRIM(
+        COALESCE(v_dtl.description, '') ||
+        CASE
+            WHEN NULLIF(BTRIM(COALESCE(v_dtl.nmcostcenter::TEXT, '')), '') IS NOT NULL
+            THEN ' | CC: ' || BTRIM(v_dtl.nmcostcenter::TEXT)
+            ELSE ''
+        END
+    );
+
+    -- ✅ line_no pakai idurut_view (fallback idurut)
+    v_line_no := GREATEST(
+        COALESCE(v_dtl.idurut_view, v_dtl.idurut, 1),
+        1
+    );
+
+    v_tx_uid := MD5(BTRIM(p_docno) || '|' || COALESCE(v_dtl.iduniq, '') || '|pmk');
+
+    IF EXISTS (
+        SELECT 1 FROM sc_trx.transaction_dt
+        WHERE BTRIM(docno) = BTRIM(p_docno)
+          AND uniqueid = v_tx_uid
+    ) THEN
+        UPDATE sc_trx.transaction_dt SET
+            journal_type  = v_journal,
+            type_in_out   = v_type,
+            doctype       = 'PMKBRG',           -- ✅ FIX
+            line_no       = v_line_no,          -- ✅ FIX
+            docdate       = COALESCE(v_mst.docdate::DATE, CURRENT_DATE),
+            idbranch      = v_idbranch,
+            cabang        = BTRIM(COALESCE(v_mst.cabang, '')),
+            ref_docno     = BTRIM(COALESCE(v_mst.docref, '')),  -- ✅ FIX
+            ref_doctype   = 'PMK',                              -- ✅ FIX
+            idbarang      = BTRIM(COALESCE(v_dtl.idbarang, '')),
+            namabarang    = BTRIM(COALESCE(v_dtl.nmbarang, '')),
+            idunit        = BTRIM(COALESCE(v_dtl.unit, '')),
+            warehouse     = v_idlocation,
+            idarea        = NULL, -- PMK tidak pernah mengisi idarea
+            bin           = '',
+            batch         = BTRIM(COALESCE(v_dtl.batch, '')),
+            lotno         = '',
+            qty           = v_qty,
+            harga         = v_harga,
+            bruto         = v_bruto,
+            discount      = 0,
+            nilai         = v_nilai,
+            dpp           = v_dpp,
+            pajak         = v_pajak,
+            total         = v_total,
+            idtax         = v_idtax,
+            isinclusive   = v_isincl,
+            currcode      = v_currcode,
+            kurs          = v_kurs,
+            idcoa         = v_idcoa,
+            counter_idcoa = v_counter,
+            debet_kredit  = 'D',
+            keterangan    = v_keterangan,
+            updatedby     = v_mst.updateby,
+            updateddate   = CURRENT_TIMESTAMP
+        WHERE BTRIM(docno) = BTRIM(p_docno)
+          AND uniqueid = v_tx_uid;
+    ELSE
+        INSERT INTO sc_trx.transaction_dt (
+            uniqueid, source_uniqueid,
+            docno, doctype, journal_type, line_no, docdate,
+            idbranch, cabang, type_in_out,
+            ref_docno, ref_doctype,
+            idbarang, namabarang, idunit, warehouse,
+            bin, batch, lotno,
+            qty, harga, bruto, discount, nilai, dpp, pajak, total,
+            idtax, isinclusive, currcode, kurs,
+            idcoa, counter_idcoa, debet_kredit,
+            keterangan, createdby
+        )
+        VALUES (
+            v_tx_uid,
+            COALESCE(v_dtl.iduniq, ''),
+            BTRIM(p_docno),
+            'PMKBRG',
+            v_journal,
+            v_line_no,
+            COALESCE(v_mst.docdate::DATE, CURRENT_DATE),
+            v_idbranch,
+            BTRIM(COALESCE(v_mst.cabang, '')),
+            v_type,
+            BTRIM(COALESCE(v_mst.docref, '')),
+            'PMK',
+            BTRIM(COALESCE(v_dtl.idbarang, '')),
+            BTRIM(COALESCE(v_dtl.nmbarang, '')),
+            BTRIM(COALESCE(v_dtl.unit, '')),
+            v_idlocation, -- warehouse saja; idarea tidak diisi
+            '', BTRIM(COALESCE(v_dtl.batch, '')), '',
+            v_qty, v_harga, v_bruto, 0, v_nilai, v_dpp, v_pajak, v_total,
+            v_idtax, v_isincl, v_currcode, v_kurs,
+            v_idcoa, v_counter, 'D',
+            v_keterangan,
+            COALESCE(v_mst.inputby, 'SYSTEM')
+        );
+    END IF;
+END;
+$$;
+
+-- Verifikasi: definisi fungsi tidak lagi mengisi idarea dari idlocation.
+DO $$
+DECLARE
+    v_def TEXT;
+BEGIN
+    v_def := pg_get_functiondef(
+        'sc_trx.fn_sync_pmk_dtl_to_transaction(text,text)'::regprocedure
+    );
+
+    IF position('idarea        = v_idlocation' IN v_def) > 0 THEN
+        RAISE EXCEPTION 'Patch gagal: assignment idarea = v_idlocation masih ditemukan.';
+    END IF;
+
+    IF position('idbarang, namabarang, idunit, idarea, warehouse' IN v_def) > 0 THEN
+        RAISE EXCEPTION 'Patch gagal: kolom idarea masih ada pada INSERT.';
+    END IF;
+
+    RAISE NOTICE 'PMK BRNG: idarea tidak lagi diisi oleh trigger sync.';
+END;
+$$;
+
+COMMIT;

@@ -143,6 +143,55 @@ function lpbGridAlert(message) {
     });
 }
 
+/* =========================================================
+ * VALIDASI PERIODE SIMPAN FINAL LPB
+ * - Docdate wajib berada pada bulan yang sama dengan periode
+ *   login (session logindate) yang dikirim view lewat data-*.
+ * - Periode login yang sudah TUTUP tidak boleh disimpan.
+ * Dipakai guard submit #formPO (Simpan Final Data).
+ * ========================================================= */
+function lpbGridPeriodeInfo() {
+    var $el = $('#docdate');
+
+    return {
+        loginDate: $.trim(String($el.attr('data-login-date') || '')),
+        loginPeriod: $.trim(String($el.attr('data-login-period') || '')),
+        start: $.trim(String($el.attr('data-login-start') || '')),
+        end: $.trim(String($el.attr('data-login-end') || '')),
+        tutup: $.trim(String($el.attr('data-periode-tutup') || '0')) === '1',
+        keterangan: $.trim(String($el.attr('data-periode-keterangan') || ''))
+    };
+}
+
+function lpbGridPeriodeMessage() {
+    var info = lpbGridPeriodeInfo();
+    var docdate = $.trim(String($('#docdate').val() || ''));
+
+    if (docdate === '') {
+        return 'Tanggal dokumen wajib diisi sebelum Simpan Final.';
+    }
+
+    var d = moment(docdate, ['DD-MM-YYYY', 'D-M-YYYY', 'YYYY-MM-DD'], true);
+
+    if (!d.isValid()) {
+        return 'Format tanggal dokumen harus DD-MM-YYYY (contoh: ' + (info.loginDate || '17-12-2026') + ').';
+    }
+
+    if (info.loginPeriod !== '' && d.format('MM-YYYY') !== info.loginPeriod) {
+        return 'Tanggal dokumen (' + d.format('DD-MM-YYYY') + ') tidak sama dengan periode login ('
+            + info.loginPeriod + '). Ubah tanggal ke bulan periode login terlebih dahulu.';
+    }
+
+    if (info.tutup) {
+        return 'Periode ' + (info.loginPeriod || d.format('MM-YYYY')) + ' sudah TUTUP'
+            + (info.keterangan !== '' ? ' (' + info.keterangan + ')' : '')
+            + '. Simpan Final tidak dapat dilakukan pada periode yang sudah ditutup.';
+    }
+
+    return '';
+}
+
+
 function lpbGridDocno() {
     var prefix = $.trim($('#prefix').val() || '').toUpperCase();
     var infix = $.trim($('#infix').val() || '');
@@ -2286,6 +2335,17 @@ $(function () {
 
     /* guard Simpan Final */
     $(document).off('submit.vppgrid', '#formPO').on('submit.vppgrid', '#formPO', function (e) {
+
+        /* guard periode: docdate wajib di bulan login & periode belum TUTUP */
+        var periodePesan = lpbGridPeriodeMessage();
+
+        if (periodePesan !== '') {
+            e.preventDefault();
+            lpbGridAlert(periodePesan);
+            $('#docdate').trigger('focus');
+            return;
+        }
+
         var $editor = lpbGridBody().children('tr.lpb-row-draft').last();
 
         if ($editor.length && lpbGridEditorDirty($editor)) {
@@ -2303,8 +2363,15 @@ $(function () {
         if ($.trim($('#docno').val() || '') === '') {
             e.preventDefault();
             lpbGridAlert('No. Jurnal belum terbentuk. Periksa Cabang / Job dan Nomor Jurnal.');
+            return;
+        }
+        /* konfirmasi setelah validasi periode & detail lolos */
+        if (!window.confirm('Finish Entry?')) {
+            e.preventDefault();
+            return;
         }
     });
+
 
     /* autofill cabang sesuai user login (pola sama dengan Add PP) */
     lpbGridInitBranchAutofill();
