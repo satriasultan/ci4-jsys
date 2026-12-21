@@ -4025,9 +4025,9 @@ class Globalmodule extends BaseController
                 $row = $this->db->query("
                     SELECT (COALESCE(SUM(qty_in), 0) - COALESCE(SUM(qty_out), 0)) AS saldo
                     FROM sc_trx.stkblc
-                    WHERE TRIM(idbarang)   = ?
-                      AND TRIM(idlocation) = ?
-                      AND COALESCE(NULLIF(TRIM(batch), ''), '') = ?
+                    WHERE TRIM(idbarang)   = BTRIM(?)
+                      AND TRIM(idlocation) = BTRIM(?)
+                      AND COALESCE(NULLIF(TRIM(batch), ''), '') = BTRIM(?)
                       AND COALESCE(grouptype, 'STOCK') = 'STOCK'
                 ", [$idbarang, $loccode, $batch])->getRowArray();
 

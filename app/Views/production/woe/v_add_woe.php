@@ -962,8 +962,13 @@
         </div><!-- /.container-fluid -->
     </div>
 
-    <?php echo $message;?>
-    <?php
+<?php echo $message;?>
+<?php if (session()->getFlashdata('woe_error')): ?>
+    <div class="alert alert-danger" style="margin: 10px 15px;">
+        <?= esc(session()->getFlashdata('woe_error')) ?>
+    </div>
+<?php endif; ?>
+<?php
     $isIT = isset($userinfo['rolename']) && trim($userinfo['rolename']) === 'IT';
     $disabled = $isIT ? '' : 'disabled';
 

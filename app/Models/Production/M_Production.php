@@ -3473,6 +3473,38 @@ left outer join sc_mst.trxtype z on trim(coalesce(z.jenistrx,''))='I.R.A.1' and 
         return $this->db->query($sql, [$docno, $inputby]);
     }
 
+    /* Detail draft MR yang belum punya HPP (avg cost = 0) pada tanggal tertentu.
+       Dipakai final input untuk memastikan harga pengganti (HPP terakhir) memang
+       ada sebelum dokumen difinalkan. Tidak mengubah data apa pun.
+       $docdate format Y-m-d (boleh '' -> pakai docdate draft/header). */
+    public function q_tmp_materialrelease_hpp_kosong($docno, $inputby, $docdate)
+    {
+        $sql = "SELECT btrim(d.idbarang)                AS idbarang,
+                       btrim(d.nmbarang)                AS nmbarang,
+                       btrim(coalesce(d.spec, ''))      AS spec,
+                       coalesce(d.qty, 0)               AS qty,
+                       btrim(coalesce(h.idlocation, '')) AS idlocation,
+                       d.uniqueid                       AS uniqueid,
+                       d.docdate                        AS docdate
+                    FROM sc_tmp.materialrelease_dtl d
+                    JOIN sc_tmp.materialrelease_mst h
+                      ON btrim(h.docno)   = btrim(d.docno)
+                     AND btrim(h.inputby) = btrim(d.inputby)
+                    WHERE btrim(d.docno) = btrim(?)
+                      AND coalesce(d.inputby, '') = ?
+                      AND sc_trx.fn_inventory_avg_before(
+                              d.idbarang,
+                              coalesce(h.idlocation, ''),
+                              btrim(coalesce(d.spec, '')),
+                              coalesce(nullif(?::text, '')::date, d.docdate, h.docdate, CURRENT_DATE),
+                              CURRENT_TIMESTAMP::timestamp,
+                              NULL::text
+                          ) <= 0
+                    ORDER BY d.idurut";
+
+        return $this->db->query($sql, [$docno, $inputby, $docdate]);
+    }
+
     /* Status WO. Dipakai untuk aturan: hanya WO status 'F' yang boleh ditarik. */
     public function q_wo_status($wono)
     {

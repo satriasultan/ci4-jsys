@@ -1344,10 +1344,16 @@ class Report extends BaseController
             FROM sc_trx.po_dtl pod
             INNER JOIN sc_trx.po po ON TRIM(po.docno) = TRIM(pod.docno)
             LEFT JOIN (
-                SELECT TRIM(uniqueid) AS uniqueid, SUM(qty) AS total_lpb
+                SELECT TRIM(docnopo)  AS docnopo,
+                       TRIM(uniqueid) AS uniqueid,
+                       SUM(qty)       AS total_lpb
                 FROM sc_trx.lpb_dtl
-                GROUP BY TRIM(uniqueid)
+                WHERE COALESCE(TRIM(docnopo), '') <> ''
+                  AND uniqueid IS NOT NULL
+                  AND TRIM(uniqueid) <> ''
+                GROUP BY TRIM(docnopo), TRIM(uniqueid)
             ) agg ON agg.uniqueid = TRIM(pod.uniqueid)
+                 AND agg.docnopo  = TRIM(pod.docno)
             $whereSql
 
             UNION ALL
@@ -1379,11 +1385,18 @@ class Report extends BaseController
             FROM sc_trx.po_dtl pod
             INNER JOIN sc_trx.po po       ON TRIM(po.docno)     = TRIM(pod.docno)
             INNER JOIN sc_trx.lpb_dtl lpb ON TRIM(lpb.uniqueid) = TRIM(pod.uniqueid)
+                                         AND TRIM(lpb.docnopo)  = TRIM(pod.docno)
             LEFT JOIN (
-                SELECT TRIM(uniqueid) AS uniqueid, SUM(qty) AS total_lpb
+                SELECT TRIM(docnopo)  AS docnopo,
+                       TRIM(uniqueid) AS uniqueid,
+                       SUM(qty)       AS total_lpb
                 FROM sc_trx.lpb_dtl
-                GROUP BY TRIM(uniqueid)
+                WHERE COALESCE(TRIM(docnopo), '') <> ''
+                  AND uniqueid IS NOT NULL
+                  AND TRIM(uniqueid) <> ''
+                GROUP BY TRIM(docnopo), TRIM(uniqueid)
             ) agg ON agg.uniqueid = TRIM(pod.uniqueid)
+                 AND agg.docnopo  = TRIM(pod.docno)
             $whereSql
         ";
 
@@ -1531,10 +1544,16 @@ class Report extends BaseController
                 FROM sc_trx.po_dtl pod
                 INNER JOIN sc_trx.po po ON TRIM(po.docno) = TRIM(pod.docno)
                 LEFT JOIN (
-                    SELECT TRIM(uniqueid) AS uniqueid, SUM(qty) AS total_lpb
+                    SELECT TRIM(docnopo)  AS docnopo,
+                           TRIM(uniqueid) AS uniqueid,
+                           SUM(qty)       AS total_lpb
                     FROM sc_trx.lpb_dtl
-                    GROUP BY TRIM(uniqueid)
+                    WHERE COALESCE(TRIM(docnopo), '') <> ''
+                      AND uniqueid IS NOT NULL
+                      AND TRIM(uniqueid) <> ''
+                    GROUP BY TRIM(docnopo), TRIM(uniqueid)
                 ) agg ON agg.uniqueid = TRIM(pod.uniqueid)
+                     AND agg.docnopo  = TRIM(pod.docno)
                 $whereSql
 
                 UNION ALL
@@ -1566,11 +1585,18 @@ class Report extends BaseController
                 FROM sc_trx.po_dtl pod
                 INNER JOIN sc_trx.po po       ON TRIM(po.docno)     = TRIM(pod.docno)
                 INNER JOIN sc_trx.lpb_dtl lpb ON TRIM(lpb.uniqueid) = TRIM(pod.uniqueid)
+                                             AND TRIM(lpb.docnopo)  = TRIM(pod.docno)
                 LEFT JOIN (
-                    SELECT TRIM(uniqueid) AS uniqueid, SUM(qty) AS total_lpb
+                    SELECT TRIM(docnopo)  AS docnopo,
+                           TRIM(uniqueid) AS uniqueid,
+                           SUM(qty)       AS total_lpb
                     FROM sc_trx.lpb_dtl
-                    GROUP BY TRIM(uniqueid)
+                    WHERE COALESCE(TRIM(docnopo), '') <> ''
+                      AND uniqueid IS NOT NULL
+                      AND TRIM(uniqueid) <> ''
+                    GROUP BY TRIM(docnopo), TRIM(uniqueid)
                 ) agg ON agg.uniqueid = TRIM(pod.uniqueid)
+                     AND agg.docnopo  = TRIM(pod.docno)
                 $whereSql
             ";
 

@@ -10823,7 +10823,21 @@ class Production extends BaseController
 
     function finalEntryWOE() {
         $nama = trim($this->session->get('nama'));
-        $docno = trim($this->request->getPost('docno'));
+
+        /* Nomor dari hidden #docno. Bila kosong, bangun dari prefix/infix/suffix
+           agar nomor yang terlihat user tidak hilang. */
+        $docno = strtoupper(trim((string) $this->request->getPost('docno')));
+
+        if ($docno === '') {
+            $postPrefix = strtoupper(trim((string) $this->request->getPost('prefix')));
+            $postInfix  = trim((string) $this->request->getPost('infix'));
+            $postSuffix = strtoupper(trim((string) $this->request->getPost('suffix')));
+
+            if ($postPrefix !== '' && $postInfix !== '' && $postSuffix !== '') {
+                $docno = $postPrefix . '/' . $postInfix . '/' . $postSuffix;
+            }
+        }
+
         $logSnapshot = $this->productionLogSnapshot('I.R.A.5', $docno, array('event' => 'FINALIZE'));
         $logAction   = $this->productionLogExists('sc_trx.woe', $docno) ? 'U' : 'I';
 
@@ -10841,6 +10855,24 @@ class Production extends BaseController
                 'modul' => 'I.R.A.5',
             ];
             $builder_trxerror->insert($infotrxerror);
+            return redirect()->to(base_url('/production/trans/addWOE'));
+        }
+
+        /* Format wajib PREFIX/YYMM/SUFFIX (contoh WE3/2612/PB0077).
+           Nomor yang diketik user dipakai apa adanya; nomor yang sudah
+           terpakai ditangani trigger sc_trx.tr_woe_finalize. */
+        if (!preg_match('/^[A-Z0-9]{1,3}\/[0-9]{4}\/[A-Z0-9]{0,2}[0-9]{4}$/', $docno)) {
+            $builder_trxerror->insert([
+                'userid' => $nama,
+                'errorcode' => 3,
+                'modul' => 'I.R.A.5',
+            ]);
+
+            session()->setFlashdata(
+                'woe_error',
+                'Nomor dokumen ' . $docno . ' tidak valid. Gunakan format PREFIX/YYMM/SUFFIX, contoh WE3/2612/PB0077.'
+            );
+
             return redirect()->to(base_url('/production/trans/addWOE'));
         }
 
@@ -13356,6 +13388,65 @@ class Production extends BaseController
                 'prod_msg',
                 $this->prod_msg('error', 'Masih ada ' . $stat['qtyinvalid'] . ' baris detail dengan QTY 0 / tidak valid.')
             );
+        }
+
+        // =====================================
+        // VALIDASI HPP (avg cost) SEBELUM FINAL
+        // =====================================
+        // HPP pada tanggal dokumen bisa 0 karena saldo stok pada tanggal tsb
+        // minus (data awal belum benar). Trigger DB (aa_mr_harga_fallback)
+        // akan memakai HPP terakhir yang tersedia TANPA mengubah docdate.
+        // Di sini hanya dipastikan HPP pengganti itu memang ada; bila tidak ada
+        // sama sekali, final dibatalkan dengan pesan yang jelas.
+        $docdateHdr = trim((string) ($draft['row']['docdate'] ?? ''));
+
+        $hppKosong = $this->m_production
+            ->q_tmp_materialrelease_hpp_kosong($docno, $nama, $docdateHdr)
+            ->getResultArray();
+
+        if (!empty($hppKosong)) {
+            $hppKosongHariIni = $this->m_production
+                ->q_tmp_materialrelease_hpp_kosong($docno, $nama, date('Y-m-d'))
+                ->getResultArray();
+
+            if (!empty($hppKosongHariIni)) {
+                $daftar = array();
+
+                foreach ($hppKosongHariIni as $hk) {
+                    $idb = trim((string) ($hk['idbarang'] ?? ''));
+                    $nmb = trim((string) ($hk['nmbarang'] ?? ''));
+
+                    $daftar[] = ($idb !== '' ? $idb : '-') . ($nmb !== '' ? ' (' . $nmb . ')' : '');
+                }
+
+                $daftar = array_values(array_unique($daftar));
+                $jml    = count($daftar);
+
+                if ($jml > 10) {
+                    $daftar = array_slice($daftar, 0, 10);
+                    $daftar[] = 'dan ' . ($jml - 10) . ' item lainnya';
+                }
+
+                return redirect()->to($url_list)->with(
+                    'prod_msg',
+                    $this->prod_msg('error',
+                        'Tidak dapat di-final: HPP untuk item berikut belum tersedia pada tanggal dokumen maupun sampai '
+                        . date('d-m-Y') . ' : ' . implode(', ', $daftar)
+                        . '. Input dulu penerimaan/saldo awal untuk item tersebut, atau pilih gudang lain.')
+                );
+            }
+
+            // HPP tanggal dokumen 0 tetapi HPP terakhir tersedia -> trigger DB
+            // memakai HPP terakhir. Catat jejaknya untuk kebutuhan rebalance.
+            $logDaftar = array();
+
+            foreach ($hppKosong as $hk) {
+                $logDaftar[] = trim((string) ($hk['idbarang'] ?? '')) . ' qty=' . trim((string) ($hk['qty'] ?? ''));
+            }
+
+            log_message('warning', 'final_input_materialrelease [' . $docno . '] HPP tgl '
+                . $docdateHdr . ' kosong, memakai HPP terakhir per ' . date('Y-m-d') . ' : '
+                . implode('; ', $logDaftar));
         }
 
         // =====================================
@@ -18276,7 +18367,12 @@ class Production extends BaseController
             for ($i = count($tables) - 1; $i >= 0; $i--) {
                 $t = $tables[$i];
                 $this->archiveProductionDoc($t['table'], $t['arch'], $t['key'], $docno, $nama);
-                $db->query("DELETE FROM {$t['table']} WHERE BTRIM({$t['key']}) = BTRIM(?)", [$docno]);
+
+                $hapusOk = $db->query("DELETE FROM {$t['table']} WHERE BTRIM({$t['key']}) = BTRIM(?)", [$docno]);
+
+                if ($hapusOk === false) {
+                    throw new \RuntimeException('Gagal menghapus ' . $t['table'] . ' : ' . $this->prod_errorDb());
+                }
             }
 
             /* LOG — dilakukan SETELAH commit agar kegagalan log tidak membatalkan hapus.
@@ -18443,7 +18539,8 @@ class Production extends BaseController
 
     /**
      * Salin baris dokumen ke tabel arsip sc_his sebelum dihapus.
-     * Kolom arsip identik dengan tabel sumber (dibuat dengan LIKE) + deletedby/deleteddate.
+     * Hanya kolom yang ada di KEDUA tabel yang disalin (irisan), karena tabel
+     * arsip bisa tertinggal saat kolom baru ditambahkan ke tabel sumber.
      */
     private function archiveProductionDoc(string $srcTable, string $archTable, string $keyCol, string $docno, string $nama): int
     {
@@ -18451,7 +18548,7 @@ class Production extends BaseController
 
         $cols = [];
 
-        $rows = $this->db->query(
+        $srcCols = $this->db->query(
             "SELECT column_name
                FROM information_schema.columns
               WHERE table_schema = ? AND table_name = ?
@@ -18459,23 +18556,62 @@ class Production extends BaseController
             [$schema, $table]
         )->getResultArray();
 
-        foreach ($rows as $r) {
-            $cols[] = '"' . str_replace('"', '""', $r['column_name']) . '"';
+        if (count($srcCols) === 0) {
+            throw new \RuntimeException('Struktur tabel ' . $srcTable . ' tidak ditemukan.');
+        }
+
+        [$archSchema, $archTableOnly] = array_pad(explode('.', $archTable, 2), 2, '');
+
+        $archCols = $this->db->query(
+            "SELECT column_name
+               FROM information_schema.columns
+              WHERE table_schema = ? AND table_name = ?",
+            [$archSchema, $archTableOnly]
+        )->getResultArray();
+
+        if (count($archCols) === 0) {
+            throw new \RuntimeException('Struktur tabel arsip ' . $archTable . ' tidak ditemukan.');
+        }
+
+        $archNames = [];
+
+        foreach ($archCols as $r) {
+            $archNames[strtolower((string) $r['column_name'])] = true;
+        }
+
+        /* Hanya kolom yang ada di KEDUA tabel. Tabel arsip bisa tertinggal saat
+           kolom baru ditambahkan ke tabel sumber (mis. harga pada
+           sc_trx.materialrelease_dtl vs sc_his.materialrelease_del_dtl). */
+        foreach ($srcCols as $r) {
+            $namaKolom = (string) $r['column_name'];
+
+            if (!isset($archNames[strtolower($namaKolom)])) {
+                continue;
+            }
+
+            $cols[] = '"' . str_replace('"', '""', $namaKolom) . '"';
         }
 
         if (count($cols) === 0) {
-            throw new \RuntimeException('Struktur tabel ' . $srcTable . ' tidak ditemukan.');
+            throw new \RuntimeException('Tidak ada kolom yang sama antara ' . $srcTable . ' dan ' . $archTable . '.');
         }
 
         $colList = implode(', ', $cols);
 
-        $this->db->query(
+        $arsipOk = $this->db->query(
             "INSERT INTO {$archTable} ({$colList}, deletedby, deleteddate)
              SELECT {$colList}, ?, CURRENT_TIMESTAMP
                FROM {$srcTable}
               WHERE BTRIM({$keyCol}) = BTRIM(?)",
             [$nama, $docno]
         );
+
+        if ($arsipOk === false) {
+            /* Jangan panggil affectedRows() saat query gagal: pada driver ini
+               resultID=false sehingga pg_affected_rows() melempar TypeError dan
+               error asli PostgreSQL tertutup. */
+            throw new \RuntimeException('Gagal mengarsipkan ' . $srcTable . ' : ' . $this->prod_errorDb());
+        }
 
         return (int) $this->db->affectedRows();
     }

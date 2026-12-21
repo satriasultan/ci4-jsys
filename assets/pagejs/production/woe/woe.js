@@ -99,6 +99,16 @@ $('#btn-reset-tx').click(function(){ //button reset event click
 
 let skipRoleChange = false;
 
+/* true bila user sudah menentukan nomor dokumen sendiri (jangan ditimpa MAX+1) */
+let woeSuffixTouched = false;
+
+/* penanda respons penomoran agar respons lama tidak menimpa input terbaru */
+let woeSuffixRequestSeq = 0;
+
+/* prefix|infix|kodeSuffix terakhir yang nomornya sudah diambil dari server.
+   Dipakai agar perubahan prefix/infix memicu penomoran ulang. */
+let woeLastAutoKey = '';
+
 
 
 //EDIT ITEM
@@ -108,7 +118,17 @@ function documentReadable(){
     //     keyboard: false, //remove option to close with keyboard
     //     show: false //Display loader!
     // });
-    var docno = $('[name="docno"]').val()
+    var docno = $.trim($('[name="docno"]').val() || '')
+
+    /*
+     * Halaman input baru (belum ada nomor/draft): jangan hydrate draft.
+     * Dulu hydrate memanggil loadNextSuffixWOE() sehingga nomor yang
+     * dipilih user tertimpa tawaran MAX+1.
+     */
+    if (docno === '') {
+        $("#loadMe").modal("hide");
+        return;
+    }
 
     /*
      * Auto-fill WO hanya berjalan di entry baru.
@@ -132,13 +152,29 @@ function documentReadable(){
             json.items = json.dataTables.items;
             json.incomplete_results = json.dataTables.incomplete_results;
 
-            $('[name="docno"]').val(json.dataTables.items[0].docno).prop('readonly', true);
-            var docnoData = json.dataTables.items[0].docno.trim();
-            let prefixParts = docnoData.split('/'); // ["JTS", "PH", "25", "08"]
+            if (!json.dataTables.items || json.dataTables.items.length === 0) {
+                // tidak ada draft untuk docno ini -> jangan hydrate apa pun
+                return data;
+            }
+
+            var woeDraft = json.dataTables.items[0];
+
+            $('[name="docno"]').val(woeDraft.docno).prop('readonly', true);
+            var docnoData = (woeDraft.docno || '').trim();
+            let prefixParts = docnoData.split('/'); // ["WE3", "2612", "PB0077"]
             $('[name="prefix"]').val(prefixParts[0]).prop('readonly', true);
             $('[name="infix"]').val(prefixParts[1]).prop('readonly', true);
             $('[name="suffix"]').val(prefixParts[2]).prop('readonly', true);
-            loadNextSuffixWOE()
+
+            /* Nomor draft dipertahankan apa adanya.
+               loadNextSuffixWOE() TIDAK dipanggil di sini karena akan
+               menimpa nomor draft dengan tawaran MAX+1. */
+            woeSuffixTouched = true;
+
+            /* Tandai kunci prefix/infix draft supaya blur prefix tidak
+               memicu penomoran ulang nomor draft. */
+            woeLastAutoKey = (prefixParts[0] || '') + '|' + (prefixParts[1] || '')
+                           + '|' + (prefixParts[2] || '').substring(0, 2);
 
 
             //$('[name="idgroup"]').val(json.dataTables.items[0].idgroup);
@@ -890,11 +926,11 @@ $('#cabang').on('change', function () {
                     return;
                 }
 
-                currentKodeSuffix = res.kode_suffix; // PT / PA / PB
-                $('#infix').val(res.infix);          // YYMM
-                var prefix = res.prefix;
-                $('#prefix').val(prefix);
-                loadNextSuffixWOE()
+                    currentKodeSuffix = res.kode_suffix; // PT / PA / PB
+                    $('#infix').val(res.infix);          // YYMM
+                    var prefix = res.prefix;
+                    $('#prefix').val(prefix);
+                    loadNextSuffixWOE(true)
 
                 var infix = (res.infix || '').toString();
                 if (infix.length === 4) {
@@ -947,22 +983,85 @@ $('#cabang').on('change', function () {
                     $el.val(selectedDate.format('DD-MM-YYYY'));
                 }
 
-                $('#docno').val(
-                    prefix + '/' + res.infix + '/' + currentKodeSuffix + '0001'
-                );
-            }
-        });
+                    /* #docno diselaraskan oleh loadNextSuffixWOE()/syncWoeDocno()
+                       agar tidak menunjuk nomor lain (dulu diisi '...0001'). */
+                    syncWoeDocno();
+                }
+            });
     }
 
 });
 
 
-function loadNextSuffixWOE() {
+/* ==================================================================
+ * NOMOR DOKUMEN WOE
+ * ------------------------------------------------------------------
+ * Aturan:
+ *  - Sistem tetap menawarkan nomor terbesar + 1 (MAX+1).
+ *  - Nomor yang diketik/dipilih user HARUS dipakai apa adanya.
+ *    Hidden #docno (yang diposting form final) wajib ikut berubah.
+ * ================================================================== */
+
+/* Bangun docno dari prefix/infix/suffix yang terlihat user. */
+function woeBuildDocno() {
+    let prefix = $.trim($('#prefix').val()).toUpperCase();
+    let infix  = $.trim($('#infix').val());
+    let suffix = $.trim($('#suffix').val()).toUpperCase();
+
+    if (!prefix || !infix || !suffix) return '';
+
+    return prefix + '/' + infix + '/' + suffix;
+}
+
+/* Selaraskan hidden #docno dengan prefix/infix/suffix. */
+function syncWoeDocno() {
+    let docno = woeBuildDocno();
+
+    if (docno !== '') {
+        $('#docno').val(docno);
+    }
+
+    return docno;
+}
+
+/* User mengubah nomor secara manual -> tandai & sinkronkan. */
+$(document).on('input change', '#prefix, #infix, #suffix', function () {
+    woeSuffixTouched = true;
+    syncWoeDocno();
+});
+
+function loadNextSuffixWOE(force) {
 
     let prefix = $.trim($('#prefix').val()).toUpperCase();
     let infix = $.trim($('#infix').val());
 
     if (!prefix || !infix || !currentKodeSuffix) return;
+
+    let autoKey = prefix + '|' + infix + '|' + currentKodeSuffix;
+
+    /* Prefix/infix berubah (mis. WO -> WE3) => nomor terakhir prefix baru
+       WAJIB dibaca ulang, walaupun field suffix masih berisi nomor lama. */
+    if (!force && autoKey !== woeLastAutoKey) {
+        force = true;
+    }
+
+    /*
+     * Jangan menimpa nomor yang sudah ditentukan user pada prefix yang sama.
+     * Tawaran MAX+1 hanya dipakai saat suffix masih kosong, atau saat
+     * dipaksa (ganti cabang / ganti prefix sehingga kode suffix berubah).
+     */
+    if (!force && (woeSuffixTouched || $.trim($('#suffix').val()) !== '')) {
+        syncWoeDocno();
+        return;
+    }
+
+    if (force) {
+        /* nomor lama (prefix/cabang lama) dibuang, tunggu tawaran baru.
+           Input user SETELAH ini tetap dihormati. */
+        woeSuffixTouched = false;
+    }
+
+    let requestSeq = ++woeSuffixRequestSeq;
 
     $.ajax({
         url: HOST_URL + '/production/trans/getNextSuffixWOE',
@@ -974,6 +1073,15 @@ function loadNextSuffixWOE() {
         },
         dataType: 'json',
         success: function (res) {
+            /* respons usang -> abaikan */
+            if (requestSeq !== woeSuffixRequestSeq) return;
+
+            /* user sudah mengetik nomor sendiri saat menunggu -> jangan timpa */
+            if (woeSuffixTouched) {
+                syncWoeDocno();
+                return;
+            }
+
             if (!res.success) {
                 Swal.fire('Error', res.message, 'warning');
                 return;
@@ -983,14 +1091,15 @@ function loadNextSuffixWOE() {
                 res.suffix || ''
             );
 
-            $('#suffix')
-                .val(suffix)
-                .trigger('change');
+            $('#suffix').val(suffix);
 
-            $('#docno').val(
-                prefix + '/' + infix + '/' + res.suffix
-            );
+            /* nilai berasal dari sistem -> belum dianggap input user */
+            woeSuffixTouched = false;
 
+            /* catat prefix/infix yang nomornya sudah diambil */
+            woeLastAutoKey = autoKey;
+
+            syncWoeDocno();
         }
     });
 
