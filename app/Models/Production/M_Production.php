@@ -3473,9 +3473,59 @@ left outer join sc_mst.trxtype z on trim(coalesce(z.jenistrx,''))='I.R.A.1' and 
         return $this->db->query($sql, [$docno, $inputby]);
     }
 
-    /* Detail draft MR yang belum punya HPP (avg cost = 0) pada tanggal tertentu.
-       Dipakai final input untuk memastikan harga pengganti (HPP terakhir) memang
-       ada sebelum dokumen difinalkan. Tidak mengubah data apa pun.
+    /**
+     * Harga (HPP) Material Release sesuai policy yang disepakati:
+     *   1) average per tanggal dari sc_trx.stkblc (fn_avgcost_stkblc; transfer
+     *      antar lokasi dikecualikan sehingga tidak tercemar transfer nilai 0)
+     *   2) fallback stkblc_avgcost pada barang + batch + gudang yang sama
+     *   3) fallback agregat stkblc_avgcost pada barang + batch
+     * Mengembalikan 0 bila ketiganya tidak tersedia.
+     *
+     * $docdate format Y-m-d (null / '' -> CURRENT_DATE).
+     */
+    public function q_mr_hpp_price($idbarang, $spec, $unit, $docdate, $idlocation)
+    {
+        $sql = "SELECT COALESCE(
+                    NULLIF(sc_trx.fn_avgcost_stkblc(
+                        BTRIM(?), BTRIM(COALESCE(?, '')), BTRIM(COALESCE(?, '')),
+                        COALESCE(?::date, CURRENT_DATE)
+                    ), 0),
+                    (SELECT NULLIF(ac.avg_cost, 0)
+                       FROM sc_trx.stkblc_avgcost ac
+                      WHERE BTRIM(ac.idbarang) = BTRIM(?)
+                        AND BTRIM(COALESCE(ac.batch, '')) = BTRIM(COALESCE(?, ''))
+                        AND BTRIM(ac.idlocation) = BTRIM(COALESCE(?, ''))
+                        AND COALESCE(ac.avg_cost, 0) <> 0
+                      ORDER BY ac.updated_at DESC NULLS LAST
+                      LIMIT 1),
+                    (SELECT CASE WHEN COALESCE(SUM(ac.qty), 0) <> 0
+                                 THEN SUM(ac.total_value) / SUM(ac.qty)
+                                 ELSE MAX(NULLIF(ac.avg_cost, 0)) END
+                       FROM sc_trx.stkblc_avgcost ac
+                      WHERE BTRIM(ac.idbarang) = BTRIM(?)
+                        AND BTRIM(COALESCE(ac.batch, '')) = BTRIM(COALESCE(?, ''))),
+                    0
+                ) AS harga";
+
+        $row = $this->db->query($sql, [
+            (string) $idbarang,
+            (string) $spec,
+            (string) $unit,
+            ($docdate === null || trim((string) $docdate) === '') ? date('Y-m-d') : $docdate,
+            (string) $idbarang,
+            (string) $spec,
+            (string) $idlocation,
+            (string) $idbarang,
+            (string) $spec,
+        ])->getRowArray();
+
+        return (float) ($row['harga'] ?? 0);
+    }
+
+    /* Detail draft MR yang belum punya HPP pada tanggal tertentu memakai policy
+       q_mr_hpp_price() di atas (stkblc per tanggal -> fallback stkblc_avgcost).
+       Dipakai final input untuk memastikan harga pengganti memang ada sebelum
+       dokumen difinalkan. Tidak mengubah data apa pun.
        $docdate format Y-m-d (boleh '' -> pakai docdate draft/header). */
     public function q_tmp_materialrelease_hpp_kosong($docno, $inputby, $docdate)
     {
@@ -3492,13 +3542,29 @@ left outer join sc_mst.trxtype z on trim(coalesce(z.jenistrx,''))='I.R.A.1' and 
                      AND btrim(h.inputby) = btrim(d.inputby)
                     WHERE btrim(d.docno) = btrim(?)
                       AND coalesce(d.inputby, '') = ?
-                      AND sc_trx.fn_inventory_avg_before(
-                              d.idbarang,
-                              coalesce(h.idlocation, ''),
-                              btrim(coalesce(d.spec, '')),
-                              coalesce(nullif(?::text, '')::date, d.docdate, h.docdate, CURRENT_DATE),
-                              CURRENT_TIMESTAMP::timestamp,
-                              NULL::text
+                      AND UPPER(BTRIM(COALESCE(d.doctype_detail, 'MATERIAL'))) = 'MATERIAL'
+                      AND COALESCE(
+                            NULLIF(sc_trx.fn_avgcost_stkblc(
+                                d.idbarang::text,
+                                btrim(coalesce(d.spec, ''))::text,
+                                btrim(coalesce(d.unit, ''))::text,
+                                coalesce(nullif(?::text, '')::date, d.docdate, h.docdate, CURRENT_DATE)
+                            ), 0),
+                            (SELECT NULLIF(ac.avg_cost, 0)
+                               FROM sc_trx.stkblc_avgcost ac
+                              WHERE BTRIM(ac.idbarang) = BTRIM(d.idbarang)
+                                AND BTRIM(COALESCE(ac.batch, '')) = BTRIM(COALESCE(d.spec, ''))
+                                AND BTRIM(ac.idlocation) = BTRIM(COALESCE(h.idlocation, ''))
+                                AND COALESCE(ac.avg_cost, 0) <> 0
+                              ORDER BY ac.updated_at DESC NULLS LAST
+                              LIMIT 1),
+                            (SELECT CASE WHEN COALESCE(SUM(ac.qty), 0) <> 0
+                                         THEN SUM(ac.total_value) / SUM(ac.qty)
+                                         ELSE MAX(NULLIF(ac.avg_cost, 0)) END
+                               FROM sc_trx.stkblc_avgcost ac
+                              WHERE BTRIM(ac.idbarang) = BTRIM(d.idbarang)
+                                AND BTRIM(COALESCE(ac.batch, '')) = BTRIM(COALESCE(d.spec, ''))),
+                            0
                           ) <= 0
                     ORDER BY d.idurut";
 

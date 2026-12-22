@@ -356,7 +356,7 @@ function documentReadable() {
             // setJtsValue('[name="minimumqty"]', convertToDbNumber(item.minimumqty));
             $('[name="docdate"]')
                 .val(moment(item.docdate).format('DD-MM-YYYY'))
-                .prop('readonly', true);
+                .prop('readonly', false);
             $('[name="pemohon"]').val(item.pemohon).prop('disabled', true);
             $('[name="batchno"]').val(item.batchno);
             $('[name="buildfor"]').prop('disabled', true);
@@ -963,7 +963,9 @@ function loadMrStockInfo(item) {
         data: {
             idbarang: item,
             loccode:  loc,
-            batch:    spec
+            batch:    spec,
+            docdate:  (($('#docdate').val() || '') + '').trim(),
+            docno:    (($('#docno').val() || '') + '').trim()
         }
     }).done(function (res) {
         var total = parseFloat((res && res.total != null) ? res.total : 0) || 0;
@@ -1407,7 +1409,72 @@ $('#idlocation').on('change', function () {
     if ($('#modalDtlMaterialRelease').hasClass('show')) {
         loadMrStockInfo();
     }
+    mrHeaderChanged();
 });
+
+/* ------------------------------------------------------------------ */
+/* PERUBAHAN HEADER (tanggal / gudang)                                 */
+/* ------------------------------------------------------------------ */
+var mrHeaderSyncTimer = null;
+
+/**
+ * Simpan perubahan tanggal / gudang ke draft (status E), lalu segarkan info
+ * stok. Stok dibaca per tanggal dokumen dan tanpa pergerakan dokumen itu
+ * sendiri sehingga qty yang sama masih bisa disimpan saat edit.
+ */
+function mrHeaderPersist() {
+    var docno = ($('#docno').val() || '').toString().trim();
+
+    if (docno === '') {
+        return;
+    }
+
+    var docdate = ($('#docdate').val() || '').toString().trim();
+    var loc     = ($('#idlocation').val() || '').toString().trim();
+    var nmloc   = ($('#nmlocation').val() || '').toString().trim();
+
+    clearTimeout(mrHeaderSyncTimer);
+
+    mrHeaderSyncTimer = setTimeout(function () {
+        $.ajax({
+            type: 'POST',
+            url: HOST_URL + 'production/trans/update_tmp_materialrelease_header',
+            dataType: 'json',
+            data: {
+                docno:      docno,
+                docdate:    docdate,
+                idlocation: loc,
+                nmlocation: nmloc
+            }
+        }).done(function (res) {
+            if (!res || !res.success) {
+                if (res && res.message) {
+                    console.warn('[MR] ' + res.message);
+                }
+                return;
+            }
+
+            /* server mengembalikan Y-m-d -> tampilkan DD-MM-YYYY */
+            if (res.docdate) {
+                var part = String(res.docdate).split('-');
+
+                if (part.length === 3) {
+                    $('#docdate').val(part[2] + '-' + part[1] + '-' + part[0]);
+                }
+            }
+
+            loadMrStockInfo();
+
+            if (typeof mrlGridRefreshAllStock === 'function') {
+                mrlGridRefreshAllStock();
+            }
+        });
+    }, 250);
+}
+
+function mrHeaderChanged() {
+    mrHeaderPersist();
+}
 
 /*Location*/
 function formatLocation(repo) {

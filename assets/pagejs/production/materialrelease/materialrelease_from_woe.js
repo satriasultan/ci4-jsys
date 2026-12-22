@@ -341,6 +341,14 @@
                             $('#docdate').val(formatDMY(res.docdate));
                         }
                         lastDate = up($('#docdate').val());
+
+                        /* info stok mengikuti tanggal dokumen terbaru */
+                        if (typeof window.mrlGridRefreshAllStock === 'function') {
+                            window.mrlGridRefreshAllStock();
+                        }
+                        if (typeof window.loadMrStockInfo === 'function') {
+                            window.loadMrStockInfo();
+                        }
                     } else {
                         Swal.fire('Gagal', (res && res.message) ? res.message : 'Gagal mengubah tanggal.', 'error');
                         $('#docdate').val(lastDate);

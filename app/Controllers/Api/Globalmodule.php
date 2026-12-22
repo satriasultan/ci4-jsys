@@ -4018,6 +4018,8 @@ class Globalmodule extends BaseController
             $idbarang = trim($this->request->getPost('idbarang') ?? '');
             $loccode  = trim($this->request->getPost('loccode')  ?? '');
             $batch    = trim($this->request->getPost('batch')    ?? '');
+            $docdate  = trim($this->request->getPost('docdate')  ?? '');
+            $docno    = trim($this->request->getPost('docno')    ?? '');
 
             if (strtoupper($batch) === 'NULL') {
                 $batch = '';
@@ -4028,6 +4030,43 @@ class Globalmodule extends BaseController
                 // Sumber saldo: sc_trx.stkblc (presisi 4 desimal).
                 // sc_mst.stkgdw.onhand bertipe numeric(18,2) sehingga qty < 0,005
                 // terbaca 0,00 dan membuat validasi stok Material Release salah.
+                //
+                // Draft edit (reopen): pergerakan dokumen itu sendiri TIDAK ikut
+                // dihitung. Saldo 13.000 - MR 8.000 harus tetap 13.000 saat
+                // dokumen dibuka kembali, supaya qty yang sama masih bisa disimpan.
+                $asOf         = $this->normalizeStockDate($docdate);
+                $excludeDocno = '';
+
+                if ($docno !== '') {
+                    $hdr = $this->db->table('sc_tmp.materialrelease_mst')
+                        ->select('docno, docnotmp')
+                        ->where('docno', $docno)
+                        ->get()
+                        ->getRowArray();
+
+                    $excludeDocno = trim((string) ($hdr['docnotmp'] ?? ''));
+
+                    if ($excludeDocno === '') {
+                        $excludeDocno = trim((string) ($hdr['docno'] ?? $docno));
+                    }
+                }
+
+                // Bind NULL tidak dipakai: driver ini meng-interpolate nilai
+                // sehingga NULL menjadi '' dan cast tanggal akan gagal.
+                $whereDate = '';
+                $whereDoc  = '';
+                $params    = [$idbarang, $loccode, $batch];
+
+                if ($asOf !== null) {
+                    $whereDate = ' AND docdate <= ?';
+                    $params[]  = $asOf;
+                }
+
+                if ($excludeDocno !== '') {
+                    $whereDoc = " AND BTRIM(COALESCE(docno, '')) <> ?";
+                    $params[] = $excludeDocno;
+                }
+
                 $row = $this->db->query("
                     SELECT (COALESCE(SUM(qty_in), 0) - COALESCE(SUM(qty_out), 0)) AS saldo
                     FROM sc_trx.stkblc
@@ -4035,7 +4074,9 @@ class Globalmodule extends BaseController
                       AND TRIM(idlocation) = BTRIM(?)
                       AND COALESCE(NULLIF(TRIM(batch), ''), '') = BTRIM(?)
                       AND COALESCE(grouptype, 'STOCK') = 'STOCK'
-                ", [$idbarang, $loccode, $batch])->getRowArray();
+                      {$whereDate}
+                      {$whereDoc}
+                ", $params)->getRowArray();
 
                 $total = (float) ($row['saldo'] ?? 0);
             }
@@ -4045,6 +4086,26 @@ class Globalmodule extends BaseController
             log_message('error', '[stock_stkgdw_item] ' . $e->getMessage());
             return $this->response->setJSON(['total' => 0, 'error' => $e->getMessage()]);
         }
+    }
+
+    /** Normalisasi tanggal form (DD-MM-YYYY / Y-m-d) menjadi Y-m-d. */
+    private function normalizeStockDate($value): ?string
+    {
+        $value = trim((string) $value);
+
+        if ($value === '') {
+            return null;
+        }
+
+        foreach (['d-m-Y', 'Y-m-d'] as $format) {
+            $dt = \DateTime::createFromFormat('!' . $format, $value);
+
+            if ($dt instanceof \DateTime && $dt->format($format) === $value) {
+                return $dt->format('Y-m-d');
+            }
+        }
+
+        return null;
     }
 }
 

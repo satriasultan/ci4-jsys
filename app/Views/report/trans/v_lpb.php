@@ -46,17 +46,13 @@
         border-radius: 6px; display: inline-block;
     }
 
-    /* Paksa dropdown Select2 muncul di paling atas */
-    .select2-container--open {
-        z-index: 99999 !important;
-    }
-    .select2-dropdown {
-        z-index: 99999 !important;
-    }
-
-    /* Kadang perlu ini juga kalau masih ketutup */
-    .select2-container {
-        z-index: 9999 !important;
+    /* Dropdown Select2 TIDAK boleh menutupi submenu sidebar.
+       Sidebar z-index 1038 & header 1037 -> dropdown ditaruh di bawahnya
+       (tetap di atas konten halaman). Saat modal terbuka aturan ini tidak
+       berlaku, supaya Select2 di dalam modal tetap tampil di atas modal. */
+    body:not(.modal-open) .select2-container--open,
+    body:not(.modal-open) .select2-dropdown {
+        z-index: 1036 !important;
     }
 </style>
 

@@ -2161,11 +2161,11 @@
         // handler apply/cancel
         $('#docdate').on('apply.daterangepicker', function(ev, picker) {
             $(this).val(picker.startDate.format('DD-MM-YYYY'));
-            // jika butuh validasi bootstrapValidator:
-            // $('#formInputTransfers').bootstrapValidator('updateStatus', 'docdate', 'NOT_VALIDATED').bootstrapValidator('validateField', 'docdate');
+            if (typeof mrHeaderChanged === 'function') { mrHeaderChanged(); }
         });
         $('#docdate').on('cancel.daterangepicker', function(ev, picker) {
             $(this).val('');
+            if (typeof mrHeaderChanged === 'function') { mrHeaderChanged(); }
         });
         // $('#activedate').daterangepicker({
         //     autoUpdateInput: false,

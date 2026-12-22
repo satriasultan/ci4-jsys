@@ -11370,7 +11370,13 @@ $data[] = $row;
                 continue;
             }
 
-            $cell = static fn(string $key) => trim((string) ($row[$index[$key]] ?? ''));
+            // Kolom di luar daftar wajib (mis. KETERANGAN, BATCH, PRICE) boleh
+            // tidak ada pada template. Kembalikan string kosong agar tidak
+            // memicu "Undefined array key" saat template sengaja tidak memuat
+            // kolom tersebut.
+            $cell = static fn(string $key) => isset($index[$key])
+                ? trim((string) ($row[$index[$key]] ?? ''))
+                : '';
 
             // Baris rekap/total di bagian bawah file (hanya kolom QTY / NILAI
             // yang terisi) bukan baris detail sehingga dilewati, bukan error.
@@ -12386,8 +12392,28 @@ $data[] = $row;
         // Tanpa cabang ini upload akan "berhasil" tanpa dokumen / hanya dengan
         // sebagian dokumen sehingga pengguna tidak tahu dokumen mana yang hilang.
         if (empty($parsed['docs'])) {
+            // Sertakan alasan penolakan langsung pada pesan agar penyebabnya
+            // terbaca tanpa harus membuka panel "Dokumen Dilewati".
+            // Panel tetap diisi daftar lengkap (semua dokumen & semua alasan).
+            $alasan = [];
+            foreach (array_slice($skipped, 0, 3) as $skip) {
+                $pesanSkip = trim((string) ($skip['message'] ?? ''));
+                if ($pesanSkip === '') {
+                    continue;
+                }
+
+                $docnoSkip = trim((string) ($skip['docno'] ?? ''));
+                $alasan[]  = ($docnoSkip !== '' ? $docnoSkip . ': ' : '') . $pesanSkip;
+            }
+
+            $detail = '';
+            if (!empty($alasan)) {
+                $teksAlasan = implode(' | ', $alasan) . (count($skipped) > 3 ? ' | ...' : '');
+                $detail     = ' Alasan: ' . esc($teksAlasan);
+            }
+
             return redirect()->to($redirect)
-                ->with('error', 'Tidak ada dokumen valid pada file. Seluruh ' . count($skipped) . ' dokumen dilewati, lihat panel "Dokumen Dilewati" untuk alasannya.')
+                ->with('error', 'Tidak ada dokumen valid pada file. Seluruh ' . count($skipped) . ' dokumen dilewati, lihat panel "Dokumen Dilewati" untuk alasannya.' . $detail)
                 ->with('pnm_import_skipped', $skipped);
         }
 

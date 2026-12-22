@@ -648,13 +648,64 @@ function mrlGridRefreshStock($tr) {
         type: 'POST',
         url: HOST_URL + 'api/globalmodule/stock_stkgdw_item',
         dataType: 'json',
-        data: { idbarang: item, loccode: loc, batch: spec }
+        data: {
+            idbarang: item,
+            loccode:  loc,
+            batch:    spec,
+            docdate:  $.trim(($('#docdate').val() || '').toString()),
+            docno:    $.trim(($('#docno').val() || '').toString())
+        }
     }).done(function (res) {
         var total = parseFloat((res && res.total != null) ? res.total : 0) || 0;
 
         $stok.data('stock', total).val(mrlGridDec(total, 4));
     }).fail(function () {
         $stok.data('stock', 0).val(mrlGridDec(0, 4));
+    });
+}
+
+/**
+ * Segarkan kolom Stok seluruh baris grid (editor + tersimpan) setelah
+ * tanggal / gudang header berubah.
+ */
+function mrlGridRefreshAllStock() {
+    var loc = $.trim(($('#idlocation').val() || '').toString());
+
+    mrlGridBody().find('tr.mrl-row-draft, tr.mrl-row-editing').each(function () {
+        mrlGridRefreshStock($(this));
+    });
+
+    mrlGridBody().find('tr.mrl-row-saved').each(function () {
+        var $tr   = $(this);
+        var $cell = $tr.find('.mrl-stok-cell');
+        var item  = $.trim($tr.find('td').eq(2).text() || '').toString();
+        var spec  = $.trim($tr.find('td').eq(4).text() || '').toString();
+        var qty   = mrlGridNum($cell.data('qty'));
+
+        if (item === '' || loc === '') {
+            return;
+        }
+
+        $.ajax({
+            type: 'POST',
+            url: HOST_URL + 'api/globalmodule/stock_stkgdw_item',
+            dataType: 'json',
+            data: {
+                idbarang: item,
+                loccode:  loc,
+                batch:    spec,
+                docdate:  $.trim(($('#docdate').val() || '').toString()),
+                docno:    $.trim(($('#docno').val() || '').toString())
+            }
+        }).done(function (res) {
+            var stock = parseFloat((res && res.total != null) ? res.total : 0) || 0;
+            var over  = (qty > stock && stock >= 0);
+
+            $cell.attr('data-stock', stock)
+                 .attr('data-over', over ? '1' : '0')
+                 .html(mrlGridDec(stock, 4)
+                     + (over ? ' <i class="fa fa-exclamation-triangle text-warning" title="Qty melebihi stok gudang"></i>' : ''));
+        });
     });
 }
 

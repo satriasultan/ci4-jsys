@@ -11749,13 +11749,15 @@ class Production extends BaseController
         $db->transBegin();
 
         try {
-            /* draft murni (bukan draft edit) milik user */
+            /* draft baru maupun draft edit (reopen) milik user */
             $hdr = $db->query(
-                "SELECT BTRIM(docno) AS docno
+                "SELECT BTRIM(docno) AS docno,
+                        BTRIM(COALESCE(docnotmp, '')) AS docnotmp,
+                        docdate,
+                        BTRIM(COALESCE(idlocation, '')) AS idlocation
                    FROM sc_tmp.materialrelease_mst
                   WHERE coalesce(inputby, '') = ?
                     AND status = 'E'
-                    AND coalesce(BTRIM(docnotmp), '') = ''
                   ORDER BY inputdate DESC
                   LIMIT 1
                   FOR UPDATE",
@@ -11766,11 +11768,12 @@ class Production extends BaseController
                 throw new \RuntimeException('Draft Material Release tidak ditemukan atau sudah difinalkan.');
             }
 
-            $oldDocno = trim((string) $hdr['docno']);
-            $newDocno = $oldDocno;
+            $oldDocno    = trim((string) $hdr['docno']);
+            $newDocno    = $oldDocno;
+            $isEditDraft = trim((string) ($hdr['docnotmp'] ?? '')) !== '';
 
-            /* ===== RENAME DOCNO (tmp-only) ===== */
-            if ($docno !== '' && strtoupper($oldDocno) !== $docno) {
+            /* ===== RENAME DOCNO (tmp-only, hanya draft baru) ===== */
+            if (!$isEditDraft && $docno !== '' && strtoupper($oldDocno) !== $docno) {
                 if (strlen($docno) > 30) {
                     throw new \RuntimeException('Nomor dokumen terlalu panjang (maksimal 30 karakter).');
                 }
@@ -11853,6 +11856,12 @@ class Production extends BaseController
                     ->where('docno', $newDocno)
                     ->where('inputby', $nama)
                     ->update(['docdate' => $upd['docdate']]);
+            }
+
+            /* Tanggal / gudang berubah -> harga (HPP) seluruh detail dihitung ulang
+               memakai policy: stkblc per tanggal -> fallback stkblc_avgcost. */
+            if (isset($upd['docdate']) || isset($upd['idlocation'])) {
+                $this->prod_mr_refresh_harga($newDocno, $nama);
             }
 
             $db->transCommit();
@@ -12043,6 +12052,9 @@ class Production extends BaseController
 
         $reload = false;
 
+        // Tanggal header dari form (DD-MM-YYYY / Y-m-d) dinormalisasi ke kolom date.
+        $docDateSql = $this->prod_normalizeDate($this->request->getPost('docdate'));
+
         // =========================
         // INSERT HEADER JIKA BELUM ADA
         // =========================
@@ -12053,7 +12065,7 @@ class Production extends BaseController
                 'doctype'    => 'materialrelease',
                 'cabang'     => trim($this->request->getPost('cabang')),
                 'docref'     => trim($this->request->getPost('docref')),
-                'docdate'    => trim($this->request->getPost('docdate')),
+                'docdate'    => ($docDateSql !== null ? $docDateSql : date('Y-m-d')),
                 'woeno'     => $woeno,
                 'wono'     => $wono,
                 'bomno'     => trim($this->request->getPost('bomno')),
@@ -12085,26 +12097,31 @@ class Production extends BaseController
             $reload = true;
         } else {
 
+            $headerUpd = [
+                'woeno'        => $woeno,
+                'wono'         => $wono,
+                'bomno'        => trim($this->request->getPost('bomno')),
+                'idbarang_jadi'=> trim($this->request->getPost('idbarang_jadi')),
+                'nmbarang_jadi'=> trim($this->request->getPost('nmbarang_jadi')),
+                'buildfor'     => trim($this->request->getPost('buildfor')),
+                'buildunit'    => trim($this->request->getPost('buildunit')),
+                'batchno'      => trim($this->request->getPost('batchno')),
+                'bagian'       => trim($this->request->getPost('bagian')),
+                'idlocation'   => trim($this->request->getPost('idlocation')),
+                'nmlocation'   => trim($this->request->getPost('nmlocation')),
+                'keterangan'   => strtoupper(trim($this->request->getPost('keterangan'))),
+                'updateby'     => $nama,
+                'updatedate'   => date('Y-m-d H:i:s'),
+            ];
+
+            if ($docDateSql !== null) {
+                $headerUpd['docdate'] = $docDateSql;
+            }
+
             $updateHeader = $builderHeader
                 ->where('docno',$docno)
                 ->where('inputby',$nama)
-                ->update([
-
-                    'woeno'        => $woeno,
-                    'wono'         => $wono,
-                    'bomno'        => trim($this->request->getPost('bomno')),
-                    'idbarang_jadi'=> trim($this->request->getPost('idbarang_jadi')),
-                    'nmbarang_jadi'=> trim($this->request->getPost('nmbarang_jadi')),
-                    'buildfor'     => trim($this->request->getPost('buildfor')),
-                    'buildunit'    => trim($this->request->getPost('buildunit')),
-                    'batchno'      => trim($this->request->getPost('batchno')),
-                    'bagian'       => trim($this->request->getPost('bagian')),
-                    'idlocation'   => trim($this->request->getPost('idlocation')),
-                    'nmlocation'   => trim($this->request->getPost('nmlocation')),
-                    'keterangan'   => strtoupper(trim($this->request->getPost('keterangan'))),
-                    'updateby'     => $nama,
-                    'updatedate'   => date('Y-m-d H:i:s')
-                ]);
+                ->update($headerUpd);
 
             if (!$updateHeader) {
                 $error = $db->error();
@@ -12201,6 +12218,10 @@ class Production extends BaseController
 
         }
 
+        // Harga seluruh detail (termasuk hasil generate WOE) dihitung dengan
+        // policy stkblc per tanggal -> fallback stkblc_avgcost.
+        $this->prod_mr_refresh_harga($docno, $nama);
+
         $db->transComplete();
 
         if ($db->transStatus() === false) {
@@ -12251,6 +12272,11 @@ class Production extends BaseController
 
         $reload = false;
 
+        // Tanggal header: boleh diubah selama draft status E. Format form
+        // (DD-MM-YYYY) dinormalisasi ke Y-m-d agar aman untuk kolom date.
+        $docDatePost = trim((string) $this->request->getPost('docdate'));
+        $docDateSql  = $this->prod_normalizeDate($docDatePost) ?? $docDatePost;
+
         // =========================
         // INSERT HEADER JIKA BELUM ADA
         // =========================
@@ -12261,7 +12287,7 @@ class Production extends BaseController
                 'doctype'    => 'materialrelease',
                 'cabang'     => trim($this->request->getPost('cabang')),
                 'docref'     => trim($this->request->getPost('docref')),
-                'docdate'    => trim($this->request->getPost('docdate')),
+                'docdate'    => ($docDateSql !== '' ? $docDateSql : date('Y-m-d')),
                 'woeno'     => trim($this->request->getPost('woeno')),
                 'wono'     => trim($this->request->getPost('wono')),
                 'bomno'     => trim($this->request->getPost('bomno')),
@@ -12297,20 +12323,39 @@ class Production extends BaseController
             // =========================
             // UPDATE HEADER (draft) SAAT SIMPAN DETAIL
             // Kolom mengikuti yang di-update di final_input_materialrelease
-            // supaya keterangan/batchno/bagian/tabno tidak hilang
+            // supaya keterangan/batchno/bagian/tabno tidak hilang.
+            // Tanggal & gudang boleh diubah (input maupun draft edit).
             // =========================
+            $headerUpd = [
+                'keterangan' => strtoupper(trim((string) $this->request->getPost('keterangan'))),
+                'batchno'    => trim((string) $this->request->getPost('batchno')),
+                'bagian'     => trim((string) $this->request->getPost('bagian')),
+                'tabno'      => trim((string) $this->request->getPost('tabno')),
+                'updateby'   => $nama,
+                'updatedate' => date('Y-m-d H:i:s'),
+            ];
+
+            if ($docDateSql !== '') {
+                $headerUpd['docdate'] = $docDateSql;
+            }
+
+            $postLoc = trim((string) $this->request->getPost('idlocation'));
+
+            if ($postLoc !== '') {
+                $headerUpd['idlocation'] = $postLoc;
+
+                $postNmLoc = trim((string) $this->request->getPost('nmlocation'));
+
+                if ($postNmLoc !== '') {
+                    $headerUpd['nmlocation'] = $postNmLoc;
+                }
+            }
+
             $updateHeader = $db->table('sc_tmp.materialrelease_mst')
                 ->where('docno', $docno)
                 ->where('inputby', $nama)
                 ->where('status', 'E')
-                ->update([
-                    'keterangan' => strtoupper(trim((string) $this->request->getPost('keterangan'))),
-                    'batchno'    => trim((string) $this->request->getPost('batchno')),
-                    'bagian'     => trim((string) $this->request->getPost('bagian')),
-                    'tabno'      => trim((string) $this->request->getPost('tabno')),
-                    'updateby'   => $nama,
-                    'updatedate' => date('Y-m-d H:i:s')
-                ]);
+                ->update($headerUpd);
 
             if (!$updateHeader) {
                 $error = $db->error();
@@ -12321,11 +12366,34 @@ class Production extends BaseController
                     'message' => $error['message']
                 ]);
             }
+
+            // Tanggal header berubah -> detail ikut menyesuaikan agar HPP
+            // dihitung pada tanggal yang sama.
+            if (isset($headerUpd['docdate'])) {
+                $db->table('sc_tmp.materialrelease_dtl')
+                    ->where('docno', $docno)
+                    ->where('inputby', $nama)
+                    ->update(['docdate' => $headerUpd['docdate']]);
+            }
         }
 
         // =========================
         // AMBIL DATA DETAIL
         // =========================
+        // Tanggal efektif header untuk detail (hindari bind NULL / '').
+        $hdrNow = $db->table('sc_tmp.materialrelease_mst')
+            ->select('docdate')
+            ->where('docno', $docno)
+            ->where('inputby', $nama)
+            ->get()
+            ->getRowArray();
+
+        $detailDocdate = trim((string) ($hdrNow['docdate'] ?? ''));
+
+        if ($detailDocdate === '') {
+            $detailDocdate = date('Y-m-d');
+        }
+
         $uniqueid = $this->request->getPost('uniqueid'); // HAPUS strtoupper, biarkan apa adanya
 
         // $idbarang    = strtoupper(trim($this->request->getPost('idbarang')));
@@ -12411,7 +12479,7 @@ class Production extends BaseController
                     'idbarang_bom'       => $idbarangBom,
                     // 'nmbarang_bom'       => $nmbarangBom,
                     'unit'           => $unit,
-                    'docdate'        => trim($this->request->getPost('docdate')),
+                    'docdate'        => $detailDocdate,
                     'qty'            => $qty,
                     'issub'            => $issub,
                     'description'    => $description,
@@ -12447,7 +12515,7 @@ class Production extends BaseController
                 'idbarang_bom'       => $idbarangBom,
                 // 'nmbarang_bom'       => $nmbarangBom,
                 'unit'           => $unit,
-                'docdate'        => trim($this->request->getPost('docdate')),
+                'docdate'        => $detailDocdate,
                 'qty'            => $qty,
                 'issub'            => $issub,
                 // 'standartcost'   => $standartcost,
@@ -12471,6 +12539,10 @@ class Production extends BaseController
         }
 
 
+        // Harga seluruh detail disegarkan dengan policy tanggal/gudang terbaru.
+        // (Kolom harga-only: trigger fill harga tidak ikut jalan.)
+        $this->prod_mr_refresh_harga($docno, $nama);
+
         $db->transComplete();
 
         if ($db->transStatus() === false) {
@@ -12484,6 +12556,97 @@ class Production extends BaseController
             'success' => true,
             'reload'  => $reload
         ]);
+    }
+
+    /**
+     * Normalisasi tanggal dari form (DD-MM-YYYY / Y-m-d / DD/MM/YYYY / Y/m/d)
+     * menjadi format kolom date (Y-m-d). Null bila kosong / tidak valid.
+     */
+    private function prod_normalizeDate($value): ?string
+    {
+        $value = trim((string) $value);
+
+        if ($value === '') {
+            return null;
+        }
+
+        foreach (['d-m-Y', 'Y-m-d', 'd/m/Y', 'Y/m/d'] as $format) {
+            $dt = \DateTime::createFromFormat('!' . $format, $value);
+
+            if ($dt instanceof \DateTime && $dt->format($format) === $value) {
+                return $dt->format('Y-m-d');
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Hitung ulang harga (HPP) seluruh detail draft Material Release memakai
+     * policy: stkblc per tanggal (fn_avgcost_stkblc) -> fallback stkblc_avgcost.
+     * Dipanggil setelah header berubah (tanggal/gudang) atau setelah simpan
+     * detail, supaya recalc trigger pada header tidak meninggalkan harga lama.
+     */
+    private function prod_mr_refresh_harga(string $docno, string $nama): void
+    {
+        $hdr = $this->db->table('sc_tmp.materialrelease_mst')
+            ->select('docno, docnotmp, docdate, idlocation')
+            ->where('docno', $docno)
+            ->where('inputby', $nama)
+            ->get()
+            ->getRowArray();
+
+        if (!$hdr) {
+            return;
+        }
+
+        $rows = $this->db->query(
+            "SELECT uniqueid,
+                    BTRIM(idbarang)           AS idbarang,
+                    BTRIM(COALESCE(spec, '')) AS spec,
+                    BTRIM(COALESCE(unit, '')) AS unit,
+                    docdate
+               FROM sc_tmp.materialrelease_dtl
+              WHERE BTRIM(docno) = BTRIM(?)
+                AND COALESCE(inputby, '') = ?",
+            [$docno, $nama]
+        )->getResultArray();
+
+        if (empty($rows)) {
+            return;
+        }
+
+        $now = date('Y-m-d H:i:s');
+
+        foreach ($rows as $d) {
+            $docdate = trim((string) ($d['docdate'] ?? ''));
+
+            if ($docdate === '') {
+                $docdate = trim((string) ($hdr['docdate'] ?? ''));
+            }
+
+            $harga = $this->m_production->q_mr_hpp_price(
+                trim((string) $d['idbarang']),
+                trim((string) $d['spec']),
+                trim((string) $d['unit']),
+                $docdate,
+                trim((string) ($hdr['idlocation'] ?? ''))
+            );
+
+            if ($harga <= 0) {
+                continue; // tidak ada harga: pertahankan snapshot yang ada
+            }
+
+            $this->db->table('sc_tmp.materialrelease_dtl')
+                ->where('docno', $docno)
+                ->where('inputby', $nama)
+                ->where('uniqueid', $d['uniqueid'])
+                ->update([
+                    'harga'      => $harga,
+                    'updateby'   => $nama,
+                    'updatedate' => $now,
+                ]);
+        }
     }
 
 
@@ -12553,13 +12716,17 @@ class Production extends BaseController
         $docno = trim($this->request->getPost('docno')); // ambil dari POST
         $list = $this->m_production->get_tmp_materialrelease_dtl_view($docno);
 
-        // idlocation header (gudang terpilih) untuk cek stok per barang
-        $idlocation = '';
+        // Header draft: gudang, tanggal, dan docno efektif untuk info stok.
+        // Stok dibaca per tanggal dokumen dan TIDAK mengikutkan pergerakan
+        // dokumen ini sendiri (docnotmp bila ada, kalau tidak docno).
+        $idlocation     = '';
+        $stockAsOf      = '';
+        $stockExclude   = '';
 
         $hdr = null;
         if ($docno !== '') {
             $hdr = $this->db->table('sc_tmp.materialrelease_mst')
-                ->select('idlocation')
+                ->select('docno, docnotmp, docdate, idlocation')
                 ->where('docno', $docno)
                 ->get()
                 ->getRowArray();
@@ -12571,7 +12738,7 @@ class Production extends BaseController
             $nama = trim((string) $this->session->get('nama'));
 
             $hdr = $this->db->table('sc_tmp.materialrelease_mst')
-                ->select('idlocation')
+                ->select('docno, docnotmp, docdate, idlocation')
                 ->where('inputby', $nama)
                 ->where('status', 'E')
                 ->orderBy('idurut', 'DESC')
@@ -12581,7 +12748,7 @@ class Production extends BaseController
 
             if (!$hdr) {
                 $hdr = $this->db->table('sc_tmp.materialrelease_mst')
-                    ->select('idlocation')
+                    ->select('docno, docnotmp, docdate, idlocation')
                     ->where('inputby', $nama)
                     ->orderBy('idurut', 'DESC')
                     ->limit(1)
@@ -12591,7 +12758,14 @@ class Production extends BaseController
         }
 
         if ($hdr) {
-            $idlocation = trim((string) $hdr['idlocation']);
+            $idlocation   = trim((string) $hdr['idlocation']);
+            $stockAsOf    = trim((string) ($hdr['docdate'] ?? ''));
+            $stockExclude = trim((string) ($hdr['docnotmp'] ?? ''));
+
+            // draft edit: pergerakan yang harus dikecualikan memakai docno lama
+            if ($stockExclude === '') {
+                $stockExclude = trim((string) ($hdr['docno'] ?? ''));
+            }
         }
 
         // preload saldo stok dari sc_trx.stkblc (presisi 4 desimal).
@@ -12602,6 +12776,22 @@ class Production extends BaseController
         $stockMap = array();
         $stockItemMap = array();
         if ($idlocation !== '') {
+            // Bind NULL tidak dipakai: driver ini meng-interpolate nilai
+            // sehingga NULL menjadi '' dan cast tanggal akan gagal.
+            $whereDate = '';
+            $whereDoc  = '';
+            $params    = [$idlocation];
+
+            if ($stockAsOf !== '') {
+                $whereDate = ' AND docdate <= ?';
+                $params[]  = $stockAsOf;
+            }
+
+            if ($stockExclude !== '') {
+                $whereDoc = " AND BTRIM(COALESCE(docno, '')) <> ?";
+                $params[] = $stockExclude;
+            }
+
             $rows = $this->db->query("
                 SELECT TRIM(idbarang) AS idbarang,
                        TRIM(COALESCE(batch,'')) AS batch,
@@ -12609,8 +12799,10 @@ class Production extends BaseController
                 FROM sc_trx.stkblc
                 WHERE TRIM(idlocation) = ?
                   AND COALESCE(grouptype, 'STOCK') = 'STOCK'
+                  {$whereDate}
+                  {$whereDoc}
                 GROUP BY TRIM(idbarang), TRIM(COALESCE(batch,''))
-            ", [$idlocation])->getResultArray();
+            ", $params)->getResultArray();
             foreach ($rows as $r) {
                 $idb = trim((string) $r['idbarang']);
                 $btc = trim((string) $r['batch']);
@@ -13450,6 +13642,27 @@ class Production extends BaseController
         }
 
         // =====================================
+        // UNIQUEID DETAIL (untuk verifikasi harga setelah posting)
+        // =====================================
+        $detailUniqueids = array();
+
+        $dtlUid = $this->db->query(
+            "SELECT BTRIM(uniqueid) AS uniqueid
+               FROM sc_tmp.materialrelease_dtl
+              WHERE BTRIM(docno) = BTRIM(?)
+                AND COALESCE(inputby, '') = ?",
+            [$docno, $nama]
+        )->getResultArray();
+
+        foreach ($dtlUid as $u) {
+            $uid = trim((string) ($u['uniqueid'] ?? ''));
+
+            if ($uid !== '') {
+                $detailUniqueids[] = $uid;
+            }
+        }
+
+        // =====================================
         // UPDATE HEADER + SET STATUS FINAL
         // =====================================
         $keterangan = strtoupper(trim((string) $this->request->getPost('keterangan')));
@@ -13462,6 +13675,22 @@ class Production extends BaseController
         $this->db->transStart();
 
         try {
+            // Mode edit (reopen): posting lama masih ada di sc_trx/stkblc.
+            // Hapus lebih awal di transaksi yang sama agar recalc harga pada
+            // trigger header tidak menghitung pergerakan dokumen ini sendiri.
+            // Trigger final edit tetap melakukan DELETE yang sama (idempotent).
+            $docnotmpEdit = trim((string) ($draft['row']['docnotmp'] ?? ''));
+
+            if ($docnotmpEdit !== '') {
+                $this->db->table('sc_trx.materialrelease_dtl')
+                    ->where('docno', $docnotmpEdit)
+                    ->delete();
+
+                $this->db->table('sc_trx.materialrelease_mst')
+                    ->where('docno', $docnotmpEdit)
+                    ->delete();
+            }
+
             // update data header dulu (tanpa status)
             $builder->where('docno', $docno);
             $builder->where('inputby', $nama);
@@ -13503,6 +13732,32 @@ class Production extends BaseController
                     'prod_msg',
                     $this->prod_msg('warning', 'Dokumen ' . $docno . ' sudah di-final oleh proses lain.')
                 );
+            }
+
+            // Pengaman: harga hasil copy ke sc_trx tidak boleh 0 / negatif.
+            // (Mencegah posting nilai 0 bila trigger DB memakai recalc lama.)
+            if (!empty($detailUniqueids)) {
+                $ph = implode(',', array_fill(0, count($detailUniqueids), '?'));
+
+                $bad = $this->db->query(
+                    "SELECT COUNT(*) AS jml
+                       FROM sc_trx.materialrelease_dtl
+                      WHERE uniqueid IN ($ph)
+                        AND UPPER(BTRIM(COALESCE(doctype_detail, 'MATERIAL'))) = 'MATERIAL'
+                        AND COALESCE(harga, 0) <= 0",
+                    $detailUniqueids
+                )->getRowArray();
+
+                if ((int) ($bad['jml'] ?? 0) > 0) {
+                    $this->db->transRollback();
+
+                    return redirect()->to($url_list)->with(
+                        'prod_msg',
+                        $this->prod_msg('error',
+                            'Tidak dapat di-final: harga (HPP) baris material masih 0 / negatif setelah posting. '
+                            . 'Periksa nilai persediaan (stkblc) atau jalankan patch HPP Material Release.')
+                    );
+                }
             }
 
             $this->db->transComplete();
