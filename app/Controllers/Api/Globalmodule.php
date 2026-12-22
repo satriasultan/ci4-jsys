@@ -2484,7 +2484,13 @@ class Globalmodule extends BaseController
             $paramglobal2= "";
         }
 
-        $param=" and ((kdcustomer like '%$search%' $paramglobal $paramglobal1 $paramglobal2 ) or (upper(nmcustomer) like '%$search%' $paramglobal $paramglobal1 $paramglobal2 )) order by kdcustomer asc";
+        $paramtype = strtoupper(trim((string) $this->request->getPost('_paramtype_')));
+        $paramtypeFilter = '';
+        if (in_array($paramtype, array('CUSTOMER', 'CUSTDEST', 'TRADER', 'ENDUSER'), true)) {
+            $paramtypeFilter = " and upper(trim(coalesce(customertype, 'CUSTOMER'))) = '$paramtype'";
+        }
+
+        $param=" and ((kdcustomer like '%$search%' $paramglobal $paramglobal1 $paramglobal2 ) or (upper(nmcustomer) like '%$search%' $paramglobal $paramglobal1 $paramglobal2 )) $paramtypeFilter order by kdcustomer asc";
         //$param="";
         // $getResult = $this->m_skperingatan->q_mst_karyawan()->getResult();
         $getResult = $this->m_global->q_customer_new($param)->getResult();

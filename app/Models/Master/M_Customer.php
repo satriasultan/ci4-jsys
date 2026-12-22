@@ -21,13 +21,18 @@ class M_Customer extends Model
     left outer join sc_mst.keldesa e on a.kel_kantor=e.kodekeldesa
     left outer join sc_mst.market f on a.idmarket=f.idmarket
     where COALESCE(status,'') = 'F') as x";
-    var $customer_view_column = array('kdcustomer', 'nmcustomer','alamat_kantor','namakotakab','namaprov','nmmarket','npwp','plafon','jthtempo','phone','cp');
+    var $customer_view_column = array('kdcustomer', 'customertype', 'nmcustomer','alamat_kantor','namakotakab','namaprov','nmmarket','npwp','plafon','jthtempo','phone','cp');
     var $customer_view_order = array("createddate" => 'desc'); // default order
     private function _get_query_t_customer()
     {
         // $cek = $this->qauthorization(" and username='$nama' and level_1='YES'")->getNumRows();
         $builder = $this->db->table($this->customer_view);
         //$builder->where(array('grouptype ' => 'CIT'));
+
+        $customertype = isset($_POST['customertype']) ? strtoupper(trim($_POST['customertype'])) : '';
+        if ($customertype !== '') {
+            $builder->where('TRIM(customertype)', $customertype);
+        }
 
         // $tglrange = $this->request->getPost('tglrange');
         // if (!empty($tglrange)) {
@@ -117,6 +122,89 @@ class M_Customer extends Model
 (select a.* from sc_mst.customer a
 ) as x where id is not null $param ");
     }
+
+    /* =========================================================
+     * KODE CUSTOMER OTOMATIS PER CUSTOMERTYPE
+     * Format: PREFIX + nomor urut 4 digit (contoh C0001, CD0001)
+     * ========================================================= */
+    public function q_max_nomor_kdcustomer($customertype, $prefix)
+    {
+        $start = strlen($prefix) + 1;
+
+        return $this->db->query(
+            "select coalesce(max(cast(substring(trim(kdcustomer) from {$start}) as integer)), 0) as nomor
+             from sc_mst.customer
+             where upper(trim(coalesce(customertype, 'CUSTOMER'))) = ?
+               and trim(coalesce(kdcustomer, '')) ~ ?",
+            [strtoupper(trim((string) $customertype)), '^' . $prefix . '[0-9]+$']
+        );
+    }
+
+    public function q_cek_kdcustomer($kdcustomer)
+    {
+        return $this->db->query(
+            "select count(*) as jumlah
+             from sc_mst.customer
+             where upper(trim(coalesce(kdcustomer, ''))) = ?",
+            [strtoupper(trim((string) $kdcustomer))]
+        );
+    }
+
+    public function q_customer_by_name_type($customertype, $nmcustomer)
+    {
+        return $this->db->query(
+            "select trim(kdcustomer) as kdcustomer,
+                    trim(nmcustomer) as nmcustomer,
+                    trim(coalesce(alamat_kantor, '')) as alamat_kantor,
+                    trim(coalesce(grade, '')) as grade,
+                    coalesce(jthtempo, 0) as jthtempo,
+                    upper(trim(coalesce(customertype, 'CUSTOMER'))) as customertype
+             from sc_mst.customer
+             where upper(trim(coalesce(customertype, 'CUSTOMER'))) = ?
+               and upper(trim(coalesce(nmcustomer, ''))) = ?
+               and coalesce(trim(status), '') != 'D'
+             order by id asc",
+            [strtoupper(trim((string) $customertype)), strtoupper(trim((string) $nmcustomer))]
+        );
+    }
+
+
+    /* CEK TRANSAKSI CUSTOMER (PROTEKSI HAPUS) */
+    public function q_cek_customer_transaksi($kdcustomer)
+    {
+        $kd = trim((string) $kdcustomer);
+        if ($kd === '') {
+            return null;
+        }
+
+        $sources = array(
+            'sc_trx.salesorder'        => 'Sales Order',
+            'sc_trx.proforma'          => 'Proforma',
+            'sc_trx.penjualan'         => 'Penjualan',
+            'sc_trx.deliveryorder'     => 'Delivery Order',
+            'sc_trx.suratjalan'        => 'Surat Jalan',
+            'sc_trx.umt'               => 'UMT',
+            'sc_trx.penerimaankb'      => 'Penerimaan KB',
+            'sc_trx.workingorder_mst'  => 'Working Order',
+            'sc_trx.ar_hd'             => 'AR',
+            'sc_trx.transaction_dt'    => 'Jurnal Transaksi',
+            'sc_im.ar_opening_piutang' => 'Saldo Awal AR',
+        );
+
+        foreach ($sources as $table => $modul) {
+            $row = $this->db->table($table)
+                ->where('TRIM(kdcustomer)', $kd)
+                ->limit(1)
+                ->get()
+                ->getRowArray();
+            if (!empty($row)) {
+                return array('modul' => $modul, 'table' => $table);
+            }
+        }
+
+        return null;
+    }
+
 
 }
 

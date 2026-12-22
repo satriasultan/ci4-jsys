@@ -743,8 +743,10 @@ private function _get_query_t_Task($nama = null, $role = null, $bagian = null)
 
         if(isset($_POST['order'])) // here order processing
         {
-            if ($_POST['order']['0']['column']!= 0){ //diset klo post column 0
-                $builder->orderBy($this->t_proforma_dtl_temp_view_column[$_POST['order']['0']['column']-1], $_POST['order']['0']['dir']);
+            $ordCol = (int) ($_POST['order']['0']['column'] ?? 0);
+
+            if ($ordCol > 0 && isset($this->t_proforma_dtl_temp_view_column[$ordCol - 1])) {
+                $builder->orderBy($this->t_proforma_dtl_temp_view_column[$ordCol - 1], $_POST['order']['0']['dir']);
             }
         }
         else if(isset($this->t_proforma_dtl_temp_view_order))
@@ -893,6 +895,87 @@ private function _get_query_t_Task($nama = null, $role = null, $bagian = null)
         $builder = $this->_get_query_front_proforma();
         return $builder->countAllResults();
     }
+
+    /* =====================================================================
+     * DAFTAR PROFORMA/INVOICE UNTUK APPROVAL (semua user)
+     * Hanya dokumen yang masih menunggu approval, yaitu FINAL USER (F).
+     * Status lain (APPROVED, DISAPPROVED, CETAK/PRINT, CANCEL, dll)
+     * tidak ditampilkan karena tidak membutuhkan approval.
+     * ===================================================================== */
+    var $t_front_proforma_apprv_view = "(select a.*,
+                                c.nmcustomer as nmcust,
+                                c.alamat_kantor as alamatcust,
+                                z.uraian as status_desc
+                        from sc_trx.proforma a
+                        left outer join sc_mst.customer c
+                               on BTRIM(a.cust) = BTRIM(c.kdcustomer)
+                        left outer join sc_mst.trxtype z
+                               on BTRIM(a.status) = BTRIM(z.kdtrx)
+                              and z.jenistrx = 'I.S.A.3'
+                        where BTRIM(a.status) = 'F'
+                        ) as x";
+
+    var $t_front_proforma_apprv_column = array('docno', 'cust', 'jnsinvoice');
+
+    private function _get_query_front_proforma_apprv()
+    {
+        $builder = $this->db->table($this->t_front_proforma_apprv_view);
+        $builder->select('x.*');
+        $builder->orderBy('x.docdate', 'DESC');
+
+        if (!empty($_POST['search']['value'])) {
+            $s = '%' . strtoupper(trim((string) $_POST['search']['value'])) . '%';
+
+            $builder->groupStart()
+                ->where("upper(cast(x.docno as varchar)) LIKE ?", $s)
+                ->orWhere("upper(cast(x.nmcust as varchar)) LIKE ?", $s)
+                ->orWhere("upper(cast(x.jnsinvoice as varchar)) LIKE ?", $s)
+                ->orWhere("upper(cast(x.rolejob as varchar)) LIKE ?", $s)
+                ->groupEnd();
+        }
+
+        if (isset($_POST['order'])) {
+            $ordCol = (int) ($_POST['order']['0']['column'] ?? 0);
+            $ordDir = strtolower((string) ($_POST['order']['0']['dir'] ?? 'asc')) === 'desc' ? 'DESC' : 'ASC';
+            $ordMap = array(
+                2 => 'x.docno',
+                3 => 'x.docdate',
+                4 => 'x.jnsinvoice',
+                5 => 'x.nmcust',
+                6 => 'x.alamatcust',
+                '7' => 'x.rolejob',
+                8 => 'x.total',
+                9 => 'x.status',
+            );
+
+            if (isset($ordMap[$ordCol])) {
+                $builder->orderBy($ordMap[$ordCol], $ordDir);
+            }
+        }
+
+        return $builder;
+    }
+
+    function get_t_front_proforma_apprv_view()
+    {
+        $builder = $this->_get_query_front_proforma_apprv();
+
+        if (isset($_POST['length']) && $_POST['length'] != -1) {
+            $builder->limit((int) $_POST['length'], (int) $_POST['start']);
+        }
+
+        return $builder->get()->getResult();
+    }
+
+    function t_front_proforma_apprv_view_count_filtered()
+    {
+        return $this->_get_query_front_proforma_apprv()->get()->getNumRows();
+    }
+
+    public function t_front_proforma_apprv_view_count_all()
+    {
+        return $this->_get_query_front_proforma_apprv()->countAllResults();
+    }
     public function get_t_front_proforma_view_by_id($id)
     {
         $builder = $this->_get_query_front_proforma();
@@ -935,9 +1018,53 @@ private function _get_query_t_Task($nama = null, $role = null, $bagian = null)
         return $this->db->query("select * from sc_trx.view_print_proforma_dtl where docno is not null and printby='$nama' $param order by inputdate asc,idurut asc");
     }
 
+    /** Detail invoice final untuk cetak HTML (sc_trx / sc_tmp proformadtl). */
+    public function q_proformadtl_print($docno, $schema = 'sc_trx')
+    {
+        $schema = (strtolower($schema) === 'sc_tmp') ? 'sc_tmp' : 'sc_trx';
+
+        return $this->db->query(
+            "select * from {$schema}.proformadtl where BTRIM(docno) = BTRIM(?) order by idurut",
+            [$docno]
+        )->getResultArray();
+    }
+
+    /**
+     * No. PO Customer (sc_trx.salesorder.pocust) hasil relasi
+     * Proforma -> PJO/Penjualan (docnopjo) -> Sales Order (penjualan.docnoso).
+     * Fallback: SO langsung dari header proforma.docnoso, lalu penjualan.pocust.
+     */
+    public function q_proforma_pocust($docno, $schema = 'sc_trx')
+    {
+        $schema = (strtolower($schema) === 'sc_tmp') ? 'sc_tmp' : 'sc_trx';
+
+        $row = $this->db->query(
+            "select TRIM(COALESCE(
+                        NULLIF(BTRIM(so1.pocust), ''),
+                        NULLIF(BTRIM(so2.pocust), ''),
+                        NULLIF(BTRIM(pj.pocust), ''),
+                        ''
+                    )) as pocust
+               from {$schema}.proforma pf
+               left join sc_trx.penjualan pj
+                      on BTRIM(pj.docno) = BTRIM(COALESCE(pf.docnopjo, ''))
+               left join sc_trx.salesorder so1
+                      on BTRIM(so1.docno) = BTRIM(COALESCE(pj.docnoso, ''))
+               left join sc_trx.salesorder so2
+                      on BTRIM(so2.docno) = BTRIM(COALESCE(pf.docnoso, ''))
+              where BTRIM(pf.docno) = BTRIM(?)
+              limit 1",
+            [$docno]
+        )->getRowArray();
+
+        return trim((string) ($row['pocust'] ?? ''));
+    }
+
     /**
      * Daftar PJO/Penjualan yang boleh ditarik ke Proforma/Invoice.
-     * Syarat: status F + memiliki jurnal SALESX POSTED.
+     * Syarat: status FINAL (F) atau sudah TERCETAK/terbit (P) dan belum
+     * dibuatkan INVOICE aktif. Jurnal SALESX POSTED tidak wajib ada
+     * (ditampilkan bila tersedia).
      */
     public function q_list_penjualan_proforma($branch = '', $customer = '', $search = '')
     {
@@ -946,16 +1073,33 @@ private function _get_query_t_Task($nama = null, $role = null, $bagian = null)
                 BTRIM(p.docno)       AS docno,
                 p.docdate,
                 BTRIM(p.cabang)      AS cabang,
+                UPPER(BTRIM(p.status)) AS status,
                 BTRIM(p.kdcustomer)  AS kdcustomer,
                 COALESCE(NULLIF(BTRIM(c.nmcustomer), ''), BTRIM(p.nmcustomer), '') AS nmcustomer,
                 p.dpp,
                 p.jumlahpajak,
                 p.total,
-                j.jurnalno
+                COALESCE(j.jurnalno, '') AS jurnalno,
+                COALESCE(NULLIF(BTRIM(p.customerdestination), ''), NULLIF(BTRIM(so.customerdestination), ''), '') AS customerdestination,
+                COALESCE(NULLIF(BTRIM(so.customerdestination_addr), ''), '') AS customerdestination_addr,
+                COALESCE(NULLIF(BTRIM(p.trader), ''), NULLIF(BTRIM(so.trader), ''), '') AS trader,
+                COALESCE(NULLIF(BTRIM(so.trader_addr), ''), '') AS trader_addr,
+                COALESCE(NULLIF(BTRIM(p.enduser), ''), NULLIF(BTRIM(so.enduser), ''), '') AS enduser,
+                COALESCE(NULLIF(BTRIM(so.enduser_addr), ''), '') AS enduser_addr
             FROM sc_trx.penjualan p
             LEFT JOIN sc_mst.customer c
                    ON BTRIM(c.kdcustomer) = BTRIM(p.kdcustomer)
-            JOIN LATERAL (
+            /* Referensi SO (trader / customer destination / end user) milik Penjualan */
+            LEFT JOIN sc_trx.salesorder so
+                   ON BTRIM(so.docno) = COALESCE(
+                        NULLIF(BTRIM(p.docnoso), ''),
+                        (SELECT BTRIM(d.docnoso)
+                           FROM sc_trx.penjualan_dtl d
+                          WHERE BTRIM(d.docno) = BTRIM(p.docno)
+                            AND COALESCE(BTRIM(d.docnoso), '') <> ''
+                          ORDER BY d.idurut
+                          LIMIT 1))
+            LEFT JOIN LATERAL (
                 SELECT BTRIM(jh.uniqueid) AS jurnalno
                 FROM sc_trx.transaction_dt td
                 JOIN sc_trx.jurnal_hd jh
@@ -966,7 +1110,35 @@ private function _get_query_t_Task($nama = null, $role = null, $bagian = null)
                 ORDER BY jh.id DESC
                 LIMIT 1
             ) j ON TRUE
-            WHERE BTRIM(p.status) = 'F'
+            WHERE BTRIM(p.status) IN ('A', 'F', 'P')
+              /* Penjualan sudah dibuatkan INVOICE final + masih ada detailnya.
+                 Draft (E) yang detailnya sudah dihapus TIDAK lagi mengunci
+                 Penjualan, sehingga bisa ditarik ulang. */
+              AND NOT EXISTS (
+                    SELECT 1
+                      FROM sc_trx.proforma pr
+                     WHERE BTRIM(pr.docnopjo) = BTRIM(p.docno)
+                       AND UPPER(BTRIM(pr.jnsinvoice)) = 'INVOICE'
+                       AND BTRIM(pr.status) IN ('E', 'F', 'P')
+                       AND (
+                            BTRIM(pr.status) IN ('F', 'P')
+                            OR EXISTS (
+                                SELECT 1 FROM sc_trx.proformadtl pd
+                                 WHERE BTRIM(pd.docno) = BTRIM(pr.docno)
+                           )
+                       )
+              )
+              AND NOT EXISTS (
+                    SELECT 1
+                      FROM sc_tmp.proforma pr
+                     WHERE BTRIM(pr.docnopjo) = BTRIM(p.docno)
+                       AND UPPER(BTRIM(pr.jnsinvoice)) = 'INVOICE'
+                       AND BTRIM(pr.status) IN ('E', 'F', 'P')
+                       AND EXISTS (
+                            SELECT 1 FROM sc_tmp.proformadtl pd
+                             WHERE BTRIM(pd.docno) = BTRIM(pr.docno)
+                       )
+              )
         ";
 
         $params = [];
@@ -982,7 +1154,8 @@ private function _get_query_t_Task($nama = null, $role = null, $bagian = null)
         }
 
         if ($search !== '') {
-            $sql .= " AND (UPPER(p.docno) LIKE ? OR UPPER(COALESCE(p.keterangan, '')) LIKE ?)";
+            $sql .= " AND (UPPER(p.docno) LIKE ? OR UPPER(COALESCE(p.keterangan, '')) LIKE ? OR UPPER(COALESCE(p.nmcustomer, '')) LIKE ?)";
+            $params[] = '%' . strtoupper($search) . '%';
             $params[] = '%' . strtoupper($search) . '%';
             $params[] = '%' . strtoupper($search) . '%';
         }
@@ -1012,11 +1185,28 @@ private function _get_query_t_Task($nama = null, $role = null, $bagian = null)
                 p.dpp,
                 p.jumlahpajak,
                 p.total,
-                j.jurnalno
+                j.jurnalno,
+                COALESCE(NULLIF(BTRIM(p.keterangan), ''), '') AS keterangan,
+                COALESCE(NULLIF(BTRIM(p.customerdestination), ''), NULLIF(BTRIM(so.customerdestination), ''), '') AS customerdestination,
+                COALESCE(NULLIF(BTRIM(so.customerdestination_addr), ''), '') AS customerdestination_addr,
+                COALESCE(NULLIF(BTRIM(p.trader), ''), NULLIF(BTRIM(so.trader), ''), '') AS trader,
+                COALESCE(NULLIF(BTRIM(so.trader_addr), ''), '') AS trader_addr,
+                COALESCE(NULLIF(BTRIM(p.enduser), ''), NULLIF(BTRIM(so.enduser), ''), '') AS enduser,
+                COALESCE(NULLIF(BTRIM(so.enduser_addr), ''), '') AS enduser_addr
             FROM sc_trx.penjualan p
             LEFT JOIN sc_mst.customer c
                    ON BTRIM(c.kdcustomer) = BTRIM(p.kdcustomer)
-            JOIN LATERAL (
+            /* Referensi SO (trader / customer destination / end user) milik Penjualan */
+            LEFT JOIN sc_trx.salesorder so
+                   ON BTRIM(so.docno) = COALESCE(
+                        NULLIF(BTRIM(p.docnoso), ''),
+                        (SELECT BTRIM(d.docnoso)
+                           FROM sc_trx.penjualan_dtl d
+                          WHERE BTRIM(d.docno) = BTRIM(p.docno)
+                            AND COALESCE(BTRIM(d.docnoso), '') <> ''
+                          ORDER BY d.idurut
+                          LIMIT 1))
+            LEFT JOIN LATERAL (
                 SELECT BTRIM(jh.uniqueid) AS jurnalno
                 FROM sc_trx.transaction_dt td
                 JOIN sc_trx.jurnal_hd jh
@@ -1028,7 +1218,7 @@ private function _get_query_t_Task($nama = null, $role = null, $bagian = null)
                 LIMIT 1
             ) j ON TRUE
             WHERE BTRIM(p.docno) = ?
-              AND BTRIM(p.status) = 'F'
+              AND BTRIM(p.status) IN ('A', 'F', 'P')
             LIMIT 1
         ";
 
@@ -1053,8 +1243,30 @@ private function _get_query_t_Task($nama = null, $role = null, $bagian = null)
                 BTRIM(d.idtax) AS idtax,
                 BTRIM(d.idgudang) AS idgudang,
                 BTRIM(d.idspec) AS idspec,
-                d.description
+                d.description,
+                BTRIM(COALESCE(d.docnoso, '')) AS docnoso,
+                BTRIM(COALESCE(d.uniqueidso, '')) AS uniqueidso,
+                /* Keterangan (nama barang PO) dari detail Sales Order terkait */
+                BTRIM(COALESCE(so.nameitemcust, '')) AS nameitemcust,
+                BTRIM(COALESCE(so.nmbarang, '')) AS nmbarangso
             FROM sc_trx.penjualan_dtl d
+            LEFT JOIN LATERAL (
+                SELECT BTRIM(sod.nameitemcust) AS nameitemcust,
+                       BTRIM(sod.nmbarang) AS nmbarang
+                  FROM sc_trx.salesorder_dtl sod
+                 WHERE (
+                        BTRIM(COALESCE(d.uniqueidso, '')) <> ''
+                        AND BTRIM(sod.uniqueid) = BTRIM(d.uniqueidso)
+                       )
+                    OR (
+                        BTRIM(COALESCE(d.docnoso, '')) <> ''
+                        AND BTRIM(sod.docno) = BTRIM(d.docnoso)
+                        AND BTRIM(sod.idbarang) = BTRIM(d.idbarang)
+                       )
+                 ORDER BY (BTRIM(sod.uniqueid) = BTRIM(COALESCE(d.uniqueidso, ''))) DESC,
+                          sod.idurut
+                 LIMIT 1
+            ) so ON TRUE
             WHERE BTRIM(d.docno) = ?
             ORDER BY d.idurut
         ", [$docno])->getResult();

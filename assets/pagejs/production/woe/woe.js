@@ -174,7 +174,7 @@ function documentReadable(){
             /* Tandai kunci prefix/infix draft supaya blur prefix tidak
                memicu penomoran ulang nomor draft. */
             woeLastAutoKey = (prefixParts[0] || '') + '|' + (prefixParts[1] || '')
-                           + '|' + (prefixParts[2] || '').substring(0, 2);
+                + '|' + (prefixParts[2] || '').substring(0, 2);
 
 
             //$('[name="idgroup"]').val(json.dataTables.items[0].idgroup);
@@ -926,11 +926,11 @@ $('#cabang').on('change', function () {
                     return;
                 }
 
-                    currentKodeSuffix = res.kode_suffix; // PT / PA / PB
-                    $('#infix').val(res.infix);          // YYMM
-                    var prefix = res.prefix;
-                    $('#prefix').val(prefix);
-                    loadNextSuffixWOE(true)
+                currentKodeSuffix = res.kode_suffix; // PT / PA / PB
+                $('#infix').val(res.infix);          // YYMM
+                var prefix = res.prefix;
+                $('#prefix').val(prefix);
+                loadNextSuffixWOE(true)
 
                 var infix = (res.infix || '').toString();
                 if (infix.length === 4) {
@@ -983,11 +983,11 @@ $('#cabang').on('change', function () {
                     $el.val(selectedDate.format('DD-MM-YYYY'));
                 }
 
-                    /* #docno diselaraskan oleh loadNextSuffixWOE()/syncWoeDocno()
-                       agar tidak menunjuk nomor lain (dulu diisi '...0001'). */
-                    syncWoeDocno();
-                }
-            });
+                /* #docno diselaraskan oleh loadNextSuffixWOE()/syncWoeDocno()
+                   agar tidak menunjuk nomor lain (dulu diisi '...0001'). */
+                syncWoeDocno();
+            }
+        });
     }
 
 });

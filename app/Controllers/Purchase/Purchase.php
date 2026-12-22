@@ -10382,7 +10382,39 @@ class Purchase extends BaseController
         //auto insert unit
         $pterror = " and userid='$nama'";
         $this->m_trxerror->q_deltrxerror($pterror);
+
+        /* Tarik data LPB/GRNREC ke sc_trx.ap_hd setiap halaman LPB dibuka.
+           Pola sama dengan Arap::daftar_hutang() pada menu Daftar Hutang.
+           Prosedur sp_ap_sync_lpb() idempotent (advisory lock +
+           ON CONFLICT source_doctype+source_docno), sehingga data hutang
+           tidak pernah dobel walau halaman dibuka berulang. */
+        $data['sync_state'] = $this->_sync_ap_lpb_on_open();
+
         return $this->template->render('purchase/lpb/v_list_lpb',$data);
+    }
+
+    /**
+     * Panggil sc_trx.sp_ap_sync_lpb() SETIAP kali halaman LPB dibuka.
+     *
+     * - Tanpa throttle: pemanggilan tidak dibatasi per session.
+     * - Idempotent: prosedur memakai advisory lock + ON CONFLICT
+     *   (source_doctype, source_docno) => tidak ada baris ap_hd ganda.
+     * - Kegagalan sinkronisasi tidak boleh menggagalkan halaman LPB;
+     *   status dikirim ke view untuk ditampilkan sebagai peringatan.
+     *
+     * @return string ok|error
+     */
+    private function _sync_ap_lpb_on_open()
+    {
+        try {
+            $this->m_arap->call_ap_sync_lpb();
+
+            return 'ok';
+        } catch (\Throwable $e) {
+            log_message('error', 'sp_ap_sync_lpb (LPB): {message}', array('message' => $e->getMessage()));
+
+            return 'error';
+        }
     }
 
     function detailLPB()

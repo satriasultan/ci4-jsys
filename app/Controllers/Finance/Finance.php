@@ -5044,6 +5044,18 @@ class Finance extends BaseController
         $cabangdtl = strtoupper(trim((string) $this->request->getPost('cabangdtl')));
         $nilai     = $toNumber($this->request->getPost('nilai'));
 
+        // Lengkapi nama perkiraan dari master bila tidak terkirim / kosong.
+        // Dipakai juga oleh validasi final (nmcoa tidak boleh kosong).
+        if ($idcoa !== '' && $nmcoa === '') {
+            $coaRow = $db->table('sc_mst.coa')
+                ->select('nmcoa')
+                ->where('idcoa', $idcoa)
+                ->get()
+                ->getRowArray();
+
+            $nmcoa = strtoupper(trim((string) ($coaRow['nmcoa'] ?? '')));
+        }
+
         // Normalisasi DK ke 'D' / 'K'
         $dk = in_array($dk, ['D', 'DEBIT', 'DR'], true) ? 'D' : 'K';
 
@@ -5488,6 +5500,70 @@ class Finance extends BaseController
             "data" => $data,
         );
         echo $this->fiky_encryption->jDatatable($output);
+    }
+
+    /**
+     * Grid inline detail Penerimaan Kas/Bank (halaman input / edit).
+     *
+     * Mengembalikan seluruh baris draft milik user login dalam bentuk JSON
+     * agar dapat dirender langsung sebagai grid inline (pola sama dengan
+     * list_tmp_lpb_dtl_grid pada modul LPB).
+     *
+     * READ ONLY: tidak ada perubahan struktur / data selain SELECT.
+     */
+    public function list_tmp_penerimaankb_dtl_grid()
+    {
+        $nama  = trim((string) $this->session->get('nama'));
+        $docno = strtoupper(trim((string) $this->request->getPost('docno')));
+
+        // Bila docno belum terbentuk (halaman input baru), pakai dokumen
+        // temporary aktif milik user sehingga baris draft lama (docno lain)
+        // tidak ikut tampil di grid.
+        if ($docno === '') {
+            $headerRow = $this->db->table('sc_tmp.penerimaankb')
+                ->select('docno')
+                ->where('inputby', $nama)
+                ->where('status', 'E')
+                ->orderBy('idurut', 'DESC')
+                ->get()
+                ->getRowArray();
+
+            $docno = strtoupper(trim((string) ($headerRow['docno'] ?? '')));
+        }
+
+        if ($docno === '') {
+            return $this->response->setJSON(array('items' => array()));
+        }
+
+        $builder = $this->db->table('sc_tmp.penerimaankb_dtl')
+            ->select('idurut, uniqueid, docno, nobukti, idcoa, nmcoa, remarks, dk, cabang, nilai, nilaiakhir, currcode, kurs, status')
+            ->where('inputby', $nama)
+            ->where('docno', $docno);
+
+        $rows = $builder->orderBy('idurut', 'ASC')->get()->getResultArray();
+
+        $items = array();
+
+        foreach ($rows as $row) {
+            $items[] = array(
+                'idurut'     => (int) $row['idurut'],
+                'uniqueid'   => trim((string) ($row['uniqueid'] ?? '')),
+                'docno'      => trim((string) ($row['docno'] ?? '')),
+                'nobukti'    => trim((string) ($row['nobukti'] ?? '')),
+                'idcoa'      => trim((string) ($row['idcoa'] ?? '')),
+                'nmcoa'      => trim((string) ($row['nmcoa'] ?? '')),
+                'remarks'    => trim((string) ($row['remarks'] ?? '')),
+                'dk'         => trim((string) ($row['dk'] ?? '')),
+                'cabang'     => trim((string) ($row['cabang'] ?? '')),
+                'nilai'      => (float) ($row['nilai'] ?? 0),
+                'nilaiakhir' => (float) ($row['nilaiakhir'] ?? 0),
+                'currcode'   => trim((string) ($row['currcode'] ?? '')),
+                'kurs'       => (float) ($row['kurs'] ?? 0),
+                'status'     => trim((string) ($row['status'] ?? '')),
+            );
+        }
+
+        return $this->response->setJSON(array('items' => $items));
     }
 
     function list_trx_penerimaankb_dtl(){
@@ -7931,6 +8007,17 @@ ORDER BY
             $idcoa      = trim((string) ($row['noperkiraan'] ?? ''));
             $nilai      = (float) ($row['nilai'] ?? 0);
             $keterangan = trim((string) ($row['keterangan'] ?? ''));
+            $nmcoa      = trim((string) ($row['namaperkiraan'] ?? ''));
+
+            if ($idcoa !== '' && $nmcoa === '') {
+                $coaRow = $this->db->table('sc_mst.coa')
+                    ->select('nmcoa')
+                    ->where('idcoa', $idcoa)
+                    ->get()
+                    ->getRowArray();
+
+                $nmcoa = trim((string) ($coaRow['nmcoa'] ?? ''));
+            }
 
             if ($nobukti === '' || $idcoa === '' || $nilai <= 0) {
                 continue;
@@ -7953,7 +8040,7 @@ ORDER BY
                 'docno'      => $docno,
                 'nobukti'    => $nobukti,
                 'idcoa'      => $idcoa,
-                'nmcoa'      => trim((string) ($row['namaperkiraan'] ?? '')),
+                'nmcoa'      => $nmcoa,
                 'remarks'    => '(' . $nobukti . ') ' . $keterangan,
                 'dk'         => 'K',
                 'cabang'     => trim((string) ($row['cabang'] ?? '')),
@@ -8062,6 +8149,227 @@ ORDER BY
                 'message' => $e->getMessage()
             ]);
         }
+    }
+
+    /**
+     * LOOKUP PIUTANG CUSTOMER BERDASARKAN NO. BUKTI (Sumber Dokumen).
+     *
+     * Sumber data sama dengan ARAP > Transaksi > Daftar Piutang:
+     *   sc_trx.ar_hd + sc_trx.ar_allocation
+     * COA piutang = sc_mst.currency.ppiutang sesuai currcode.
+     *
+     * READ ONLY (SELECT). Dipakai grid inline Penerimaan Kas/Bank saat
+     * user mengetik No. Bukti lalu menekan Tab.
+     */
+    public function lookupPiutangPenerimaanKB()
+    {
+        $nobukti    = strtoupper(trim((string) $this->request->getPost('nobukti')));
+        $kdcustomer = strtoupper(trim((string) $this->request->getPost('kdcustomer')));
+
+        if ($nobukti === '') {
+            return $this->response->setJSON([
+                'status'  => false,
+                'code'    => 'EMPTY',
+                'message' => 'No. Bukti wajib diisi.'
+            ]);
+        }
+
+        $sqlAr = "
+            SELECT
+                BTRIM(h.source_docno)                                                    AS nobukti,
+                BTRIM(COALESCE(h.kdcustomer, ''))                                        AS kdcustomer,
+                BTRIM(COALESCE(h.ncustomer, ''))                                         AS nmcustomer,
+                BTRIM(COALESCE(h.cabang, ''))                                            AS cabang,
+                BTRIM(COALESCE(h.currcode, ''))                                          AS currcode,
+                COALESCE(h.kurs, 0)                                                      AS kurs,
+                COALESCE(h.nilai_piutang, 0)                                             AS nilai_piutang,
+                COALESCE(al.total_bayar, 0)                                              AS total_bayar,
+                GREATEST(COALESCE(h.nilai_piutang, 0) - COALESCE(al.total_bayar, 0), 0)  AS outstanding,
+                BTRIM(COALESCE(cur.ppiutang, ''))                                        AS idcoa,
+                COALESCE(BTRIM(coa.nmcoa), '')                                           AS nmcoa,
+                BTRIM(COALESCE(cur.currname, ''))                                        AS currname,
+                COALESCE(BTRIM(p.keterangan), '')                                        AS keterangan,
+                COALESCE(BTRIM(cust.alamat_kantor), '')                                  AS alamatcustomer,
+                h.docdate,
+                h.duedate,
+                UPPER(BTRIM(COALESCE(h.status, 'A')))                                    AS ar_status
+            FROM sc_trx.ar_hd h
+            LEFT JOIN (
+                SELECT a.ar_uniqueid, SUM(COALESCE(a.nilai_alokasi, 0)) AS total_bayar
+                FROM sc_trx.ar_allocation a
+                WHERE UPPER(BTRIM(COALESCE(a.status, 'A'))) = 'A'
+                GROUP BY a.ar_uniqueid
+            ) al ON al.ar_uniqueid = h.ar_uniqueid
+            LEFT JOIN sc_mst.currency cur
+                   ON BTRIM(cur.currcode) = BTRIM(COALESCE(h.currcode, ''))
+            LEFT JOIN sc_mst.coa coa
+                   ON BTRIM(coa.idcoa) = BTRIM(COALESCE(cur.ppiutang, ''))
+            LEFT JOIN sc_trx.penjualan p
+                   ON BTRIM(p.docno) = BTRIM(h.source_docno)
+            LEFT JOIN sc_mst.customer cust
+                   ON BTRIM(cust.kdcustomer) = BTRIM(h.kdcustomer)
+            WHERE h.source_doctype = 'PENJUALAN'
+              AND UPPER(BTRIM(h.source_docno)) = ?";
+
+        $binds = [$nobukti];
+
+        if ($kdcustomer !== '') {
+            $sqlAr .= " AND UPPER(BTRIM(h.kdcustomer)) = ?";
+            $binds[] = $kdcustomer;
+        }
+
+        $sqlAr .= " ORDER BY h.ar_uniqueid DESC LIMIT 1";
+
+        $row    = $this->db->query($sqlAr, $binds)->getRowArray();
+        $source = 'DAFTAR_PIUTANG';
+
+        if (!$row) {
+            /* Fallback: invoice penjualan yang belum tersinkron ke sc_trx.ar_hd
+               (halaman Daftar Piutang belum pernah dibuka). */
+            $row    = $this->lookupPiutangPenjualanRow($nobukti, $kdcustomer);
+            $source = 'PENJUALAN';
+        }
+
+        if (!$row) {
+            return $this->response->setJSON([
+                'status'  => false,
+                'code'    => 'NOT_FOUND',
+                'message' => 'No. Bukti ' . $nobukti . ' tidak ditemukan pada piutang customer.'
+            ]);
+        }
+
+        $arStatus    = strtoupper(trim((string) ($row['ar_status'] ?? '')));
+        $outstanding = (float) ($row['outstanding'] ?? 0);
+        $totalBayar  = (float) ($row['total_bayar'] ?? 0);
+        $idcoa       = trim((string) ($row['idcoa'] ?? ''));
+        $realDocno   = trim((string) ($row['nobukti'] ?? $nobukti));
+        $nmcustomer  = trim((string) ($row['nmcustomer'] ?? ''));
+        $keterangan  = trim((string) ($row['keterangan'] ?? ''));
+        $duedate     = trim((string) ($row['duedate'] ?? ''));
+
+        if ($arStatus === 'V') {
+            return $this->response->setJSON([
+                'status'  => false,
+                'code'    => 'VOID',
+                'message' => 'Piutang ' . $realDocno . ' sudah VOID.'
+            ]);
+        }
+
+        if ($outstanding <= 0.005) {
+            return $this->response->setJSON([
+                'status'  => false,
+                'code'    => 'PAID',
+                'message' => 'Piutang ' . $realDocno . ' sudah lunas / tidak ada sisa.'
+            ]);
+        }
+
+        if ($idcoa === '') {
+            return $this->response->setJSON([
+                'status'  => false,
+                'code'    => 'NO_COA',
+                'message' => 'COA piutang (currency.ppiutang) belum diset untuk mata uang '
+                    . trim((string) ($row['currcode'] ?? '')) . '.'
+            ]);
+        }
+
+        $paymentStatus = 'OPEN';
+
+        if ($totalBayar > 0) {
+            $paymentStatus = 'PARTIAL';
+        } elseif ($duedate !== '' && substr($duedate, 0, 10) < date('Y-m-d')) {
+            $paymentStatus = 'OVERDUE';
+        }
+
+        $remarks = '(' . $realDocno . ')';
+
+        if ($keterangan !== '') {
+            $remarks .= ' ' . $keterangan;
+        } elseif ($nmcustomer !== '') {
+            $remarks .= ' ' . $nmcustomer;
+        }
+
+        return $this->response->setJSON([
+            'status'  => true,
+            'message' => 'Piutang ' . $realDocno . ' ditemukan.',
+            'data'    => [
+                'nobukti'        => $realDocno,
+                'kdcustomer'     => trim((string) ($row['kdcustomer'] ?? '')),
+                'nmcustomer'     => $nmcustomer,
+                'alamatcustomer' => trim((string) ($row['alamatcustomer'] ?? '')),
+                'cabang'         => trim((string) ($row['cabang'] ?? '')),
+                'currcode'       => trim((string) ($row['currcode'] ?? '')),
+                'currname'       => trim((string) ($row['currname'] ?? '')),
+                'kurs'           => (float) ($row['kurs'] ?? 0),
+                'idcoa'          => $idcoa,
+                'nmcoa'          => trim((string) ($row['nmcoa'] ?? '')),
+                'dk'             => 'K',
+                'nilai'          => $outstanding,
+                'nilai_piutang'  => (float) ($row['nilai_piutang'] ?? 0),
+                'total_bayar'    => $totalBayar,
+                'outstanding'    => $outstanding,
+                'remarks'        => $remarks,
+                'payment_status' => $paymentStatus,
+                'docdate'        => $row['docdate'] ?? null,
+                'duedate'        => $row['duedate'] ?? null,
+                'source'         => $source
+            ]
+        ]);
+    }
+
+    /**
+     * Fallback lookup: invoice penjualan (status F/P/A) untuk No. Bukti yang
+     * belum tersinkron ke sc_trx.ar_hd. Sisa dihitung dari total penjualan
+     * dikurangi pemakaian pada sc_trx.penerimaankb_dtl (dk KREDIT).
+     */
+    private function lookupPiutangPenjualanRow($nobukti, $kdcustomer = '')
+    {
+        $sql = "
+            SELECT
+                BTRIM(p.docno)                                                          AS nobukti,
+                BTRIM(COALESCE(p.kdcustomer, ''))                                       AS kdcustomer,
+                BTRIM(COALESCE(cust.nmcustomer, ''))                                    AS nmcustomer,
+                BTRIM(COALESCE(p.cabang, ''))                                           AS cabang,
+                BTRIM(COALESCE(p.currcode, ''))                                         AS currcode,
+                COALESCE(p.kurs, 0)                                                     AS kurs,
+                COALESCE(p.total, 0)                                                    AS nilai_piutang,
+                COALESCE(used.total_digunakan, 0)                                       AS total_bayar,
+                GREATEST(COALESCE(p.total, 0) - COALESCE(used.total_digunakan, 0), 0)   AS outstanding,
+                BTRIM(COALESCE(cur.ppiutang, ''))                                       AS idcoa,
+                COALESCE(BTRIM(coa.nmcoa), '')                                          AS nmcoa,
+                BTRIM(COALESCE(cur.currname, ''))                                       AS currname,
+                BTRIM(COALESCE(p.keterangan, ''))                                       AS keterangan,
+                BTRIM(COALESCE(cust.alamat_kantor, ''))                                 AS alamatcustomer,
+                p.docdate,
+                p.docdate + CEIL(GREATEST(COALESCE(p.jthtempo, 0), 0))::INTEGER         AS duedate,
+                'OPEN'                                                                  AS ar_status
+            FROM sc_trx.penjualan p
+            LEFT JOIN sc_mst.currency cur
+                   ON BTRIM(cur.currcode) = BTRIM(COALESCE(p.currcode, ''))
+            LEFT JOIN sc_mst.coa coa
+                   ON BTRIM(coa.idcoa) = BTRIM(COALESCE(cur.ppiutang, ''))
+            LEFT JOIN sc_mst.customer cust
+                   ON BTRIM(cust.kdcustomer) = BTRIM(p.kdcustomer)
+            LEFT JOIN (
+                SELECT BTRIM(nobukti) AS nobukti, SUM(COALESCE(nilai, 0)) AS total_digunakan
+                FROM sc_trx.penerimaankb_dtl
+                WHERE UPPER(BTRIM(COALESCE(dk, ''))) IN ('KREDIT', 'K')
+                GROUP BY BTRIM(nobukti)
+            ) used ON used.nobukti = BTRIM(p.docno)
+            WHERE UPPER(BTRIM(p.docno)) = ?
+              AND UPPER(BTRIM(COALESCE(p.doctype, 'SALES'))) = 'SALES'
+              AND UPPER(BTRIM(COALESCE(p.status, ''))) IN ('F', 'P', 'A')
+              AND COALESCE(cur.ppiutang, '') <> ''";
+
+        $binds = [$nobukti];
+
+        if ($kdcustomer !== '') {
+            $sql .= " AND UPPER(BTRIM(p.kdcustomer)) = ?";
+            $binds[] = $kdcustomer;
+        }
+
+        $sql .= " LIMIT 1";
+
+        return $this->db->query($sql, $binds)->getRowArray();
     }
 
     public function getPembelianSup()
@@ -9166,6 +9474,363 @@ ORDER BY p.docno;
         ];
 
         echo $this->fiky_encryption->jDatatable($output);
+    }
+
+
+    /**
+     * Grid inline detail Pengeluaran Kas/Bank (halaman input / edit).
+     *
+     * READ ONLY: tidak ada perubahan struktur / data selain SELECT.
+     */
+    public function list_tmp_pengeluarankb_dtl_grid()
+    {
+        $nama  = trim((string) $this->session->get('nama'));
+        $docno = strtoupper(trim((string) $this->request->getPost('docno')));
+
+        if ($docno === '') {
+            $headerRow = $this->db->table('sc_tmp.pengeluarankb')
+                ->select('docno')
+                ->where('inputby', $nama)
+                ->where('status', 'E')
+                ->orderBy('idurut', 'DESC')
+                ->get()
+                ->getRowArray();
+
+            $docno = strtoupper(trim((string) ($headerRow['docno'] ?? '')));
+        }
+
+        if ($docno === '') {
+            return $this->response->setJSON(array('items' => array()));
+        }
+
+        $rows = $this->db->table('sc_tmp.pengeluarankb_dtl')
+            ->select('idurut, uniqueid, docno, nobukti, idcoa, nmcoa, remarks, dk, cabang, nilai, nilaiakhir, currcode, kurs, status')
+            ->where('inputby', $nama)
+            ->where('docno', $docno)
+            ->orderBy('idurut', 'ASC')
+            ->get()
+            ->getResultArray();
+
+        $items = array();
+
+        foreach ($rows as $row) {
+            $items[] = array(
+                'idurut'     => (int) $row['idurut'],
+                'uniqueid'   => trim((string) ($row['uniqueid'] ?? '')),
+                'docno'      => trim((string) ($row['docno'] ?? '')),
+                'nobukti'    => trim((string) ($row['nobukti'] ?? '')),
+                'idcoa'      => trim((string) ($row['idcoa'] ?? '')),
+                'nmcoa'      => trim((string) ($row['nmcoa'] ?? '')),
+                'remarks'    => trim((string) ($row['remarks'] ?? '')),
+                'dk'         => trim((string) ($row['dk'] ?? '')),
+                'cabang'     => trim((string) ($row['cabang'] ?? '')),
+                'nilai'      => (float) ($row['nilai'] ?? 0),
+                'nilaiakhir' => (float) ($row['nilaiakhir'] ?? 0),
+                'currcode'   => trim((string) ($row['currcode'] ?? '')),
+                'kurs'       => (float) ($row['kurs'] ?? 0),
+                'status'     => trim((string) ($row['status'] ?? '')),
+            );
+        }
+
+        return $this->response->setJSON(array('items' => $items));
+    }
+
+    /**
+     * LOOKUP HUTANG SUPPLIER BERDASARKAN NO. BUKTI (LPB / SALDO AWAL AP).
+     *
+     * READ ONLY (SELECT). Dipakai grid inline Pengeluaran Kas/Bank saat
+     * user mengetik No. Bukti lalu menekan Tab.
+     */
+    public function lookupHutangPengeluaranKB()
+    {
+        $nobukti    = strtoupper(trim((string) $this->request->getPost('nobukti')));
+        $kdsupplier = strtoupper(trim((string) $this->request->getPost('kdsupplier')));
+
+        if ($nobukti === '') {
+            return $this->response->setJSON([
+                'status'  => false,
+                'code'    => 'EMPTY',
+                'message' => 'No. Bukti wajib diisi.'
+            ]);
+        }
+
+        $row    = null;
+        $source = 'GRNREC';
+
+        try {
+            $row = $this->lookupHutangGrnrecRow($nobukti, $kdsupplier);
+        } catch (\Throwable $e) {
+            log_message('error', 'lookupHutangGrnrecRow: ' . $e->getMessage());
+            $row = null;
+        }
+
+        if (!$row) {
+            $source = 'OPENING_AP';
+
+            try {
+                $row = $this->lookupHutangSaldoAwalRow($nobukti, $kdsupplier);
+            } catch (\Throwable $e) {
+                log_message('error', 'lookupHutangSaldoAwalRow: ' . $e->getMessage());
+                $row = null;
+            }
+        }
+
+        if (!$row) {
+            return $this->response->setJSON([
+                'status'  => false,
+                'code'    => 'NOT_FOUND',
+                'message' => 'No. Bukti ' . $nobukti . ' tidak ditemukan pada hutang supplier.'
+            ]);
+        }
+
+        $realDocno = trim((string) ($row['nobukti'] ?? $nobukti));
+
+        // Outstanding + status mengikuti Daftar Hutang (view AP).
+        try {
+            $ap = $this->db->query(
+                "SELECT outstanding, payment_status, nsupplier, currcode, kurs, docdate, duedate
+                   FROM sc_trx.v_ap_outstanding
+                  WHERE TRIM(source_docno) = ?
+                  LIMIT 1",
+                [$realDocno]
+            )->getRowArray();
+
+            if ($ap) {
+                $row['outstanding']    = (float) ($ap['outstanding'] ?? $row['outstanding'] ?? 0);
+                $row['payment_status'] = trim((string) ($ap['payment_status'] ?? ''));
+                $row['nmsupplier']     = trim((string) ($ap['nsupplier'] ?? $row['nmsupplier'] ?? ''));
+                $row['currcode']       = trim((string) ($ap['currcode'] ?? $row['currcode'] ?? ''));
+                $row['kurs']           = (float) ($ap['kurs'] ?? $row['kurs'] ?? 0);
+                $row['docdate']        = $ap['docdate'] ?? ($row['docdate'] ?? null);
+                $row['duedate']        = $ap['duedate'] ?? ($row['duedate'] ?? null);
+            }
+        } catch (\Throwable $e) {
+            log_message('error', 'lookupHutangPengeluaranKB v_ap_outstanding: ' . $e->getMessage());
+        }
+
+        $outstanding = (float) ($row['outstanding'] ?? 0);
+        $idcoa       = trim((string) ($row['idcoa'] ?? ''));
+        $status      = strtoupper(trim((string) ($row['payment_status'] ?? '')));
+
+        if ($status === 'VOID') {
+            return $this->response->setJSON([
+                'status'  => false,
+                'code'    => 'VOID',
+                'message' => 'Hutang ' . $realDocno . ' sudah VOID.'
+            ]);
+        }
+
+        if ($outstanding <= 0.005) {
+            return $this->response->setJSON([
+                'status'  => false,
+                'code'    => 'PAID',
+                'message' => 'Hutang ' . $realDocno . ' sudah lunas / tidak ada sisa.'
+            ]);
+        }
+
+        if ($idcoa === '') {
+            return $this->response->setJSON([
+                'status'  => false,
+                'code'    => 'NO_COA',
+                'message' => 'COA hutang untuk ' . $realDocno . ' tidak ditemukan.'
+            ]);
+        }
+
+        $keterangan = trim((string) ($row['keterangan'] ?? ''));
+        $nmSupplier = trim((string) ($row['nmsupplier'] ?? ''));
+        $remarks    = '(' . $realDocno . ')';
+
+        if ($keterangan !== '') {
+            $remarks .= ' ' . $keterangan;
+        } elseif ($nmSupplier !== '') {
+            $remarks .= ' ' . $nmSupplier;
+        }
+
+        return $this->response->setJSON([
+            'status'  => true,
+            'message' => 'Hutang ' . $realDocno . ' ditemukan.',
+            'data'    => [
+                'nobukti'        => $realDocno,
+                'idcoa'          => $idcoa,
+                'nmcoa'          => trim((string) ($row['nmcoa'] ?? '')),
+                'kdsupplier'     => trim((string) ($row['kdsupplier'] ?? '')),
+                'nmsupplier'     => $nmSupplier,
+                'alamatsupplier' => trim((string) ($row['alamatsupplier'] ?? '')),
+                'keterangan'     => $keterangan,
+                'remarks'        => $remarks,
+                'dk'             => 'D',
+                'nilai'          => $outstanding,
+                'outstanding'    => $outstanding,
+                'currcode'       => trim((string) ($row['currcode'] ?? 'IDR')),
+                'kurs'           => (float) ($row['kurs'] ?? 1),
+                'payment_status' => $status !== '' ? $status : 'OPEN',
+                'docdate'        => $row['docdate'] ?? null,
+                'duedate'        => $row['duedate'] ?? null,
+                'source'         => $source
+            ]
+        ]);
+    }
+
+    /**
+     * Baris hutang GRNREC (LPB) untuk satu No. Bukti.
+     */
+    private function lookupHutangGrnrecRow($nobukti, $kdsupplier = '')
+    {
+        $sql = "
+            SELECT
+                BTRIM(jd.ref_docno)                                                         AS nobukti,
+                BTRIM(jd.idcoa)                                                             AS idcoa,
+                COALESCE(BTRIM(coa.nmcoa), '')                                              AS nmcoa,
+                BTRIM(td.kdsupplier)                                                        AS kdsupplier,
+                COALESCE(NULLIF(BTRIM(td.nsupplier), ''), BTRIM(COALESCE(ah.nsupplier, ''))) AS nmsupplier,
+                COALESCE(BTRIM(sup.alamat), '')                                             AS alamatsupplier,
+                STRING_AGG(
+                    DISTINCT NULLIF(BTRIM(td.namabarang), ''),
+                    ' / '
+                    ORDER BY NULLIF(BTRIM(td.namabarang), '')
+                )                                                                           AS keterangan,
+                SUM(COALESCE(jd.kredit, 0)) - COALESCE(MAX(penggunaan.total_digunakan), 0)  AS outstanding,
+                COALESCE(NULLIF(BTRIM(COALESCE(ah.currcode, '')), ''), BTRIM(COALESCE(lpb.currcode, 'IDR'))) AS currcode,
+                COALESCE(NULLIF(ah.kurs, 0), NULLIF(lpb.kurs, 0), 1)                        AS kurs,
+                ah.docdate,
+                ah.duedate
+            FROM sc_trx.jurnal_dt jd
+            INNER JOIN sc_trx.jurnal_hd jh
+                    ON jh.id = jd.jurnal_id
+            INNER JOIN sc_trx.transaction_dt td
+                    ON BTRIM(td.uniqueid) = BTRIM(jd.source_uniqueid)
+            LEFT JOIN sc_trx.ap_hd ah
+                   ON BTRIM(ah.source_docno) = BTRIM(jd.ref_docno)
+            LEFT JOIN sc_trx.lpb lpb
+                   ON BTRIM(lpb.docno) = BTRIM(jd.ref_docno)
+            LEFT JOIN sc_mst.coa coa
+                   ON BTRIM(coa.idcoa) = BTRIM(jd.idcoa)
+            LEFT JOIN sc_mst.mstsupplier sup
+                   ON BTRIM(sup.kdsupplier) = BTRIM(td.kdsupplier)
+            LEFT JOIN (
+                SELECT
+                    BTRIM(nobukti)     AS nobukti,
+                    BTRIM(noperkiraan) AS noperkiraan,
+                    SUM(COALESCE(nilai, 0)) AS total_digunakan
+                FROM sc_trx.jurnal_hd_penggunaan
+                GROUP BY BTRIM(nobukti), BTRIM(noperkiraan)
+            ) penggunaan
+                   ON penggunaan.nobukti = BTRIM(jd.ref_docno)
+                  AND penggunaan.noperkiraan = BTRIM(jd.idcoa)
+            WHERE BTRIM(td.journal_type) = 'GRNREC'
+              AND UPPER(BTRIM(jd.ref_docno)) = ?
+              AND COALESCE(jd.kredit, 0) > 0
+              AND BTRIM(jh.status) = 'POSTED'
+              AND BTRIM(jd.status) = 'POSTED'";
+
+        $binds = [$nobukti];
+
+        if ($kdsupplier !== '') {
+            $sql .= " AND UPPER(BTRIM(td.kdsupplier)) = ?";
+            $binds[] = $kdsupplier;
+        }
+
+        $sql .= "
+            GROUP BY
+                jd.ref_docno, jd.idcoa, coa.nmcoa, td.kdsupplier, td.nsupplier,
+                ah.nsupplier, sup.alamat, ah.currcode, lpb.currcode, ah.kurs, lpb.kurs,
+                ah.docdate, ah.duedate, penggunaan.total_digunakan
+            HAVING SUM(COALESCE(jd.kredit, 0)) - COALESCE(MAX(penggunaan.total_digunakan), 0) > 0
+            LIMIT 1";
+
+        return $this->db->query($sql, $binds)->getRowArray();
+    }
+
+    /**
+     * Baris hutang saldo awal (OPENING_AP) untuk satu No. Bukti.
+     */
+    private function lookupHutangSaldoAwalRow($nobukti, $kdsupplier = '')
+    {
+        $sql = "
+            SELECT
+                BTRIM(h.source_docno) AS nobukti,
+                COALESCE(
+                    NULLIF(BTRIM(COALESCE(s.coa_hutang, '')), ''),
+                    BTRIM(COALESCE(hist.idcoa, ''))
+                ) AS idcoa,
+                COALESCE(BTRIM(coa.nmcoa), '') AS nmcoa,
+                BTRIM(h.kdsupplier) AS kdsupplier,
+                COALESCE(
+                    NULLIF(BTRIM(h.nsupplier), ''),
+                    BTRIM(COALESCE(s.nsupplier, ''))
+                ) AS nmsupplier,
+                COALESCE(BTRIM(sup.alamat), '') AS alamatsupplier,
+                COALESCE(
+                    NULLIF(BTRIM(h.remarks), ''),
+                    'SALDO AWAL HUTANG'
+                ) AS keterangan,
+                (h.nilai_hutang - COALESCE(pak.total_dipakai, 0)) AS outstanding,
+                BTRIM(COALESCE(h.currcode, 'IDR')) AS currcode,
+                COALESCE(h.kurs, 1) AS kurs,
+                h.docdate,
+                h.duedate
+            FROM sc_trx.ap_hd h
+            LEFT JOIN LATERAL (
+                SELECT x.coa_hutang, x.nsupplier
+                  FROM sc_im.ap_opening_hutang x
+                 WHERE BTRIM(COALESCE(x.coa_hutang, '')) <> ''
+                   AND (
+                         BTRIM(COALESCE(x.ap_uniqueid, '')) = BTRIM(h.ap_uniqueid)
+                      OR BTRIM(COALESCE(x.target_docno, '')) = BTRIM(h.source_docno)
+                      OR (    BTRIM(x.kdsupplier) = BTRIM(h.kdsupplier)
+                          AND UPPER(BTRIM(x.currcode)) = UPPER(BTRIM(h.currcode)) )
+                   )
+                 ORDER BY
+                    CASE WHEN BTRIM(COALESCE(x.ap_uniqueid, '')) = BTRIM(h.ap_uniqueid)
+                           OR BTRIM(COALESCE(x.target_docno, '')) = BTRIM(h.source_docno)
+                         THEN 0 ELSE 1 END,
+                    x.idurut DESC
+                 LIMIT 1
+            ) s ON TRUE
+            LEFT JOIN LATERAL (
+                SELECT u.noperkiraan AS idcoa
+                  FROM sc_trx.jurnal_hd_penggunaan u
+                  INNER JOIN sc_trx.ap_hd h2
+                          ON BTRIM(h2.source_docno) = BTRIM(u.nobukti)
+                 WHERE BTRIM(h2.kdsupplier) = BTRIM(h.kdsupplier)
+                   AND UPPER(BTRIM(COALESCE(u.dk, ''))) = 'D'
+                   AND BTRIM(COALESCE(u.noperkiraan, '')) <> ''
+                 ORDER BY u.inputdate DESC NULLS LAST
+                 LIMIT 1
+            ) hist ON TRUE
+            LEFT JOIN sc_mst.coa coa
+                   ON BTRIM(coa.idcoa) = BTRIM(COALESCE(s.coa_hutang, hist.idcoa, ''))
+            LEFT JOIN sc_mst.mstsupplier sup
+                   ON BTRIM(sup.kdsupplier) = BTRIM(h.kdsupplier)
+            LEFT JOIN (
+                SELECT
+                    BTRIM(u.nobukti) AS nobukti,
+                    SUM(
+                        CASE WHEN UPPER(BTRIM(COALESCE(u.dk, ''))) = 'K'
+                             THEN -COALESCE(u.nilai, 0)
+                             ELSE  COALESCE(u.nilai, 0) END
+                    ) AS total_dipakai
+                  FROM sc_trx.jurnal_hd_penggunaan u
+                 WHERE BTRIM(COALESCE(u.nobukti, '')) <> ''
+                   AND UPPER(BTRIM(COALESCE(u.status, 'P')))
+                       NOT IN ('C', 'CANCEL', 'CANCELLED')
+                 GROUP BY BTRIM(u.nobukti)
+            ) pak ON pak.nobukti = BTRIM(h.source_docno)
+            WHERE UPPER(BTRIM(h.source_docno)) = ?
+              AND BTRIM(h.status) = 'A'";
+
+        $binds = [$nobukti];
+
+        if ($kdsupplier !== '') {
+            $sql .= " AND UPPER(BTRIM(h.kdsupplier)) = ?";
+            $binds[] = $kdsupplier;
+        }
+
+        $sql .= "
+              AND (h.nilai_hutang - COALESCE(pak.total_dipakai, 0)) > 0
+            LIMIT 1";
+
+        return $this->db->query($sql, $binds)->getRowArray();
     }
 
 

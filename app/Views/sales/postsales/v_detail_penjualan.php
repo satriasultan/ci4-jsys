@@ -278,6 +278,54 @@
                 </div>
             </div>
 
+<style type="text/css">
+    /* Grid detail Penjualan — kolom disamakan dengan grid input (addPenjualan) */
+    #tabpenjualandtl {
+        min-width: 1500px !important;
+    }
+
+    #tabpenjualandtl thead th.pj-col-item {
+        min-width: 140px !important;
+    }
+
+    #tabpenjualandtl thead th.pj-col-unit {
+        width: 72px !important;
+        min-width: 72px !important;
+    }
+
+    /* Kolom Item SJ / DO (4) dan Item (5): kode barang tebal + nama barang */
+    #tabpenjualandtl tbody td:nth-child(4),
+    #tabpenjualandtl tbody td:nth-child(5) {
+        min-width: 140px !important;
+        white-space: normal !important;
+        line-height: 1.2 !important;
+    }
+
+    #tabpenjualandtl tbody td:nth-child(4) strong,
+    #tabpenjualandtl tbody td:nth-child(5) strong {
+        display: block;
+    }
+
+    #tabpenjualandtl tbody td:nth-child(4) small,
+    #tabpenjualandtl tbody td:nth-child(5) small {
+        display: block;
+        font-size: 11px;
+        line-height: 1.15;
+    }
+
+    /* Kolom Satuan */
+    #tabpenjualandtl tbody td.pj-col-unit-cell {
+        width: 72px !important;
+        min-width: 72px !important;
+        white-space: nowrap;
+    }
+
+    /* Kolom Stok: angka rata kanan */
+    #tabpenjualandtl tbody td:nth-child(15) {
+        white-space: nowrap;
+    }
+</style>
+
             <div class="card mt-3 card-primary">
                 <div class="card-header clearfix">
                     <h3 class="card-title">
@@ -296,22 +344,18 @@
                                             </th>
                                             <th>No. SJ / DO</th>
                                             <th>SO</th>
-                                            <th>ID Barang</th>
-                                            <th>Nama Barang</th>
+                                            <th class="pj-col-item">Item SJ / DO</th>
+                                            <th class="pj-col-item">Item</th>
                                             <th>Principal</th>
                                             <th>Gudang</th>
                                             <th>Spec</th>
-                                            <th>Satuan</th>
+                                            <th class="pj-col-unit">Satuan</th>
                                             <th>Qty</th>
-                                            <!-- <th>Bonus Qty</th> -->
                                             <th>Harga</th>
                                             <th>Multi Disc</th>
-                                            <!-- <th>Vol/Item</th>
-                                            <th>Biaya 1</th>
-                                            <th>Biaya 2</th> -->
                                             <th>Nilai</th>
                                             <th>Keterangan</th>
-                                            <!-- <th>Keterangan PP</th> -->
+                                            <th>Stok</th>
                                         </tr>
                                     </thead>
                                     <tbody>
@@ -430,6 +474,19 @@
                             <i class="fa fa-arrow-left mr-2"></i>
                             Kembali
                         </a>
+
+                        <?php
+                        $pjStatus = strtoupper(trim((string) ($dtldata['status'] ?? '')));
+                        $pjDocno  = trim((string) ($dtldata['docno'] ?? ''));
+                        ?>
+                        <!-- Hapus dokumen Penjualan: detail + referensi jurnal + pengaruh stok -->
+                        <button type="button"
+                                id="btnDeletePenjualan"
+                                class="btn btn-danger btn-lg"
+                                data-docno="<?= esc($pjDocno) ?>"
+                                <?= $pjStatus === 'E' ? 'disabled title="Dokumen dalam proses revisi (E) - tidak dapat dihapus"' : 'title="Hapus dokumen Penjualan beserta jurnal transaksinya"' ?>>
+                            <i class="fa fa-trash"></i> Hapus Penjualan
+                        </button>
 
                         <button type="button"
                                 id="btnLaporanJurnal"
@@ -843,7 +900,13 @@
 
 </div>
 
-<script type="application/javascript" src="<?= base_url('assets/pagejs/sales/postsales/penjualan/penjualan_detail.js') ?>"></script>
+<?php
+/* Cache-busting JS detail Penjualan (agar perubahan grid/aksi langsung terpakai) */
+$pjDetailJsRel = 'assets/pagejs/sales/postsales/penjualan/penjualan_detail.js';
+$pjDetailJsAbs = (defined('FCPATH') ? FCPATH : '') . $pjDetailJsRel;
+$pjDetailJsVer = is_file($pjDetailJsAbs) ? filemtime($pjDetailJsAbs) : date('YmdHis');
+?>
+<script type="application/javascript" src="<?= base_url($pjDetailJsRel) ?>?v=<?= $pjDetailJsVer ?>"></script>
 <script type="text/javascript">
     $(function() {
         $("#example1").dataTable();

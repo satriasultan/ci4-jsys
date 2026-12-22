@@ -430,9 +430,9 @@ $sessionBranchName = strtoupper(trim((string) session()->get('nmbranchjob')));
 
 
 
-<script type="application/javascript" src="<?= base_url('assets/pagejs/finance/jup.js') ?>"></script>
-<script type="application/javascript" src="<?= base_url('assets/pagejs/finance/jup_add.js') ?>"></script>
-<script type="application/javascript" src="<?= base_url('assets/pagejs/finance/jup_branch_autofill.js') ?>"></script>
+<script type="application/javascript" src="<?= base_url('assets/pagejs/finance/jup.js') ?>?v=<?= is_file(FCPATH . 'assets/pagejs/finance/jup.js') ? filemtime(FCPATH . 'assets/pagejs/finance/jup.js') : time() ?>"></script>
+<script type="application/javascript" src="<?= base_url('assets/pagejs/finance/jup_add.js') ?>?v=<?= is_file(FCPATH . 'assets/pagejs/finance/jup_add.js') ? filemtime(FCPATH . 'assets/pagejs/finance/jup_add.js') : time() ?>"></script>
+<script type="application/javascript" src="<?= base_url('assets/pagejs/finance/jup_branch_autofill.js') ?>?v=<?= is_file(FCPATH . 'assets/pagejs/finance/jup_branch_autofill.js') ? filemtime(FCPATH . 'assets/pagejs/finance/jup_branch_autofill.js') : time() ?>"></script>
 <script type="text/javascript">
     $(function() {
         $("#example1").dataTable();

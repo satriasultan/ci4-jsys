@@ -42,13 +42,7 @@ class Report extends BaseController
 
         $whereSql = count($where) > 0 ? ' WHERE ' . implode(' AND ', $where) : '';
 
-        /* ====== COUNT ====== */
-        $sqlCount = "SELECT COUNT(*) AS total FROM sc_mst.mbarang $whereSql";
-        $totalRow  = $this->db->query($sqlCount, $bind)->getRowArray();
-        $total     = (int)($totalRow['total'] ?? 0);
-        $totalPage = $perpage > 0 ? (int)ceil($total / $perpage) : 0;
-
-        /* ====== DATA HALAMAN INI ====== */
+        /* ====== DATA (tanpa LIMIT; dipakai hitung total & filter header) ====== */
         $sqlData = "
             SELECT
                 TRIM(idbarang)          AS idbarang,
@@ -59,7 +53,7 @@ class Report extends BaseController
                 TRIM(description)       AS description,
                 TRIM(discontinue)       AS discontinue,
                 TRIM(inputby)           AS inputby,
-                inputdate               AS inputdate,
+                TO_CHAR(inputdate, 'DD/MM/YYYY HH24:MI:SS') AS inputdate,
                 TRIM(idgroup)           AS idgroup,
                 berat                   AS berat,
                 lsize                   AS lsize,
@@ -95,13 +89,25 @@ class Report extends BaseController
             FROM sc_mst.mbarang
             $whereSql
             ORDER BY idbarang
-            LIMIT ? OFFSET ?
         ";
-        $bindData   = $bind;
+
+        // Filter header (Excel-style) dari tabel preview
+        $cfData = $this->headerColFilterApplyTo($sqlData, $bind, $cfResp);
+        if ($cfResp !== null) return $cfResp;
+
+        $sqlData  = $cfData['sql'];
+        $bindData = $cfData['binds'];
+
+        /* ====== COUNT ====== */
+        $totalRow  = $this->db->query("SELECT COUNT(*) AS total FROM (" . $sqlData . ") x", $bindData)->getRowArray();
+        $total     = (int)($totalRow['total'] ?? 0);
+        $totalPage = $perpage > 0 ? (int)ceil($total / $perpage) : 0;
+
+        /* ====== DATA HALAMAN INI ====== */
         $bindData[] = $perpage;
         $bindData[] = $offset;
 
-        $rows = $this->db->query($sqlData, $bindData)->getResultArray();
+        $rows = $this->db->query($sqlData . " LIMIT ? OFFSET ?", $bindData)->getResultArray();
 
         return $this->response->setJSON([
             'status'     => 'ok',
@@ -141,7 +147,7 @@ class Report extends BaseController
                 TRIM(description)       AS description,
                 TRIM(discontinue)       AS discontinue,
                 TRIM(inputby)           AS inputby,
-                inputdate               AS inputdate,
+                TO_CHAR(inputdate, 'DD/MM/YYYY HH24:MI:SS') AS inputdate,
                 TRIM(idgroup)           AS idgroup,
                 berat                   AS berat,
                 lsize                   AS lsize,
@@ -178,6 +184,10 @@ class Report extends BaseController
             $whereSql
             ORDER BY idbarang
         ";
+
+        // Filter header (Excel-style) — samakan dengan preview
+        $cfResp = $this->applyHeaderColFilters($sql, $bind);
+        if ($cfResp !== null) return $cfResp;
 
         /* ====== SETUP ====== */
         ini_set('memory_limit', '512M');
@@ -372,6 +382,13 @@ class Report extends BaseController
         $whereSql = count($where) ? ' WHERE ' . implode(' AND ', $where) : '';
 
         $sqlBase = $this->buildQueryMasterCustomer() . $whereSql;
+
+        // Filter header (Excel-style) dari tabel preview
+        $cfData = $this->headerColFilterApplyTo($sqlBase, $bind, $cfResp);
+        if ($cfResp !== null) return $cfResp;
+        $sqlBase = $cfData['sql'];
+        $bind    = $cfData['binds'];
+
         $offset  = ($page - 1) * $perpage;
 
         $totalRow = $this->db->query(
@@ -404,6 +421,10 @@ class Report extends BaseController
         }
         $whereSql = count($where) ? ' WHERE ' . implode(' AND ', $where) : '';
         $sql = $this->buildQueryMasterCustomer() . $whereSql . " ORDER BY kdcustomer";
+
+        // Filter header (Excel-style) — samakan dengan preview
+        $cfResp = $this->applyHeaderColFilters($sql, $bind);
+        if ($cfResp !== null) return $cfResp;
 
         ini_set('memory_limit', '512M');
         set_time_limit(0);
@@ -536,6 +557,13 @@ class Report extends BaseController
         $whereSql = count($where) ? ' WHERE ' . implode(' AND ', $where) : '';
 
         $sqlBase = $this->buildQueryMasterSupplier() . $whereSql;
+
+        // Filter header (Excel-style) dari tabel preview
+        $cfData = $this->headerColFilterApplyTo($sqlBase, $bind, $cfResp);
+        if ($cfResp !== null) return $cfResp;
+        $sqlBase = $cfData['sql'];
+        $bind    = $cfData['binds'];
+
         $offset  = ($page - 1) * $perpage;
 
         $totalRow = $this->db->query(
@@ -568,6 +596,10 @@ class Report extends BaseController
         }
         $whereSql = count($where) ? ' WHERE ' . implode(' AND ', $where) : '';
         $sql = $this->buildQueryMasterSupplier() . $whereSql . " ORDER BY kdsupplier";
+
+        // Filter header (Excel-style) — samakan dengan preview
+        $cfResp = $this->applyHeaderColFilters($sql, $bind);
+        if ($cfResp !== null) return $cfResp;
 
         ini_set('memory_limit', '512M');
         set_time_limit(0);
@@ -762,20 +794,10 @@ class Report extends BaseController
             $whereOut[] = "TRIM(pp.status) <> 'C'";
             $whereSql   = ' WHERE ' . implode(' AND ', $whereOut);
 
-            $sqlCount = "
-                SELECT COUNT(*) AS total
-                FROM sc_trx.pp_dtl dtl
-                INNER JOIN sc_trx.pp pp ON TRIM(pp.docno) = TRIM(dtl.docno)
-                $whereSql
-            ";
-            $totalRow  = $this->db->query($sqlCount, $bind)->getRowArray();
-            $total     = (int)($totalRow['total'] ?? 0);
-            $totalPage = $perpage > 0 ? (int)ceil($total / $perpage) : 0;
-
             $sqlData = "
                 SELECT
                     TRIM(dtl.docno)                      AS docno,
-                    TO_CHAR(pp.docdate, 'DD-MM-YYYY')    AS docdate,
+                    TO_CHAR(pp.docdate, 'DD/MM/YYYY')    AS docdate,
                     TRIM(pp.cabang)                      AS cabang,
                     TRIM(pp.pemohon)                     AS pemohon,
                     TRIM(dtl.idbarang)                   AS idbarang,
@@ -792,13 +814,23 @@ class Report extends BaseController
                 INNER JOIN sc_trx.pp pp ON TRIM(pp.docno) = TRIM(dtl.docno)
                 $whereSql
                 ORDER BY pp.docdate DESC, dtl.docno, dtl.idurut
-                LIMIT ? OFFSET ?
             ";
-            $bindData   = $bind;
+
+            // Filter header (Excel-style) dari tabel preview
+            $cfData = $this->headerColFilterApplyTo($sqlData, $bind, $cfResp);
+            if ($cfResp !== null) return $cfResp;
+
+            $sqlData  = $cfData['sql'];
+            $bindData = $cfData['binds'];
+
+            $totalRow  = $this->db->query("SELECT COUNT(*) AS total FROM (" . $sqlData . ") x", $bindData)->getRowArray();
+            $total     = (int)($totalRow['total'] ?? 0);
+            $totalPage = $perpage > 0 ? (int)ceil($total / $perpage) : 0;
+
             $bindData[] = $perpage;
             $bindData[] = $offset;
 
-            $rows = $this->db->query($sqlData, $bindData)->getResultArray();
+            $rows = $this->db->query($sqlData . " LIMIT ? OFFSET ?", $bindData)->getResultArray();
 
             return $this->response->setJSON([
                 'status'     => 'ok',
@@ -820,7 +852,7 @@ class Report extends BaseController
             SELECT
                 TRIM(dtl.docno)                     AS docno_pp,
                 ''                                  AS jurnal,
-                TO_CHAR(pp.docdate, 'DD-MM-YYYY')   AS docdate,
+                TO_CHAR(pp.docdate, 'DD/MM/YYYY')   AS docdate,
                 TRIM(pp.inputby)                    AS userid,
                 TRIM(dtl.idbarang)                  AS idbarang,
                 dtl.qty                             AS qty,
@@ -831,7 +863,7 @@ class Report extends BaseController
                 dtl.description                     AS spec,
                 pp.keterangan                       AS ket_pp_header,
                 dtl.description                     AS ket_detail,
-                TO_CHAR(pp.estpakai, 'DD-MM-YYYY')  AS tglpakai,
+                TO_CHAR(pp.estpakai, 'DD/MM/YYYY')  AS tglpakai,
                 TRIM(pp.cabang)                     AS job,
                 1                                   AS src_order,
                 CASE
@@ -856,7 +888,7 @@ class Report extends BaseController
             SELECT
                 TRIM(dtl.docno)                     AS docno_pp,
                 TRIM(pod.docno)                     AS jurnal,
-                TO_CHAR(pp.docdate, 'DD-MM-YYYY')   AS docdate,
+                TO_CHAR(pp.docdate, 'DD/MM/YYYY')   AS docdate,
                 TRIM(pp.inputby)                    AS userid,
                 TRIM(dtl.idbarang)                  AS idbarang,
                 0                                   AS qty,
@@ -867,7 +899,7 @@ class Report extends BaseController
                 dtl.description                     AS spec,
                 pp.keterangan                       AS ket_pp_header,
                 dtl.description                     AS ket_detail,
-                TO_CHAR(pp.estpakai, 'DD-MM-YYYY')  AS tglpakai,
+                TO_CHAR(pp.estpakai, 'DD/MM/YYYY')  AS tglpakai,
                 TRIM(pp.cabang)                     AS job,
                 2                                   AS src_order,
                 CASE
@@ -888,10 +920,15 @@ class Report extends BaseController
             $whereSql
         ";
 
+        /* Filter header (Excel-style) dihitung pada hasil union */
+        $cfUnion = $this->headerColFilterApplyTo($unionSql, array_merge($bind, $bind), $cfResp);
+        if ($cfResp !== null) return $cfResp;
+        $unionSql  = $cfUnion['sql'];
+        $bindUnion = $cfUnion['binds'];
+
         /* COUNT */
         $sqlCount  = "SELECT COUNT(*) AS total FROM ($unionSql) x";
-        $bindCount = array_merge($bind, $bind);
-        $totalRow  = $this->db->query($sqlCount, $bindCount)->getRowArray();
+        $totalRow  = $this->db->query($sqlCount, $bindUnion)->getRowArray();
         $total     = (int)($totalRow['total'] ?? 0);
         $totalPage = $perpage > 0 ? (int)ceil($total / $perpage) : 0;
 
@@ -899,7 +936,7 @@ class Report extends BaseController
         $sqlData = "SELECT * FROM ($unionSql) z
                     ORDER BY docdate DESC, docno_pp, idbarang
                     LIMIT ? OFFSET ?";
-        $bindData   = array_merge($bind, $bind);
+        $bindData   = $bindUnion;
         $bindData[] = $perpage;
         $bindData[] = $offset;
 
@@ -966,7 +1003,7 @@ class Report extends BaseController
             $sql = "
                 SELECT
                     TRIM(dtl.docno)                      AS docno,
-                    TO_CHAR(pp.docdate, 'DD-MM-YYYY')    AS docdate,
+                    TO_CHAR(pp.docdate, 'DD/MM/YYYY')    AS docdate,
                     TRIM(pp.cabang)                      AS cabang,
                     TRIM(pp.pemohon)                     AS pemohon,
                     TRIM(dtl.idbarang)                   AS idbarang,
@@ -999,7 +1036,7 @@ class Report extends BaseController
             SELECT
                 TRIM(dtl.docno)                     AS docno_pp,
                 ''                                  AS jurnal,
-                TO_CHAR(pp.docdate, 'DD-MM-YYYY')   AS docdate,
+                TO_CHAR(pp.docdate, 'DD/MM/YYYY')   AS docdate,
                 TRIM(pp.inputby)                    AS userid,
                 TRIM(dtl.idbarang)                  AS idbarang,
                 dtl.qty                             AS qty,
@@ -1010,7 +1047,7 @@ class Report extends BaseController
                 dtl.description                     AS spec,
                 pp.keterangan                       AS ket_pp_header,
                 dtl.description                     AS ket_detail,
-                TO_CHAR(pp.estpakai, 'DD-MM-YYYY')  AS tglpakai,
+                TO_CHAR(pp.estpakai, 'DD/MM/YYYY')  AS tglpakai,
                 TRIM(pp.cabang)                     AS job,
                 1                                   AS src_order,
                 CASE
@@ -1037,7 +1074,7 @@ class Report extends BaseController
             SELECT
                 TRIM(dtl.docno)                     AS docno_pp,
                 TRIM(pod.docno)                     AS jurnal,
-                TO_CHAR(pp.docdate, 'DD-MM-YYYY')   AS docdate,
+                TO_CHAR(pp.docdate, 'DD/MM/YYYY')   AS docdate,
                 TRIM(pp.inputby)                    AS userid,
                 TRIM(dtl.idbarang)                  AS idbarang,
                 0                                   AS qty,
@@ -1048,7 +1085,7 @@ class Report extends BaseController
                 dtl.description                     AS spec,
                 pp.keterangan                       AS ket_pp_header,
                 dtl.description                     AS ket_detail,
-                TO_CHAR(pp.estpakai, 'DD-MM-YYYY')  AS tglpakai,
+                TO_CHAR(pp.estpakai, 'DD/MM/YYYY')  AS tglpakai,
                 TRIM(pp.cabang)                     AS job,
                 2                                   AS src_order,
                 CASE
@@ -1088,6 +1125,10 @@ class Report extends BaseController
                 'Keterangan PP Header','Keterangan Detail','Tanggal Pakai','Job','Status'
             ];
         }
+
+        // Filter header (Excel-style) — samakan dengan preview
+        $cfResp = $this->applyHeaderColFilters($sql, $bindData);
+        if ($cfResp !== null) return $cfResp;
 
         /* ====== SETUP ====== */
         ini_set('memory_limit', '512M');
@@ -1251,22 +1292,11 @@ class Report extends BaseController
             $whereOut[] = "TRIM(po.status) <> 'C'";
             $whereSql   = ' WHERE ' . implode(' AND ', $whereOut);
 
-            /* --- COUNT --- */
-            $sqlCount = "
-                SELECT COUNT(*) AS total
-                FROM sc_trx.po_dtl pod
-                INNER JOIN sc_trx.po po ON TRIM(po.docno) = TRIM(pod.docno)
-                $whereSql
-            ";
-            $totalRow  = $this->db->query($sqlCount, $bind)->getRowArray();
-            $total     = (int)($totalRow['total'] ?? 0);
-            $totalPage = $perpage > 0 ? (int)ceil($total / $perpage) : 0;
-
-            /* --- DATA (sesuaikan dengan query outspp versi Anda) --- */
+            /* --- DATA (tanpa LIMIT; dipakai hitung total & filter header) --- */
             $sqlData = "
                 SELECT
                     TRIM(pod.docno)                       AS docno,
-                    TO_CHAR(po.docdate, 'DD-MM-YYYY')     AS docdate,
+                    TO_CHAR(po.docdate, 'DD/MM/YYYY')     AS docdate,
                     TRIM(po.cabang)                       AS cabang,
                     TRIM(po.kdsupplier)                   AS kdsupplier,
                     TRIM(po.nmsupplier)                   AS nmsupplier,
@@ -1293,13 +1323,23 @@ class Report extends BaseController
                 INNER JOIN sc_trx.po po ON TRIM(po.docno) = TRIM(pod.docno)
                 $whereSql
                 ORDER BY po.docdate DESC, pod.docno, pod.idurut
-                LIMIT ? OFFSET ?
             ";
-            $bindData   = $bind;
+
+            // Filter header (Excel-style) dari tabel preview
+            $cfData = $this->headerColFilterApplyTo($sqlData, $bind, $cfResp);
+            if ($cfResp !== null) return $cfResp;
+
+            $sqlData  = $cfData['sql'];
+            $bindData = $cfData['binds'];
+
+            $totalRow  = $this->db->query("SELECT COUNT(*) AS total FROM (" . $sqlData . ") x", $bindData)->getRowArray();
+            $total     = (int)($totalRow['total'] ?? 0);
+            $totalPage = $perpage > 0 ? (int)ceil($total / $perpage) : 0;
+
             $bindData[] = $perpage;
             $bindData[] = $offset;
 
-            $rows = $this->db->query($sqlData, $bindData)->getResultArray();
+            $rows = $this->db->query($sqlData . " LIMIT ? OFFSET ?", $bindData)->getResultArray();
 
             return $this->response->setJSON([
                 'status'     => 'ok',
@@ -1320,7 +1360,7 @@ class Report extends BaseController
             SELECT
                 TRIM(pod.docno)                         AS docno_po,
                 ''                                      AS jurnal,
-                TO_CHAR(po.docdate, 'DD-MM-YYYY')       AS docdate,
+                TO_CHAR(po.docdate, 'DD/MM/YYYY')       AS docdate,
                 TRIM(po.kdsupplier)                     AS kdsupplier,
                 TRIM(po.nmsupplier)                     AS nmsupplier,
                 TRIM(pod.idbarang)                      AS idbarang,
@@ -1333,7 +1373,7 @@ class Report extends BaseController
                 TRIM(po.cabang)                         AS nama_job,
                 pod.harga                               AS harga_po,
                 pod.descriptionpp                       AS ket_item_pp,
-                TO_CHAR(po.senddate, 'DD-MM-YYYY')      AS tgl_kirim,
+                TO_CHAR(po.senddate, 'DD/MM/YYYY')      AS tgl_kirim,
                 1                                       AS src_order,
                 CASE
                     WHEN TRIM(po.status) = 'C'                                 THEN 'CANCEL'
@@ -1361,7 +1401,7 @@ class Report extends BaseController
             SELECT
                 TRIM(pod.docno)                         AS docno_po,
                 TRIM(lpb.docno)                         AS jurnal,
-                TO_CHAR(po.docdate, 'DD-MM-YYYY')       AS docdate,
+                TO_CHAR(po.docdate, 'DD/MM/YYYY')       AS docdate,
                 TRIM(po.kdsupplier)                     AS kdsupplier,
                 TRIM(po.nmsupplier)                     AS nmsupplier,
                 TRIM(pod.idbarang)                      AS idbarang,
@@ -1374,7 +1414,7 @@ class Report extends BaseController
                 TRIM(po.cabang)                         AS nama_job,
                 pod.harga                               AS harga_po,
                 pod.descriptionpp                       AS ket_item_pp,
-                TO_CHAR(po.senddate, 'DD-MM-YYYY')      AS tgl_kirim,
+                TO_CHAR(po.senddate, 'DD/MM/YYYY')      AS tgl_kirim,
                 2                                       AS src_order,
                 CASE
                     WHEN TRIM(po.status) = 'C'                                 THEN 'CANCEL'
@@ -1400,10 +1440,15 @@ class Report extends BaseController
             $whereSql
         ";
 
+        /* Filter header (Excel-style) dihitung pada hasil union */
+        $cfUnion = $this->headerColFilterApplyTo($unionSql, array_merge($bind, $bind), $cfResp);
+        if ($cfResp !== null) return $cfResp;
+        $unionSql  = $cfUnion['sql'];
+        $bindUnion = $cfUnion['binds'];
+
         /* --- COUNT --- */
         $sqlCount  = "SELECT COUNT(*) AS total FROM ($unionSql) x";
-        $bindCount = array_merge($bind, $bind);
-        $totalRow  = $this->db->query($sqlCount, $bindCount)->getRowArray();
+        $totalRow  = $this->db->query($sqlCount, $bindUnion)->getRowArray();
         $total     = (int)($totalRow['total'] ?? 0);
         $totalPage = $perpage > 0 ? (int)ceil($total / $perpage) : 0;
 
@@ -1411,7 +1456,7 @@ class Report extends BaseController
         $sqlData = "SELECT * FROM ($unionSql) z
                     ORDER BY docdate DESC, docno_po, idbarang, src_order, jurnal
                     LIMIT ? OFFSET ?";
-        $bindData   = array_merge($bind, $bind);
+        $bindData   = $bindUnion;
         $bindData[] = $perpage;
         $bindData[] = $offset;
 
@@ -1426,6 +1471,7 @@ class Report extends BaseController
             'total_page' => $totalPage,
         ]);
     }
+
 
 
     /* =========================================================
@@ -1476,7 +1522,7 @@ class Report extends BaseController
             $sql = "
                 SELECT
                     TRIM(pod.docno)                       AS docno,
-                    TO_CHAR(po.docdate, 'DD-MM-YYYY')     AS docdate,
+                    TO_CHAR(po.docdate, 'DD/MM/YYYY')     AS docdate,
                     TRIM(po.cabang)                       AS cabang,
                     TRIM(po.kdsupplier)                   AS kdsupplier,
                     TRIM(po.nmsupplier)                   AS nmsupplier,
@@ -1520,7 +1566,7 @@ class Report extends BaseController
                 SELECT
                     TRIM(pod.docno)                         AS docno_po,
                     ''                                      AS jurnal,
-                    TO_CHAR(po.docdate, 'DD-MM-YYYY')       AS docdate,
+                    TO_CHAR(po.docdate, 'DD/MM/YYYY')       AS docdate,
                     TRIM(po.kdsupplier)                     AS kdsupplier,
                     TRIM(po.nmsupplier)                     AS nmsupplier,
                     TRIM(pod.idbarang)                      AS idbarang,
@@ -1533,7 +1579,7 @@ class Report extends BaseController
                     TRIM(po.cabang)                         AS nama_job,
                     pod.harga                               AS harga_po,
                     pod.descriptionpp                       AS ket_item_pp,
-                    TO_CHAR(po.senddate, 'DD-MM-YYYY')      AS tgl_kirim,
+                    TO_CHAR(po.senddate, 'DD/MM/YYYY')      AS tgl_kirim,
                     1                                       AS src_order,
                     CASE
                         WHEN TRIM(po.status) = 'C'                                 THEN 'CANCEL'
@@ -1561,7 +1607,7 @@ class Report extends BaseController
                 SELECT
                     TRIM(pod.docno)                         AS docno_po,
                     TRIM(lpb.docno)                         AS jurnal,
-                    TO_CHAR(po.docdate, 'DD-MM-YYYY')       AS docdate,
+                    TO_CHAR(po.docdate, 'DD/MM/YYYY')       AS docdate,
                     TRIM(po.kdsupplier)                     AS kdsupplier,
                     TRIM(po.nmsupplier)                     AS nmsupplier,
                     TRIM(pod.idbarang)                      AS idbarang,
@@ -1574,7 +1620,7 @@ class Report extends BaseController
                     TRIM(po.cabang)                         AS nama_job,
                     pod.harga                               AS harga_po,
                     pod.descriptionpp                       AS ket_item_pp,
-                    TO_CHAR(po.senddate, 'DD-MM-YYYY')      AS tgl_kirim,
+                    TO_CHAR(po.senddate, 'DD/MM/YYYY')      AS tgl_kirim,
                     2                                       AS src_order,
                     CASE
                         WHEN TRIM(po.status) = 'C'                                 THEN 'CANCEL'
@@ -1614,6 +1660,10 @@ class Report extends BaseController
                 'Harga PO','Keterangan Item PP','Tgl Kirim','Status'
             ];
         }
+
+        // Filter header (Excel-style) — samakan dengan preview
+        $cfResp = $this->applyHeaderColFilters($sql, $bindData);
+        if ($cfResp !== null) return $cfResp;
 
         /* ====== SETUP ====== */
         ini_set('memory_limit', '512M');
@@ -1758,22 +1808,11 @@ class Report extends BaseController
 
         $whereSql = count($where) > 0 ? ' WHERE ' . implode(' AND ', $where) : '';
 
-        /* ====== COUNT ====== */
-        $sqlCount = "
-            SELECT COUNT(*) AS total
-            FROM sc_trx.voidpo_dtl dtl
-            INNER JOIN sc_trx.voidpo vp ON TRIM(vp.docno) = TRIM(dtl.docno)
-            $whereSql
-        ";
-        $totalRow  = $this->db->query($sqlCount, $bind)->getRowArray();
-        $total     = (int)($totalRow['total'] ?? 0);
-        $totalPage = $perpage > 0 ? (int)ceil($total / $perpage) : 0;
-
-        /* ====== DATA HALAMAN INI ====== */
+        /* ====== DATA (tanpa LIMIT; dipakai hitung total & filter header) ====== */
         $sqlData = "
             SELECT
                 TRIM(dtl.docno)                       AS docno,
-                TO_CHAR(vp.docdate, 'DD-MM-YYYY')     AS docdate,
+                TO_CHAR(vp.docdate, 'DD/MM/YYYY')     AS docdate,
                 TRIM(vp.cabang)                       AS cabang,
                 TRIM(vp.kdsupplier)                   AS kdsupplier,
                 TRIM(vp.nmsupplier)                   AS nmsupplier,
@@ -1793,13 +1832,25 @@ class Report extends BaseController
             INNER JOIN sc_trx.voidpo vp ON TRIM(vp.docno) = TRIM(dtl.docno)
             $whereSql
             ORDER BY vp.docdate DESC, dtl.docno, dtl.idurut
-            LIMIT ? OFFSET ?
         ";
-        $bindData   = $bind;
+
+        // Filter header (Excel-style) dari tabel preview
+        $cfData = $this->headerColFilterApplyTo($sqlData, $bind, $cfResp);
+        if ($cfResp !== null) return $cfResp;
+
+        $sqlData  = $cfData['sql'];
+        $bindData = $cfData['binds'];
+
+        /* ====== COUNT ====== */
+        $totalRow  = $this->db->query("SELECT COUNT(*) AS total FROM (" . $sqlData . ") x", $bindData)->getRowArray();
+        $total     = (int)($totalRow['total'] ?? 0);
+        $totalPage = $perpage > 0 ? (int)ceil($total / $perpage) : 0;
+
+        /* ====== DATA HALAMAN INI ====== */
         $bindData[] = $perpage;
         $bindData[] = $offset;
 
-        $rows = $this->db->query($sqlData, $bindData)->getResultArray();
+        $rows = $this->db->query($sqlData . " LIMIT ? OFFSET ?", $bindData)->getResultArray();
 
         return $this->response->setJSON([
             'status'     => 'ok',
@@ -1855,7 +1906,7 @@ class Report extends BaseController
         $sql = "
             SELECT
                 TRIM(dtl.docno)                       AS docno,
-                TO_CHAR(vp.docdate, 'DD-MM-YYYY')     AS docdate,
+                TO_CHAR(vp.docdate, 'DD/MM/YYYY')     AS docdate,
                 TRIM(vp.cabang)                       AS cabang,
                 TRIM(vp.kdsupplier)                   AS kdsupplier,
                 TRIM(vp.nmsupplier)                   AS nmsupplier,
@@ -1877,6 +1928,10 @@ class Report extends BaseController
             $whereSql
             ORDER BY vp.docdate DESC, dtl.docno, dtl.idurut
         ";
+
+        // Filter header (Excel-style) — samakan dengan preview
+        $cfResp = $this->applyHeaderColFilters($sql, $bind);
+        if ($cfResp !== null) return $cfResp;
 
         /* ====== SETUP ====== */
         ini_set('memory_limit', '512M');
@@ -2020,8 +2075,9 @@ class Report extends BaseController
     HELPER — LAPORAN PEMBELIAN (PENERIMAAN BARANG / LPB)
     ---------------------------------------------------------
     Sumber utama : sc_trx.lpb_dtl + sc_trx.lpb
-    Outer join   : PO (po / po_dtl), PP (pp / pp_dtl),
-                   master job, dan jurnal hutang.
+    Outer join   : PO (po_dtl), PP (pp_dtl / pp),
+                   master barang (mbarang), principal, jenis produk,
+                   supplier (mstsupplier / msupplier), dan jurnal hutang.
     Jurnal hutang (ERP) terbentuk saat LPB diterima :
       - sc_trx.jurnal_hd journal_type 'GRNREC', status POSTED
       - sc_trx.jurnal_dt account_role 'AP', sisi KREDIT, status POSTED
@@ -2030,22 +2086,32 @@ class Report extends BaseController
     Laporan hanya menampilkan LPB yang jurnal hutangnya POSTED.
     Jurnal dicocokkan per dokumen LPB (transaction_dt.docno) karena
     lpb_dtl.uniqueid dapat terpakai ulang di lebih dari satu dokumen LPB.
+    Header laporan (46 kolom) :
+      No. Jurnal, Tanggal, Tgl JT, Mata Uang, Kurs, Kode/Nama Supplier,
+      Alamat, Kota, Kode Salesman, Salesman, Kode/Nama Barang, Satuan,
+      Qty, Qty Bonus, Nilai Bonus, Nilai Bruto, Nilai Disc, Nilai Pajak,
+      PPN/Non, No Capex, Kode/Nama Job, No. Faktur, Biaya 1, Biaya 2,
+      Kode Principal, Principal, Keterangan LPB, NPWP, No.Batch/Spec,
+      Expired Date, Kadar, Tgl Lulus (inputdate), Penanggung Jawab,
+      No. PO, No. PP, Kode Jenis Produk, Jenis Produk, Keterangan Detail,
+      Keterangan PP, Akun Hutang, Nama Akun Hutang, Tgl Jurnal, Nilai Hutang.
+    Catatan : kolom Kode Salesman / Salesman / Kadar belum tersedia pada
+    tabel LPB (tidak ada relasi pembelian -> salesman dan tidak ada kolom
+    kadar), sehingga dikirim kosong agar struktur laporan tetap sesuai.
+    PP (Permintaan Pembelian) di-resolve berurutan :
+      1. sc_trx.pp.docno = po_dtl.docnopp (PO yang dibuat dari PP)
+      2. sc_trx.pp.docno = po_dtl.docno   (PO legacy: nomor PP = nomor PO)
+      3. bila PP tidak ada, No. PP memakai nomor PO (satu seri penomoran)
+    Keterangan PP : pp.keterangan, fallback descriptionpp PO/LPB bila PP
+    tidak tersedia, sehingga kolom tidak kosong.
     ========================================================= */
     private function lpbCteSql()
     {
         return "
-            WITH diterima AS (
-                SELECT TRIM(ld2.uniqueidpo) AS uniqueidpo,
-                       SUM(ld2.qty)         AS qty_diterima
-                FROM sc_trx.lpb_dtl ld2
-                INNER JOIN sc_trx.lpb lh2 ON TRIM(lh2.docno) = TRIM(ld2.docno)
-                WHERE COALESCE(TRIM(lh2.status), '') <> 'C'
-                  AND COALESCE(TRIM(ld2.uniqueidpo), '') <> ''
-                GROUP BY TRIM(ld2.uniqueidpo)
-            ),
-            jurnal_ap AS (
+            WITH jurnal_ap AS (
                 SELECT TRIM(td.docno)                          AS docno,
                        TRIM(td.source_uniqueid)               AS uniqueidlpbdtl,
+                       STRING_AGG(DISTINCT NULLIF(TRIM(jh.docno), ''), ', ') AS no_jurnal,
                        MIN(jh.trxdate)                        AS tgl_jurnal,
                        STRING_AGG(DISTINCT TRIM(jd.idcoa), ', ') AS idcoa_hutang,
                        STRING_AGG(DISTINCT TRIM(c.nmcoa), ', ')  AS nmcoa_hutang,
@@ -2065,6 +2131,14 @@ class Report extends BaseController
                   AND TRIM(jd.account_role) = 'AP'
                   AND COALESCE(jd.kredit, 0) > 0
                 GROUP BY TRIM(td.docno), TRIM(td.source_uniqueid)
+            ),
+            supplier_alt AS (
+                SELECT DISTINCT ON (TRIM(idsupplier))
+                       TRIM(idsupplier) AS idsupplier,
+                       addsupplier,
+                       npwp
+                FROM sc_mst.msupplier
+                ORDER BY TRIM(idsupplier), id DESC
             )
         ";
     }
@@ -2078,16 +2152,20 @@ class Report extends BaseController
                 ON TRIM(lh.docno) = TRIM(ld.docno)
             LEFT JOIN sc_trx.po_dtl pod
                 ON TRIM(pod.uniqueidpo) = TRIM(ld.uniqueidpo)
-            LEFT JOIN sc_trx.po poh
-                ON TRIM(poh.docno) = TRIM(pod.docno)
-            LEFT JOIN sc_trx.pp_dtl ppd
-                ON TRIM(ppd.uniqueid) = TRIM(pod.uniqueid)
             LEFT JOIN sc_trx.pp pph
-                ON TRIM(pph.docno) = TRIM(ppd.docno)
+                ON TRIM(pph.docno) = COALESCE(NULLIF(TRIM(pod.docnopp), ''), NULLIF(TRIM(pod.docno), ''))
             LEFT JOIN sc_mst.branchjob b
                 ON TRIM(b.idbranch) = TRIM(lh.cabang)
-            LEFT JOIN diterima dtr
-                ON dtr.uniqueidpo = TRIM(ld.uniqueidpo)
+            LEFT JOIN sc_mst.mbarang mb
+                ON TRIM(mb.idbarang) = TRIM(ld.idbarang)
+            LEFT JOIN sc_mst.principal pr
+                ON TRIM(pr.idprincipal) = COALESCE(NULLIF(TRIM(ld.idprincipal), ''), NULLIF(TRIM(mb.idprincipal), ''))
+            LEFT JOIN sc_mst.jenisproduk jp
+                ON TRIM(jp.idjenisproduk) = TRIM(mb.idjenisproduk)
+            LEFT JOIN sc_mst.mstsupplier ms
+                ON TRIM(ms.kdsupplier) = TRIM(lh.kdsupplier)
+            LEFT JOIN supplier_alt msp
+                ON msp.idsupplier = TRIM(lh.kdsupplier)
             LEFT JOIN jurnal_ap ja
                 ON ja.uniqueidlpbdtl = TRIM(ld.uniqueid)
                AND ja.docno          = TRIM(ld.docno)
@@ -2098,46 +2176,58 @@ class Report extends BaseController
     {
         return "
             SELECT
-                TRIM(lh.docno)                              AS docnolpb,
-                TO_CHAR(lh.docdate, 'DD-MM-YYYY')           AS tgl_lpb,
-                TO_CHAR(lh.docdate + ROUND(COALESCE(lh.jthtempo, 0))::int, 'DD-MM-YYYY') AS jthtempo,
-                TRIM(lh.kdsupplier)                         AS kdsupplier,
-                TRIM(lh.nmsupplier)                         AS nmsupplier,
-                TRIM(lh.cabang)                             AS job,
-                TRIM(COALESCE(b.nmbranch, ''))              AS nmjob,
-                TRIM(COALESCE(NULLIF(TRIM(ld.docnopo), ''), TRIM(pod.docno), '')) AS docnopo,
-                TO_CHAR(poh.docdate, 'DD-MM-YYYY')          AS tgl_po,
-                TRIM(COALESCE(NULLIF(TRIM(pod.docnopp), ''), NULLIF(TRIM(ppd.docno), ''), '')) AS docnopp,
-                TO_CHAR(pph.docdate, 'DD-MM-YYYY')          AS tgl_pp,
-                TRIM(ld.idbarang)                           AS idbarang,
-                TRIM(ld.nmbarang)                           AS nmbarang,
-                TRIM(ld.unit)                               AS unit,
-                ld.qty                                      AS qty_lpb,
-                pod.qty                                     AS qty_po,
-                ppd.qty                                     AS qty_pp,
-                COALESCE(dtr.qty_diterima, ld.qty)          AS qty_diterima,
-                CASE WHEN pod.uniqueidpo IS NULL THEN NULL
-                     ELSE (pod.qty - COALESCE(dtr.qty_diterima, 0)) END AS sisa_po,
-                ld.harga                                    AS harga,
-                TRIM(COALESCE(NULLIF(TRIM(ld.currcode), ''), TRIM(lh.currcode), '')) AS currcode,
+                TRIM(COALESCE(ja.no_jurnal, ''))             AS no_jurnal,
+                TO_CHAR(lh.docdate, 'DD/MM/YYYY')            AS tgl_lpb,
+                TO_CHAR(lh.docdate + ROUND(COALESCE(lh.jthtempo, 0))::int, 'DD/MM/YYYY') AS tgl_jt,
+                TRIM(COALESCE(NULLIF(TRIM(ld.currcode), ''), NULLIF(TRIM(lh.currcode), ''), '')) AS currcode,
                 COALESCE(NULLIF(ld.kurs, 0), NULLIF(lh.kurs, 0), 1) AS kurs,
-                ld.nilai                                    AS nilai_valas,
-                ld.nilaikonversi                            AS nilai_idr,
-                TRIM(lh.nofaktur)                           AS nofaktur,
-                TRIM(lh.nosj)                               AS nosj,
-                TRIM(COALESCE(NULLIF(TRIM(ppd.capexno), ''), NULLIF(TRIM(pod.capexno), ''), NULLIF(TRIM(ld.capexno), ''), '')) AS capexno,
-                TRIM(COALESCE(pph.keterangan, ''))          AS ket_pp,
-                TRIM(COALESCE(NULLIF(TRIM(ppd.description), ''), NULLIF(TRIM(ld.descriptionpp), ''), NULLIF(TRIM(pod.descriptionpp), ''), '')) AS ket_ppdtl,
-                TRIM(COALESCE(poh.keterangan, ''))          AS ket_po,
-                TRIM(COALESCE(NULLIF(TRIM(pod.descriptionpo), ''), NULLIF(TRIM(ld.descriptionpo), ''), '')) AS ket_podtl,
-                TRIM(COALESCE(lh.keterangan, ''))           AS ket_lpb,
-                TRIM(COALESCE(ld.descriptionpo, ''))        AS ket_lpbdtl,
-                TRIM(COALESCE(ja.idcoa_hutang, ''))         AS idcoa_hutang,
-                TRIM(COALESCE(ja.nmcoa_hutang, ''))         AS nmcoa_hutang,
-                TO_CHAR(ja.tgl_jurnal, 'DD-MM-YYYY')        AS tgl_jurnal,
-                COALESCE(ja.nilai_hutang, 0)                AS nilai_hutang,
-                CASE WHEN ja.uniqueidlpbdtl IS NULL
-                     THEN 'BELUM TERJURNAL' ELSE 'POSTED' END AS status_jurnal
+                TRIM(lh.kdsupplier)                          AS kdsupplier,
+                TRIM(lh.nmsupplier)                          AS nmsupplier,
+                TRIM(COALESCE(NULLIF(TRIM(lh.alamatsupplier), ''),
+                              NULLIF(TRIM(ms.alamat), ''),
+                              NULLIF(TRIM(msp.addsupplier), ''), '')) AS alamat,
+                TRIM(COALESCE(ms.idkota, ''))                AS kota,
+                ''::text                                     AS kdsalesman,
+                ''::text                                     AS nmsalesman,
+                TRIM(ld.idbarang)                            AS idbarang,
+                TRIM(ld.nmbarang)                            AS nmbarang,
+                TRIM(ld.unit)                                AS unit,
+                COALESCE(ld.qty, 0)                          AS qty_lpb,
+                COALESCE(ld.qtybonus, 0)                     AS qty_bonus,
+                (COALESCE(ld.qtybonus, 0) * COALESCE(ld.harga, 0)) AS nilai_bonus,
+                (COALESCE(ld.nilai, 0) + COALESCE(ld.totaldiscount, 0)) AS nilai_bruto,
+                COALESCE(ld.totaldiscount, 0)                AS nilai_disc,
+                COALESCE(ld.nilaipajak, 0)                   AS nilai_pajak,
+                TRIM(COALESCE(NULLIF(TRIM(ld.idtax), ''), NULLIF(TRIM(lh.idtax), ''), '')) AS ppn_non,
+                TRIM(COALESCE(ld.capexno, ''))               AS capexno,
+                TRIM(lh.cabang)                              AS job,
+                TRIM(COALESCE(b.nmbranch, ''))               AS nmjob,
+                TRIM(COALESCE(lh.nofaktur, ''))              AS nofaktur,
+                COALESCE(ld.biaya, 0)                        AS biaya1,
+                COALESCE(ld.biaya2, 0)                       AS biaya2,
+                TRIM(COALESCE(NULLIF(TRIM(ld.idprincipal), ''), NULLIF(TRIM(mb.idprincipal), ''), '')) AS idprincipal,
+                TRIM(COALESCE(pr.nmprincipal, ''))           AS nmprincipal,
+                TRIM(COALESCE(lh.keterangan, ''))            AS ket_lpb,
+                TRIM(COALESCE(NULLIF(TRIM(ms.npwp), ''), NULLIF(TRIM(msp.npwp), ''), '')) AS npwp,
+                TRIM(COALESCE(ld.batch, ''))                 AS batch,
+                TO_CHAR(ld.etd, 'DD/MM/YYYY')                AS tgl_expired,
+                ''::text                                     AS kadar,
+                TO_CHAR(ld.inputdate, 'DD/MM/YYYY')          AS tgl_lulus,
+                TRIM(COALESCE(lh.pemohon, ''))               AS penanggung_jawab,
+                TRIM(COALESCE(NULLIF(TRIM(ld.docnopo), ''), NULLIF(TRIM(pod.docno), ''), '')) AS docnopo,
+                TRIM(COALESCE(pph.docno, NULLIF(TRIM(pod.docnopp), ''), NULLIF(TRIM(pod.docno), ''))) AS docnopp,
+                TRIM(COALESCE(mb.idjenisproduk, ''))         AS idjenisproduk,
+                TRIM(COALESCE(jp.nmjenisproduk, ''))         AS nmjenisproduk,
+                TRIM(COALESCE(NULLIF(TRIM(ld.descriptionpo), ''),
+                              NULLIF(TRIM(pod.descriptionpo), ''),
+                              NULLIF(TRIM(ld.descriptionpp), ''), '')) AS ket_lpbdtl,
+                TRIM(COALESCE(NULLIF(TRIM(pph.keterangan), ''),
+                              NULLIF(TRIM(pod.descriptionpp), ''),
+                              NULLIF(TRIM(ld.descriptionpp), ''), '')) AS ket_pp,
+                TRIM(COALESCE(ja.idcoa_hutang, ''))          AS idcoa_hutang,
+                TRIM(COALESCE(ja.nmcoa_hutang, ''))          AS nmcoa_hutang,
+                TO_CHAR(ja.tgl_jurnal, 'DD/MM/YYYY')         AS tgl_jurnal,
+                COALESCE(ja.nilai_hutang, 0)                 AS nilai_hutang
         ";
     }
 
@@ -2167,7 +2257,7 @@ class Report extends BaseController
             $where[] = "(TRIM(lh.docno) LIKE ?
                          OR TRIM(COALESCE(ld.docnopo, '')) LIKE ?
                          OR TRIM(COALESCE(pod.docnopp, '')) LIKE ?
-                         OR TRIM(COALESCE(ppd.docno, '')) LIKE ?)";
+                         OR TRIM(COALESCE(pph.docno, '')) LIKE ?)";
             $bind[]  = $like;
             $bind[]  = $like;
             $bind[]  = $like;
@@ -2200,28 +2290,30 @@ class Report extends BaseController
         $bind     = [];
         $whereSql = $this->lpbWhereSql($bind);
 
-        /* ====== COUNT ====== */
-        $sqlCount = $this->lpbCteSql()
-                  . " SELECT COUNT(*) AS total "
-                  . $this->lpbFromSql()
-                  . $whereSql;
-        $totalRow  = $this->db->query($sqlCount, $bind)->getRowArray();
-        $total     = (int)($totalRow['total'] ?? 0);
-        $totalPage = $perpage > 0 ? (int)ceil($total / $perpage) : 0;
-
-        /* ====== DATA HALAMAN INI ====== */
+        /* ====== DATA (tanpa LIMIT; dipakai hitung total & filter header) ====== */
         $sqlData = $this->lpbCteSql()
                  . $this->lpbSelectSql()
                  . $this->lpbFromSql()
                  . $whereSql
-                 . " ORDER BY lh.docdate DESC, TRIM(lh.docno), ld.idurut"
-                 . " LIMIT ? OFFSET ?";
+                 . " ORDER BY lh.docdate DESC, TRIM(lh.docno), ld.idurut";
 
-        $bindData   = $bind;
+        // Filter header (Excel-style) dari tabel preview
+        $cfData = $this->headerColFilterApplyTo($sqlData, $bind, $cfResp);
+        if ($cfResp !== null) return $cfResp;
+
+        $sqlData  = $cfData['sql'];
+        $bindData = $cfData['binds'];
+
+        /* ====== COUNT ====== */
+        $totalRow  = $this->db->query("SELECT COUNT(*) AS total FROM (" . $sqlData . ") x", $bindData)->getRowArray();
+        $total     = (int)($totalRow['total'] ?? 0);
+        $totalPage = $perpage > 0 ? (int)ceil($total / $perpage) : 0;
+
+        /* ====== DATA HALAMAN INI ====== */
         $bindData[] = $perpage;
         $bindData[] = $offset;
 
-        $rows = $this->db->query($sqlData, $bindData)->getResultArray();
+        $rows = $this->db->query($sqlData . " LIMIT ? OFFSET ?", $bindData)->getResultArray();
 
         return $this->response->setJSON([
             'status'     => 'ok',
@@ -2250,6 +2342,10 @@ class Report extends BaseController
              . $whereSql
              . " ORDER BY lh.docdate DESC, TRIM(lh.docno), ld.idurut";
 
+        // Filter header (Excel-style) — samakan dengan preview
+        $cfResp = $this->applyHeaderColFilters($sql, $bind);
+        if ($cfResp !== null) return $cfResp;
+
         /* ====== SETUP ====== */
         ini_set('memory_limit', '512M');
         set_time_limit(0);
@@ -2271,22 +2367,24 @@ class Report extends BaseController
         $sheet->getStyle('A1')->getFont()->setBold(true)->setSize(14);
         $sheet->getStyle('A1')->getAlignment()->setHorizontal('center');
 
-        /* --- Header: 36 kolom (LPB -> PO -> PP -> Jurnal Hutang) --- */
+        /* --- Header: 46 kolom (LPB + master supplier/barang + jurnal hutang) --- */
         $headers = [
-            'No. LPB', 'Tgl LPB', 'Jatuh Tempo',
-            'No. PO', 'Tgl PO',
-            'No. PP', 'Tgl PP',
-            'Supplier', 'Job',
+            'No. Jurnal', 'Tanggal', 'Tgl JT',
+            'Mata Uang', 'Kurs',
+            'Kode Supplier', 'Nama Supplier', 'Alamat', 'Kota',
+            'Kode Salesman', 'Salesman',
             'Kode Barang', 'Nama Barang', 'Satuan',
-            'Qty LPB', 'Qty PO', 'Qty PP', 'Qty Diterima', 'Sisa PO',
-            'Harga', 'Curr', 'Kurs', 'Nilai Valas', 'Nilai IDR',
-            'No. Faktur', 'No. SJ', 'No. Capex (PP)',
-            'Ket. Header PP', 'Ket. Detail PP',
-            'Ket. Header PO', 'Ket. Detail PO',
-            'Ket. Header LPB', 'Ket. Detail LPB',
-            'Akun Hutang', 'Nama Akun Hutang', 'Tgl Jurnal',
-            'Nilai Hutang', 'Status Jurnal'
-        ];  // 36 kolom ✅
+            'Qty', 'Qty Bonus', 'Nilai Bonus', 'Nilai Bruto', 'Nilai Disc', 'Nilai Pajak',
+            'PPN/Non', 'No Capex', 'Kode Job', 'Nama Job', 'No. Faktur',
+            'Biaya 1', 'Biaya 2',
+            'Kode Principal', 'Principal',
+            'Keterangan LPB', 'NPWP', 'No.Batch/Spec', 'Expired Date', 'Kadar',
+            'Tgl Lulus', 'Penanggung Jawab',
+            'No. PO', 'No. PP',
+            'Kode Jenis Produk', 'Jenis Produk',
+            'Keterangan Detail', 'Keterangan PP',
+            'Akun Hutang', 'Nama Akun Hutang', 'Tgl Jurnal', 'Nilai Hutang'
+        ];  // 46 kolom ✅
         $sheet->fromArray($headers, null, 'A3');
 
         $lastCol = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex(count($headers));
@@ -2294,8 +2392,8 @@ class Report extends BaseController
 
         /* kolom angka */
         $numericHeaders = [
-            'Qty LPB', 'Qty PO', 'Qty PP', 'Qty Diterima', 'Sisa PO',
-            'Harga', 'Kurs', 'Nilai Valas', 'Nilai IDR', 'Nilai Hutang'
+            'Kurs', 'Qty', 'Qty Bonus', 'Nilai Bonus', 'Nilai Bruto',
+            'Nilai Disc', 'Nilai Pajak', 'Biaya 1', 'Biaya 2', 'Nilai Hutang'
         ];
         $numericCols    = [];
         foreach ($headers as $i => $h) {
@@ -2317,32 +2415,24 @@ class Report extends BaseController
         $sampleCount = 0;
 
         while ($r = $query->getUnbufferedRow('array')) {
-            $supplier = trim((string) $r['kdsupplier']);
-            $nmSupp   = trim((string) $r['nmsupplier']);
-            if ($nmSupp !== '') {
-                $supplier = $supplier !== '' ? $supplier . ' - ' . $nmSupp : $nmSupp;
-            }
-
-            $job   = trim((string) $r['job']);
-            $nmJob = trim((string) $r['nmjob']);
-            if ($nmJob !== '') {
-                $job = $job !== '' ? $job . ' - ' . $nmJob : $nmJob;
-            }
-
             $rowData = [
-                $r['docnolpb'], $r['tgl_lpb'], $r['jthtempo'],
-                $r['docnopo'], $r['tgl_po'],
-                $r['docnopp'], $r['tgl_pp'],
-                $supplier, $job,
+                $r['no_jurnal'], $r['tgl_lpb'], $r['tgl_jt'],
+                $r['currcode'], $r['kurs'],
+                $r['kdsupplier'], $r['nmsupplier'], $r['alamat'], $r['kota'],
+                $r['kdsalesman'], $r['nmsalesman'],
                 $r['idbarang'], $r['nmbarang'], $r['unit'],
-                $r['qty_lpb'], $r['qty_po'], $r['qty_pp'], $r['qty_diterima'], $r['sisa_po'],
-                $r['harga'], $r['currcode'], $r['kurs'], $r['nilai_valas'], $r['nilai_idr'],
-                $r['nofaktur'], $r['nosj'], $r['capexno'],
-                $r['ket_pp'], $r['ket_ppdtl'], $r['ket_po'], $r['ket_podtl'],
-                $r['ket_lpb'], $r['ket_lpbdtl'],
-                $r['idcoa_hutang'], $r['nmcoa_hutang'], $r['tgl_jurnal'],
-                $r['nilai_hutang'], $r['status_jurnal']
-            ];  // 36 kolom ✅ — MATCH dengan header
+                $r['qty_lpb'], $r['qty_bonus'], $r['nilai_bonus'], $r['nilai_bruto'],
+                $r['nilai_disc'], $r['nilai_pajak'],
+                $r['ppn_non'], $r['capexno'], $r['job'], $r['nmjob'], $r['nofaktur'],
+                $r['biaya1'], $r['biaya2'],
+                $r['idprincipal'], $r['nmprincipal'],
+                $r['ket_lpb'], $r['npwp'], $r['batch'], $r['tgl_expired'], $r['kadar'],
+                $r['tgl_lulus'], $r['penanggung_jawab'],
+                $r['docnopo'], $r['docnopp'],
+                $r['idjenisproduk'], $r['nmjenisproduk'],
+                $r['ket_lpbdtl'], $r['ket_pp'],
+                $r['idcoa_hutang'], $r['nmcoa_hutang'], $r['tgl_jurnal'], $r['nilai_hutang']
+            ];  // 46 kolom ✅ — MATCH dengan header
 
             $sheet->fromArray($rowData, null, 'A' . $rowNum);
 
@@ -2469,7 +2559,15 @@ class Report extends BaseController
 
         $whereSql = count($where) ? ' WHERE ' . implode(' AND ', $where) : '';
 
-        $sqlBase = $this->buildQueryPOHarian() . $whereSql;
+        $sqlBase = $this->buildQueryPOHarian() . $whereSql
+                 . " ORDER BY p.docdate ASC, d.docno, d.idurut";
+
+        // Filter header (Excel-style) dari tabel preview
+        $cfData = $this->headerColFilterApplyTo($sqlBase, $bind, $cfResp);
+        if ($cfResp !== null) return $cfResp;
+        $sqlBase = $cfData['sql'];
+        $bind    = $cfData['binds'];
+
         $offset  = ($page - 1) * $perpage;
 
         $totalRow = $this->db->query(
@@ -2479,7 +2577,7 @@ class Report extends BaseController
         $totalPage = $perpage > 0 ? (int)ceil($total / $perpage) : 0;
 
         $rows = $this->db->query(
-            $sqlBase . " ORDER BY p.docdate ASC, d.docno, d.idurut LIMIT ? OFFSET ?",
+            $sqlBase . " LIMIT ? OFFSET ?",
             array_merge($bind, [$perpage, $offset])
         )->getResultArray();
 
@@ -2521,6 +2619,10 @@ class Report extends BaseController
         $whereSql = count($where) ? ' WHERE ' . implode(' AND ', $where) : '';
 
         $sql = $this->buildQueryPOHarian() . $whereSql . " ORDER BY p.docdate ASC, d.docno, d.idurut";
+
+        // Filter header (Excel-style) — samakan dengan preview
+        $cfResp = $this->applyHeaderColFilters($sql, $bind);
+        if ($cfResp !== null) return $cfResp;
 
         ini_set('memory_limit', '512M');
         set_time_limit(0);
@@ -2645,22 +2747,11 @@ class Report extends BaseController
 
         $whereSql = count($where) > 0 ? ' WHERE ' . implode(' AND ', $where) : '';
 
-        /* ====== COUNT ====== */
-        $sqlCount = "
-            SELECT COUNT(*) AS total
-            FROM sc_trx.salesorder_dtl dtl
-            INNER JOIN sc_trx.salesorder so ON TRIM(so.docno) = TRIM(dtl.docno)
-            $whereSql
-        ";
-        $totalRow  = $this->db->query($sqlCount, $bind)->getRowArray();
-        $total     = (int)($totalRow['total'] ?? 0);
-        $totalPage = $perpage > 0 ? (int)ceil($total / $perpage) : 0;
-
-        /* ====== DATA HALAMAN INI ====== */
+        /* ====== DATA (tanpa LIMIT; dipakai hitung total & filter header) ====== */
         $sqlData = "
             SELECT
                 TRIM(dtl.docno)                         AS docno,
-                TO_CHAR(so.docdate, 'DD-MM-YYYY')       AS docdate,
+                TO_CHAR(so.docdate, 'DD/MM/YYYY')       AS docdate,
 
                 TRIM(c.nmcustomer)                      AS nmcustomer,
                 TRIM(so.customerdestination)            AS customerdestination,
@@ -2709,13 +2800,25 @@ class Report extends BaseController
             ) pjq ON pjq.docnoso = TRIM(dtl.docno) AND pjq.idbarang = TRIM(dtl.idbarang)
             $whereSql
             ORDER BY so.docdate DESC, dtl.docno, dtl.idurut
-            LIMIT ? OFFSET ?
         ";
-        $bindData   = $bind;
+
+        // Filter header (Excel-style) dari tabel preview
+        $cfData = $this->headerColFilterApplyTo($sqlData, $bind, $cfResp);
+        if ($cfResp !== null) return $cfResp;
+
+        $sqlData  = $cfData['sql'];
+        $bindData = $cfData['binds'];
+
+        /* ====== COUNT ====== */
+        $totalRow  = $this->db->query("SELECT COUNT(*) AS total FROM (" . $sqlData . ") x", $bindData)->getRowArray();
+        $total     = (int)($totalRow['total'] ?? 0);
+        $totalPage = $perpage > 0 ? (int)ceil($total / $perpage) : 0;
+
+        /* ====== DATA HALAMAN INI ====== */
         $bindData[] = $perpage;
         $bindData[] = $offset;
 
-        $rows = $this->db->query($sqlData, $bindData)->getResultArray();
+        $rows = $this->db->query($sqlData . " LIMIT ? OFFSET ?", $bindData)->getResultArray();
 
         return $this->response->setJSON([
             'status'     => 'ok',
@@ -2767,7 +2870,7 @@ class Report extends BaseController
         $sql = "
             SELECT
                 TRIM(dtl.docno)                         AS docno,
-                TO_CHAR(so.docdate, 'DD-MM-YYYY')       AS docdate,
+                TO_CHAR(so.docdate, 'DD/MM/YYYY')       AS docdate,
 
                 TRIM(c.nmcustomer)                      AS nmcustomer,
                 TRIM(so.customerdestination)            AS customerdestination,
@@ -2817,6 +2920,10 @@ class Report extends BaseController
             $whereSql
             ORDER BY so.docdate DESC, dtl.docno, dtl.idurut
         ";
+
+        // Filter header (Excel-style) — samakan dengan preview
+        $cfResp = $this->applyHeaderColFilters($sql, $bind);
+        if ($cfResp !== null) return $cfResp;
 
         /* ====== SETUP ====== */
         ini_set('memory_limit', '512M');
@@ -3004,15 +3111,15 @@ class Report extends BaseController
         $sql = "
             SELECT
                 TRIM(dtl.docno)                       AS docno,
-                TO_CHAR(pj.docdate, 'DD-MM-YYYY')     AS docdate,
+                TO_CHAR(pj.docdate, 'DD/MM/YYYY')     AS docdate,
 
                 /* Relasi Sales Order */
                 TRIM(COALESCE(pj.docnoso, ''))        AS docnoso,
-                TO_CHAR(so.docdate, 'DD-MM-YYYY')     AS docdate_so,
+                TO_CHAR(so.docdate, 'DD/MM/YYYY')     AS docdate_so,
 
                 /* Relasi Delivery Order */
                 TRIM(COALESCE(pj.docnodo, ''))        AS docnodo,
-                TO_CHAR(doh.docdate, 'DD-MM-YYYY')    AS docdate_do,
+                TO_CHAR(doh.docdate, 'DD/MM/YYYY')    AS docdate_do,
 
                 /* Relasi Penerimaan Kas/Bank (AR receipt) */
                 COALESCE(rk.docno_penerimaan, '')     AS docno_penerimaan,
@@ -3021,7 +3128,7 @@ class Report extends BaseController
 
                 COALESCE(TRIM(st.uraian), '')         AS status,
 
-                TO_CHAR(pj.docdate + COALESCE(pj.jthtempo,0)::int, 'DD-MM-YYYY') AS tgljt,
+                TO_CHAR(pj.docdate + COALESCE(pj.jthtempo,0)::int, 'DD/MM/YYYY') AS tgljt,
                 TRIM(pj.currcode)                     AS currcode,
                 pj.kurs                               AS kurs,
 
@@ -3090,7 +3197,7 @@ class Report extends BaseController
                        TO_CHAR(MAX(CASE
                            WHEN TRIM(COALESCE(h.docdate,'')) ~ '^[0-9]{2}-[0-9]{2}-[0-9]{4}$'
                            THEN TO_DATE(TRIM(h.docdate), 'DD-MM-YYYY')
-                       END), 'DD-MM-YYYY') AS tgl_penerimaan,
+                       END), 'DD/MM/YYYY') AS tgl_penerimaan,
                        SUM(COALESCE(d.nilai, 0)) AS nilai_penerimaan
                 FROM sc_trx.penerimaankb_dtl d
                 INNER JOIN sc_trx.penerimaankb h ON TRIM(h.docno) = TRIM(d.docno)
@@ -3125,24 +3232,26 @@ class Report extends BaseController
 
         $offset = ($page - 1) * $perpage;
 
+        /* ====== DATA (tanpa LIMIT; dipakai hitung total & filter header) ====== */
+        $sqlData = $this->buildQueryPenjualan($whereSql);
+
+        // Filter header (Excel-style) dari tabel preview
+        $cfData = $this->headerColFilterApplyTo($sqlData, $bind, $cfResp);
+        if ($cfResp !== null) return $cfResp;
+
+        $sqlData  = $cfData['sql'];
+        $bindData = $cfData['binds'];
+
         /* ====== COUNT ====== */
-        $sqlCount = "
-            SELECT COUNT(*) AS total
-            FROM sc_trx.penjualan_dtl dtl
-            INNER JOIN sc_trx.penjualan pj ON TRIM(pj.docno) = TRIM(dtl.docno)
-            $whereSql
-        ";
-        $totalRow  = $this->db->query($sqlCount, $bind)->getRowArray();
+        $totalRow  = $this->db->query("SELECT COUNT(*) AS total FROM (" . $sqlData . ") x", $bindData)->getRowArray();
         $total     = (int)($totalRow['total'] ?? 0);
         $totalPage = $perpage > 0 ? (int)ceil($total / $perpage) : 0;
 
         /* ====== DATA HALAMAN INI ====== */
-        $sqlData    = $this->buildQueryPenjualan($whereSql) . "\n LIMIT ? OFFSET ?";
-        $bindData   = $bind;
         $bindData[] = $perpage;
         $bindData[] = $offset;
 
-        $rows = $this->db->query($sqlData, $bindData)->getResultArray();
+        $rows = $this->db->query($sqlData . " LIMIT ? OFFSET ?", $bindData)->getResultArray();
 
         return $this->response->setJSON([
             'status'     => 'ok',
@@ -3164,6 +3273,10 @@ class Report extends BaseController
 
         /* ====== SQL ====== */
         $sql = $this->buildQueryPenjualan($whereSql);
+
+        // Filter header (Excel-style) — samakan dengan preview
+        $cfResp = $this->applyHeaderColFilters($sql, $bind);
+        if ($cfResp !== null) return $cfResp;
 
         /* ====== SETUP ====== */
         ini_set('memory_limit', '512M');
@@ -3592,7 +3705,7 @@ SELECT
     x.nmbarang,
     x.batch,
     x.unit,
-    TO_CHAR(x.docdate, 'DD-MM-YYYY') AS trxdate,
+    TO_CHAR(x.docdate, 'DD/MM/YYYY') AS trxdate,
     x.docno,
     x.keterangan,
     x.qty_debet,
@@ -3670,7 +3783,7 @@ ORDER BY
             'nmbarang'         => ['expr' => "TRIM(COALESCE(mb.nmbarang::text, ''))",  'alias' => 'nmbarang',         'numeric' => false],
             'batch'            => ['expr' => "TRIM(COALESCE(g.batch::text, ''))",      'alias' => 'batch',            'numeric' => false],
             'unit'             => ['expr' => "TRIM(COALESCE(g.idunit::text, ''))",     'alias' => 'unit',             'numeric' => false],
-            'trxdate'          => ['expr' => "COALESCE(TO_CHAR(g.docdate, 'DD-MM-YYYY'), '')", 'alias' => 'trxdate',  'numeric' => false],
+            'trxdate'          => ['expr' => "COALESCE(TO_CHAR(g.docdate, 'DD/MM/YYYY'), '')", 'alias' => 'trxdate',  'numeric' => false],
             'docno'            => ['expr' => "TRIM(COALESCE(g.docno::text, ''))",      'alias' => 'docno',            'numeric' => false],
             'keterangan'       => ['expr' => "TRIM(COALESCE(g.keterangan::text, ''))", 'alias' => 'keterangan',       'numeric' => false],
             'qty_debet'        => ['expr' => "TRIM(COALESCE(CAST(CAST(g.qty_debet AS NUMERIC(30,6)) AS TEXT), ''))",        'alias' => 'qty_debet',        'numeric' => true],
@@ -3782,7 +3895,7 @@ ORDER BY
         if ($isNum) {
             $orderBy = "ORDER BY NULLIF(val, '')::numeric";
         } elseif ($column === 'trxdate') {
-            $orderBy = "ORDER BY TO_DATE(val, 'DD-MM-YYYY')";
+            $orderBy = "ORDER BY TO_DATE(val, 'DD/MM/YYYY')";
         } else {
             $orderBy = "ORDER BY val";
         }
@@ -4213,8 +4326,8 @@ ORDER BY
                 TRIM(f.idbarang)                 AS idbarang,
                 TRIM(mb.nmbarang)                AS nmbarang,
                 TRIM(f.unit)                     AS unit,
-                -- ✅ FORMAT TANGGAL DD-MM-YYYY
-                TO_CHAR(f.trxdate, 'DD-MM-YYYY') AS trxdate,
+                -- ✅ FORMAT TANGGAL DD/MM/YYYY
+                TO_CHAR(f.trxdate, 'DD/MM/YYYY') AS trxdate,
                 TRIM(f.docno)                    AS docno,
                 TRIM(f.keterangan)               AS keterangan,
                 COALESCE(f.qty_in, 0)            AS qty_debet,
@@ -5508,6 +5621,193 @@ ORDER BY
     }
 
     /* =========================================================
+       FILTER HEADER GENERIK (EXCEL-STYLE) — LAPORAN LAIN
+       ---------------------------------------------------------
+       Dipakai laporan yang belum memiliki definisi kolom filter
+       khusus. Filter bekerja pada LEVEL HASIL QUERY: SQL laporan
+       yang sudah jadi dibungkus menjadi subquery (alias q),
+       lalu kolom filter = nama alias pada baris JSON preview.
+
+       Frontend mengirim:
+         column     : nama kolom yang diminta daftar pilihannya
+         colfilters : JSON { "kdprk": ["6110"], "currcode": ["IDR"] }
+       ========================================================= */
+
+    /* Nama kolom yang diminta daftar pilihannya ('' bila bukan permintaan opsi) */
+    private function headerColFilterColumn()
+    {
+        return trim((string) ($this->request->getPost('column') ?? ''));
+    }
+
+    /* Normalisasi filter header: key harus identifier aman, value array scalar */
+    private function parseHeaderColFilters($raw)
+    {
+        if (is_string($raw)) {
+            $decoded = json_decode($raw, true);
+            if (!is_array($decoded)) return [];
+        } elseif (is_array($raw)) {
+            $decoded = $raw;
+        } else {
+            return [];
+        }
+
+        $result = [];
+        foreach ($decoded as $col => $values) {
+            if (!is_string($col) || !preg_match('/^[a-z_][a-z0-9_]*$/i', $col)) continue;
+            if (!is_array($values)) continue;
+
+            $clean = [];
+            foreach ($values as $v) {
+                if (is_scalar($v)) $clean[] = (string) $v;
+            }
+            $clean = array_values(array_unique($clean));
+            if (!empty($clean)) $result[$col] = $clean;
+        }
+
+        return $result;
+    }
+
+    /* Ekspresi nilai kolom yang dinormalisasi sebagai teks (dipakai filter & distinct) */
+    private function headerColFilterValueExpr($col)
+    {
+        return "TRIM(COALESCE(CAST(q.{$col} AS TEXT), ''))";
+    }
+
+    /* Potongan WHERE filter header pada hasil query terbungkus (alias q) */
+    private function buildHeaderColFilterSql(array $filters, $excludeColumn = null)
+    {
+        $sql   = '';
+        $binds = [];
+
+        foreach ($filters as $col => $values) {
+            if ($excludeColumn !== null && $col === $excludeColumn) continue;
+            if (empty($values)) continue;
+
+            $placeholders = implode(',', array_fill(0, count($values), '?'));
+            $sql .= ' AND ' . $this->headerColFilterValueExpr($col) . " IN ({$placeholders})";
+            foreach ($values as $v) $binds[] = $v;
+        }
+
+        return ['sql' => $sql, 'binds' => $binds];
+    }
+
+    /* Bungkus SQL laporan dengan filter header.
+       Mengembalikan Response bila request = minta daftar pilihan (dropdown),
+       atau null bila bukan (SQL + bind dimodifikasi by reference). */
+    private function applyHeaderColFilters(string &$sql, array &$bind)
+    {
+        $column  = $this->headerColFilterColumn();
+        $filters = $this->parseHeaderColFilters($this->request->getPost('colfilters'));
+
+        if ($column === '') {
+            if (empty($filters)) return null;
+
+            $where = $this->buildHeaderColFilterSql($filters);
+            $sql   = "SELECT * FROM (\n{$sql}\n) q WHERE 1 = 1{$where['sql']}";
+            $bind  = array_merge($bind, $where['binds']);
+
+            return null;
+        }
+
+        return $this->headerColFilterOptionsResponse($sql, $bind, $column, $filters);
+    }
+
+    /* Variasi tanpa by-reference: mengembalikan ['sql' => .., 'binds' => ..].
+       Bila request = minta daftar pilihan, $response diisi Response dan null dikembalikan. */
+    private function headerColFilterApplyTo($sql, array $bind, &$response)
+    {
+        $response = null;
+
+        $column  = $this->headerColFilterColumn();
+        $filters = $this->parseHeaderColFilters($this->request->getPost('colfilters'));
+
+        if ($column !== '') {
+            $response = $this->headerColFilterOptionsResponse($sql, $bind, $column, $filters);
+            return null;
+        }
+
+        if (empty($filters)) {
+            return ['sql' => $sql, 'binds' => $bind];
+        }
+
+        $where = $this->buildHeaderColFilterSql($filters);
+
+        return [
+            'sql'   => "SELECT * FROM (\n{$sql}\n) q WHERE 1 = 1{$where['sql']}",
+            'binds' => array_merge($bind, $where['binds']),
+        ];
+    }
+
+    /* Response JSON daftar nilai DISTINCT satu kolom hasil laporan (maks 500) */
+    private function headerColFilterOptionsResponse($sql, array $bind, $column, array $filters)
+    {
+        if (!preg_match('/^[a-z_][a-z0-9_]*$/i', $column)) {
+            return $this->response->setJSON([
+                'status'  => 'error',
+                'message' => 'Kolom filter tidak valid.',
+            ]);
+        }
+
+        /* Pastikan kolom benar ada pada hasil query (hindari error SQL) */
+        $fields = [];
+        try {
+            $probe  = $this->db->query("SELECT * FROM (\n{$sql}\n) q LIMIT 0", $bind);
+            $fields = $probe ? array_map('strtolower', $probe->getFieldNames()) : [];
+        } catch (\Throwable $e) {
+            $fields = [];
+        }
+
+        if (!in_array(strtolower($column), $fields, true)) {
+            return $this->response->setJSON([
+                'status'    => 'ok',
+                'column'    => $column,
+                'options'   => [],
+                'truncated' => false,
+            ]);
+        }
+
+        /* Nilai distinct kolom ini dihitung tanpa filter kolom itu sendiri */
+        $where  = $this->buildHeaderColFilterSql($filters, $column);
+        $expr   = $this->headerColFilterValueExpr($column);
+        $bilang = '^[0-9]+(\.[0-9]+)?$';
+
+        $sqlDistinct = "
+            SELECT val FROM (
+                SELECT DISTINCT {$expr} AS val
+                FROM (\n{$sql}\n) q
+                WHERE 1 = 1{$where['sql']}
+            ) d
+            ORDER BY CASE WHEN val ~ '{$bilang}' THEN 0 ELSE 1 END,
+                     CASE WHEN val ~ '{$bilang}' THEN val::numeric END,
+                     val
+            LIMIT 501";
+
+        try {
+            $rows = $this->db->query($sqlDistinct, array_merge($bind, $where['binds']))->getResultArray();
+        } catch (\Throwable $e) {
+            log_message('error', 'Filter header options ' . $column . ' gagal: ' . $e->getMessage());
+            return $this->response->setJSON([
+                'status'  => 'error',
+                'message' => 'Gagal memuat pilihan filter.',
+            ]);
+        }
+
+        $options = [];
+        foreach ($rows as $r) {
+            $options[] = (string) ($r['val'] ?? '');
+        }
+        $truncated = count($options) > 500;
+        if ($truncated) $options = array_slice($options, 0, 500);
+
+        return $this->response->setJSON([
+            'status'    => 'ok',
+            'column'    => $column,
+            'options'   => $options,
+            'truncated' => $truncated,
+        ]);
+    }
+
+    /* =========================================================
        DEFINISI KOLOM FILTER PER LAPORAN
        ---------------------------------------------------------
        'expr'    : ekspresi SQL pada level detail (dipakai di WHERE)
@@ -5529,7 +5829,7 @@ ORDER BY
             'idbarang'   => ['expr' => "TRIM(COALESCE(f.idbarang::text, ''))", 'alias' => 'idbarang', 'numeric' => false],
             'nmbarang'   => ['expr' => "TRIM(COALESCE(mb.nmbarang::text, ''))", 'alias' => 'nmbarang', 'numeric' => false],
             'unit'       => ['expr' => "TRIM(COALESCE(f.unit::text, ''))", 'alias' => 'unit', 'numeric' => false],
-            'trxdate'    => ['expr' => "COALESCE(TO_CHAR(f.trxdate, 'DD-MM-YYYY'), '')", 'alias' => 'trxdate', 'numeric' => false, 'date' => 'DD-MM-YYYY'],
+            'trxdate'    => ['expr' => "COALESCE(TO_CHAR(f.trxdate, 'DD/MM/YYYY'), '')", 'alias' => 'trxdate', 'numeric' => false, 'date' => 'DD/MM/YYYY'],
             'docno'      => ['expr' => "TRIM(COALESCE(f.docno::text, ''))", 'alias' => 'docno', 'numeric' => false],
             'keterangan' => ['expr' => "TRIM(COALESCE(f.keterangan::text, ''))", 'alias' => 'keterangan', 'numeric' => false],
             'qty_debet'  => ['expr' => $num('COALESCE(f.qty_in, 0)'), 'alias' => 'qty_debet', 'numeric' => true],
@@ -6018,6 +6318,10 @@ ORDER BY
 
         $sql = $this->buildQueryPosisiHutang();
 
+        // Filter header (Excel-style) dari tabel preview
+        $cfResp = $this->applyHeaderColFilters($sql, $bindBase);
+        if ($cfResp !== null) return $cfResp;
+
         // COUNT
         $sqlCount = "SELECT COUNT(*) AS total FROM (" . $sql . ") x";
         $totalRow = $this->db->query($sqlCount, $bindBase)->getRowArray();
@@ -6062,10 +6366,16 @@ ORDER BY
         set_time_limit(0);
         if (ob_get_length()) ob_end_clean();
 
+        // Filter header (Excel-style) — samakan dengan preview
+        $bindAwal = $bind;
+        $sqlPosisiHutang = $this->buildQueryPosisiHutang();
+        $cfResp = $this->applyHeaderColFilters($sqlPosisiHutang, $bind);
+        if ($cfResp !== null) return $cfResp;
+
         $spreadsheet = new \PhpOffice\PhpSpreadsheet\Spreadsheet();
 
-        $periode = date('d-m-Y', strtotime($tglAwal))
-                 . ' s/d ' . date('d-m-Y', strtotime($tglAkhir));
+        $periode = date('d/m/Y', strtotime($tglAwal))
+                 . ' s/d ' . date('d/m/Y', strtotime($tglAkhir));
         $infoFilter = 'Cabang : ' . ($cabang !== '' ? $cabang : 'SEMUA')
                     . '   |   Perkiraan : ' . ($kdprk !== '' ? $kdprk : 'SEMUA')
                     . '   |   Supplier : ' . ($kdsupplier !== '' ? $kdsupplier : 'SEMUA');
@@ -6083,7 +6393,7 @@ ORDER BY
         $sheet->mergeCells('A2:L2');
         $sheet->setCellValue('A3', $infoFilter);
         $sheet->mergeCells('A3:L3');
-        $sheet->setCellValue('A4', 'Dicetak : ' . date('d-m-Y H:i:s')
+        $sheet->setCellValue('A4', 'Dicetak : ' . date('d/m/Y H:i:s')
             . '   |   Sumber : Daftar Hutang (AP outstanding) + pelunasan AP');
         $sheet->mergeCells('A4:L4');
 
@@ -6098,7 +6408,7 @@ ORDER BY
         $sheet->getStyle('A6:L6')->getAlignment()
             ->setHorizontal('center')->setVertical('center');
 
-        $query = $this->db->query($this->buildQueryPosisiHutang(), $bind);
+        $query = $this->db->query($sqlPosisiHutang, $bind);
         if ($query === false) {
             log_message('error', 'Posisi Hutang query failed: ' . print_r($this->db->error(), true));
             exit('Query gagal. Hubungi administrator.');
@@ -6133,9 +6443,9 @@ ORDER BY
 
             $jmlNota    = (int) ($r['jml_nota'] ?? 0);
             $tglNota    = !empty($r['tgl_nota_terakhir'])
-                ? date('d-m-Y', strtotime($r['tgl_nota_terakhir'])) : '';
+                ? date('d/m/Y', strtotime($r['tgl_nota_terakhir'])) : '';
             $tglJt      = !empty($r['tgl_jt_terdekat'])
-                ? date('d-m-Y', strtotime($r['tgl_jt_terdekat'])) : '';
+                ? date('d/m/Y', strtotime($r['tgl_jt_terdekat'])) : '';
             $saldoAwal  = (float) ($r['saldo_awal'] ?? 0);
             $debet      = (float) ($r['debet'] ?? 0);
             $kredit     = (float) ($r['kredit'] ?? 0);
@@ -6229,7 +6539,7 @@ ORDER BY
         $sheet2->getStyle('A5:N5')->getAlignment()
             ->setHorizontal('center')->setVertical('center');
 
-        $query2 = $this->db->query($this->buildQueryPosisiHutangDetail(), $bind);
+        $query2 = $this->db->query($this->buildQueryPosisiHutangDetail(), $bindAwal);
         if ($query2 === false) {
             log_message('error', 'Posisi Hutang detail query failed: ' . print_r($this->db->error(), true));
             exit('Query gagal. Hubungi administrator.');
@@ -6242,8 +6552,8 @@ ORDER BY
         while ($d = $query2->getUnbufferedRow('array')) {
             $no2++;
 
-            $tglLpb = !empty($d['tgl_lpb']) ? date('d-m-Y', strtotime($d['tgl_lpb'])) : '';
-            $tglJt  = !empty($d['tgl_jt'])  ? date('d-m-Y', strtotime($d['tgl_jt']))  : '';
+            $tglLpb = !empty($d['tgl_lpb']) ? date('d/m/Y', strtotime($d['tgl_lpb'])) : '';
+            $tglJt  = !empty($d['tgl_jt'])  ? date('d/m/Y', strtotime($d['tgl_jt']))  : '';
 
             $nilaiHutang = (float) ($d['nilai_hutang'] ?? 0);
             $nilaiPakai  = (float) ($d['nilai_pakai'] ?? 0);
@@ -6770,6 +7080,11 @@ ORDER BY
         ];
 
         $sql   = $this->buildQueryUmurHutang();
+
+        // Filter header (Excel-style) dari tabel preview
+        $cfResp = $this->applyHeaderColFilters($sql, $bind);
+        if ($cfResp !== null) return $cfResp;
+
         $rekap = $this->db->query($this->buildRingkasanUmurHutang($sql), $bind)->getRowArray();
 
         $total     = (int) ($rekap['jml_buku'] ?? 0);
@@ -6833,6 +7148,11 @@ ORDER BY
         if (ob_get_length()) ob_end_clean();
 
         $sql   = $this->buildQueryUmurHutang();
+
+        // Filter header (Excel-style) — samakan dengan preview
+        $cfResp = $this->applyHeaderColFilters($sql, $bind);
+        if ($cfResp !== null) return $cfResp;
+
         $kpi   = $this->normalisasiRingkasanUmurHutang(
             $this->db->query($this->buildRingkasanUmurHutang($sql), $bind)->getRowArray()
         );
@@ -6841,9 +7161,9 @@ ORDER BY
         $sheet = $spreadsheet->getActiveSheet();
         $sheet->setTitle('Umur Hutang');
 
-        $periodeInfo = date('d-m-Y', strtotime($tglAkhir));
+        $periodeInfo = date('d/m/Y', strtotime($tglAkhir));
         if (!empty($tglAwal)) {
-            $periodeInfo = date('d-m-Y', strtotime($tglAwal)) . ' s/d ' . $periodeInfo;
+            $periodeInfo = date('d/m/Y', strtotime($tglAwal)) . ' s/d ' . $periodeInfo;
         } else {
             $periodeInfo = 's/d ' . $periodeInfo;
         }
@@ -6911,10 +7231,10 @@ ORDER BY
         while ($r = $query->getUnbufferedRow('array')) {
             $no++;
 
-            $tglLpb = !empty($r['tgl_doc']) ? date('d-m-Y', strtotime($r['tgl_doc'])) : '';
-            $tglJts = !empty($r['tgl_jt_supplier']) ? date('d-m-Y', strtotime($r['tgl_jt_supplier'])) : '';
-            $tglJt  = !empty($r['tgl_jt']) ? date('d-m-Y', strtotime($r['tgl_jt'])) : '';
-            $tglTt  = !empty($r['tgl_bayar']) ? date('d-m-Y', strtotime($r['tgl_bayar'])) : '';
+            $tglLpb = !empty($r['tgl_doc']) ? date('d/m/Y', strtotime($r['tgl_doc'])) : '';
+            $tglJts = !empty($r['tgl_jt_supplier']) ? date('d/m/Y', strtotime($r['tgl_jt_supplier'])) : '';
+            $tglJt  = !empty($r['tgl_jt']) ? date('d/m/Y', strtotime($r['tgl_jt'])) : '';
+            $tglTt  = !empty($r['tgl_bayar']) ? date('d/m/Y', strtotime($r['tgl_bayar'])) : '';
 
             $nilaiHutang = (float) ($r['nilai_hutang'] ?? 0);
             $nilaiBayar  = (float) ($r['nilai_bayar'] ?? 0);
@@ -7337,6 +7657,10 @@ ORDER BY
 
         $sql = $this->buildQueryPosisiPiutang();
 
+        // Filter header (Excel-style) dari tabel preview
+        $cfResp = $this->applyHeaderColFilters($sql, $bindBase);
+        if ($cfResp !== null) return $cfResp;
+
         // ---- COUNT ----
         $sqlCount = "SELECT COUNT(*) AS total FROM (" . $sql . ") x";
         $totalRow = $this->db->query($sqlCount, $bindBase)->getRowArray();
@@ -7387,6 +7711,10 @@ ORDER BY
         ];
 
         $sql = $this->buildQueryPosisiPiutang();
+
+        // Filter header (Excel-style) — samakan dengan preview
+        $cfResp = $this->applyHeaderColFilters($sql, $bind);
+        if ($cfResp !== null) return $cfResp;
 
         ini_set('memory_limit', '512M');
         set_time_limit(0);
@@ -7542,8 +7870,14 @@ ORDER BY
           (Tools > Saldo Awal AR) sebagai saldo awal.
        jurnal_dt tidak menyimpan customer, sehingga customer diambil
        dari dokumen sumber (penjualan / penerimaan kas/bank).
+       Keterangan untuk transaksi penjualan (SALESX) diambil dari
+       header penjualan (sc_trx.penjualan.keterangan), bukan dari
+       transaction_dt / keterangan jurnal.
        Saldo normal piutang = DEBET:
           Saldo Berjalan = Saldo Awal + Debet - Kredit
+       Yang ditampilkan di laporan hanya baris jenis PENJUALAN;
+       mutasi lain (penerimaan / jurnal umum) dan baris saldo awal
+       tetap dipakai untuk menghitung saldo berjalan.
     ========================================================= */
     public function bukupiutang()
     {
@@ -7595,8 +7929,12 @@ ORDER BY
                              THEN TRIM(jh.docno)
                              ELSE COALESCE(TRIM(kf.nofaktur), '')
                         END                                             AS nofaktur,
-                        COALESCE(NULLIF(TRIM(jd.keterangan), ''),
-                                 NULLIF(TRIM(kbh.keterangan), ''), '')  AS keterangan,
+                        CASE WHEN UPPER(TRIM(jh.journal_type)) = 'SALESX'
+                             THEN COALESCE(NULLIF(TRIM(pjh.keterangan), ''),
+                                           NULLIF(TRIM(pjd.keterangan), ''), '')
+                             ELSE COALESCE(NULLIF(TRIM(jd.keterangan), ''),
+                                           NULLIF(TRIM(kbh.keterangan), ''), '')
+                        END                                             AS keterangan,
                         CASE WHEN COALESCE(pjd.docdate, pjh.docdate) IS NOT NULL
                              THEN (COALESCE(pjd.docdate, pjh.docdate)
                                    + (COALESCE(pjd.jthtempo, pjh.jthtempo, 0) || ' day')::interval)::date
@@ -7819,7 +8157,11 @@ ORDER BY
                     ON TRIM(c.idcoa) = TRIM(f.idcoa)
                 LEFT JOIN sc_mst.customer cu
                     ON TRIM(cu.kdcustomer) = TRIM(f.kdcustomer)
-                WHERE f.is_awal = 1 OR f.saldo <> 0
+                /* laporan piutang hanya menampilkan mutasi PENJUALAN;
+                   saldo berjalan tetap dihitung dari seluruh mutasi
+                   (penjualan, penerimaan, jurnal umum, saldo awal) */
+                WHERE (f.is_awal = 1 OR f.saldo <> 0)
+                  AND TRIM(f.jenis) = 'PENJUALAN'
                 ORDER BY f.kdcustomer, f.idcoa, f.currcode,
                          f.is_awal, f.tgl, f.bukti, f.jenis";
 
@@ -7902,6 +8244,11 @@ ORDER BY
         $bind = [$tglAwal, $tglAkhir, $cabang ?: null, $kdprk ?: null, $kdcustomer ?: null];
 
         $sql   = $this->buildQueryBukuPiutang();
+
+        // Filter header (Excel-style) dari tabel preview
+        $cfResp = $this->applyHeaderColFilters($sql, $bind);
+        if ($cfResp !== null) return $cfResp;
+
         $rekap = $this->db->query($this->buildRingkasanBukuPiutang($sql), $bind)->getRowArray();
 
         $total     = (int) ($rekap['jml_tampil'] ?? 0);
@@ -7945,6 +8292,11 @@ ORDER BY
         if (ob_get_length()) ob_end_clean();
 
         $sql = $this->buildQueryBukuPiutang();
+
+        // Filter header (Excel-style) — samakan dengan preview
+        $cfResp = $this->applyHeaderColFilters($sql, $bind);
+        if ($cfResp !== null) return $cfResp;
+
         $kpi = $this->normalisasiRingkasanBukuPiutang(
             $this->db->query($this->buildRingkasanBukuPiutang($sql), $bind)->getRowArray()
         );
@@ -7953,9 +8305,9 @@ ORDER BY
         $sheet = $spreadsheet->getActiveSheet();
         $sheet->setTitle('Buku Pembantu Piutang');
 
-        $periodeInfo = date('d-m-Y', strtotime($tglAkhir));
+        $periodeInfo = date('d/m/Y', strtotime($tglAkhir));
         if (!empty($tglAwal)) {
-            $periodeInfo = date('d-m-Y', strtotime($tglAwal)) . ' s/d ' . $periodeInfo;
+            $periodeInfo = date('d/m/Y', strtotime($tglAwal)) . ' s/d ' . $periodeInfo;
         } else {
             $periodeInfo = 's/d ' . $periodeInfo;
         }
@@ -8007,8 +8359,8 @@ ORDER BY
         while ($r = $query->getUnbufferedRow('array')) {
             $no++;
 
-            $tgl   = !empty($r['tgl']) ? date('d-m-Y', strtotime($r['tgl'])) : '';
-            $tglJt = !empty($r['tgl_jt']) ? date('d-m-Y', strtotime($r['tgl_jt'])) : '';
+            $tgl   = !empty($r['tgl']) ? date('d/m/Y', strtotime($r['tgl'])) : '';
+            $tglJt = !empty($r['tgl_jt']) ? date('d/m/Y', strtotime($r['tgl_jt'])) : '';
 
             $debet  = (float) ($r['debet'] ?? 0);
             $kredit = (float) ($r['kredit'] ?? 0);
@@ -8531,6 +8883,11 @@ ORDER BY
         $bind = [$tglAwal, $tglAkhir, $cabang ?: null, $kdprk ?: null, $kdcustomer ?: null, $interval];
 
         $sql   = $this->buildQueryUmurPiutang();
+
+        // Filter header (Excel-style) dari tabel preview
+        $cfResp = $this->applyHeaderColFilters($sql, $bind);
+        if ($cfResp !== null) return $cfResp;
+
         $rekap = $this->db->query($this->buildRingkasanUmurPiutang($sql), $bind)->getRowArray();
 
         $total     = (int)($rekap['jml_invoice'] ?? 0);
@@ -8586,6 +8943,11 @@ ORDER BY
         if (ob_get_length()) ob_end_clean();
 
         $sql = $this->buildQueryUmurPiutang();
+
+        // Filter header (Excel-style) — samakan dengan preview
+        $cfResp = $this->applyHeaderColFilters($sql, $bind);
+        if ($cfResp !== null) return $cfResp;
+
         $kpi = $this->normalisasiRingkasanUmurPiutang(
             $this->db->query($this->buildRingkasanUmurPiutang($sql), $bind)->getRowArray()
         );
@@ -8594,7 +8956,7 @@ ORDER BY
         $sheet = $spreadsheet->getActiveSheet();
         $sheet->setTitle('Umur Piutang');
 
-        $periodeInfo = date('d-m-Y', strtotime($tglAkhir));
+        $periodeInfo = date('d/m/Y', strtotime($tglAkhir));
         $infoFilter = 'Cut-off : ' . $periodeInfo
                     . '   |   Cabang : ' . ($cabang !== '' ? $cabang : 'SEMUA')
                     . '   |   Perkiraan : ' . ($kdprk !== '' ? $kdprk : 'SEMUA')
@@ -8647,8 +9009,8 @@ ORDER BY
         $tot = ['nilai' => 0, 'belum' => 0, 'jt1' => 0, 'jt2' => 0, 'jt3' => 0, 'jt4' => 0];
 
         while ($r = $query->getUnbufferedRow('array')) {
-            $tglDoc = !empty($r['docdate']) ? date('d-m-Y', strtotime($r['docdate'])) : '';
-            $tglJt  = !empty($r['tgljt']) ? date('d-m-Y', strtotime($r['tgljt'])) : '';
+            $tglDoc = !empty($r['docdate']) ? date('d/m/Y', strtotime($r['docdate'])) : '';
+            $tglJt  = !empty($r['tgljt']) ? date('d/m/Y', strtotime($r['tgljt'])) : '';
 
             $nilai = (float) ($r['nilai'] ?? 0);
             $belum = (float) ($r['nilai_belum_jt'] ?? 0);
@@ -8846,6 +9208,19 @@ ORDER BY
                 ?::VARCHAR AS cabang,
                 ?::VARCHAR AS kode_akun
         ),
+        /* Batas saldo awal: transaksi tanggal 01 jam 00:00 s/d 04:00
+           dianggap saldo awal (bukan mutasi periode).
+           Untuk tgl_mulai selain tanggal 01 berlaku aturan lama
+           (trxdate < tgl_mulai). */
+        batas AS (
+            SELECT
+                CASE
+                    WHEN EXTRACT(DAY FROM tgl_mulai) = 1
+                        THEN tgl_mulai::TIMESTAMP + TIME '04:00'
+                    ELSE tgl_mulai::TIMESTAMP - INTERVAL '1 microsecond'
+                END AS batas_saldo_awal
+            FROM parameter
+        ),
         saldo_awal AS (
             SELECT
                 jd.idcoa,
@@ -8854,8 +9229,8 @@ ORDER BY
             JOIN sc_trx.jurnal_hd jh
                 ON jh.id = jd.jurnal_id
             WHERE jd.status = 'POSTED'
-              AND jh.trxdate < (
-                  SELECT tgl_mulai FROM parameter
+              AND jh.trxdate::TIMESTAMP <= (
+                  SELECT batas_saldo_awal FROM batas
               )
               AND (
                   (SELECT cabang FROM parameter) = ''
@@ -8894,6 +9269,9 @@ ORDER BY
             LEFT JOIN sc_mst.branchjob b
                 ON TRIM(b.idbranch) = TRIM(jh.idbranch)
             WHERE jd.status = 'POSTED'
+              AND jh.trxdate::TIMESTAMP > (
+                  SELECT batas_saldo_awal FROM batas
+              )
               AND jh.trxdate BETWEEN
                   (SELECT tgl_mulai FROM parameter)
                   AND (SELECT tgl_akhir FROM parameter)
@@ -9005,7 +9383,7 @@ ORDER BY
         SELECT
             nmcoa AS nmprk,
             idcoa AS kdprk,
-            TO_CHAR(trxdate, 'YYYY-MM-DD') AS docdate,
+            TO_CHAR(trxdate, 'DD/MM/YYYY') AS docdate,
             docno,
             keterangan,
             debet,
@@ -9035,7 +9413,7 @@ ORDER BY
         return [
             'nmprk'        => ['expr' => "TRIM(COALESCE(nmcoa::text, ''))",        'alias' => 'nmprk'],
             'kdprk'        => ['expr' => "TRIM(COALESCE(idcoa::text, ''))",        'alias' => 'kdprk'],
-            'docdate'      => ['expr' => "TO_CHAR(trxdate, 'YYYY-MM-DD')",         'alias' => 'docdate'],
+            'docdate'      => ['expr' => "TO_CHAR(trxdate, 'DD/MM/YYYY')",         'alias' => 'docdate'],
             'docno'        => ['expr' => "TRIM(COALESCE(docno::text, ''))",        'alias' => 'docno'],
             'keterangan'   => ['expr' => "TRIM(COALESCE(keterangan::text, ''))",   'alias' => 'keterangan'],
             'debet'        => ['expr' => "TRIM(COALESCE(debet::text, ''))",        'alias' => 'debet'],
@@ -9120,7 +9498,9 @@ ORDER BY
 
         $orderBy = in_array($column, ['debet', 'kredit'], true)
             ? "ORDER BY NULLIF(val, '')::numeric"
-            : "ORDER BY val";
+            : ($column === 'docdate'
+                ? "ORDER BY CASE WHEN val = '' THEN NULL ELSE TO_DATE(val, 'DD/MM/YYYY') END NULLS LAST"
+                : "ORDER BY val");
 
         $sqlDistinct = "
             SELECT val FROM (
@@ -9336,6 +9716,20 @@ ORDER BY
                            ?::varchar AS jenis
                 ),
 
+                /* Batas saldo awal: transaksi tanggal 01 jam 00:00 s/d 04:00
+                   dianggap saldo awal (bukan mutasi periode).
+                   Untuk tgl_awal selain tanggal 01 berlaku aturan lama
+                   (trxdate < tgl_awal). */
+                batas AS (
+                    SELECT
+                        CASE
+                            WHEN EXTRACT(DAY FROM tgl_awal) = 1
+                                THEN tgl_awal::TIMESTAMP + TIME '04:00'
+                            ELSE tgl_awal::TIMESTAMP - INTERVAL '1 microsecond'
+                        END AS batas_saldo_awal
+                    FROM parameter
+                ),
+
                 /* ---------- 1. MASTER AKUN KAS / BANK ---------- */
                 akun AS (
                     SELECT
@@ -9393,14 +9787,14 @@ ORDER BY
                            OR TRIM(h.idbranch) = TRIM(p.cabang))
                 ),
 
-                /* ---------- 3. SALDO AWAL (sebelum tgl awal) ---------- */
+                /* ---------- 3. SALDO AWAL (s/d batas tgl awal) ---------- */
                 saldo_lalu AS (
                     SELECT
                         m.idcoa,
                         SUM(m.debet - m.kredit) AS saldo
                     FROM mutasi_all m
-                    CROSS JOIN parameter p
-                    WHERE m.tgl < p.tgl_awal
+                    CROSS JOIN batas b
+                    WHERE m.tgl::TIMESTAMP <= b.batas_saldo_awal
                     GROUP BY m.idcoa
                 ),
 
@@ -9464,8 +9858,8 @@ ORDER BY
                     FROM mutasi_all m
                     INNER JOIN kunci k
                         ON k.idcoa = m.idcoa
-                    CROSS JOIN parameter p
-                    WHERE m.tgl >= p.tgl_awal
+                    CROSS JOIN batas b
+                    WHERE m.tgl::TIMESTAMP > b.batas_saldo_awal
                 ),
 
                 /* ---------- 6. SALDO BERJALAN PER AKUN ---------- */
@@ -9625,6 +10019,11 @@ ORDER BY
         ];
 
         $sql   = $this->buildQueryKasBankDetail();
+
+        // Filter header (Excel-style) dari tabel preview
+        $cfResp = $this->applyHeaderColFilters($sql, $bind);
+        if ($cfResp !== null) return $cfResp;
+
         $rekap = $this->db->query($this->buildRingkasanKasBankDetail($sql), $bind)->getRowArray();
 
         $total     = (int) ($rekap['jml_tampil'] ?? 0);
@@ -9661,6 +10060,11 @@ ORDER BY
         if (ob_get_length()) ob_end_clean();
 
         $sql = $this->buildQueryKasBankDetail();
+
+        // Filter header (Excel-style) — samakan dengan preview
+        $cfResp = $this->applyHeaderColFilters($sql, $bind);
+        if ($cfResp !== null) return $cfResp;
+
         $kpi = $this->normalisasiRingkasanKasBankDetail(
             $this->db->query($this->buildRingkasanKasBankDetail($sql), $bind)->getRowArray()
         );
@@ -9669,8 +10073,8 @@ ORDER BY
         $sheet = $spreadsheet->getActiveSheet();
         $sheet->setTitle('Kas Bank Detail');
 
-        $periodeInfo = date('d-m-Y', strtotime($f['tgl_awal'])) . ' s/d '
-                     . date('d-m-Y', strtotime($f['tgl_akhir']));
+        $periodeInfo = date('d/m/Y', strtotime($f['tgl_awal'])) . ' s/d '
+                     . date('d/m/Y', strtotime($f['tgl_akhir']));
         $infoFilter  = 'Cabang : ' . ($f['cabang'] !== '' ? $f['cabang'] : 'SEMUA')
                      . '   |   Perkiraan : ' . ($f['kdprk'] !== '' ? $f['kdprk'] : 'SEMUA KAS/BANK')
                      . '   |   Jenis : ' . ($f['jenis'] !== '' ? $f['jenis'] : 'SEMUA');
@@ -9722,7 +10126,7 @@ ORDER BY
                 $no++;
             }
 
-            $tgl    = !empty($r['tgl']) ? date('d-m-Y', strtotime($r['tgl'])) : '';
+            $tgl    = !empty($r['tgl']) ? date('d/m/Y', strtotime($r['tgl'])) : '';
             $debet  = (float) ($r['debet'] ?? 0);
             $kredit = (float) ($r['kredit'] ?? 0);
             $saldo  = (float) ($r['saldo'] ?? 0);
@@ -9982,6 +10386,20 @@ ORDER BY
                    LEAST(GREATEST(COALESCE(?::int, 5), 1), 7) AS level
         ),
 
+        /* Batas saldo awal: transaksi tanggal 01 jam 00:00 s/d 04:00
+           dianggap saldo awal (bukan mutasi periode).
+           Untuk tgl_awal selain tanggal 01 berlaku aturan lama
+           (trxdate < tgl_awal). */
+        batas AS (
+            SELECT
+                CASE
+                    WHEN EXTRACT(DAY FROM tgl_awal) = 1
+                        THEN tgl_awal::TIMESTAMP + TIME '04:00'
+                    ELSE tgl_awal::TIMESTAMP - INTERVAL '1 microsecond'
+                END AS batas_saldo_awal
+            FROM parameter
+        ),
+
         /* ---------- 1. CAKUPAN CABANG (INDUK + SUB CABANG) ---------- */
         cabang_cakupan AS (
             SELECT TRIM(b.idbranch) AS idbranch
@@ -10001,7 +10419,8 @@ ORDER BY
             SELECT TRIM(d.idcoa)               AS idcoa,
                    h.trxdate                    AS tgl,
                    COALESCE(d.debet, 0)         AS debet,
-                   COALESCE(d.kredit, 0)        AS kredit
+                   COALESCE(d.kredit, 0)        AS kredit,
+                   TRIM(COALESCE(h.idbranch, '')) AS job
             FROM sc_trx.jurnal_dt d
             INNER JOIN sc_trx.jurnal_hd h
                 ON h.id = d.jurnal_id
@@ -10018,12 +10437,12 @@ ORDER BY
         /* ---------- 3. SALDO AWAL & MUTASI PER AKUN ---------- */
         mutasi AS (
             SELECT j.idcoa,
-                   SUM(CASE WHEN j.tgl <  p.tgl_awal THEN j.debet  ELSE 0 END) AS debet_lalu,
-                   SUM(CASE WHEN j.tgl <  p.tgl_awal THEN j.kredit ELSE 0 END) AS kredit_lalu,
-                   SUM(CASE WHEN j.tgl >= p.tgl_awal THEN j.debet  ELSE 0 END) AS debet_periode,
-                   SUM(CASE WHEN j.tgl >= p.tgl_awal THEN j.kredit ELSE 0 END) AS kredit_periode
+                   SUM(CASE WHEN j.tgl::TIMESTAMP <= b.batas_saldo_awal THEN j.debet  ELSE 0 END) AS debet_lalu,
+                   SUM(CASE WHEN j.tgl::TIMESTAMP <= b.batas_saldo_awal THEN j.kredit ELSE 0 END) AS kredit_lalu,
+                   SUM(CASE WHEN j.tgl::TIMESTAMP >  b.batas_saldo_awal THEN j.debet  ELSE 0 END) AS debet_periode,
+                   SUM(CASE WHEN j.tgl::TIMESTAMP >  b.batas_saldo_awal THEN j.kredit ELSE 0 END) AS kredit_periode
             FROM jurnal j
-            CROSS JOIN parameter p
+            CROSS JOIN batas b
             GROUP BY j.idcoa
         ),
 
@@ -10087,12 +10506,25 @@ ORDER BY
             INNER JOIN mutasi m
                 ON m.idcoa = pm.akun
             GROUP BY pm.node
+        ),
+
+        /* ---------- 7B. JOB / COST CENTER PER AKUN LEVEL LAPORAN ---------- */
+        job_map AS (
+            SELECT pm.node AS idcoa,
+                   STRING_AGG(DISTINCT NULLIF(TRIM(j.job), ''), ', '
+                              ORDER BY NULLIF(TRIM(j.job), '')) AS job
+            FROM jurnal j
+            INNER JOIN petakan pm
+                ON pm.akun = j.idcoa
+            WHERE TRIM(COALESCE(j.job, '')) <> ''
+            GROUP BY pm.node
         )
 
         /* ---------- 8. PENYAJIAN NERACA SALDO ---------- */
         SELECT
             n.idcoa,
             n.nmcoa,
+            TRIM(COALESCE(n.induk, '')) AS induk,
             n.level,
             n.groupcoa,
             CASE
@@ -10119,15 +10551,18 @@ ORDER BY
                           + t.debet_periode - t.kredit_periode, 2)) ELSE 0 END AS saldo_akhir_kredit,
             ROUND(t.debet_lalu - t.kredit_lalu, 2) AS saldo_awal_net,
             ROUND(t.debet_lalu - t.kredit_lalu
-                + t.debet_periode - t.kredit_periode, 2) AS saldo_akhir_net
+                + t.debet_periode - t.kredit_periode, 2) AS saldo_akhir_net,
+            COALESCE(jb.job, '') AS job
         FROM tb t
         INNER JOIN coa n
             ON n.idcoa = t.idcoa
+        LEFT JOIN job_map jb
+            ON jb.idcoa = t.idcoa
         WHERE (   t.debet_lalu      <> 0
                OR t.kredit_lalu     <> 0
                OR t.debet_periode   <> 0
                OR t.kredit_periode  <> 0)
-        ORDER BY CONVERT_TO(n.idcoa, 'UTF8')";
+        ORDER BY TRIM(n.idcoa)";
     }
 
     /* Ringkasan (KPI + cek balance) dari query neraca saldo */
@@ -10209,6 +10644,10 @@ ORDER BY
 
         $sql = $this->buildQueryNeracaSaldo();
 
+        // Filter header (Excel-style) dari tabel preview
+        $cfResp = $this->applyHeaderColFilters($sql, $bind);
+        if ($cfResp !== null) return $cfResp;
+
         $rekap = $this->db->query($this->buildRingkasanNeracaSaldo($sql), $bind);
         if ($rekap === false) {
             log_message('error', 'Neraca Saldo ringkasan gagal: ' . print_r($this->db->error(), true));
@@ -10256,12 +10695,16 @@ ORDER BY
 
         $sql = $this->buildQueryNeracaSaldo();
 
+        // Filter header (Excel-style) — samakan dengan preview
+        $cfResp = $this->applyHeaderColFilters($sql, $bind);
+        if ($cfResp !== null) return $cfResp;
+
         $kpi = $this->normalisasiRingkasanNeracaSaldo(
             $this->db->query($this->buildRingkasanNeracaSaldo($sql), $bind)->getRowArray()
         );
 
-        $periodeInfo = date('d-m-Y', strtotime($f['tgl_awal'])) . ' s/d '
-                     . date('d-m-Y', strtotime($f['tgl_akhir']));
+        $periodeInfo = date('d/m/Y', strtotime($f['tgl_awal'])) . ' s/d '
+                     . date('d/m/Y', strtotime($f['tgl_akhir']));
         $infoFilter  = 'Cabang : ' . ($f['cabang'] !== '' ? $f['cabang'] : 'SEMUA')
                      . '   |   Level COA : ' . (int) $f['level'];
 
@@ -10270,21 +10713,23 @@ ORDER BY
         $sheet->setTitle('Neraca Saldo');
 
         $sheet->setCellValue('A1', 'LAPORAN NERACA SALDO (TRIAL BALANCE) - LEVEL ' . (int) $f['level']);
-        $sheet->mergeCells('A1:K1');
+        $sheet->mergeCells('A1:I1');
         $sheet->getStyle('A1')->getFont()->setBold(true)->setSize(14);
         $sheet->getStyle('A1')->getAlignment()->setHorizontal('center');
 
         $sheet->setCellValue('A2', 'Periode : ' . $periodeInfo);
-        $sheet->mergeCells('A2:K2');
+        $sheet->mergeCells('A2:I2');
         $sheet->setCellValue('A3', $infoFilter);
-        $sheet->mergeCells('A3:K3');
+        $sheet->mergeCells('A3:I3');
         $sheet->setCellValue('A4',
-            'Saldo Akhir Debet : ' . number_format($kpi['total_saldo_akhir_debet'], 2, ',', '.')
-            . '   |   Saldo Akhir Kredit : ' . number_format($kpi['total_saldo_akhir_kredit'], 2, ',', '.')
+            'Saldo Awal : ' . number_format($kpi['total_saldo_awal_net'], 2, ',', '.')
+            . '   |   Mutasi Debet : ' . number_format($kpi['total_mutasi_debet'], 2, ',', '.')
+            . '   |   Mutasi Kredit : ' . number_format($kpi['total_mutasi_kredit'], 2, ',', '.')
+            . '   |   Saldo Akhir : ' . number_format($kpi['total_saldo_akhir_net'], 2, ',', '.')
             . '   |   Selisih : ' . number_format($kpi['selisih_akhir'], 2, ',', '.')
             . '   |   Status : ' . ($kpi['balance'] ? 'BALANCE' : 'TIDAK BALANCE')
             . '   |   Jumlah Akun : ' . $kpi['jml_akun']);
-        $sheet->mergeCells('A4:K4');
+        $sheet->mergeCells('A4:I4');
         $sheet->getStyle('A4')->getFont()->setBold(true);
         $sheet->getStyle('A4')->getFont()->setColor(
             new \PhpOffice\PhpSpreadsheet\Style\Color(
@@ -10293,17 +10738,16 @@ ORDER BY
         );
 
         $headers = [
-            'No', 'Kode Akun', 'Nama Akun', 'Level', 'Kelompok',
-            'Saldo Awal Debet', 'Saldo Awal Kredit',
-            'Mutasi Debet', 'Mutasi Kredit',
-            'Saldo Akhir Debet', 'Saldo Akhir Kredit',
+            'COA', 'Nama', 'Induk',
+            'Saldo Awal', 'Debet', 'Kredit', 'Saldo Akhir',
+            'LEVEL_', 'Job',
         ];
         $sheet->fromArray($headers, null, 'A6');
-        $sheet->getStyle('A6:K6')->getFont()->setBold(true);
-        $sheet->getStyle('A6:K6')->getFill()
+        $sheet->getStyle('A6:I6')->getFont()->setBold(true);
+        $sheet->getStyle('A6:I6')->getFill()
             ->setFillType(\PhpOffice\PhpSpreadsheet\Style\Fill::FILL_SOLID)
             ->getStartColor()->setARGB('FFCCE5FF');
-        $sheet->getStyle('A6:K6')->getAlignment()
+        $sheet->getStyle('A6:I6')->getAlignment()
             ->setHorizontal('center')->setVertical('center')->setWrapText(true);
 
         $query = $this->db->query($sql, $bind);
@@ -10320,22 +10764,20 @@ ORDER BY
             $level = (int) ($r['level'] ?? 0);
 
             $sheet->fromArray([
-                $no,
                 trim((string) ($r['idcoa'] ?? '')),
                 trim((string) ($r['nmcoa'] ?? '')),
-                $level,
-                trim((string) ($r['kelompok'] ?? '')),
-                (float) ($r['saldo_awal_debet'] ?? 0),
-                (float) ($r['saldo_awal_kredit'] ?? 0),
+                trim((string) ($r['induk'] ?? '')),
+                (float) ($r['saldo_awal_net'] ?? 0),
                 (float) ($r['mutasi_debet'] ?? 0),
                 (float) ($r['mutasi_kredit'] ?? 0),
-                (float) ($r['saldo_akhir_debet'] ?? 0),
-                (float) ($r['saldo_akhir_kredit'] ?? 0),
+                (float) ($r['saldo_akhir_net'] ?? 0),
+                $level,
+                trim((string) ($r['job'] ?? '')),
             ], null, 'A' . $rowNum, true);
 
             if ($level <= 2) {
-                $sheet->getStyle("A{$rowNum}:K{$rowNum}")->getFont()->setBold(true);
-                $sheet->getStyle("A{$rowNum}:K{$rowNum}")->getFill()
+                $sheet->getStyle("A{$rowNum}:I{$rowNum}")->getFont()->setBold(true);
+                $sheet->getStyle("A{$rowNum}:I{$rowNum}")->getFill()
                     ->setFillType(\PhpOffice\PhpSpreadsheet\Style\Fill::FILL_SOLID)
                     ->getStartColor()->setARGB('FFF2F2F2');
             }
@@ -10345,17 +10787,18 @@ ORDER BY
 
         if ($no === 0) {
             $sheet->setCellValue('A7', 'Tidak ada data untuk filter yang dipilih.');
-            $sheet->mergeCells('A7:K7');
+            $sheet->mergeCells('A7:I7');
             $rowNum = 8;
         } else {
             $sheet->fromArray([
-                '', '', 'TOTAL', '', '',
-                $kpi['total_saldo_awal_debet'], $kpi['total_saldo_awal_kredit'],
+                '', 'TOTAL', '',
+                $kpi['total_saldo_awal_net'],
                 $kpi['total_mutasi_debet'], $kpi['total_mutasi_kredit'],
-                $kpi['total_saldo_akhir_debet'], $kpi['total_saldo_akhir_kredit'],
+                $kpi['total_saldo_akhir_net'],
+                '', '',
             ], null, 'A' . $rowNum, true);
-            $sheet->getStyle("A{$rowNum}:K{$rowNum}")->getFont()->setBold(true);
-            $sheet->getStyle("A{$rowNum}:K{$rowNum}")->getFill()
+            $sheet->getStyle("A{$rowNum}:I{$rowNum}")->getFont()->setBold(true);
+            $sheet->getStyle("A{$rowNum}:I{$rowNum}")->getFill()
                 ->setFillType(\PhpOffice\PhpSpreadsheet\Style\Fill::FILL_SOLID)
                 ->getStartColor()->setARGB('FFFFF2CC');
             $rowNum++;
@@ -10363,14 +10806,15 @@ ORDER BY
 
         $firstData = 7;
         $lastData  = max($firstData, $rowNum - 1);
-        foreach (['F', 'G', 'H', 'I', 'J', 'K'] as $col) {
+        foreach (['D', 'E', 'F', 'G'] as $col) {
             $sheet->getStyle("{$col}{$firstData}:{$col}{$lastData}")
                 ->getNumberFormat()->setFormatCode('#,##0.00');
         }
 
         $widths = [
-            'A' => 6, 'B' => 16, 'C' => 48, 'D' => 7, 'E' => 20,
-            'F' => 18, 'G' => 18, 'H' => 18, 'I' => 18, 'J' => 18, 'K' => 18,
+            'A' => 18, 'B' => 48, 'C' => 12,
+            'D' => 18, 'E' => 18, 'F' => 18, 'G' => 18,
+            'H' => 8, 'I' => 18,
         ];
         foreach ($widths as $col => $w) {
             $sheet->getColumnDimension($col)->setWidth($w);
@@ -10773,6 +11217,10 @@ ORDER BY
 
         $sql = $this->buildQueryJurnalTransaksi();
 
+        // Filter header (Excel-style) dari tabel preview
+        $cfResp = $this->applyHeaderColFilters($sql, $bind);
+        if ($cfResp !== null) return $cfResp;
+
         $rekap = $this->db->query($this->buildRingkasanJurnalTransaksi($sql), $bind);
         if ($rekap === false) {
             log_message('error', 'Jurnal Transaksi ringkasan gagal: ' . print_r($this->db->error(), true));
@@ -10819,12 +11267,16 @@ ORDER BY
 
         $sql = $this->buildQueryJurnalTransaksi();
 
+        // Filter header (Excel-style) — samakan dengan preview
+        $cfResp = $this->applyHeaderColFilters($sql, $bind);
+        if ($cfResp !== null) return $cfResp;
+
         $kpi = $this->normalisasiRingkasanJurnalTransaksi(
             $this->db->query($this->buildRingkasanJurnalTransaksi($sql), $bind)->getRowArray()
         );
 
-        $periodeInfo = date('d-m-Y', strtotime($f['tgl_awal'])) . ' s/d '
-                     . date('d-m-Y', strtotime($f['tgl_akhir']));
+        $periodeInfo = date('d/m/Y', strtotime($f['tgl_awal'])) . ' s/d '
+                     . date('d/m/Y', strtotime($f['tgl_akhir']));
         $infoFilter  = 'Cabang : ' . ($f['cabang'] !== '' ? $f['cabang'] : 'SEMUA')
                      . '   |   Status : ' . (in_array($f['status'], ['', 'ALL'], true) ? 'SEMUA' : $f['status'])
                      . '   |   Tipe Jurnal : ' . ($f['journal_type'] !== '' ? $f['journal_type'] : 'SEMUA')
@@ -10884,7 +11336,7 @@ ORDER BY
 
         while ($r = $query->getUnbufferedRow('array')) {
             $no++;
-            $tgl = !empty($r['tgl']) ? date('d-m-Y', strtotime($r['tgl'])) : '';
+            $tgl = !empty($r['tgl']) ? date('d/m/Y', strtotime($r['tgl'])) : '';
 
             $sheet->fromArray([
                 $no,
@@ -11265,9 +11717,14 @@ ORDER BY
         // Build SQL dengan parameter sudah di-escape
         $sql = $this->buildQueryLabaRugi($tgl, $cabang);
 
+        // Filter header (Excel-style) dari tabel preview
+        $cfBind = [];
+        $cfResp = $this->applyHeaderColFilters($sql, $cfBind);
+        if ($cfResp !== null) return $cfResp;
+
         // ---- COUNT ----
         $sqlCount   = "SELECT COUNT(*) AS total FROM (" . $sql . ") x";
-        $queryCount = $this->db->query($sqlCount);
+        $queryCount = $this->db->query($sqlCount, $cfBind);
         if ($queryCount === false) {
             log_message('error', 'LR count gagal: ' . print_r($this->db->error(), true));
             log_message('error', 'SQL: ' . $sqlCount);
@@ -11283,7 +11740,7 @@ ORDER BY
         // ---- DATA (LIMIT/OFFSET inline, sudah di-cast int) ----
         $offset    = ($page - 1) * $perpage;
         $sqlData   = $sql . " LIMIT " . (int)$perpage . " OFFSET " . (int)$offset;
-        $queryData = $this->db->query($sqlData);
+        $queryData = $this->db->query($sqlData, $cfBind);
         if ($queryData === false) {
             log_message('error', 'LR data gagal: ' . print_r($this->db->error(), true));
             log_message('error', 'SQL: ' . $sqlData);
@@ -11328,11 +11785,16 @@ ORDER BY
         // Build SQL — parameter sudah di-escape di dalam fungsi
         $sql = $this->buildQueryLabaRugi($tgl, $cabang);
 
+        // Filter header (Excel-style) — samakan dengan preview
+        $cfBind = [];
+        $cfResp = $this->applyHeaderColFilters($sql, $cfBind);
+        if ($cfResp !== null) return $cfResp;
+
         ini_set('memory_limit', '512M');
         set_time_limit(0);
         if (ob_get_length()) ob_end_clean();
 
-        $query = $this->db->query($sql);
+        $query = $this->db->query($sql, $cfBind);
         if ($query === false) {
             log_message('error', 'Laba Rugi query failed: ' . print_r($this->db->error(), true));
             log_message('error', 'SQL: ' . $sql);
@@ -11347,7 +11809,7 @@ ORDER BY
         $sheet->getStyle('A1')->getAlignment()->setHorizontal('center');
 
         // Info tanggal & cabang
-        $sheet->setCellValue('A2', 'Per Tanggal: ' . $tgl . '   |   Cabang: ' . ($cabang !== '' ? $cabang : 'SEMUA'));
+        $sheet->setCellValue('A2', 'Per Tanggal: ' . date('d/m/Y', strtotime($tgl)) . '   |   Cabang: ' . ($cabang !== '' ? $cabang : 'SEMUA'));
         $sheet->mergeCells('A2:F2');
         $sheet->getStyle('A2')->getFont()->setItalic(true);
 
@@ -11445,10 +11907,14 @@ ORDER BY
         }
 
         $sql = $this->m_report->buildQueryLaporanWO();
+        $bindBase = [$tglAwal, $tglAkhir, $cabang ?: null, $wono ?: null, $statusWo ?: null];
+
+        // Filter header (Excel-style) dari tabel preview
+        $cfResp = $this->applyHeaderColFilters($sql, $bindBase);
+        if ($cfResp !== null) return $cfResp;
 
         // --- hitung total ---
         $sqlCount = "SELECT COUNT(*) AS total FROM (" . rtrim($sql, ';') . ") x";
-        $bindBase = [$tglAwal, $tglAkhir, $cabang ?: null, $wono ?: null, $statusWo ?: null];
 
         $totalRow  = $this->db->query($sqlCount, $bindBase)->getRowArray();
         $total     = (int)($totalRow['total'] ?? 0);
@@ -11497,6 +11963,10 @@ ORDER BY
 
         $sql  = $this->m_report->buildQueryLaporanWO();
         $bind = [$tglAwal, $tglAkhir, $cabang ?: null, $wono ?: null, $statusWo ?: null];
+
+        // Filter header (Excel-style) — samakan dengan preview
+        $cfResp = $this->applyHeaderColFilters($sql, $bind);
+        if ($cfResp !== null) return $cfResp;
 
         ini_set('memory_limit', '512M');
         set_time_limit(0);
@@ -12005,6 +12475,7 @@ ORDER BY
                 SELECT
                     TRIM(x.kdsupplier)                  AS kdsupplier,
                     COALESCE(x.nmsupplier, '')          AS nmsupplier,
+                    COALESCE(x.currcode, 'IDR')         AS currcode,
                     x.saldo_awal                        AS saldo_awal,
                     x.penambahan                        AS penambahan,
                     x.pembayaran                        AS pembayaran,
@@ -12016,6 +12487,13 @@ ORDER BY
                         MAX(COALESCE(NULLIF(TRIM(s.nmsupplier), ''),
                                      NULLIF(TRIM(f.nmsupplier), ''), ''))
                                                             AS nmsupplier,
+                        /* Curr: kode mata uang buku hutang supplier
+                           (bila supplier punya lebih dari satu mata uang,
+                           ditampilkan dipisah koma, mis. IDR, USD) */
+                        COALESCE(NULLIF(TRIM(STRING_AGG(
+                                     DISTINCT NULLIF(TRIM(f.currcode), ''), ', '
+                                     ORDER BY NULLIF(TRIM(f.currcode), '')
+                                 )), ''), 'IDR')             AS currcode,
                         SUM(CASE WHEN f.is_awal = 0
                                  THEN f.nilai_saldo ELSE 0 END)
                                                             AS saldo_awal,
@@ -12140,6 +12618,11 @@ ORDER BY
         $bind = [$tglAwal, $tglAkhir, null, null, null];
 
         $sql   = $this->buildQueryBukuHutang();
+
+        // Filter header (Excel-style) dari tabel preview
+        $cfResp = $this->applyHeaderColFilters($sql, $bind);
+        if ($cfResp !== null) return $cfResp;
+
         $rekap = $this->db->query($this->buildRingkasanBukuHutang($sql), $bind)->getRowArray();
 
         $total     = (int) ($rekap['jml_tampil'] ?? 0);
@@ -12175,6 +12658,12 @@ ORDER BY
         if (ob_get_length()) ob_end_clean();
 
         $sql = $this->buildQueryBukuHutang();
+
+        // Filter header (Excel-style) — samakan dengan preview
+        $bindAwal = $bind;
+        $cfResp = $this->applyHeaderColFilters($sql, $bind);
+        if ($cfResp !== null) return $cfResp;
+
         $kpi = $this->normalisasiRingkasanBukuHutang(
             $this->db->query($this->buildRingkasanBukuHutang($sql), $bind)->getRowArray()
         );
@@ -12183,33 +12672,33 @@ ORDER BY
         $sheet = $spreadsheet->getActiveSheet();
         $sheet->setTitle('Laporan Hutang');
 
-        $periodeInfo = date('d-m-Y', strtotime($tglAwal)) . ' s/d ' . date('d-m-Y', strtotime($tglAkhir));
+        $periodeInfo = date('d/m/Y', strtotime($tglAwal)) . ' s/d ' . date('d/m/Y', strtotime($tglAkhir));
 
         $sheet->setCellValue('A1', 'LAPORAN HUTANG PER SUPPLIER');
-        $sheet->mergeCells('A1:H1');
+        $sheet->mergeCells('A1:I1');
         $sheet->getStyle('A1')->getFont()->setBold(true)->setSize(14);
         $sheet->getStyle('A1')->getAlignment()->setHorizontal('center');
 
         $sheet->setCellValue('A2', 'Periode : ' . $periodeInfo);
-        $sheet->mergeCells('A2:H2');
+        $sheet->mergeCells('A2:I2');
         $sheet->setCellValue('A3', 'Saldo Awal : ' . number_format($kpi['total_saldo_awal'], 2, ',', '.')
             . '   |   Penambahan : ' . number_format($kpi['total_penambahan'], 2, ',', '.')
             . '   |   Pembayaran : ' . number_format($kpi['total_pembayaran'], 2, ',', '.')
             . '   |   Saldo Akhir : ' . number_format($kpi['total_saldo_akhir'], 2, ',', '.')
-            . '   |   Aging / Umur Hutang s/d ' . date('d-m-Y') . ' (hari) : ' . number_format($kpi['total_umur_aging'], 0, ',', '.')
+            . '   |   Aging / Umur Hutang s/d ' . date('d/m/Y') . ' (hari) : ' . number_format($kpi['total_umur_aging'], 0, ',', '.')
             . '   |   Supplier : ' . $kpi['jml_supplier']);
-        $sheet->mergeCells('A3:H3');
+        $sheet->mergeCells('A3:I3');
         $sheet->getStyle('A3')->getFont()->setBold(true);
 
-        $headers = ['No', 'Kode Supplier', 'Nama Supplier',
+        $headers = ['No', 'Kode Supplier', 'Nama Supplier', 'Curr',
             'Saldo Awal Hutang', 'Penambahan', 'Pembayaran', 'Saldo Akhir',
             'Aging (Umur Hutang - Hari)'];
         $sheet->fromArray($headers, null, 'A5');
-        $sheet->getStyle('A5:H5')->getFont()->setBold(true);
-        $sheet->getStyle('A5:H5')->getFill()
+        $sheet->getStyle('A5:I5')->getFont()->setBold(true);
+        $sheet->getStyle('A5:I5')->getFill()
             ->setFillType(\PhpOffice\PhpSpreadsheet\Style\Fill::FILL_SOLID)
             ->getStartColor()->setARGB('FFCCE5FF');
-        $sheet->getStyle('A5:H5')->getAlignment()
+        $sheet->getStyle('A5:I5')->getAlignment()
             ->setHorizontal('center')->setVertical('center')->setWrapText(true);
 
         $query = $this->db->query($sql, $bind);
@@ -12238,6 +12727,7 @@ ORDER BY
                 $no,
                 trim((string) ($r['kdsupplier'] ?? '')),
                 trim((string) ($r['nmsupplier'] ?? '')),
+                trim((string) ($r['currcode'] ?? '')) ?: 'IDR',
                 $saldoAwal, $tambah, $bayar, $akhir, $umurAging,
             ], null, 'A' . $rowNum, true);
 
@@ -12252,15 +12742,15 @@ ORDER BY
 
         if ($no === 0) {
             $sheet->setCellValue('A6', 'Tidak ada data untuk periode yang dipilih.');
-            $sheet->mergeCells('A6:H6');
+            $sheet->mergeCells('A6:I6');
             $rowNum = 7;
         } else {
             $sheet->fromArray([
-                '', '', 'TOTAL',
+                '', '', 'TOTAL', '',
                 $tot['awal'], $tot['tambah'], $tot['bayar'], $tot['akhir'], $tot['umur'],
             ], null, 'A' . $rowNum, true);
-            $sheet->getStyle("A{$rowNum}:H{$rowNum}")->getFont()->setBold(true);
-            $sheet->getStyle("A{$rowNum}:H{$rowNum}")->getFill()
+            $sheet->getStyle("A{$rowNum}:I{$rowNum}")->getFont()->setBold(true);
+            $sheet->getStyle("A{$rowNum}:I{$rowNum}")->getFill()
                 ->setFillType(\PhpOffice\PhpSpreadsheet\Style\Fill::FILL_SOLID)
                 ->getStartColor()->setARGB('FFFFF2CC');
             $rowNum++;
@@ -12268,17 +12758,17 @@ ORDER BY
 
         $firstData = 6;
         $lastData  = max($firstData, $rowNum - 1);
-        foreach (['D', 'E', 'F', 'G'] as $col) {
+        foreach (['E', 'F', 'G', 'H'] as $col) {
             $sheet->getStyle("{$col}{$firstData}:{$col}{$lastData}")
                 ->getNumberFormat()->setFormatCode('#,##0.00');
         }
-        /* kolom H = aging/umur hutang dalam hari (bilangan bulat) */
-        $sheet->getStyle("H{$firstData}:H{$lastData}")
+        /* kolom I = aging/umur hutang dalam hari (bilangan bulat) */
+        $sheet->getStyle("I{$firstData}:I{$lastData}")
             ->getNumberFormat()->setFormatCode('0');
 
         $widths = [
-            'A' => 6, 'B' => 15, 'C' => 40, 'D' => 18, 'E' => 16, 'F' => 16, 'G' => 16,
-            'H' => 20,
+            'A' => 6, 'B' => 15, 'C' => 40, 'D' => 9, 'E' => 18, 'F' => 16, 'G' => 16,
+            'H' => 16, 'I' => 20,
         ];
         foreach ($widths as $col => $w) {
             $sheet->getColumnDimension($col)->setWidth($w);
@@ -12298,7 +12788,7 @@ ORDER BY
         $sheet2->getStyle('A1')->getAlignment()->setHorizontal('center');
 
         $sheet2->setCellValue('A2', 'Periode laporan : ' . $periodeInfo
-            . '   |   Cut-off aging : ' . date('d-m-Y')
+            . '   |   Cut-off aging : ' . date('d/m/Y')
             . '   |   Hanya LPB/buku yang masih bersisa'
             . '   |   Jumlah kolom Umur (Hari) = kolom Aging pada sheet Laporan Hutang');
         $sheet2->mergeCells('A2:I2');
@@ -12313,7 +12803,7 @@ ORDER BY
         $sheet2->getStyle('A4:I4')->getAlignment()
             ->setHorizontal('center')->setVertical('center')->setWrapText(true);
 
-        $query2 = $this->db->query($this->buildQueryBukuHutangAgingDetail(), $bind);
+        $query2 = $this->db->query($this->buildQueryBukuHutangAgingDetail(), $bindAwal);
         if ($query2 === false) {
             log_message('error', 'Buku Hutang aging per LPB query failed: '
                 . print_r($this->db->error(), true));
@@ -12335,7 +12825,7 @@ ORDER BY
                 $sisa  = (float) ($d['sisa'] ?? 0);
                 $umur  = (int) ($d['umur_hari'] ?? 0);
                 $tglDt = !empty($d['tgl_datang'])
-                    ? date('d-m-Y', strtotime((string) $d['tgl_datang'])) : '';
+                    ? date('d/m/Y', strtotime((string) $d['tgl_datang'])) : '';
 
                 $sheet2->fromArray([
                     $no2,
@@ -12856,6 +13346,11 @@ ORDER BY
         ];
 
         $sql   = $this->buildQueryProyeksiHutang();
+
+        // Filter header (Excel-style) dari tabel preview
+        $cfResp = $this->applyHeaderColFilters($sql, $bind);
+        if ($cfResp !== null) return $cfResp;
+
         $rekap = $this->db->query($this->buildRingkasanProyeksiHutang($sql), $bind)->getRowArray();
 
         $total     = (int) ($rekap['jml_buku'] ?? 0);
@@ -12937,6 +13432,11 @@ ORDER BY
         if (ob_get_length()) ob_end_clean();
 
         $sql = $this->buildQueryProyeksiHutang();
+
+        // Filter header (Excel-style) — samakan dengan preview
+        $cfResp = $this->applyHeaderColFilters($sql, $bind);
+        if ($cfResp !== null) return $cfResp;
+
         $kpi = $this->normalisasiRingkasanProyeksi(
             $this->db->query($this->buildRingkasanProyeksiHutang($sql), $bind)->getRowArray()
         );
@@ -12945,9 +13445,9 @@ ORDER BY
         $sheet = $spreadsheet->getActiveSheet();
         $sheet->setTitle('Proyeksi Hutang');
 
-        $periodeInfo = date('d-m-Y', strtotime($tglAkhir));
+        $periodeInfo = date('d/m/Y', strtotime($tglAkhir));
         if (!empty($tglAwal)) {
-            $periodeInfo = date('d-m-Y', strtotime($tglAwal)) . ' s/d ' . $periodeInfo;
+            $periodeInfo = date('d/m/Y', strtotime($tglAwal)) . ' s/d ' . $periodeInfo;
         } else {
             $periodeInfo = 's/d ' . $periodeInfo;
         }
@@ -13003,11 +13503,11 @@ ORDER BY
         while ($r = $query->getUnbufferedRow('array')) {
             $no++;
 
-            $tglLpb = !empty($r['tgl_doc']) ? date('d-m-Y', strtotime($r['tgl_doc'])) : '';
-            $tglJt  = !empty($r['tgl_jt']) ? date('d-m-Y', strtotime($r['tgl_jt'])) : '';
+            $tglLpb = !empty($r['tgl_doc']) ? date('d/m/Y', strtotime($r['tgl_doc'])) : '';
+            $tglJt  = !empty($r['tgl_jt']) ? date('d/m/Y', strtotime($r['tgl_jt'])) : '';
 
-            $pm = !empty($r['periode_mulai']) ? date('d-m-Y', strtotime($r['periode_mulai'])) : '';
-            $ps = !empty($r['periode_selesai']) ? date('d-m-Y', strtotime($r['periode_selesai'])) : '';
+            $pm = !empty($r['periode_mulai']) ? date('d/m/Y', strtotime($r['periode_mulai'])) : '';
+            $ps = !empty($r['periode_selesai']) ? date('d/m/Y', strtotime($r['periode_selesai'])) : '';
             $rentang = '';
             if ($pm !== '' && $ps !== '') {
                 $rentang = $pm . ' s/d ' . $ps;
@@ -13127,8 +13627,8 @@ ORDER BY
         while ($p = $query2->getUnbufferedRow('array')) {
             $no2++;
 
-            $mulai   = !empty($p['periode_mulai']) ? date('d-m-Y', strtotime($p['periode_mulai'])) : '';
-            $selesai = !empty($p['periode_selesai']) ? date('d-m-Y', strtotime($p['periode_selesai'])) : '';
+            $mulai   = !empty($p['periode_mulai']) ? date('d/m/Y', strtotime($p['periode_mulai'])) : '';
+            $selesai = !empty($p['periode_selesai']) ? date('d/m/Y', strtotime($p['periode_selesai'])) : '';
 
             $sisa    = (float) ($p['sisa'] ?? 0);
             $sisaIdr = (float) ($p['sisa_idr'] ?? 0);
@@ -13230,7 +13730,7 @@ ORDER BY
             $luar      = (float) ($s['luar_horizon'] ?? 0);
 
             $jtTerdekat = !empty($s['jt_terdekat'])
-                ? date('d-m-Y', strtotime($s['jt_terdekat'])) : '';
+                ? date('d/m/Y', strtotime($s['jt_terdekat'])) : '';
 
             $sheet3->fromArray([
                 $no3,
@@ -13722,6 +14222,11 @@ ORDER BY
         ];
 
         $sql   = $this->buildQueryProyeksiPiutang();
+
+        // Filter header (Excel-style) dari tabel preview
+        $cfResp = $this->applyHeaderColFilters($sql, $bind);
+        if ($cfResp !== null) return $cfResp;
+
         $rekap = $this->db->query($this->buildRingkasanProyeksiPiutang($sql), $bind)->getRowArray();
 
         $total     = (int) ($rekap['jml_invoice'] ?? 0);
@@ -13804,6 +14309,11 @@ ORDER BY
         if (ob_get_length()) ob_end_clean();
 
         $sql = $this->buildQueryProyeksiPiutang();
+
+        // Filter header (Excel-style) — samakan dengan preview
+        $cfResp = $this->applyHeaderColFilters($sql, $bind);
+        if ($cfResp !== null) return $cfResp;
+
         $kpi = $this->normalisasiRingkasanProyeksiPiutang(
             $this->db->query($this->buildRingkasanProyeksiPiutang($sql), $bind)->getRowArray()
         );
@@ -13812,9 +14322,9 @@ ORDER BY
         $sheet = $spreadsheet->getActiveSheet();
         $sheet->setTitle('Proyeksi Piutang');
 
-        $periodeInfo = date('d-m-Y', strtotime($tglAkhir));
+        $periodeInfo = date('d/m/Y', strtotime($tglAkhir));
         if (!empty($tglAwal)) {
-            $periodeInfo = date('d-m-Y', strtotime($tglAwal)) . ' s/d ' . $periodeInfo;
+            $periodeInfo = date('d/m/Y', strtotime($tglAwal)) . ' s/d ' . $periodeInfo;
         } else {
             $periodeInfo = 's/d ' . $periodeInfo;
         }
@@ -13870,11 +14380,11 @@ ORDER BY
         while ($r = $query->getUnbufferedRow('array')) {
             $no++;
 
-            $tglDoc = !empty($r['tgl_doc']) ? date('d-m-Y', strtotime($r['tgl_doc'])) : '';
-            $tglJt  = !empty($r['tgl_jt']) ? date('d-m-Y', strtotime($r['tgl_jt'])) : '';
+            $tglDoc = !empty($r['tgl_doc']) ? date('d/m/Y', strtotime($r['tgl_doc'])) : '';
+            $tglJt  = !empty($r['tgl_jt']) ? date('d/m/Y', strtotime($r['tgl_jt'])) : '';
 
-            $pm = !empty($r['periode_mulai']) ? date('d-m-Y', strtotime($r['periode_mulai'])) : '';
-            $ps = !empty($r['periode_selesai']) ? date('d-m-Y', strtotime($r['periode_selesai'])) : '';
+            $pm = !empty($r['periode_mulai']) ? date('d/m/Y', strtotime($r['periode_mulai'])) : '';
+            $ps = !empty($r['periode_selesai']) ? date('d/m/Y', strtotime($r['periode_selesai'])) : '';
             $rentang = '';
             if ($pm !== '' && $ps !== '') {
                 $rentang = $pm . ' s/d ' . $ps;
@@ -13995,8 +14505,8 @@ ORDER BY
         while ($p = $query2->getUnbufferedRow('array')) {
             $no2++;
 
-            $mulai   = !empty($p['periode_mulai']) ? date('d-m-Y', strtotime($p['periode_mulai'])) : '';
-            $selesai = !empty($p['periode_selesai']) ? date('d-m-Y', strtotime($p['periode_selesai'])) : '';
+            $mulai   = !empty($p['periode_mulai']) ? date('d/m/Y', strtotime($p['periode_mulai'])) : '';
+            $selesai = !empty($p['periode_selesai']) ? date('d/m/Y', strtotime($p['periode_selesai'])) : '';
 
             $sisa    = (float) ($p['sisa'] ?? 0);
             $sisaIdr = (float) ($p['sisa_idr'] ?? 0);
@@ -14100,7 +14610,7 @@ ORDER BY
             $luar      = (float) ($s['luar_horizon'] ?? 0);
 
             $jtTerdekat = !empty($s['jt_terdekat'])
-                ? date('d-m-Y', strtotime($s['jt_terdekat'])) : '';
+                ? date('d/m/Y', strtotime($s['jt_terdekat'])) : '';
 
             $sheet3->fromArray([
                 $no3,
@@ -14936,18 +15446,23 @@ ORDER BY
             ? $this->buildLedgerHistoryNotaPiutang()
             : $this->buildLedgerHistoryNotaHutang();
 
+        // Filter header (Excel-style) dari tabel preview
+        $cfBind = $bind;
+        $cfResp = $this->applyHeaderColFilters($sqlDetail, $cfBind);
+        if ($cfResp !== null) return $cfResp;
+
         $rekap = $this->db->query($this->buildRingkasanHistoryNota($sqlBase), $bind)->getRowArray();
 
         $hitung = $this->db->query(
             "SELECT COUNT(*) AS jml_baris FROM (" . $sqlDetail . ") z",
-            $bind
+            $cfBind
         )->getRowArray();
 
         $total     = (int) ($hitung['jml_baris'] ?? 0);
         $totalPage = $perpage > 0 ? (int) ceil($total / $perpage) : 0;
 
         $offset = ($page - 1) * $perpage;
-        $rows   = $this->db->query($sqlDetail . " LIMIT {$perpage} OFFSET {$offset}", $bind)->getResultArray();
+        $rows   = $this->db->query($sqlDetail . " LIMIT {$perpage} OFFSET {$offset}", $cfBind)->getResultArray();
 
         return $this->response->setJSON([
             'status'     => 'ok',
@@ -15021,6 +15536,10 @@ ORDER BY
             ? $this->buildLedgerHistoryNotaPiutang()
             : $this->buildLedgerHistoryNotaHutang();
 
+        // Filter header (Excel-style) — samakan dengan preview
+        $cfResp = $this->applyHeaderColFilters($sqlDetail, $bind);
+        if ($cfResp !== null) return $cfResp;
+
         $lblParty  = $isPiutang ? 'Customer' : 'Supplier';
         $lblPaid   = $isPiutang ? 'Sudah Diterima' : 'Sudah Dibayar';
         $lblBukti  = $isPiutang ? 'No. Bukti Bank' : 'No. Bukti Keluar Bank';
@@ -15041,7 +15560,7 @@ ORDER BY
         $sheet = $spreadsheet->getActiveSheet();
         $sheet->setTitle($isPiutang ? 'History Nota Piutang' : 'History Nota Hutang');
 
-        $periodeInfo = date('d-m-Y', strtotime($tglAwal)) . ' s/d ' . date('d-m-Y', strtotime($tglAkhir));
+        $periodeInfo = date('d/m/Y', strtotime($tglAwal)) . ' s/d ' . date('d/m/Y', strtotime($tglAkhir));
         $infoFilter = 'Periode : ' . $periodeInfo
                     . '   |   Cabang : ' . ($cabang !== '' ? $cabang : 'SEMUA')
                     . '   |   Perkiraan : ' . ($kdprk !== '' ? $kdprk : 'SEMUA')
@@ -15134,8 +15653,8 @@ ORDER BY
 
             $isNota = (strtoupper(trim((string) ($r['jenis_baris'] ?? ''))) === 'NOTA');
 
-            $tglRow = !empty($r['tgl']) ? date('d-m-Y', strtotime($r['tgl'])) : '';
-            $tglJt  = !empty($r['tgl_jt']) ? date('d-m-Y', strtotime($r['tgl_jt'])) : '';
+            $tglRow = !empty($r['tgl']) ? date('d/m/Y', strtotime($r['tgl'])) : '';
+            $tglJt  = !empty($r['tgl_jt']) ? date('d/m/Y', strtotime($r['tgl_jt'])) : '';
 
             $debet  = (float) ($r['debet'] ?? 0);
             $kredit = (float) ($r['kredit'] ?? 0);
@@ -15542,6 +16061,11 @@ ORDER BY
         $bind = [$tglAwal, $tglAkhir, $cabang ?: null, $kdprk ?: null, $kdcustomer ?: null, $interval];
 
         $sql   = $this->buildQueryUmurPiutangGlobal();
+
+        // Filter header (Excel-style) dari tabel preview
+        $cfResp = $this->applyHeaderColFilters($sql, $bind);
+        if ($cfResp !== null) return $cfResp;
+
         $rekap = $this->db->query($this->buildRingkasanUmurPiutangGlobal($sql), $bind)->getRowArray();
 
         $total     = (int) ($rekap['jml_customer'] ?? 0);
@@ -15596,6 +16120,12 @@ ORDER BY
         if (ob_get_length()) ob_end_clean();
 
         $sql = $this->buildQueryUmurPiutangGlobal();
+
+        // Filter header (Excel-style) — samakan dengan preview
+        $bindAwal = $bind;
+        $cfResp = $this->applyHeaderColFilters($sql, $bind);
+        if ($cfResp !== null) return $cfResp;
+
         $kpi = $this->normalisasiRingkasanUmurPiutangGlobal(
             $this->db->query($this->buildRingkasanUmurPiutangGlobal($sql), $bind)->getRowArray()
         );
@@ -15604,7 +16134,7 @@ ORDER BY
         $sheet = $spreadsheet->getActiveSheet();
         $sheet->setTitle('Umur Piutang Global');
 
-        $periodeInfo = date('d-m-Y', strtotime($tglAkhir));
+        $periodeInfo = date('d/m/Y', strtotime($tglAkhir));
         $infoFilter = 'Cut-off : ' . $periodeInfo
                     . '   |   Cabang : ' . ($cabang !== '' ? $cabang : 'SEMUA (GLOBAL)')
                     . '   |   Perkiraan : ' . ($kdprk !== '' ? $kdprk : 'SEMUA')
@@ -15757,7 +16287,7 @@ ORDER BY
         $sheet2->getStyle('A4:M4')->getAlignment()
             ->setHorizontal('center')->setVertical('center')->setWrapText(true);
 
-        $query2 = $this->db->query($this->buildQueryUmurPiutangGlobalDetail(), $bind);
+        $query2 = $this->db->query($this->buildQueryUmurPiutangGlobalDetail(), $bindAwal);
         if ($query2 === false) {
             log_message('error', 'Umur Piutang Global detail query failed: ' . print_r($this->db->error(), true));
             exit('Query gagal. Hubungi administrator.');
@@ -15777,8 +16307,8 @@ ORDER BY
                 $d['kdcustomer'],
                 $d['nmcustomer'],
                 $d['nobukti'],
-                !empty($d['tgl_doc']) ? date('d-m-Y', strtotime($d['tgl_doc'])) : '',
-                !empty($d['tgl_jt']) ? date('d-m-Y', strtotime($d['tgl_jt'])) : '',
+                !empty($d['tgl_doc']) ? date('d/m/Y', strtotime($d['tgl_doc'])) : '',
+                !empty($d['tgl_jt']) ? date('d/m/Y', strtotime($d['tgl_jt'])) : '',
                 (int) ($d['umur'] ?? 0),
                 $d['currcode'],
                 (float) ($d['kurs'] ?? 0),

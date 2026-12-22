@@ -96,8 +96,8 @@ class M_Postsales extends Model
 
     /* TRX MRP DETAIL */
     var $t_salesorder_dtl_view = "sc_trx.salesorder_dtl";
-    var $t_salesorder_dtl_view_column = array('idurut','idbarang','nmbarang','idprincipal','idgudang','idspec','unit','qty','harga','multidisc','nilai','bomdesc');
-    var $t_salesorder_dtl_view_colmap = [null,'idbarang','nmbarang','idprincipal','idgudang','idspec','unit','qty','harga','multidisc','nilai','bomdesc'];
+    var $t_salesorder_dtl_view_column = array('idurut','idbarang','nmbarang','grade','sizes','cutlhmm','unitlh','nameitemcust','idprincipal','idspec','unit','qty','harga','multidisc','nilai','etd','eta','idgudang','bomdesc');
+    var $t_salesorder_dtl_view_colmap = [null,'idbarang','nmbarang','grade','sizes','cutlhmm','unitlh','nameitemcust','idprincipal','idspec','unit','qty','harga','multidisc','nilai','etd','eta','idgudang','bomdesc'];
     var $t_salesorder_dtl_view_order = array("idurut" => 'desc'); // default order
     private function _get_query_t_salesorder_dtl($docnoParam)
     {
@@ -2514,22 +2514,28 @@ class M_Postsales extends Model
 
 
     var $t_front_penjualan_apprv_view = "(select a.*, 
-    c.alamat_kantor as alamatcust,
+    c.kdcustomer as kdcust,
     c.nmcustomer as nmcust,
+    c.alamat_kantor as alamatcust,
+    l.kdcustomer as kdcustdeliv,
+    l.nmcustomer as nmcustdeliv,
+    l.alamat_kantor as alamatcustdeliv,
     b.nmbranch,
-    c.nmcustomer,
     s.nmsalesman,
     d.namakotakab AS nmkota,
+    k.namakotakab AS nmkotadeliv,
     z.uraian as status_desc
     from sc_trx.penjualan a 
     left outer join sc_mst.branchjob b on a.cabang=b.idbranch
     left outer join sc_mst.customer c on a.kdcustomer=c.kdcustomer
+    left outer join sc_mst.customer l on a.kdcustomerdeliv=l.kdcustomer
     left outer join sc_mst.salesman s on a.kdsalesman=s.kdsalesman
     left outer join sc_mst.kotakab d on c.kota_kantor=d.kodekotakab
+    left outer join sc_mst.kotakab k on l.kota_kantor=k.kodekotakab
     left outer join sc_mst.trxtype z on a.status=z.kdtrx and z.jenistrx='I.S.B.1'
     where z.uraian != 'APPROVED' AND z.uraian != 'CANCEL') as x";
     var $t_front_penjualan_apprv_view_column = array('docno','docdate','kdcustomer','nmcust','alamatcust','nmkota','currcode','jthtempo','nmsalesman','keterangan','nmbranch','status_desc');
-    var $t_front_penjualan_apprv_view_colmap = [null,null,'docno','docdate','kdcustomer','nmcust','alamatcust','nmkota','currcode','jthtempo','nmsalesman','keterangan','nmbranch','status_desc'];
+    var $t_front_penjualan_apprv_view_colmap = [null,null,null,'docno','docdate','kdcust','nmcust','alamatcust','nmkota','kdcustdeliv','nmcustdeliv','alamatcustdeliv','nmkotadeliv','currcode','jthtempo','nmsalesman','keterangan','nmbranch','status_desc'];
     var $t_front_penjualan_apprv_view_order = array('inputdate' => 'desc'); // default order
     private function _get_query_front_penjualan_apprv()
     {
@@ -2685,7 +2691,10 @@ class M_Postsales extends Model
                 kdcustomer,
                 nmcustomer,
 
-                0 AS urutan
+                0 AS urutan,
+
+                /* 0 = baris DEBET, 1 = baris KREDIT (debet selalu di atas) */
+                CASE WHEN COALESCE(debet, 0) <> 0 THEN 0 ELSE 1 END AS prioritas_baris
 
             FROM data_jurnal
 
@@ -2718,7 +2727,9 @@ class M_Postsales extends Model
                 NULL::VARCHAR,
                 NULL::VARCHAR,
 
-                1 AS urutan
+                1 AS urutan,
+
+                2 AS prioritas_baris
 
             FROM data_jurnal
 
@@ -2727,6 +2738,7 @@ class M_Postsales extends Model
                 urutan,
                 trxdate DESC NULLS LAST,
                 jurnal_id,
+                prioritas_baris,
                 id
         ");
     }

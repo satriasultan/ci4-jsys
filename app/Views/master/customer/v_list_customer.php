@@ -1,3 +1,47 @@
+<style>
+    .customer-type-tabs {
+        border-bottom: 1px solid #dee2e6;
+        padding: 0 10px;
+        margin-bottom: 0;
+    }
+
+    .customer-type-tabs .nav-link {
+        color: #495057;
+        font-weight: 600;
+        border: none;
+        border-bottom: 3px solid transparent;
+        padding: 10px 18px;
+        transition: all 0.3s ease;
+    }
+
+    .customer-type-tabs .nav-link.active {
+        color: #007bff;
+        border-bottom: 3px solid #007bff;
+        background-color: transparent;
+    }
+
+    .customer-type-tabs .nav-link:hover {
+        color: #0056b3;
+    }
+
+    /* Tab selain CUSTOMER: pink grey semu */
+    .customer-type-tabs .nav-link:not([data-customertype="CUSTOMER"]) {
+        color: #a08d94;
+        background-color: #f3eaed;
+        border-radius: 6px 6px 0 0;
+        margin-right: 2px;
+    }
+
+    .customer-type-tabs .nav-link:not([data-customertype="CUSTOMER"]):hover {
+        color: #8c7780;
+        background-color: #ece0e4;
+    }
+
+    .customer-type-tabs .nav-link.active:not([data-customertype="CUSTOMER"]) {
+        color: #007bff;
+        background-color: #f7f0f2;
+    }
+</style>
 <div class="content-header">
     <div class="container-fluid">
         <div class="row mb-2">
@@ -37,7 +81,7 @@
                     </button>
                     <div class="dropdown-menu">
                         <?php if (isset($dtl_akses['a_input']) && trim($dtl_akses['a_input']) === 't'): ?>
-                            <a class="dropdown-item" href="<?= base_url('master/data/input_customer') ?>">
+                            <a class="dropdown-item" id="btnInputCustomer" href="<?= base_url('master/data/input_customer?customertype=' . (isset($customertype) ? $customertype : 'CUSTOMER')) ?>">
                                 <i class="fa fa-plus"></i><?php echo '   Input'; ?> 
                             </a>
                         <?php endif; ?>
@@ -45,7 +89,31 @@
                         <a class="dropdown-item" href="#"  onclick="reload_table()"><i class="fa fa-refresh"></i><?php echo '    Reload'; ?> </a>
                     </div>
                 </div>
+                <input type="hidden" id="customertype_filter" value="<?= isset($customertype) ? $customertype : 'CUSTOMER' ?>" required>
             </div><!-- /.card-header -->
+            <ul class="nav nav-tabs customer-type-tabs" id="customerTypeTab" role="tablist">
+                <li class="nav-item">
+                    <a class="nav-link<?= (isset($customertype) ? $customertype : 'CUSTOMER') == 'CUSTOMER' ? ' active' : '' ?>" href="#" data-customertype="CUSTOMER" role="tab">
+                        <i class="fa fa-users"></i> CUSTOMER
+                    </a>
+                </li>
+                <li class="nav-item">
+                    <a class="nav-link<?= (isset($customertype) ? $customertype : 'CUSTOMER') == 'CUSTDEST' ? ' active' : '' ?>" href="#" data-customertype="CUSTDEST" role="tab">
+                        <i class="fa fa-map-marker"></i> CUSTDEST
+                    </a>
+                </li>
+                <li class="nav-item">
+                    <a class="nav-link<?= (isset($customertype) ? $customertype : 'CUSTOMER') == 'TRADER' ? ' active' : '' ?>" href="#" data-customertype="TRADER" role="tab">
+                        <i class="fa fa-exchange"></i> TRADER
+                    </a>
+                </li>
+                <li class="nav-item">
+                    <a class="nav-link<?= (isset($customertype) ? $customertype : 'CUSTOMER') == 'ENDUSER' ? ' active' : '' ?>" href="#" data-customertype="ENDUSER" role="tab">
+                        <i class="fa fa-user"></i> ENDUSER
+                    </a>
+                </li>
+            </ul>
+
 			<div class="card-body table-responsive m-t-40" style='overflow-x:scroll;' cellspacing="0" width="100%">
 				<table id="tcustomer" class="table table-bordered table-striped" >
 					<thead class="text-center">
@@ -53,6 +121,7 @@
 							<th style="min-width:30px; text-align:center; vertical-align:middle;">No.</th>
                             <th style="min-width:10px; text-align:center; vertical-align:middle;">Action</th>
                             <th style="min-width:100px; text-align:center; vertical-align:middle;">Kode Customer</th>
+                            <th style="min-width:90px; text-align:center; vertical-align:middle;">Tipe</th>
                             <th style="min-width:200px; text-align:center; vertical-align:middle;">Nama Customer</th>
                             <th style="min-width:250px; text-align:center; vertical-align:middle;">Alamat Kantor</th>
                             <th style="min-width:100px; text-align:center; vertical-align:middle;">Kota Kantor</th>
@@ -129,7 +198,7 @@
 <!-- /.modal -->
 
 
-<script type="application/javascript" src="<?= base_url('assets/pagejs/master/customer/customer.js') ?>"></script>
+<script type="application/javascript" src="<?= base_url('assets/pagejs/master/customer/customer.js') ?>?v=<?= @filemtime(FCPATH . 'assets/pagejs/master/customer/customer.js') ?>"></script>
 <script type="text/javascript">
     $(function() {
         $("#example1").dataTable();
@@ -170,6 +239,28 @@
         $('#dateinputx').on('cancel.daterangepicker', function(ev, picker) {
             $(this).val('');
         });
+    });
+
+    function updateInputCustomerLink() {
+        var customertype = $('#customertype_filter').val();
+        $('#btnInputCustomer').attr('href', HOST_URL + 'master/data/input_customer?customertype=' + encodeURIComponent(customertype));
+    }
+
+    $(document).on('click', '#customerTypeTab .nav-link', function(e) {
+        e.preventDefault();
+        var customertype = $(this).data('customertype');
+        if ($(this).hasClass('active') || !customertype) {
+            return;
+        }
+        $('#customerTypeTab .nav-link').removeClass('active');
+        $(this).addClass('active');
+        $('#customertype_filter').val(customertype);
+        updateInputCustomerLink();
+        reload_table();
+    });
+
+    $(function() {
+        updateInputCustomerLink();
     });
 
 </script>

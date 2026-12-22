@@ -1,440 +1,485 @@
 /* =========================================================================
- * Proses Tutup Bulan (Accounting Closing)
- * Endpoint: tools/proses/*
+ * Tutup Buku Bulanan - UI ringkas
  * ========================================================================= */
+var ptbLastPlan = null;
 
-function closingEsc(s) {
+function ptbEsc(s) {
     return String(s === null || s === undefined ? '' : s)
         .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
         .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
 
-function closingNum(v) {
+function ptbNum(v) {
     var n = parseFloat(v || 0);
     if (isNaN(n)) { n = 0; }
     return n.toLocaleString('id-ID', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
-function closingLoading() {
+/* nilai dalam sen */
+function ptbC(c) {
+    var n = parseInt(c || 0, 10);
+    if (isNaN(n)) { n = 0; }
+    return ptbNum(n / 100);
+}
+
+function ptbDate(s) {
+    if (!s) { return '-'; }
+    var d = String(s).substr(0, 10).split('-');
+    return d.length === 3 ? (d[2] + '-' + d[1] + '-' + d[0]) : s;
+}
+
+function ptbBadgeClass(status) {
+    var st = String(status || '').toUpperCase();
+    if (st === 'PASS' || st === 'OPEN') { return 'is-pass'; }
+    if (st === 'FAIL' || st === 'CLOSED') { return 'is-fail'; }
+    if (st === 'WARNING' || st === 'CHECKING' || st === 'REVIEW' || st === 'REOPENED') { return 'is-warn'; }
+    return 'is-idle';
+}
+
+function ptbLoading() {
     Swal.fire({
         title: 'Memproses...',
-        text: 'Mohon tunggu',
         allowOutsideClick: false,
         allowEscapeKey: false,
         didOpen: function () { Swal.showLoading(); }
     });
 }
 
-function closingAlert(icon, title, html) {
+function ptbAlert(icon, title, html) {
     Swal.fire({ icon: icon, title: title, html: html, confirmButtonText: 'OK' });
 }
 
-function closingConfirm(title, html, confirmText, callback) {
-    Swal.fire({
-        title: title,
-        html: html,
-        icon: 'question',
-        showCancelButton: true,
-        confirmButtonColor: '#3085d6',
-        cancelButtonColor: '#d33',
-        confirmButtonText: confirmText,
-        cancelButtonText: 'Batal'
-    }).then(function (result) {
-        if (result.isConfirmed) { callback(); }
-    });
+function ptbSyncPeriode() {
+    var bulan = parseInt($('#ptbBulan').val(), 10) || 1;
+    var tahun = parseInt($('#ptbTahun').val(), 10) || 0;
+    var periode = ('0' + (tahun % 100)).slice(-2) + ('0' + bulan).slice(-2);
+
+    $('#ptbPeriode').val(periode);
+
+    return { periode: periode, tahun: tahun, bulan: bulan };
 }
 
-/* Kirim POST ke endpoint closing dan tampilkan hasilnya */
-function closingPost(url, data, reloadOnSuccess) {
-    closingLoading();
+function ptbParams() {
+    var p = ptbSyncPeriode();
+    p.approver = $('#ptbApprover').val() || '';
+
+    return p;
+}
+
+/* =========================================================================
+ * VALIDASI + PRATINJAU
+ * ========================================================================= */
+function ptbPreview(silent) {
+    var tahun = $('#ptbTahun').val();
+    if (tahun === '' || !$('#ptbBulan').val()) {
+        ptbAlert('warning', 'Periode belum lengkap', 'Pilih bulan dan tahun terlebih dahulu.');
+        return;
+    }
+
+    if (silent !== true) { ptbLoading(); }
 
     $.ajax({
-        url: HOST_URL + url,
+        url: HOST_URL + 'tools/proses/closingPreview',
         type: 'POST',
-        data: data || {},
+        data: ptbParams(),
         dataType: 'json'
-    }).done(function (response) {
-        if (response && response.success) {
-            var msg = response.message || 'Proses berhasil.';
-            Swal.fire({
-                icon: 'success',
-                title: 'Berhasil!',
-                html: msg,
-                confirmButtonText: 'OK'
-            }).then(function () {
-                if (reloadOnSuccess !== false) { location.reload(); }
-            });
-        } else {
-            closingAlert('error', 'Gagal!', closingEsc((response && response.message) ? response.message : 'Terjadi kesalahan.'));
-        }
-    }).fail(function (xhr, status, error) {
-        closingAlert('error', 'Error!', 'Terjadi kesalahan: ' + closingEsc(error || status));
-    });
-}
+    }).done(function (res) {
+        if (silent !== true) { Swal.close(); }
 
-function closingIdurut() {
-    var id = parseInt($('#closingIdurut').val(), 10);
-    return isNaN(id) ? 0 : id;
-}
-
-function closingParam() {
-    return {
-        idurut: closingIdurut(),
-        periode: $('#closingPeriodeInput').val() || $('#closingPeriode').val(),
-        tglmulai: $('#closingTglMulai').val(),
-        tglakhir: $('#closingTglAkhir').val(),
-        approver: $('#closingApprover').val()
-    };
-}
-
-/* =========================================================================
- * SELECT2 COA (master sc_mst.coa)
- * ========================================================================= */
-function closingInitSelect2(selector, initial) {
-    if (!$(selector).length) { return; }
-
-    $(selector).select2({
-        dropdownParent: $(document.body),
-        placeholder: 'Type / Choose Perkiraan',
-        allowClear: true,
-        width: '100%',
-        minimumInputLength: 2,
-        ajax: {
-            url: HOST_URL + 'api/globalmodule/list_coa',
-            type: 'POST',
-            dataType: 'json',
-            delay: 250,
-            data: function (params) {
-                return {
-                    _search_: params.term,
-                    _page_: params.page,
-                    _draw_: true,
-                    _start_: 1,
-                    _perpage_: 2,
-                    _paramglobal_: initial,
-                    _parameterx_: initial,
-                    term: params.term
-                };
-            },
-            processResults: function (data, params) {
-                params.page = params.page || 1;
-                return {
-                    results: data.items,
-                    pagination: { more: (params.page * 30) < data.total_count }
-                };
-            },
-            cache: false
-        },
-        escapeMarkup: function (markup) { return markup; },
-        templateResult: function (repo) {
-            if (repo.loading) { return repo.text; }
-            return "<div><b>" + closingEsc(repo.idcoa || repo.id || '') + "</b> - " + closingEsc(repo.nmcoa || '') + "</div>";
-        },
-        templateSelection: function (repo) {
-            var id = repo.idcoa || repo.id || '';
-            if (!id) { return repo.text || ''; }
-            return id + ' - ' + (repo.nmcoa || '');
-        }
-    });
-}
-
-/* =========================================================================
- * 1. REGISTRASI PERIODE
- * ========================================================================= */
-function closingRegisterPeriode() {
-    var p = closingParam();
-    if (!p.periode) { closingAlert('warning', 'Peringatan', 'Periode tidak boleh kosong.'); return; }
-
-    closingConfirm('Konfirmasi', 'Registrasi/update periode <b>' + closingEsc(p.periode) + '</b>?',
-        'Ya, Simpan!', function () {
-            closingPost('tools/proses/registerClosingPeriod', p, true);
-        });
-}
-
-
-/* =========================================================================
- * 2. DIAGNOSTIK
- * ========================================================================= */
-function closingDiagnostik() {
-    var id = closingIdurut();
-    if (id <= 0) { closingAlert('warning', 'Peringatan', 'Periode belum diregistrasi. Jalankan Registrasi Periode terlebih dahulu.'); return; }
-
-    closingLoading();
-
-    $.ajax({
-        url: HOST_URL + 'tools/proses/getClosingDiagnostics',
-        type: 'POST',
-        data: { idurut: id },
-        dataType: 'json'
-    }).done(function (response) {
-        if (!response || !response.success) {
-            closingAlert('error', 'Gagal!', closingEsc((response && response.message) ? response.message : 'Diagnostik gagal.'));
+        if (!res || !res.success) {
+            ptbAlert('error', 'Validasi gagal', ptbEsc((res && res.message) ? res.message : 'Terjadi kesalahan.'));
             return;
         }
 
-        var rows = '';
-        $.each(response.diagnostics || [], function (i, d) {
-            var val = parseFloat(d.metric_value || 0);
-            var warna = '';
-            if (d.check_code === 'JOURNAL_UNBALANCED' || d.check_code === 'UNCLASSIFIED_COA' || d.check_code === 'PERIOD_NET') {
-                warna = (val === 0) ? 'style="color:#0f5132;font-weight:700;"' : 'style="color:#842029;font-weight:700;"';
-            }
-            rows += '<tr>' +
-                '<td><b>' + closingEsc(d.check_code) + '</b></td>' +
-                '<td>' + closingEsc(d.metric_name) + '</td>' +
-                '<td class="text-right" ' + warna + '>' + closingNum(d.metric_value) + '</td>' +
-                '<td><small>' + closingEsc(d.detail) + '</small></td>' +
-                '</tr>';
-        });
-        $('#tblDiagnostikBody').html(rows || '<tr><td colspan="4" class="text-center text-muted">Tidak ada data.</td></tr>');
+        ptbRenderPlan(res.plan);
+    }).fail(function (xhr, status, error) {
+        if (silent !== true) { Swal.close(); }
+        ptbAlert('error', 'Error', ptbEsc(error || status));
+    });
+}
 
-        var tb = response.trialbalance || {};
-        $('#tblTrialBalanceBody').html(
-            '<tr><th style="width:60%;">Total Debet</th><td class="text-right">' + closingNum(tb.total_debet) + '</td></tr>' +
-            '<tr><th>Total Kredit</th><td class="text-right">' + closingNum(tb.total_kredit) + '</td></tr>' +
-            '<tr><th>Selisih (D - K)</th><td class="text-right" style="font-weight:700;">' + closingNum(tb.selisih) + '</td></tr>' +
-            '<tr><th>Jurnal Tidak Balance</th><td class="text-right" style="font-weight:700;">' + closingEsc(tb.jurnal_tidak_balance || 0) + '</td></tr>'
-        );
+function ptbRenderChecks(checks, plan) {
+    var html = '';
+    $.each(checks, function (i, c) {
+        var clickable = (c.status === 'FAIL' && c.code === 'JURNAL');
+        var badge = '<span class="ptb-badge ' + ptbBadgeClass(c.status) + (clickable ? ' is-clickable' : '') + '"' +
+            (clickable ? ' data-issue="1" title="Klik untuk melihat jurnal bermasalah"' : '') + '>' +
+            ptbEsc(c.status) + '</span>';
 
-        var un = response.unclassified || [];
-        if (un.length === 0) {
-            $('#tblUnclassifiedBody').html('<tr><td colspan="5" class="text-center" style="color:#0f5132;">Semua COA transaksi sudah diklasifikasikan.</td></tr>');
-        } else {
-            var uh = '';
-            $.each(un, function (i, u) {
-                uh += '<tr>' +
-                    '<td><b>' + closingEsc(u.idcoa) + '</b></td>' +
-                    '<td>' + closingEsc(u.nmcoa) + '</td>' +
-                    '<td class="text-right">' + closingNum(u.total_debet) + '</td>' +
-                    '<td class="text-right">' + closingNum(u.total_kredit) + '</td>' +
-                    '<td class="text-center">' +
-                        '<button type="button" class="btn btn-xs btn-outline-success btnClosingQuickCoa" data-idcoa="' + closingEsc(u.idcoa) + '" data-kelas="PNL">PNL</button> ' +
-                        '<button type="button" class="btn btn-xs btn-outline-primary btnClosingQuickCoa" data-idcoa="' + closingEsc(u.idcoa) + '" data-kelas="BS">BS</button>' +
-                    '</td>' +
-                    '</tr>';
-            });
-            $('#tblUnclassifiedBody').html(uh);
+        html += '<tr>' +
+            '<td>' + ptbEsc(c.label) + '</td>' +
+            '<td>' + ptbEsc(c.value) + '</td>' +
+            '<td class="text-center">' + badge + '</td>' +
+            '<td style="white-space:normal;">' + ptbEsc(c.note) + '</td>' +
+            '</tr>';
+    });
+    $('#ptbCheckBody').html(html);
+    $('#ptbCheckWrap').removeClass('d-none');
+}
+
+function ptbRenderPreview(p) {
+    var lines = p.lines || [];
+    var html  = '';
+    var td = 0, tk = 0;
+
+    $.each(lines, function (i, l) {
+        td += parseInt(l.debet || 0, 10);
+        tk += parseInt(l.kredit || 0, 10);
+
+        html += '<tr>' +
+            '<td class="text-center">' + (i + 1) + '</td>' +
+            '<td>' + ptbEsc(l.idcoa) + '</td>' +
+            '<td style="white-space:normal;">' + ptbEsc(l.nmcoa) + '</td>' +
+            '<td class="ptb-money">' + (l.debet ? ptbC(l.debet) : '-') + '</td>' +
+            '<td class="ptb-money">' + (l.kredit ? ptbC(l.kredit) : '-') + '</td>' +
+            '</tr>';
+    });
+
+    $('#ptbPreviewBody').html(html || '<tr><td colspan="5" class="text-center ptb-hint">Tidak ada saldo akun yang perlu ditutup.</td></tr>');
+    $('#ptbPreviewDebet').text(ptbC(td));
+    $('#ptbPreviewKredit').text(ptbC(tk));
+
+    if (lines.length === 0) {
+        $('#ptbPreviewBadge').text('TIDAK ADA JURNAL').attr('class', 'ptb-badge is-idle');
+    } else if (td === tk) {
+        $('#ptbPreviewBadge').text('SEIMBANG').attr('class', 'ptb-badge is-pass');
+    } else {
+        $('#ptbPreviewBadge').text('TIDAK SEIMBANG').attr('class', 'ptb-badge is-fail');
+    }
+}
+
+function ptbRenderPlan(p) {
+    if (!p) { return; }
+
+    ptbLastPlan = p;
+
+    var st = String(p.status || 'OPEN').toUpperCase();
+    var s  = p.summary || {};
+
+    $('#ptbStatus')
+        .text(st)
+        .attr('class', 'ptb-status ' + (st === 'CLOSED' ? 'is-closed' : (st === 'OPEN' ? 'is-open' : 'is-progress')));
+    $('#ptbRange').text(ptbDate(p.start) + ' — ' + ptbDate(p.end));
+
+    $('#ptbKpiPendapatan').text(ptbC(s.pendapatan_c));
+    $('#ptbKpiBeban').text(ptbC((s.hpp_c || 0) + (s.biaya_c || 0)));
+    $('#ptbKpiLaba').text(ptbC(s.laba_rugi_c));
+    $('#ptbKpiSaldo').text(ptbC(s.saldo_331201_sebelum_c));
+
+    $('#ptbSumPendapatan').text(ptbC(s.pendapatan_c));
+    $('#ptbSumHpp').text(ptbC(s.hpp_c));
+    $('#ptbSumBiaya').text(ptbC(s.biaya_c));
+    $('#ptbSumPendapatanLain').text(ptbC(s.pendapatan_lain_c));
+    $('#ptbSumBiayaLain').text(ptbC(s.biaya_lain_c));
+    $('#ptbSumLaba').text(ptbC(s.laba_rugi_buku_c));
+    $('#ptbE331Before').text(ptbC(s.saldo_331201_sebelum_c));
+    $('#ptbE331After').text(ptbC(s.saldo_331201_sesudah_c));
+    $('#ptbSumAkun').text(s.jumlah_coa || 0);
+
+    ptbRenderChecks(p.checks || [], p);
+    ptbRenderPreview(p);
+
+    $('#btnProses').prop('disabled', !(p.ok && st !== 'CLOSED'));
+    $('#btnReopen').prop('disabled', st !== 'CLOSED');
+}
+
+/* =========================================================================
+ * PROSES TUTUP BUKU
+ * ========================================================================= */
+function ptbExecute() {
+    var p = ptbLastPlan;
+    if (!p) { return; }
+
+    if (!p.ok) {
+        ptbAlert('error', 'Validasi belum lolos', ptbEsc((p.blocking || []).join('<br>')));
+        return;
+    }
+
+    var s = p.summary || {};
+    Swal.fire({
+        icon: 'question',
+        title: 'Proses Tutup Buku',
+        html: 'Tutup buku periode <b>' + ptbEsc(p.label) + '</b>?<br><br>' +
+              '<div style="text-align:left;font-size:13px;">' +
+              'Laba/rugi dibukukan: <b>' + ptbC(s.laba_rugi_buku_c) + '</b><br>' +
+              'Saldo laba/rugi setelah closing: <b>' + ptbC(s.saldo_331201_sesudah_c) + '</b><br>' +
+              'Akun ditutup: <b>' + (s.jumlah_coa || 0) + '</b>' +
+              '</div>',
+        showCancelButton: true,
+        confirmButtonColor: '#12314f',
+        confirmButtonText: 'Proses',
+        cancelButtonText: 'Batal'
+    }).then(function (res) {
+        if (res.isConfirmed) { ptbPostExecute(); }
+    });
+}
+
+function ptbPostExecute() {
+    ptbLoading();
+
+    $.ajax({
+        url: HOST_URL + 'tools/proses/closingExecute',
+        type: 'POST',
+        data: ptbParams(),
+        dataType: 'json'
+    }).done(function (res) {
+        Swal.close();
+
+        if (!res || !res.success) {
+            ptbAlert('error', 'Tutup buku gagal', ptbEsc((res && res.message) ? res.message : 'Terjadi kesalahan.'));
+            return;
         }
+
+        ptbRenderResult(res.report, true);
 
         Swal.fire({
             icon: 'success',
-            title: 'Diagnostik selesai',
-            html: 'Periode <b>' + closingEsc((response.periode || {}).periode || '') + '</b><br>' +
-                  'Debet: <b>' + closingNum(tb.total_debet) + '</b> | Kredit: <b>' + closingNum(tb.total_kredit) + '</b><br>' +
-                  'Jurnal tidak balance: <b>' + closingEsc(tb.jurnal_tidak_balance || 0) + '</b>',
+            title: 'Tutup buku berhasil',
+            html: 'Periode <b>' + ptbEsc((res.report && res.report.label) ? res.report.label : '') + '</b> telah ditutup.',
             confirmButtonText: 'OK'
         });
     }).fail(function (xhr, status, error) {
-        closingAlert('error', 'Error!', 'Terjadi kesalahan: ' + closingEsc(error || status));
+        Swal.close();
+        ptbAlert('error', 'Error', ptbEsc(error || status));
     });
 }
 
 /* =========================================================================
- * 3 - 4. TAHAPAN CLOSING (mulai / tutup / buka kembali / otomatis)
+ * BUKA KEMBALI PERIODE
  * ========================================================================= */
-function closingMulai() {
-    var id = closingIdurut();
-    if (id <= 0) { closingAlert('warning', 'Peringatan', 'Periode belum diregistrasi.'); return; }
-
-    closingConfirm('Konfirmasi', 'Mulai pemeriksaan closing (status <b>CHECKING</b>) untuk periode ini?',
-        'Ya, Lanjutkan!', function () {
-            closingPost('tools/proses/startClosingPeriod', { idurut: id }, true);
-        });
-}
-
-function closingTutupPeriode() {
-    var p = closingParam();
-    if (p.idurut <= 0) { closingAlert('warning', 'Peringatan', 'Periode belum diregistrasi.'); return; }
-
-    closingConfirm('Konfirmasi Penutupan',
-        'Tutup periode <b>' + closingEsc(p.periode) + '</b>?<br>' +
-        '<small>Setelah ditutup (CLOSED / TUTUP), transaksi dan posting jurnal pada rentang tanggal periode ini akan ditolak.</small>',
-        'Ya, Tutup Periode!', function () {
-            closingPost('tools/proses/closeClosingPeriod', {
-                idurut: p.idurut,
-                approver: p.approver
-            }, true);
-        });
-}
-
-function closingProsesOtomatis() {
-    var p = closingParam();
-    if (!p.periode) { closingAlert('warning', 'Peringatan', 'Periode tidak boleh kosong.'); return; }
-
-    closingConfirm('Konfirmasi Tutup Bulan',
-        'Proses tutup bulan <b>otomatis</b> untuk periode <b>' + closingEsc(p.periode) + '</b><br>' +
-        '<small>' + closingEsc(p.tglmulai) + ' s/d ' + closingEsc(p.tglakhir) + '</small><br><br>' +
-        'Tahapan: registrasi &rarr; mulai closing &rarr; trial balance &rarr; <b>TUTUP</b>.<br>' +
-        '<small>Approver: ' + closingEsc(p.approver) + ' (otomatis dari sesi login).</small>',
-        'Ya, Proses Sekarang!', function () {
-            closingPost('tools/proses/processTutupBulan', p, true);
-        });
-}
-
-function closingBukaKembali() {
-    var id = closingIdurut();
-    if (id <= 0) { closingAlert('warning', 'Peringatan', 'Periode belum diregistrasi.'); return; }
+function ptbReopen() {
+    var p = ptbLastPlan;
+    if (!p) { return; }
 
     Swal.fire({
+        icon: 'warning',
         title: 'Buka Kembali Periode',
-        html: 'Periode akan berstatus <b>REOPENED</b> dan transaksi diizinkan kembali.<br><small>Alasan wajib diisi untuk audit.</small>',
+        text: 'Periode akan dibuka dan jurnal penutup dibalik. Alasan wajib diisi.',
         input: 'textarea',
-        inputPlaceholder: 'Contoh: koreksi jurnal biaya bulan ini',
-        inputAttributes: { rows: 3 },
+        inputAttributes: { rows: 2 },
         showCancelButton: true,
-        confirmButtonText: 'Ya, Buka Kembali!',
+        confirmButtonColor: '#12314f',
+        confirmButtonText: 'Buka Kembali',
         cancelButtonText: 'Batal',
-        confirmButtonColor: '#d97706',
         inputValidator: function (value) {
-            if (!value || !value.trim()) { return 'Alasan buka kembali wajib diisi.'; }
+            if (!value || !value.trim()) { return 'Alasan wajib diisi.'; }
         }
-    }).then(function (result) {
-        if (!result.isConfirmed) { return; }
+    }).then(function (res) {
+        if (!res.isConfirmed) { return; }
 
-        closingPost('tools/proses/reopenClosingPeriod', {
-            idurut: id,
-            reason: (result.value || '').trim()
-        }, true);
-    });
-}
+        var data = ptbParams();
+        data.reason = (res.value || '').trim();
 
-/* Alias kompatibilitas menu lama */
-function tutupBulan() {
-    closingProsesOtomatis();
-}
+        ptbLoading();
 
+        $.ajax({
+            url: HOST_URL + 'tools/proses/closingReopen',
+            type: 'POST',
+            data: data,
+            dataType: 'json'
+        }).done(function (out) {
+            Swal.close();
 
-/* =========================================================================
- * 8. KLASIFIKASI COA CLOSING (dipakai tombol "Klasifikasi Cepat")
- * ========================================================================= */
-function closingSimpanCoaRule(idcoa, kelas, aktif, ket) {
-    if (!idcoa) { closingAlert('warning', 'Peringatan', 'Pilih kode akun terlebih dahulu.'); return; }
+            if (!out || !out.success) {
+                ptbAlert('error', 'Buka kembali gagal', ptbEsc((out && out.message) ? out.message : 'Terjadi kesalahan.'));
+                return;
+            }
 
-    $.ajax({
-        url: HOST_URL + 'tools/proses/saveClosingCoaRule',
-        type: 'POST',
-        data: {
-            idcoa: idcoa,
-            account_class: kelas,
-            active: aktif,
-            description: ket || ''
-        },
-        dataType: 'json'
-    }).done(function (response) {
-        if (response && response.success) {
+            ptbRenderResult(out.report, false);
             Swal.fire({
                 icon: 'success',
-                title: 'Tersimpan',
-                text: response.message,
-                timer: 1500,
-                showConfirmButton: false
-            }).then(function () { closingDiagnostik(); });
-        } else {
-            closingAlert('error', 'Gagal!', closingEsc((response && response.message) ? response.message : 'Terjadi kesalahan.'));
-        }
-    }).fail(function (xhr, status, error) {
-        closingAlert('error', 'Error!', 'Terjadi kesalahan: ' + closingEsc(error || status));
+                title: 'Periode dibuka',
+                text: 'Silakan koreksi lalu proses kembali.',
+                confirmButtonText: 'OK'
+            });
+        }).fail(function (xhr, status, error) {
+            Swal.close();
+            ptbAlert('error', 'Error', ptbEsc(error || status));
+        });
     });
 }
 
-function closingKlasifikasiCepat(idcoa, kelas) {
-    closingConfirm('Klasifikasi COA',
-        'Klasifikasi akun <b>' + closingEsc(idcoa) + '</b> sebagai <b>' + closingEsc(kelas) + '</b> (aktif)?',
-        'Ya, Simpan!', function () {
-            closingSimpanCoaRule(idcoa, kelas, '1', '');
-        });
-}
+/* =========================================================================
+ * HASIL PROSES
+ * ========================================================================= */
+function ptbRenderResult(report, success) {
+    if (!report) { return; }
 
+    if (report.plan) { ptbRenderPlan(report.plan); }
+
+    var st      = String(report.status || '').toUpperCase();
+    var ok      = (success === true) || st === 'CLOSED';
+    var journal = report.journal;
+
+    var meta = ptbEsc(report.label) + ' · Status ' + ptbEsc(st) +
+        (journal ? ' · Jurnal ' + ptbEsc(journal.docno) : '') +
+        (report.reversal ? ' · Reversal ' + ptbEsc(report.reversal.docno) : '') +
+        ' · Neraca ' + (report.balance_ok ? 'seimbang' : 'tidak seimbang');
+
+    $('#ptbResult')
+        .attr('class', 'ptb-result mb-3 ' + (ok ? 'is-success' : 'is-danger'))
+        .html('<div class="ptb-result-title">' + (ok ? 'Tutup buku berhasil' : 'Periode dibuka kembali') + '</div>' +
+              '<div class="ptb-result-meta">' + meta + '</div>');
+
+    var h = '';
+    $.each(report.recon_rows || [], function (i, r) {
+        h += '<tr><td>' + ptbEsc(r.label) + '</td>' +
+            '<td class="ptb-money">' + ptbC(r.akhir_c) + '</td>' +
+            '<td class="ptb-money">' + ptbC(r.awal_c) + '</td></tr>';
+    });
+    h += '<tr class="ptb-strong"><td>Selisih</td>' +
+        '<td class="ptb-money">' + ptbC(report.selisih_c) + '</td>' +
+        '<td class="ptb-money">' + ptbC(report.selisih_c) + '</td></tr>';
+
+    $('#ptbResultRekonBody').html(h);
+    $('#ptbResultWrap').removeClass('d-none');
+}
 
 /* =========================================================================
- * 10 - 11. JURNAL PENUTUP TAHUNAN
+ * JURNAL BERMASALAH (dibuka dari status FAIL)
  * ========================================================================= */
-function closingSiapkanJurnalPenutup() {
-    var id = closingIdurut();
-    var coa = $('#closingCoaLabaRugi').val();
+function ptbOpenIssueModal() {
+    var el = document.getElementById('modalPtbIssue');
+    if (!el) { return; }
 
-    if (id <= 0) { closingAlert('warning', 'Peringatan', 'Periode belum diregistrasi.'); return; }
-    if (!coa) { closingAlert('warning', 'Peringatan', 'COA laba/rugi (akun lawan) wajib dipilih.'); return; }
-
-    closingConfirm('Konfirmasi Jurnal Penutup',
-        'Buat jurnal penutup tahunan (DRAFT) untuk periode ini dengan akun lawan <b>' + closingEsc(coa) + '</b>?<br>' +
-        '<small>Jurnal tidak langsung diposting; periksa detail lalu posting melalui menu jurnal.</small>',
-        'Ya, Buat DRAFT!', function () {
-            closingPost('tools/proses/prepareYearEndClosing', { idurut: id, coa: coa }, true);
-        });
+    if (window.bootstrap && window.bootstrap.Modal) {
+        window.bootstrap.Modal.getOrCreateInstance(el).show();
+    } else if (window.jQuery && $.fn.modal) {
+        $('#modalPtbIssue').modal('show');
+    } else {
+        el.style.display = 'block';
+        el.classList.add('show');
+    }
 }
 
-function closingYearEndDetail(jurnalId) {
-    $('#modalClosingDetailBody').html('<div class="text-center text-muted">Memuat...</div>');
-    $('#modalClosingDetail').modal('show');
+function ptbIssueTable(rows, isDraft) {
+    var h = '<table class="table ptb-table"><thead><tr>' +
+        '<th style="width:160px;">Dokumen</th>' +
+        '<th style="width:90px;">Tipe</th>' +
+        '<th style="width:110px;">Tanggal</th>' +
+        '<th style="width:150px;" class="ptb-money">Debit</th>' +
+        '<th style="width:150px;" class="ptb-money">Kredit</th>' +
+        (isDraft ? '<th>Keterangan</th>' : '<th style="width:130px;" class="ptb-money">Selisih</th>') +
+        '<th style="width:80px;"></th></tr></thead><tbody>';
+
+    $.each(rows, function (i, r) {
+        h += '<tr>' +
+            '<td>' + ptbEsc(r.docno) + '</td>' +
+            '<td>' + ptbEsc(r.journal_type) + '</td>' +
+            '<td>' + ptbDate(r.trxdate) + '</td>' +
+            '<td class="ptb-money">' + ptbC(r.debet_c) + '</td>' +
+            '<td class="ptb-money">' + ptbC(r.kredit_c) + '</td>' +
+            (isDraft
+                ? '<td>' + ptbEsc(r.problem) + '</td>'
+                : '<td class="ptb-money">' + ptbC(r.selisih_c) + '</td>') +
+            '<td class="text-right">' +
+                '<button type="button" class="btn btn-ptb-ghost btn-sm btn-ptb-issue-detail" data-id="' + r.id + '">Detail</button>' +
+            '</td></tr>';
+    });
+
+    return h + '</tbody></table>';
+}
+
+function ptbShowIssues() {
+    var p = ptbLastPlan;
+    if (!p) { return; }
+
+    var iss = p.issues || {};
+    var unb = iss.unbalanced || [];
+    var drf = iss.draft || [];
+    var tb  = p.trial_balance || {};
+
+    var h = '<div class="ptb-hint mb-3">Periode ' + ptbEsc(p.label) +
+        ' &middot; Selisih neraca saldo: <b>' + ptbC(tb.selisih_c || 0) + '</b></div>';
+
+    if (unb.length > 0) {
+        h += '<div class="ptb-issue-block">' +
+            '<div class="ptb-issue-head">Jurnal tidak seimbang (' + unb.length + ')</div>' +
+            ptbIssueTable(unb, false) + '</div>';
+    }
+    if (drf.length > 0) {
+        h += '<div class="ptb-issue-block">' +
+            '<div class="ptb-issue-head">Jurnal belum terposting (' + drf.length + ')</div>' +
+            ptbIssueTable(drf, true) + '</div>';
+    }
+    if (unb.length === 0 && drf.length === 0) {
+        h += '<div class="ptb-hint">Tidak ada daftar jurnal yang dapat ditampilkan untuk pemeriksaan ini.</div>';
+    }
+
+    $('#ptbIssueTitle').text('Jurnal Bermasalah');
+    $('#ptbIssueBody').html(h);
+    ptbOpenIssueModal();
+}
+
+function ptbIssueDetail(id) {
+    $('#ptbIssueTitle').text('Detail Jurnal');
+    $('#ptbIssueBody').html('<div class="text-center ptb-hint">Memuat...</div>');
+    ptbOpenIssueModal();
 
     $.ajax({
         url: HOST_URL + 'tools/proses/getClosingYearEndJournal',
         type: 'POST',
-        data: { jurnal_id: jurnalId },
+        data: { jurnal_id: id },
         dataType: 'json'
-    }).done(function (response) {
-        if (!response || !response.success) {
-            $('#modalClosingDetailBody').html('<div class="text-danger">' +
-                closingEsc((response && response.message) ? response.message : 'Gagal memuat detail.') + '</div>');
+    }).done(function (res) {
+        var back = '<div class="mb-2"><button type="button" class="btn btn-ptb-ghost btn-sm btn-ptb-issue-back">&larr; Kembali</button></div>';
+
+        if (!res || !res.success) {
+            $('#ptbIssueBody').html(back +
+                '<div class="text-danger">' + ptbEsc((res && res.message) ? res.message : 'Gagal memuat detail.') + '</div>');
             return;
         }
 
-        var h = response.detail.header || {};
-        var lines = response.detail.lines || [];
+        var hd    = res.detail.header || {};
+        var lines = res.detail.lines || [];
 
-        var html = '<div class="mb-2"><b>Doc No:</b> ' + closingEsc(h.docno) +
-            ' | <b>Tanggal:</b> ' + closingEsc(h.trxdate) +
-            ' | <b>Status:</b> ' + closingEsc(h.status) + '</div>' +
-            '<div class="table-responsive"><table class="table table-bordered table-sm">' +
-            '<thead><tr>' +
-            '<th style="width:60px;">Seq</th><th style="width:120px;">COA</th><th>Nama Akun</th>' +
-            '<th style="width:140px; text-align:right;">Debet</th><th style="width:140px; text-align:right;">Kredit</th>' +
-            '</tr></thead><tbody>';
+        var html = back +
+            '<div class="mb-2 ptb-hint"><b>' + ptbEsc(hd.docno) + '</b> &middot; ' + ptbEsc(hd.journal_type) +
+            ' &middot; ' + ptbDate(hd.trxdate) + ' &middot; Status ' + ptbEsc(hd.status) + '</div>' +
+            '<table class="table ptb-table"><thead><tr>' +
+            '<th style="width:50px;">#</th><th style="width:130px;">Akun</th><th>Nama Perkiraan</th>' +
+            '<th style="width:150px;" class="ptb-money">Debit</th><th style="width:150px;" class="ptb-money">Kredit</th>' +
+            '<th style="width:90px;">Status</th></tr></thead><tbody>';
 
         var td = 0, tk = 0;
         $.each(lines, function (i, l) {
             td += parseFloat(l.debet || 0);
             tk += parseFloat(l.kredit || 0);
-            html += '<tr>' +
-                '<td class="text-center">' + closingEsc(l.seq) + '</td>' +
-                '<td>' + closingEsc(l.idcoa) + '</td>' +
-                '<td>' + closingEsc(l.nmcoa) + '</td>' +
-                '<td class="text-right">' + closingNum(l.debet) + '</td>' +
-                '<td class="text-right">' + closingNum(l.kredit) + '</td>' +
-                '</tr>';
+            html += '<tr><td class="text-center">' + ptbEsc(l.seq) + '</td>' +
+                '<td>' + ptbEsc(l.idcoa) + '</td>' +
+                '<td style="white-space:normal;">' + ptbEsc(l.nmcoa) + '</td>' +
+                '<td class="ptb-money">' + (parseFloat(l.debet || 0) ? ptbNum(l.debet) : '-') + '</td>' +
+                '<td class="ptb-money">' + (parseFloat(l.kredit || 0) ? ptbNum(l.kredit) : '-') + '</td>' +
+                '<td>' + ptbEsc(l.status) + '</td></tr>';
         });
 
-        html += '</tbody><tfoot><tr>' +
-            '<th colspan="3" class="text-right">TOTAL</th>' +
-            '<th class="text-right">' + closingNum(td) + '</th>' +
-            '<th class="text-right">' + closingNum(tk) + '</th>' +
-            '</tr></tfoot></table></div>';
+        html += '</tbody><tfoot><tr class="ptb-strong"><th colspan="3" class="text-right">TOTAL</th>' +
+            '<th class="ptb-money">' + ptbNum(td) + '</th><th class="ptb-money">' + ptbNum(tk) + '</th>' +
+            '<th class="ptb-money">' + ((Math.round(td * 100) === Math.round(tk * 100)) ? 'Seimbang' : 'Selisih ' + ptbNum(td - tk)) + '</th>' +
+            '</tr></tfoot></table>';
 
-        $('#modalClosingDetailBody').html(html);
+        $('#ptbIssueBody').html(html);
     }).fail(function (xhr, status, error) {
-        $('#modalClosingDetailBody').html('<div class="text-danger">Terjadi kesalahan: ' + closingEsc(error || status) + '</div>');
+        $('#ptbIssueBody').html(
+            '<div class="mb-2"><button type="button" class="btn btn-ptb-ghost btn-sm btn-ptb-issue-back">&larr; Kembali</button></div>' +
+            '<div class="text-danger">Terjadi kesalahan: ' + ptbEsc(error || status) + '</div>');
     });
 }
 
-/* =========================================================================
- * EVENT BINDING
- * ========================================================================= */
-$(function () {
-    $('#btnClosingRegister').on('click', function () { closingRegisterPeriode(); });
-    $('#btnClosingDiagnostik').on('click', function () { closingDiagnostik(); });
-    $('#btnClosingMulai').on('click', function () { closingMulai(); });
-    $('#btnClosingTutup').on('click', function () { closingTutupPeriode(); });
-    $('#btnClosingOtomatis').on('click', function () { closingProsesOtomatis(); });
-    $('#btnClosingBuka').on('click', function () { closingBukaKembali(); });
-    $('#btnClosingYearEnd').on('click', function () { closingSiapkanJurnalPenutup(); });
+function ptbInit() {
+    $('#btnPilihPeriode').on('click', function () { ptbPreview(); });
+    $('#btnValidasi').on('click', function () { ptbPreview(); });
+    $('#btnProses').on('click', ptbExecute);
+    $('#btnReopen').on('click', ptbReopen);
 
-    $(document).on('click', '.btnClosingQuickCoa', function () {
-        closingKlasifikasiCepat($(this).data('idcoa'), $(this).data('kelas'));
-    });
+    $(document).on('click', '[data-issue="1"]', ptbShowIssues);
+    $(document).on('click', '.btn-ptb-issue-detail', function () { ptbIssueDetail($(this).data('id')); });
+    $(document).on('click', '.btn-ptb-issue-back', ptbShowIssues);
 
-    $(document).on('click', '.btnClosingYearEndDetail', function () {
-        closingYearEndDetail($(this).data('id'));
-    });
-});
+    ptbPreview(true);
+}
 
+/* Alias kompatibilitas menu lama */
+function tutupBulan() {
+    ptbExecute();
+}

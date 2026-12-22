@@ -12,11 +12,15 @@ var PF_URL = {
     listPjo:   HOST_URL + 'sales/presales/proformaListPjo',
     pjoDetail: HOST_URL + 'sales/presales/proformaListPjoDetail',
     pullPjo:   HOST_URL + 'sales/presales/proformaPullPjoSelection',
+    prepare:   HOST_URL + 'sales/presales/proformaPrepare',
     draft:     HOST_URL + 'sales/presales/proformaSaveDraft',
     final:     HOST_URL + 'sales/presales/finalEntryProforma',
     listItem:  HOST_URL + 'api/globalmodule/list_item',
     listUnit:  HOST_URL + 'api/globalmodule/list_unit_item'
 };
+
+/* Header temporary proforma sudah terbentuk di server? */
+var PF_HEADER_READY = false;
 
 var PF_MODE = 'single';
 var PF_PJO_CACHE = {};
@@ -57,15 +61,31 @@ function pfNum(value) {
 function pfFmt(value, dec) {
     var n = pfNum(value);
     var d = (dec === undefined ? 4 : dec);
+    var out;
 
     if (typeof jaccformat === 'function') {
-        return jaccformat(n, { maxDecimals: d });
+        out = jaccformat(n, { maxDecimals: d });
+    } else {
+        out = n.toLocaleString('en-US', {
+            minimumFractionDigits: d,
+            maximumFractionDigits: d
+        });
     }
 
-    return n.toLocaleString('en-US', {
-        minimumFractionDigits: d,
-        maximumFractionDigits: d
-    });
+    /* Pastikan digit desimal tampil sesuai permintaan:
+       detail inline 2 desimal, amount (nilai) 3 desimal. */
+    if (out !== '' && d > 0) {
+        var neg  = out.charAt(0) === '-';
+        var body = neg ? out.substring(1) : out;
+        var p    = body.split('.');
+        var frac = (p[1] || '');
+
+        frac = (frac + '0000').substring(0, d);
+
+        out = (neg ? '-' : '') + p[0] + '.' + frac;
+    }
+
+    return out;
 }
 
 function pfSet(selector, value) {
@@ -115,6 +135,40 @@ function pfSyncEmptyState() {
     $table.toggleClass('pf-has-draft', pfActiveRow().length > 0);
 }
 
+/* Jumlah baris detail yang benar-benar tersimpan di grid. */
+function pfGridRowCount() {
+    var n = 0;
+
+    $('#t_proforma_dtl tbody tr').each(function () {
+        if ($(this).find('.pf-row-check').length) {
+            n++;
+        }
+    });
+
+    return n;
+}
+
+/* Customer hanya dikunci bila detail sudah terisi.
+   Saat detail kosong / terhapus semua, customer bisa dipilih kembali. */
+function pfSyncCustomerLock() {
+    var hasRows = pfGridRowCount() > 0;
+
+    $('#cust').prop('disabled', hasRows);
+    $('#pfDocIdentity').toggleClass('pf-locked', hasRows);
+
+    if ($('#cust').data('select2')) {
+        if (hasRows) {
+            $('#cust').select2('disable');
+        } else {
+            $('#cust').select2('enable');
+        }
+    }
+
+    if (!hasRows) {
+        $('#pfSumberInfo').text('-');
+    }
+}
+
 function pfDestroySelects($tr) {
     $tr.find('select').each(function () {
         if ($(this).hasClass('select2-hidden-accessible')) {
@@ -142,7 +196,7 @@ function pfRecalc($tr) {
     var qty   = pfNum($tr.find('[data-field="qty"]').val());
     var price = pfNum($tr.find('[data-field="price"]').val());
 
-    $tr.find('[data-field="amount"]').val(pfFmt(qty * price, 4));
+    $tr.find('[data-field="amount"]').val(pfFmt(qty * price, 3));
 }
 
 /* ---------------------------- tabel detail ----------------------------- */
@@ -180,21 +234,42 @@ function pfInitTable() {
                 data.docno = pfDocno();
             },
             "dataFilter": function (data) {
-                var json = jQuery.parseJSON(data);
+                var json;
+
+                try {
+                    json = jQuery.parseJSON(data);
+                } catch (e) {
+                    /* Respons bukan JSON (mis. error server): jangan biarkan
+                       overlay "processing" menggantung. */
+                    console.error('list_t_proforma_dtl: respons bukan JSON', data);
+                    return JSON.stringify({
+                        draw: 0,
+                        recordsTotal: 0,
+                        recordsFiltered: 0,
+                        data: []
+                    });
+                }
+
                 json.draw = json.dataTables.draw;
                 json.recordsTotal = json.dataTables.recordsTotal;
                 json.recordsFiltered = json.dataTables.recordsFiltered;
                 json.data = json.dataTables.data;
 
-                // Kolom Aksi tidak dikirim server: rapikan panjang baris (8 kolom)
+                // Kolom Aksi tidak dikirim server: rapikan panjang baris (9 kolom)
                 if ($.isArray(json.data)) {
                     $.each(json.data, function (i, row) {
                         if (!$.isArray(row)) return;
-                        while (row.length < 8) row.push('');
+                        while (row.length < 9) row.push('');
                     });
                 }
 
                 return JSON.stringify(json);
+            },
+            "error": function (xhr) {
+                console.error('list_t_proforma_dtl', xhr && xhr.responseText ? xhr.responseText : xhr);
+                $('#t_proforma_dtl').closest('.dataTables_wrapper')
+                    .find('.dataTables_processing').hide();
+                $('#t_proforma_dtl_processing').hide();
             }
         },
         "columnDefs": [
@@ -210,6 +285,10 @@ function pfInitTable() {
             {
                 "targets": 3,
                 "className": "pf-col-unit-cell"
+            },
+            {
+                "targets": 5,
+                "className": "text-center pf-col-curr-cell"
             },
             {
                 "targets": -1,
@@ -228,7 +307,19 @@ function pfInitTable() {
                         '<i class="fa fa-trash"></i></button>';
                 }
             }
-        ]
+        ],
+        "drawCallback": function () {
+            /* Detail kosong (baru / semua terhapus) → customer bisa dipilih lagi */
+            try {
+                pfSyncCustomerLock();
+            } catch (e) {
+                console.error('pfSyncCustomerLock', e);
+            }
+
+            /* Pastikan overlay "processing" tidak menggantung. */
+            $('#t_proforma_dtl').closest('.dataTables_wrapper')
+                .find('.dataTables_processing').hide();
+        }
     });
 
     pfSyncEmptyState();
@@ -367,10 +458,6 @@ function pfPullDocToRow(no) {
     }
 
     var docno = pfDocno();
-    if (docno === '') {
-        Swal.fire('Perhatian', 'Klik Proses terlebih dahulu untuk membentuk No. Jurnal proforma.', 'warning');
-        return;
-    }
 
     if ($.trim(String($('#cust').val() || '')) === '') {
         Swal.fire('Perhatian', 'Pilih Customer terlebih dahulu sebelum menarik dokumen Penjualan.', 'warning');
@@ -387,31 +474,66 @@ function pfPullDocToRow(no) {
             }
         });
 
-        $.ajax({
-            url: PF_URL.pullPjo,
-            type: 'POST',
-            dataType: 'json',
-            data: { docno: docno, docnopjo: no, mode: 'single' },
-            success: function (res) {
-                if (!res || !res.status) {
-                    Swal.fire('Gagal', (res && res.message) ? res.message : 'Gagal menarik dokumen Penjualan.', 'error');
-                    return;
-                }
-
-                pfReloadTable();
-                pfApplyTotals(res.totals);
-                pfSetSumberDoc(res.docnopjo || no);
-
-                if (typeof checkTableData === 'function') {
-                    try { checkTableData(); } catch (e) {}
-                }
-
-                Swal.fire('Berhasil', res.message || 'Detail penjualan berhasil ditarik.', 'success');
-            },
-            error: function (xhr) {
-                console.error(xhr.responseText);
-                Swal.fire('Error', 'Gagal menghubungi server (' + xhr.status + ').', 'error');
+        pfEnsureHeader(function (ok) {
+            if (!ok) {
+                if (typeof Swal !== 'undefined' && Swal.close) { Swal.close(); }
+                return;
             }
+
+            var docnoNow = pfDocno();
+
+            $.ajax({
+                url: PF_URL.pullPjo,
+                type: 'POST',
+                dataType: 'json',
+                data: $.extend({ docno: docnoNow, docnopjo: no, mode: 'single' }, pfIdentityPayload()),
+                success: function (res) {
+                    if (!res || !res.status) {
+                        Swal.fire('Gagal', (res && res.message) ? res.message : 'Gagal menarik dokumen Penjualan.', 'error');
+                        return;
+                    }
+
+                    try {
+                        if (res.docno && pfDocno() === '') {
+                            $('#docno').val(res.docno);
+                        }
+
+                        PF_HEADER_READY = true;
+                        pfShowDocIdentity(true);
+                        pfShowDetailPanels(true);
+
+                        pfReloadTable();
+                        pfApplyTotals(res.totals);
+
+                        if (res.totals) {
+                            window.proformaPjo = {
+                                dpp: pfNum(res.totals.grosssales),
+                                ppn: pfNum(res.totals.vat)
+                            };
+                        }
+
+                        pfSetSumberDoc(res.docnopjo || no);
+
+                        /* Trader / Customer Destination / End User ikut terisi dari SO */
+                        pfApplyPjoRefHeader([res.docnopjo || no], res.ref);
+
+                        pfLockIdentity(true);
+
+                        if (typeof checkTableData === 'function') {
+                            try { checkTableData(); } catch (e) {}
+                        }
+
+                        Swal.fire('Berhasil', res.message || 'Detail penjualan berhasil ditarik.', 'success');
+                    } catch (err) {
+                        console.error('pfPullDocToRow', err);
+                        Swal.fire('Error', 'Detail sudah ditarik, tetapi tampilan gagal diperbarui: ' + err.message, 'error');
+                    }
+                },
+                error: function (xhr) {
+                    console.error(xhr.responseText);
+                    Swal.fire('Error', 'Gagal menghubungi server (' + xhr.status + ').', 'error');
+                }
+            });
         });
     };
 
@@ -497,7 +619,18 @@ function pfLoadUnits($tr, idbarang, selected) {
 }
 
 
-/* Bangun baris input ADD (8 kolom: checkbox + 6 data + Aksi) */
+/* Currency default baris baru: ikuti baris terakhir, lalu header, lalu IDR */
+function pfDefaultCurrency() {
+    var cur = $.trim(String($('#t_proforma_dtl tbody td.pf-col-curr-cell input').last().val() || ''));
+
+    if (cur === '') {
+        cur = $.trim(String($('#currcode').val() || ''));
+    }
+
+    return (cur !== '' ? cur : 'IDR').toUpperCase();
+}
+
+/* Bangun baris input ADD (9 kolom: checkbox + 7 data + Aksi) */
 function pfInlineAddRow(focus) {
     var $foot = pfFoot();
     if (!$foot.length) {
@@ -534,13 +667,18 @@ function pfInlineAddRow(focus) {
     /* 5. price */
     $tr.append($('<td></td>').append('<input type="text" class="form-control form-control-sm jaccseparator text-end" data-field="price" placeholder="0" inputmode="decimal">'));
 
-    /* 6. amount */
+    /* 6. currency code */
+    $tr.append($('<td class="pf-col-curr-cell"></td>')
+        .append($('<input type="text" class="form-control form-control-sm text-center" data-field="currcode" maxlength="3" placeholder="IDR" style="text-transform:uppercase">')
+            .val(pfDefaultCurrency())));
+
+    /* 7. amount */
     $tr.append($('<td></td>').append('<input type="text" class="form-control form-control-sm text-end" data-field="amount" readonly tabindex="-1" placeholder="0">'));
 
-    /* 7. keterangan */
+    /* 8. keterangan */
     $tr.append($('<td></td>').append('<input type="text" class="form-control form-control-sm" data-field="description" maxlength="150" placeholder="Keterangan" style="text-transform:uppercase">'));
 
-    /* 8. aksi */
+    /* 9. aksi */
     $tr.append($('<td class="text-center pf-col-aksi"></td>')
         .append('<button type="button" class="pf-inline-btn pf-inline-save" title="Simpan baris (Enter)"><i class="fa fa-check"></i></button> ')
         .append('<button type="button" class="pf-inline-btn pf-inline-cancel" title="Batal (Esc)"><i class="fa fa-times"></i></button>'));
@@ -581,10 +719,15 @@ function pfInlineAddEditRow(data) {
     $tr.append($('<td class="text-center pf-col-no"></td>')
         .append('<i class="fa fa-pencil" style="color:#d97706"></i>'));
 
-    /* 2. item (readonly) + nmbarang hidden */
+    /* 2. item (readonly) + nmbarang hidden.
+       Baris MULTI menyimpan nmbarang = "docno - keterangan", jadi jangan
+       menambahkan idbarang lagi bila teks sudah diawali idbarang/docno. */
     var $itemCell = $('<td></td>');
+    var itemLabel = ((idbarang !== '' && nmbarang.indexOf(idbarang) !== 0)
+        ? idbarang + ' - '
+        : '') + nmbarang;
     $itemCell.append($('<input type="text" class="form-control form-control-sm" readonly tabindex="-1">')
-        .val((idbarang !== '' ? idbarang + ' - ' : '') + nmbarang));
+        .val(itemLabel));
     $itemCell.append($('<input type="hidden" data-field="nmbarang">').val(nmbarang));
     $tr.append($itemCell);
 
@@ -599,13 +742,18 @@ function pfInlineAddEditRow(data) {
     /* 5. price */
     $tr.append($('<td></td>').append('<input type="text" class="form-control form-control-sm jaccseparator text-end" data-field="price" placeholder="0" inputmode="decimal">'));
 
-    /* 6. amount */
+    /* 6. currency code */
+    $tr.append($('<td class="pf-col-curr-cell"></td>')
+        .append($('<input type="text" class="form-control form-control-sm text-center" data-field="currcode" maxlength="3" placeholder="IDR" style="text-transform:uppercase">')
+            .val($.trim(String(data.currcode || '')) !== '' ? $.trim(String(data.currcode)).toUpperCase() : pfDefaultCurrency())));
+
+    /* 7. amount */
     $tr.append($('<td></td>').append('<input type="text" class="form-control form-control-sm text-end" data-field="amount" readonly tabindex="-1" placeholder="0">'));
 
-    /* 7. keterangan */
+    /* 8. keterangan */
     $tr.append($('<td></td>').append($('<input type="text" class="form-control form-control-sm" data-field="description" maxlength="150" placeholder="Keterangan" style="text-transform:uppercase">').val(data.description || '')));
 
-    /* 8. aksi */
+    /* 9. aksi */
     $tr.append($('<td class="text-center pf-col-aksi"></td>')
         .append('<button type="button" class="pf-inline-btn pf-inline-save" title="Simpan perubahan (Enter)"><i class="fa fa-check"></i></button> ')
         .append('<button type="button" class="pf-inline-btn pf-inline-cancel" title="Batal (Esc)"><i class="fa fa-times"></i></button>'));
@@ -617,8 +765,8 @@ function pfInlineAddEditRow(data) {
 
     $foot.append($tr);
 
-    $tr.find('[data-field="qty"]').val(pfFmt(data.qty, 4));
-    $tr.find('[data-field="price"]').val(pfFmt(data.price, 4));
+    $tr.find('[data-field="qty"]').val(pfFmt(data.qty, 2));
+    $tr.find('[data-field="price"]').val(pfFmt(data.price, 2));
     pfRecalc($tr);
 
     pfSyncEmptyState();
@@ -645,6 +793,7 @@ function pfRowPayload($tr) {
         unit:        $.trim($tr.find('select[data-field="unit"]').val() || ''),
         qty:         pfNum($tr.find('[data-field="qty"]').val()),
         price:       pfNum($tr.find('[data-field="price"]').val()),
+        currcode:    $.trim($tr.find('[data-field="currcode"]').val() || 'IDR').toUpperCase(),
         description: $.trim($tr.find('[data-field="description"]').val() || '')
     };
 }
@@ -681,27 +830,128 @@ function pfSaveRow($tr) {
         return;
     }
 
-    var docno = pfDocno();
-    if (docno === '') {
-        Swal.fire({ icon: 'warning', title: 'Peringatan', text: 'Klik Proses terlebih dahulu untuk membentuk No. Jurnal.' });
+    var $btn = $tr.find('.pf-inline-save').prop('disabled', true);
+
+    pfEnsureHeader(function (ok) {
+        if (!ok) {
+            $btn.prop('disabled', false);
+            return;
+        }
+
+        var docno = pfDocno();
+
+        if (docno === '') {
+            $btn.prop('disabled', false);
+            Swal.fire({ icon: 'warning', title: 'Peringatan', text: 'No. Jurnal/Dokumen proforma belum terbentuk.' });
+            return;
+        }
+
+        $.ajax({
+            url: PF_URL.saveRow,
+            type: 'POST',
+            dataType: 'json',
+            data: {
+                docno:       docno,
+                idurut:      p.idurut,
+                idbarang:    p.idbarang,
+                nmbarang:    p.nmbarang,
+                unit:        p.unit,
+                qty:         p.qty,
+                price:       p.price,
+                currcode:    p.currcode,
+                description: p.description,
+                downpayment: $('#downpayment').val(),
+                pph22:       $('#pph22').val()
+            },
+            success: function (res) {
+                if (!res || !res.status) {
+                    Swal.fire({
+                        icon: 'warning',
+                        title: 'Gagal',
+                        text: (res && res.message) ? res.message : 'Detail gagal disimpan.'
+                    });
+                    return;
+                }
+
+                PF_HEADER_READY = true;
+                pfShowDocIdentity(true);
+                pfShowDetailPanels(true);
+                pfLockIdentity(true);
+
+                pfRemoveRow();
+                pfReloadTable();
+                pfApplyTotals(res.totals);
+
+                if (typeof checkTableData === 'function') {
+                    try { checkTableData(); } catch (e) {}
+                }
+
+                // siapkan baris kosong berikutnya (khusus mode ADD)
+                if (!isEdit) {
+                    pfInlineAddRow(false);
+                }
+            },
+            error: function (xhr) {
+                console.error(xhr.responseText);
+                Swal.fire({ icon: 'error', title: 'Server Error', text: 'Terjadi kesalahan pada server (500)' });
+            },
+            complete: function () {
+                $btn.prop('disabled', false);
+            }
+        });
+    });
+}
+
+
+/* =========================================================================
+ * EDIT LANGSUNG KOLOM WEIGHT / PRICE PADA GRID
+ * Kolom qty & price di grid kini dapat dibuka (tidak disabled). Perubahan
+ * disimpan memakai endpoint yang sama dengan baris inline (proformaSaveRow).
+ * ========================================================================= */
+var PF_GRID_SAVING = {};
+
+function pfSaveGridRow(id) {
+    if (PF_GRID_SAVING[id]) {
         return;
     }
 
-    var $btn = $tr.find('.pf-inline-save').prop('disabled', true);
+    if (pfDocno() === '') {
+        pfReloadTable();
+        return;
+    }
+
+    var data = pfGetRowData(id);
+
+    if (!data) {
+        pfReloadTable();
+        return;
+    }
+
+    var qty   = pfNum(data.qty);
+    var price = pfNum(data.price);
+
+    if (!qty || qty <= 0) {
+        Swal.fire({ icon: 'warning', title: 'Peringatan', text: 'Weight harus lebih besar dari 0.' });
+        pfReloadTable();
+        return;
+    }
+
+    PF_GRID_SAVING[id] = true;
 
     $.ajax({
         url: PF_URL.saveRow,
         type: 'POST',
         dataType: 'json',
         data: {
-            docno:       docno,
-            idurut:      p.idurut,
-            idbarang:    p.idbarang,
-            nmbarang:    p.nmbarang,
-            unit:        p.unit,
-            qty:         p.qty,
-            price:       p.price,
-            description: p.description,
+            docno:       pfDocno(),
+            idurut:      id,
+            idbarang:    data.idbarang,
+            nmbarang:    data.nmbarang,
+            unit:        data.unit,
+            qty:         qty,
+            price:       price,
+            currcode:    data.currcode,
+            description: data.description,
             downpayment: $('#downpayment').val(),
             pph22:       $('#pph22').val()
         },
@@ -710,34 +960,50 @@ function pfSaveRow($tr) {
                 Swal.fire({
                     icon: 'warning',
                     title: 'Gagal',
-                    text: (res && res.message) ? res.message : 'Detail gagal disimpan.'
+                    text: (res && res.message) ? res.message : 'Perubahan baris gagal disimpan.'
                 });
+                pfReloadTable();
                 return;
             }
 
-            pfRemoveRow();
-            pfReloadTable();
             pfApplyTotals(res.totals);
-
-            if (typeof checkTableData === 'function') {
-                try { checkTableData(); } catch (e) {}
-            }
-
-            // siapkan baris kosong berikutnya (khusus mode ADD)
-            if (!isEdit) {
-                pfInlineAddRow(false);
-            }
+            pfReloadTable();
         },
         error: function (xhr) {
-            console.error(xhr.responseText);
-            Swal.fire({ icon: 'error', title: 'Server Error', text: 'Terjadi kesalahan pada server (500)' });
+            console.error('pfSaveGridRow', xhr.responseText);
+            Swal.fire({
+                icon: 'error',
+                title: 'Server Error',
+                text: 'Gagal menyimpan perubahan (' + xhr.status + ').'
+            });
+            pfReloadTable();
         },
         complete: function () {
-            $btn.prop('disabled', false);
+            delete PF_GRID_SAVING[id];
         }
     });
 }
 
+$(document).on('focus', '#t_proforma_dtl tbody .pf-grid-qty, #t_proforma_dtl tbody .pf-grid-price', function () {
+    $(this).select();
+});
+
+$(document).on('keydown', '#t_proforma_dtl tbody .pf-grid-qty, #t_proforma_dtl tbody .pf-grid-price', function (e) {
+    if (e.key === 'Enter' || e.keyCode === 13) {
+        e.preventDefault();
+        $(this).trigger('change');
+    }
+});
+
+$(document).on('change', '#t_proforma_dtl tbody .pf-grid-qty, #t_proforma_dtl tbody .pf-grid-price', function () {
+    var id = $(this).data('id');
+
+    if (id === undefined || id === null || String(id) === '') {
+        return;
+    }
+
+    pfSaveGridRow(id);
+});
 
 /* Ambil data baris grid berdasarkan idurut (dari input yang sudah dirender server) */
 function pfGetRowData(id) {
@@ -751,24 +1017,34 @@ function pfGetRowData(id) {
 
     var $tds     = $tr.find('td');
     var $item    = $tds.eq(1).find('select');
-    var idbarang = $item.length ? $.trim(String($item.val() || '')) : '';
-    var nmbarang = '';
+    var $unitSel = $tds.eq(3).find('select');
 
-    if ($item.length) {
+    /* Nilai asli dibaca dari atribut data-* yang dirender server agar tidak
+       terpengaruh label tampilan (mis. "KD • NAMA" atau "docno - keterangan"). */
+    var idbarang = $item.length ? $.trim(String($item.attr('data-idbarang') || $item.val() || '')) : '';
+    var nmbarang = $item.length ? $.trim(String($item.attr('data-nmbarang') || '')) : '';
+
+    if (nmbarang === '' && $item.length) {
         nmbarang = $.trim($item.find('option:selected').text() || '');
         if (idbarang !== '' && nmbarang.indexOf(idbarang) === 0) {
             nmbarang = $.trim(nmbarang.substring(idbarang.length));
         }
+        nmbarang = $.trim(nmbarang.replace(/\s+/g, ' '));
     }
+
+    var unit = $unitSel.length
+        ? $.trim(String($unitSel.attr('data-unit') || $unitSel.val() || ''))
+        : '';
 
     return {
         idurut:      id,
         idbarang:    idbarang,
         nmbarang:    nmbarang,
-        unit:        $.trim(String($tds.eq(3).find('select option:selected').val() || '')),
+        unit:        unit,
         qty:         $tds.eq(2).find('input').val() || 0,
         price:       $tds.eq(4).find('input').val() || 0,
-        description: $tds.eq(6).find('input').val() || ''
+        currcode:    $.trim(String($tds.eq(5).find('input').val() || 'IDR')).toUpperCase(),
+        description: $tds.eq(7).find('input').val() || ''
     };
 }
 
@@ -1113,13 +1389,63 @@ $(function () {
     pfInitTable();
     pfRefreshTotals();
 
-    // Button Tarik Data Penjualan hanya aktif setelah Customer dipilih
-    pfSyncTarikBtn();
+    /* Default jenis invoice & role agar header bisa dibentuk otomatis
+       (blok identitas tetap disembunyikan sampai Customer dipilih). */
+    if ($.trim(String($('#jnsinvoice').val() || '')) === '') {
+        $('#jnsinvoice').val('INVOICE');
+    }
+    if ($.trim(String($('#rolejob').val() || '')) === '') {
+        $('#rolejob').val('JTS');
+    }
+
+    var hasExisting = !!(window.PF_ADD && $.trim(String(PF_ADD.existingDocno || '')) !== '');
+    var pfStatus    = (window.PF_ADD && PF_ADD.status) ? String(PF_ADD.status).toUpperCase() : '';
+
+    if (hasExisting) {
+        PF_HEADER_READY = true;
+        pfShowDocIdentity(true);
+        pfLockIdentity(true);
+        pfShowDetailPanels(pfStatus === 'E');
+        pfSyncTarikBtn();
+    } else {
+        pfShowDocIdentity(true);
+        pfShowDetailPanels(false);
+    }
+
+    /* No. Dokumen otomatis terisi saat Cabang + Role/Job + Jenis Invoice dipilih */
+    if (!hasExisting
+        && $.trim(String($('#docno').val() || '')) === ''
+        && typeof generateDocNo === 'function') {
+        generateDocNo();
+    }
+
     pfLoadPenjualanDocs();
 
     $(document).on('change', '#cust', function () {
+        var cust = $.trim(String($(this).val() || ''));
+
         pfSyncTarikBtn();
         pfLoadPenjualanDocs();
+
+        if (cust === '') {
+            return;
+        }
+
+        /* Customer dipilih: pastikan identitas & tombol Tarik tampil. */
+        pfShowDocIdentity(true);
+        $('#btnTarikPJOData').removeClass('d-none');
+        pfSyncTarikBtn();
+
+        /* Dokumen baru: setelah Customer dipilih, tampilkan MODAL PILIH MODE
+           tarik data (SINGLE = detail barang dari satu nomor penjualan,
+           MULTIPLE = beberapa nomor penjualan dari customer yang sama). */
+        if (hasExisting) {
+            return;
+        }
+
+        setTimeout(function () {
+            pfOpenTarik();
+        }, 180);
     });
 
     var sumber = $.trim(String($('#docnopjo').val() || ''));
@@ -1219,6 +1545,65 @@ function pfMetaOf(no) {
     return PF_PJO_META[no] || { docno: no, kdcustomer: '', nmcustomer: '', docdate: '', jurnalno: '' };
 }
 
+/* -------------------------------------------------------------------------
+ * AUTO-SELECT Trader / Customer Destination / End User
+ * Nilai diambil dari referensi Sales Order milik Penjualan yang ditarik
+ * (header PJO / SO: trader, customerdestination, enduser + alamatnya).
+ * ---------------------------------------------------------------------- */
+function pfApplyPjoRefHeader(docnos, ref) {
+    var meta = (ref && typeof ref === 'object') ? ref : null;
+
+    if (!meta) {
+        $.each(docnos || [], function (i, no) {
+            var m = pfMetaOf(no);
+
+            if (m && $.trim(String(m.docno || no)) !== '') {
+                meta = m;
+                return false;
+            }
+        });
+    }
+
+    if (!meta) {
+        return;
+    }
+
+    /* Bersihkan alamat lama: akan diisi ulang dari SO atau master customer. */
+    $('#customerdestination_addr, #trader_addr, #enduser_addr').val('');
+
+    var pick = function (sel, val, addrSel) {
+        var v = $.trim(String(val || ''));
+
+        if (v === '' || !$(sel).length) {
+            return;
+        }
+
+        if (typeof proformaCustomerPickValue === 'function') {
+            proformaCustomerPickValue(sel, v, addrSel || '');
+        } else {
+            $(sel).val(v).trigger('change');
+        }
+    };
+
+    var fill = function (sel, val) {
+        var v = $.trim(String(val || ''));
+
+        if (v === '' || !$(sel).length) {
+            return;
+        }
+
+        $(sel).val(v.toUpperCase());
+    };
+
+    pick('#customerdestination', meta.customerdestination, '#customerdestination_addr');
+    pick('#trader', meta.trader, '#trader_addr');
+    pick('#enduser', meta.enduser, '#enduser_addr');
+
+    fill('#customerdestination_addr', meta.customerdestination_addr);
+    fill('#trader_addr', meta.trader_addr);
+    fill('#enduser_addr', meta.enduser_addr);
+}
+
 function pfUpdateCount() {
     $('#pjoPickCount').text(pfTotalItems());
     pfSyncPickedLabels();
@@ -1281,6 +1666,179 @@ function pfCheckSameCustomer(no) {
 
 /* ------------------------------- modal flow -------------------------------- */
 
+/* -------------------------------------------------------------------------
+ * CUSTOMER-FIRST + AUTO HEADER (skema input seperti addPenjualan)
+ * ---------------------------------------------------------------------- */
+function pfIdentityPayload() {
+    return {
+        docno:      pfDocno(),
+        cust:       $.trim(String($('#cust').val() || '')),
+        jnsinvoice: $.trim(String($('#jnsinvoice').val() || 'INVOICE')) || 'INVOICE',
+        rolejob:    $.trim(String($('#rolejob').val() || 'JTS')) || 'JTS',
+        cabang:     $.trim(String($('#cabang').val() || '')),
+        docdate:    $.trim(String($('#docdate').val() || '')),
+        prefix:     $.trim(String($('#prefix').val() || '')),
+        infix:      $.trim(String($('#infix').val() || '')),
+        suffix:     $.trim(String($('#sufix').val() || '')),
+        address:    $.trim(String($('#address').val() || '')),
+        phone:      $.trim(String($('#phone').val() || ''))
+    };
+}
+
+/* Blok identitas dokumen (Jenis, Role/Job, Cabang, No. Dokumen, Tanggal)
+   selalu ditampilkan — sesuai permintaan tampilan. */
+function pfShowDocIdentity(show) {
+    var $box = $('#pfDocIdentity');
+    if (!$box.length) {
+        return;
+    }
+
+    /* Identitas tidak boleh disembunyikan; parameter dipertahankan agar
+       pemanggil lama tetap kompatibel. */
+    $box.removeClass('d-none');
+}
+
+/* Panel aksi detail hanya muncul setelah header siap */
+function pfShowDetailPanels(show) {
+    $('.pf-detail-actions').toggleClass('d-none', !show);
+    $('#btnTarikPJOData').toggleClass('d-none', !show);
+    $('#pfProsesFooter').toggleClass('d-none', show);
+
+    if (show) {
+        $('#pfStatusBadge').text('DRAFT ENTRY');
+    }
+}
+
+/* Kunci identitas & customer setelah detail ditarik (agar docno konsisten) */
+function pfLockIdentity(lock) {
+    $('#pfDocIdentity').toggleClass('pf-locked', !!lock);
+
+    /* Tanggal dokumen / tanggal invoice TIDAK ikut dikunci (tetap bisa diubah) */
+    $('#jnsinvoice, #rolejob').prop('disabled', !!lock);
+    $('#docdate').prop('disabled', false).prop('readonly', false);
+
+    $('#cust').prop('disabled', !!lock);
+
+    if ($('#cust').data('select2')) {
+        if (lock) {
+            $('#cust').select2('disable');
+        } else {
+            $('#cust').select2('enable');
+        }
+    }
+}
+
+function pfApplyIdentity(info, header) {
+    info   = info || {};
+    header = header || {};
+
+    if (info.docno) {
+        $('#docno').val(info.docno);
+    }
+
+    if (info.jnsinvoice) {
+        $('#jnsinvoice').val(info.jnsinvoice);
+    }
+
+    if (info.rolejob) {
+        $('#rolejob').val(info.rolejob);
+    }
+
+    if (info.prefix !== undefined && info.prefix !== '') {
+        $('#prefix').val(info.prefix);
+    }
+
+    if (info.infix !== undefined && info.infix !== '') {
+        $('#infix').val(info.infix);
+    }
+
+    if (info.suffix !== undefined && info.suffix !== '') {
+        $('#sufix').val(info.suffix);
+    }
+
+    if (info.cabang) {
+        var $cab = $('#cabang');
+
+        if ($cab.find('option').filter(function () {
+            return String($(this).val()) === String(info.cabang);
+        }).length === 0) {
+            $cab.append(new Option(String(info.cabang), String(info.cabang), true, true));
+        }
+
+        $cab.val(info.cabang).trigger('change.select2');
+    }
+
+    if (info.docdate) {
+        var d = String(info.docdate).substring(0, 10).split('-');
+
+        if (d.length === 3) {
+            $('#docdate').val(d[2] + '-' + d[1] + '-' + d[0]);
+        }
+    }
+
+    if (header.address) {
+        $('#address').val(header.address);
+    }
+
+    if (header.phone) {
+        $('#phone').val(header.phone);
+    }
+
+    if (header.fax) {
+        $('#fax').val(header.fax);
+    }
+
+    pfSyncTarikBtn();
+}
+
+/* Pastikan header temporary terbentuk (tanpa klik Proses). */
+function pfEnsureHeader(cb) {
+    /* Header boleh dipakai ulang hanya bila detail sudah terisi.
+       Saat detail kosong, header disinkronkan lagi ke customer yang dipilih. */
+    var hasRows = pfGridRowCount() > 0;
+
+    if (PF_HEADER_READY && pfDocno() !== '' && hasRows) {
+        if (cb) { cb(true); }
+        return;
+    }
+
+    var payload = pfIdentityPayload();
+
+    if (payload.cust === '') {
+        if (cb) { cb(false); }
+        return;
+    }
+
+    $.ajax({
+        url: PF_URL.prepare,
+        type: 'POST',
+        dataType: 'json',
+        data: payload,
+        success: function (res) {
+            if (!res || !res.status) {
+                Swal.fire('Gagal', (res && res.message) ? res.message : 'Header proforma gagal dibentuk.', 'error');
+                if (cb) { cb(false); }
+                return;
+            }
+
+            PF_HEADER_READY = true;
+
+            pfApplyIdentity(res.identity || {}, res.header || {});
+            pfShowDocIdentity(true);
+            pfShowDetailPanels(true);
+            pfReloadTable();
+            pfRefreshTotals();
+
+            if (cb) { cb(true); }
+        },
+        error: function (xhr) {
+            console.error(xhr.responseText);
+            Swal.fire('Error', 'Gagal menghubungi server (' + xhr.status + ').', 'error');
+            if (cb) { cb(false); }
+        }
+    });
+}
+
 function pfSyncTarikBtn() {
     var $btn = $('#btnTarikPJOData');
     if (!$btn.length) {
@@ -1288,27 +1846,20 @@ function pfSyncTarikBtn() {
     }
 
     var hasCustomer = $.trim(String($('#cust').val() || '')) !== '';
-    var hasDocno    = pfDocno() !== '';
 
-    $btn.prop('disabled', !(hasCustomer && hasDocno));
-    $btn.attr('title', !hasCustomer
-        ? 'Pilih Customer terlebih dahulu'
-        : (hasDocno
-            ? 'Tarik data dari Penjualan FINAL/APPROVE (Single / Multiple)'
-            : 'Klik Proses terlebih dahulu untuk membentuk No. Jurnal'));
+    $btn.prop('disabled', !hasCustomer);
+    $btn.attr('title', hasCustomer
+        ? 'Tarik data Penjualan FINAL / tercetak yang belum dibuatkan INVOICE'
+        : 'Pilih Customer terlebih dahulu');
 }
 
 function pfOpenTarik() {
-    if (pfDocno() === '') {
-        Swal.fire('Perhatian', 'Klik Proses terlebih dahulu untuk membentuk No. Jurnal proforma.', 'warning');
-        return;
-    }
-
     if ($.trim(String($('#cust').val() || '')) === '') {
         Swal.fire('Perhatian', 'Pilih Customer terlebih dahulu sebelum menarik data Penjualan.', 'warning');
         return;
     }
 
+    pfShowDocIdentity(true);
     pfShowModal('modalPilihModePJO');
 }
 
@@ -1325,28 +1876,125 @@ function pfSetMode(mode) {
     pfResetSel();
 }
 
-function pfShowItemView(no) {
+/* ---------------- PARENT - CHILD (dokumen -> detail barang) ---------------- */
+
+function pfDocRow(no) {
+    var key = String(no || '');
+
+    return $('#tblPJOList tr.pjo-doc-row').filter(function () {
+        return String($(this).attr('data-docno') || '') === key;
+    });
+}
+
+function pfChildRow(no) {
+    var key = String(no || '');
+
+    return $('#tblPJOList tr.pjo-doc-child').filter(function () {
+        return String($(this).attr('data-docno') || '') === key;
+    });
+}
+
+function pfChildCell(no) {
+    return pfChildRow(no).find('td.pjo-doc-child-cell').first();
+}
+
+/* Isi child row: header kecil + tabel detail barang.
+   ID lama (#tblPJOItemList, #pjoItemChkAll, #pjoItemNote, #pjoItemCust) tetap
+   dipakai agar logika centang item yang sudah ada tidak perlu diubah. */
+function pfRenderPjoChild(no) {
+    var $cell = pfChildCell(no);
+    if (!$cell.length) return;
+
+    /* Hanya satu tabel item di DOM agar ID (#tblPJOItemList dll) tetap unik */
+    $('#tblPJOList tr.pjo-doc-child').not(pfChildRow(no))
+        .find('td.pjo-doc-child-cell').empty();
+
+    var h = '<div class="pjo-child-box">'
+        + '<div class="pjo-item-head">'
+        +   '<span class="pjo-item-title">Detail Item Penjualan <b>' + pfPjoTxt(no) + '</b></span>'
+        +   '<span class="pjo-item-cust" id="pjoItemCust"></span>'
+        +   '<span class="pjo-item-tools">'
+        +     '<label><input type="checkbox" id="pjoItemChkAll" title="Centang semua item"> Pilih semua item</label>'
+        +     '<span class="pjo-item-note" id="pjoItemNote"></span>'
+        +   '</span>'
+        + '</div>'
+        + '<div class="table-responsive">'
+        + '<table class="table table-sm table-bordered pjo-pick-dtl mb-0" id="tblPJOItemList">'
+        + '<thead><tr>'
+        + '<th width="34" class="text-center"><i class="fa fa-check-square-o"></i></th>'
+        + '<th>Item</th>'
+        + '<th width="110">Spec</th>'
+        + '<th width="46">Sat</th>'
+        + '<th width="74" class="text-end">Qty</th>'
+        + '<th width="100" class="text-end">Harga</th>'
+        + '<th width="112" class="text-end">Nilai</th>'
+        + '</tr></thead>'
+        + '<tbody></tbody>'
+        + '</table></div>'
+        + '</div>';
+
+    $cell.html(h);
+    pfRenderPjoItems(no);
+}
+
+/* Klik No. Penjualan: buka/tutup detail barang tepat di bawah barisnya (accordion) */
+function pfToggleChild(no) {
+    no = String(no || '');
+    if (no === '') return;
+
+    var $child = pfChildRow(no);
+    if (!$child.length) return;
+
+    var isOpen = $child.is(':visible');
+
+    /* Tutup child lain + kembalikan caret */
+    $('#tblPJOList tr.pjo-doc-child').hide();
+    $('#tblPJOList tr.pjo-doc-row').removeClass('pjo-doc-open-row')
+        .find('i.pjo-doc-toggle').removeClass('fa-caret-down').addClass('fa-caret-right');
+
+    if (isOpen) {
+        PF_ACTIVE = '';
+        return;
+    }
+
     PF_ACTIVE = no;
 
-    $('#pjoModalTitle').text('Detail Item Penjualan');
-    $('#pjoItemDocno').text(no);
+    var $row = pfDocRow(no);
+    $row.addClass('pjo-doc-open-row');
+    $row.find('i.pjo-doc-toggle').removeClass('fa-caret-right').addClass('fa-caret-down');
 
-    $('#pjoListView').hide();
-    $('#pjoItemView').show();
+    $child.show();
+
+    var cache = PF_PJO_CACHE[no];
+    if (cache && cache.loaded) {
+        pfRenderPjoChild(no);
+        return;
+    }
+
+    pfChildCell(no).html('<div class="pjo-child-loading"><i class="fa fa-spinner fa-spin"></i> Memuat detail barang...</div>');
 
     pfLoadPjoItems(no, function () {
-        pfRenderPjoItems(no);
+        pfRenderPjoChild(no);
     });
+}
+
+/* Kompatibilitas nama fungsi lama */
+function pfShowItemView(no) {
+    no = String(no || '');
+
+    if (no !== '' && String(PF_ACTIVE) === no && pfChildRow(no).is(':visible')) {
+        return;
+    }
+
+    pfToggleChild(no);
 }
 
 function pfCloseItemView() {
     PF_ACTIVE = '';
 
-    $('#pjoItemView').hide();
-    $('#pjoListView').show();
-    $('#pjoModalTitle').text('Tarik Data Penjualan');
-    $('#pjoItemDocno').text('-');
-    $('#pjoItemCust').text('');
+    $('#tblPJOList tr.pjo-doc-child').hide();
+    $('#tblPJOList tr.pjo-doc-row').removeClass('pjo-doc-open-row')
+        .find('i.pjo-doc-toggle').removeClass('fa-caret-down').addClass('fa-caret-right');
 }
 
 function pfResetSel() {
@@ -1402,6 +2050,7 @@ function pfLoadPjoList() {
         dataType: 'json',
         data: {
             cust: $.trim(String($('#cust').val() || '')),
+            cabang: $.trim(String($('#cabang').val() || '')),
             search: $.trim(String($('#pjoSearch').val() || ''))
         },
         success: function (res) {
@@ -1437,19 +2086,29 @@ function pfRenderPjoList() {
             kdcustomer: $.trim(String(r.kdcustomer || '')),
             nmcustomer: $.trim(String(r.nmcustomer || '')),
             docdate:    pfPjoDate(r.docdate),
-            jurnalno:   $.trim(String(r.jurnalno || ''))
+            jurnalno:   $.trim(String(r.jurnalno || '')),
+            trader:                   $.trim(String(r.trader || '')),
+            trader_addr:              $.trim(String(r.trader_addr || '')),
+            customerdestination:      $.trim(String(r.customerdestination || '')),
+            customerdestination_addr: $.trim(String(r.customerdestination_addr || '')),
+            enduser:                  $.trim(String(r.enduser || '')),
+            enduser_addr:             $.trim(String(r.enduser_addr || ''))
         };
 
         h += '<tr class="pjo-doc-row" data-docno="' + pfPjoTxt(no) + '">'
             + '<td class="pjo-doc-check-cell">'
             + '<input type="' + (PF_MODE === 'single' ? 'radio' : 'checkbox') + '" class="pjo-doc-chk" name="pjoPickDoc" value="' + pfPjoTxt(no) + '" title="Pilih dokumen ini">'
             + '</td>'
-            + '<td class="pjo-pick-col-no">' + pfPjoTxt(no) + '</td>'
+            + '<td class="pjo-pick-col-no"><i class="fa fa-caret-right pjo-doc-toggle"></i>' + pfPjoTxt(no) + '</td>'
             + '<td>' + pfPjoTxt(PF_PJO_META[no].docdate) + '</td>'
             + '<td>' + pfPjoTxt(PF_PJO_META[no].nmcustomer || PF_PJO_META[no].kdcustomer) + '</td>'
             + '<td class="text-end">' + pfFmt(r.total, 2) + '</td>'
             + '<td>' + pfPjoTxt(PF_PJO_META[no].jurnalno) + '</td>'
             + '<td class="text-center"><span class="pjo-doc-picked pf-none">0 item</span><br><span class="pjo-doc-open"><i class="fa fa-search"></i> Detail</span></td>'
+            + '</tr>'
+            /* Baris child: tempat detail barang (parent - child seperti menu Penjualan) */
+            + '<tr class="pjo-doc-child" data-docno="' + pfPjoTxt(no) + '" style="display:none;">'
+            + '<td colspan="7" class="pjo-doc-child-cell"></td>'
             + '</tr>';
     });
 
@@ -1470,7 +2129,7 @@ function pfLoadPjoItems(no, cb) {
     }
 
     PF_PJO_CACHE[no] = { loaded: false, rows: [] };
-    $('#tblPJOItemList tbody').html('<tr><td colspan="7" class="text-center text-muted py-2">Memuat detail...</td></tr>');
+    /* Loader ditampilkan pada child cell dokumen yang dibuka (lihat pfToggleChild) */
 
     $.ajax({
         url: PF_URL.pjoDetail,
@@ -1488,7 +2147,13 @@ function pfLoadPjoItems(no, cb) {
                     kdcustomer: $.trim(String(res.header.kdcustomer || meta.kdcustomer || '')),
                     nmcustomer: $.trim(String(res.header.nmcustomer || meta.nmcustomer || '')),
                     docdate:    pfPjoDate(res.header.docdate || ''),
-                    jurnalno:   $.trim(String(res.header.jurnalno || meta.jurnalno || ''))
+                    jurnalno:   $.trim(String(res.header.jurnalno || meta.jurnalno || '')),
+                    trader:                   $.trim(String(res.header.trader || meta.trader || '')),
+                    trader_addr:              $.trim(String(res.header.trader_addr || meta.trader_addr || '')),
+                    customerdestination:      $.trim(String(res.header.customerdestination || meta.customerdestination || '')),
+                    customerdestination_addr: $.trim(String(res.header.customerdestination_addr || meta.customerdestination_addr || '')),
+                    enduser:                  $.trim(String(res.header.enduser || meta.enduser || '')),
+                    enduser_addr:             $.trim(String(res.header.enduser_addr || meta.enduser_addr || ''))
                 };
             }
 
@@ -1503,10 +2168,12 @@ function pfLoadPjoItems(no, cb) {
 
 function pfRenderPjoItems(no) {
     var cache = PF_PJO_CACHE[no] || { rows: [] };
-    var $tb   = $('#tblPJOItemList tbody');
+    var $cell = pfChildCell(no);
+    var $tb   = $cell.length ? $cell.find('table#tblPJOItemList tbody') : $('#tblPJOItemList tbody');
+    var $cust = $cell.length ? $cell.find('#pjoItemCust') : $('#pjoItemCust');
     var meta  = pfMetaOf(no);
 
-    $('#pjoItemCust').text([meta.kdcustomer, meta.nmcustomer].filter(Boolean).join(' - '));
+    $cust.text([meta.kdcustomer, meta.nmcustomer].filter(Boolean).join(' - '));
 
     if (!cache.rows.length) {
         $tb.html('<tr><td colspan="7" class="text-center text-muted py-2">Tidak ada detail item pada dokumen ini.</td></tr>');
@@ -1532,7 +2199,7 @@ function pfRenderPjoItems(no) {
             + '<td>' + pfPjoTxt($.trim(d.unit || '')) + '</td>'
             + '<td class="text-end">' + pfFmt(d.qty, 2) + '</td>'
             + '<td class="text-end">' + pfFmt(d.harga, 2) + '</td>'
-            + '<td class="text-end">' + pfFmt(d.nilai, 2) + '</td>'
+            + '<td class="text-end">' + pfFmt(d.nilai, 3) + '</td>'
             + '</tr>';
     });
 
@@ -1543,6 +2210,13 @@ function pfRenderPjoItems(no) {
 
 
 function pfSyncItemChecks(no) {
+    /* Hanya child yang sedang terbuka yang punya tabel item */
+    if (String(PF_ACTIVE) !== String(no) || !$('#tblPJOItemList').length) {
+        pfSyncDocChecks();
+        pfUpdateCount();
+        return;
+    }
+
     var sel = PF_SEL[no] || {};
 
     $('#tblPJOItemList input.pjo-item-chk').each(function () {
@@ -1565,6 +2239,10 @@ function pfSyncItemAll() {
 }
 
 function pfUpdateItemNote(no) {
+    if (String(PF_ACTIVE) !== String(no) || !$('#pjoItemNote').length) {
+        return;
+    }
+
     var n = pfItemCount(no);
 
     $('#pjoItemNote').html(n > 0
@@ -1752,8 +2430,8 @@ function pfPullPjo() {
     }
 
     var docno = pfDocno();
-    if (docno === '') {
-        Swal.fire('Perhatian', 'No. Jurnal/Dokumen proforma belum terbentuk.', 'warning');
+    if (docno === '' && $.trim(String($('#cust').val() || '')) === '') {
+        Swal.fire('Perhatian', 'Pilih Customer terlebih dahulu.', 'warning');
         return;
     }
 
@@ -1775,53 +2453,83 @@ function pfPullPjo() {
 
         var $btn = $('#btnPullPJOData').prop('disabled', true);
 
-        $.ajax({
-            url: PF_URL.pullPjo,
-            type: 'POST',
-            dataType: 'json',
-            data: { docno: docno, mode: PF_MODE, items: items },
-            success: function (res) {
-                if (!res || !res.status) {
-                    Swal.fire('Gagal', (res && res.message) ? res.message : 'Gagal menarik data penjualan.', 'error');
-                    return;
-                }
-
-                pfHideModal('modalTarikPJOData');
-                pfCloseItemView();
-                pfResetSel();
-
-                pfSetSumberDoc(res.docnopjo || '');
-
-                // Mode MULTI: satu dokumen = satu baris detail, tampilkan semua No. Penjualan
-                if (res.mode === 'multi' && res.docs && res.docs.length) {
-                    var label = res.docs.join(', ');
-
-                    $('#docnopjo option').filter(function () {
-                        return String($(this).val()) === String(res.docnopjo || '');
-                    }).text(label);
-
-                    var $info = $('#pfSumberInfo');
-                    if ($info.length) {
-                        $info.text(label);
-                    }
-                }
-
-                pfReloadTable();
-                pfApplyTotals(res.totals);
-
-                if (typeof checkTableData === 'function') {
-                    try { checkTableData(); } catch (e) {}
-                }
-
-                Swal.fire('Berhasil', res.message || 'Data penjualan berhasil ditarik.', 'success');
-            },
-            error: function (xhr) {
-                console.error(xhr.responseText);
-                Swal.fire('Error', 'Gagal menghubungi server (' + xhr.status + ')', 'error');
-            },
-            complete: function () {
+        pfEnsureHeader(function (ok) {
+            if (!ok) {
                 $btn.prop('disabled', false);
+                return;
             }
+
+            var docno = pfDocno();
+
+            $.ajax({
+                url: PF_URL.pullPjo,
+                type: 'POST',
+                dataType: 'json',
+                data: $.extend({ docno: docno, mode: PF_MODE, items: items }, pfIdentityPayload()),
+                success: function (res) {
+                    if (!res || !res.status) {
+                        Swal.fire('Gagal', (res && res.message) ? res.message : 'Gagal menarik data penjualan.', 'error');
+                        return;
+                    }
+
+                    if (res.docno && pfDocno() === '') {
+                        $('#docno').val(res.docno);
+                    }
+
+                    PF_HEADER_READY = true;
+                    pfShowDocIdentity(true);
+                    pfShowDetailPanels(true);
+
+                    pfHideModal('modalTarikPJOData');
+                    pfCloseItemView();
+                    pfResetSel();
+
+                    pfSetSumberDoc(res.docnopjo || '');
+
+                    /* Trader / Customer Destination / End User ikut terisi dari SO */
+                    pfApplyPjoRefHeader((res && res.docs && res.docs.length) ? res.docs : docKeys, res.ref);
+
+                    // Mode MULTI: satu dokumen = satu baris detail, tampilkan semua No. Penjualan
+                    if (res.mode === 'multi' && res.docs && res.docs.length) {
+                        var label = res.docs.join(', ');
+
+                        $('#docnopjo option').filter(function () {
+                            return String($(this).val()) === String(res.docnopjo || '');
+                        }).text(label);
+
+                        var $info = $('#pfSumberInfo');
+                        if ($info.length) {
+                            $info.text(label);
+                        }
+                    }
+
+                    pfReloadTable();
+                    pfApplyTotals(res.totals);
+
+                    if (res.totals) {
+                        window.proformaPjo = {
+                            dpp: pfNum(res.totals.grosssales),
+                            ppn: pfNum(res.totals.vat)
+                        };
+                    }
+
+                    /* Detail sudah masuk: kunci customer & identitas agar docno tetap konsisten */
+                    pfLockIdentity(true);
+
+                    if (typeof checkTableData === 'function') {
+                        try { checkTableData(); } catch (e) {}
+                    }
+
+                    Swal.fire('Berhasil', res.message || 'Data penjualan berhasil ditarik.', 'success');
+                },
+                error: function (xhr) {
+                    console.error(xhr.responseText);
+                    Swal.fire('Error', 'Gagal menghubungi server (' + xhr.status + ')', 'error');
+                },
+                complete: function () {
+                    $btn.prop('disabled', false);
+                }
+            });
         });
     });
 }
@@ -1840,9 +2548,14 @@ $(document).on('click', '#modalPilihModePJO .pf-mode-btn', function (e) {
     pfHideModal('modalPilihModePJO');
 
     $('#pjoSearch').val('');
-    pfShowModal('modalTarikPJOData');
-    $('.pjo-pick-wrap').scrollTop(0);
-    pfLoadPjoList();
+
+    /* Beri jeda singkat agar backdrop modal pilihan mode sudah tertutup
+       sebelum modal daftar Penjualan dibuka (Bootstrap 5). */
+    setTimeout(function () {
+        pfShowModal('modalTarikPJOData');
+        $('.pjo-pick-wrap').scrollTop(0);
+        pfLoadPjoList();
+    }, 160);
 });
 
 $(document).on('click', '#btnSearchPJO', function (e) {
@@ -1862,7 +2575,7 @@ $(document).on('click', '#tblPJOList tr.pjo-doc-row', function (e) {
         return;
     }
 
-    pfShowItemView(String($(this).attr('data-docno') || ''));
+    pfToggleChild(String($(this).attr('data-docno') || ''));
 });
 
 $(document).on('change', '#tblPJOList input.pjo-doc-chk', function () {

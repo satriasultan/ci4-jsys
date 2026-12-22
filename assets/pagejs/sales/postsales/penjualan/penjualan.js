@@ -88,15 +88,22 @@ function reload_tablePenjualanTrx()
 
 
 
+function pjReloadListTables() {
+    if ($('#tablepenjualanTrx').length && $.fn.DataTable.isDataTable('#tablepenjualanTrx')) {
+        $('#tablepenjualanTrx').DataTable().ajax.reload();
+    }
+    if ($('#tablepenjualanapprvTrx').length && $.fn.DataTable.isDataTable('#tablepenjualanapprvTrx')) {
+        $('#tablepenjualanapprvTrx').DataTable().ajax.reload(null, true);
+    }
+}
+
 $('#btn-filter').click(function(){ //button filter event click
-    var table = $('#tablepenjualanTrx');
-    table.DataTable().ajax.reload(); //reload datatable ajax
+    pjReloadListTables();
     $('#filter').modal('hide');
 });
 $('#btn-reset').click(function(){ //button reset event click
     $('#form-filter')[0].reset();
-    var table = $('#tablepenjualanTrx');
-    table.DataTable().ajax.reload(); //reload datatable ajax
+    pjReloadListTables();
     $('#filter').modal('hide');
 });
 
@@ -148,7 +155,7 @@ function tablePenjualanApprvTrx(){
             //Set column definition initialisation properties.
             "columnDefs": [
                 {
-                    "targets": [0, 1],
+                    "targets": [0, 1, 2],
                     "orderable": false,
                     "searchable": false
                 },
@@ -700,6 +707,115 @@ function setToDisapproved(docno) {
     });
 }
 
+
+/* =========================================================================
+ * BULK APPROVE PENJUALAN (tab "Daftar Penjualan Belum Approve")
+ * Centang beberapa dokumen lalu approve sekaligus.
+ * Otoritas dicek di server: sc_mst.role_permissions.a_approve1 (I.S.B.4)
+ * ========================================================================= */
+var PJ_APPRV_SEL = '#tablepenjualanapprvTrx .row-approve-pj';
+
+function pjApprvSelected() {
+    var d = { docnos: [], statuses: [] };
+    jQuery(PJ_APPRV_SEL + ':checked').each(function () {
+        d.docnos.push(jQuery(this).val());
+        d.statuses.push(jQuery(this).data('status') || 'F');
+    });
+    return d;
+}
+
+function pjApprvCounter() {
+    var n = jQuery(PJ_APPRV_SEL + ':checked').length;
+    jQuery('#count-selected-pj').text(n);
+    jQuery('#btn-approve-selected-pj').prop('disabled', n === 0);
+}
+
+/* Sinkronkan checkbox header dengan keadaan baris */
+function pjApprvSyncHeader() {
+    var $rows   = jQuery(PJ_APPRV_SEL);
+    var total   = $rows.length;
+    var checked = $rows.filter(':checked').length;
+
+    jQuery('#check-all-pj')
+        .prop('checked', total > 0 && checked === total)
+        .prop('indeterminate', checked > 0 && checked < total);
+}
+
+jQuery(document).on('change', PJ_APPRV_SEL, function () {
+    pjApprvCounter();
+    pjApprvSyncHeader();
+});
+
+jQuery(document).on('change', '#check-all-pj', function () {
+    jQuery(PJ_APPRV_SEL).prop('checked', jQuery(this).prop('checked'));
+    pjApprvCounter();
+    pjApprvSyncHeader();
+});
+
+jQuery(document).on('draw.dt', function (e, st) {
+    if (st && st.nTable && st.nTable.id === 'tablepenjualanapprvTrx') {
+        jQuery('#check-all-pj').prop('checked', false).prop('indeterminate', false);
+        pjApprvCounter();
+    }
+});
+
+jQuery(document).on('click', '#btn-approve-selected-pj', function () {
+    if (typeof guardPeriodeTutup === 'function' && !guardPeriodeTutup()) return;
+
+    var p = pjApprvSelected();
+    if (!p.docnos.length) return;
+
+    Swal.fire({
+        title: 'Approve ' + p.docnos.length + ' dokumen Penjualan?',
+        html: 'Status dokumen terpilih akan diubah menjadi <b>APPROVED</b>.',
+        icon: 'question',
+        showCancelButton: true,
+        confirmButtonColor: '#3085d6',
+        cancelButtonColor: '#d33',
+        confirmButtonText: 'Ya, approve',
+        cancelButtonText: 'Batal'
+    }).then(function (r) {
+        if (!r.isConfirmed) return;
+
+        var btn = jQuery('#btn-approve-selected-pj');
+        btn.prop('disabled', true);
+
+        jQuery.ajax({
+            url: HOST_URL + 'sales/postsales/approveMultiPenjualan',
+            type: 'POST',
+            data: { docnos: p.docnos, statuses: p.statuses },
+            dataType: 'json',
+            success: function (res) {
+                btn.prop('disabled', false);
+
+                if (!res || !res.success) {
+                    Swal.fire('Gagal', (res && res.message) ? res.message : 'Terjadi kesalahan', 'error');
+                    pjApprvCounter();
+                    return;
+                }
+
+                var lines = [res.count_approved + ' dokumen berhasil di-approve.'];
+                (res.failed || []).forEach(function (f) { lines.push('GAGAL: ' + f.message); });
+
+                Swal.fire({
+                    icon: (res.count_failed === 0) ? 'success' : 'warning',
+                    title: (res.count_failed === 0) ? 'Berhasil' : 'Sebagian berhasil',
+                    html: lines.join('<br>')
+                }).then(function () {
+                    reload_tablePenjualanTrx();
+                    reload_tablePenjualanApprvTrx();
+                    jQuery('#check-all-pj').prop('checked', false).prop('indeterminate', false);
+                    pjApprvCounter();
+                });
+            },
+            error: function () {
+                btn.prop('disabled', false);
+                pjApprvCounter();
+                Swal.fire('Error', 'Tidak dapat terhubung ke server', 'error');
+            }
+        });
+    });
+});
 
 var defaultInitialSO = '';
 var defaultInitialCustSO = '';
@@ -1426,6 +1542,11 @@ function btnDeleteDetail(){
 
                     $('#tabpenjualandtl').DataTable().ajax.reload(null,false);
                     documentReadable()
+
+                    /* Segarkan panel Referensi Sales Order setelah baris dihapus */
+                    if (typeof pjSoRefLoad === 'function') {
+                        pjSoRefLoad();
+                    }
 
                 }else{
                     Swal.fire({
@@ -2391,7 +2512,7 @@ $(document).ready(function() {
 
 
     tablePenjualanTrx();
-    // tablePenjualanApprvTrx();
+    tablePenjualanApprvTrx();
     // tablePOApprvTrx();
     tablePenjualanDetail();
     //read_qrcode();

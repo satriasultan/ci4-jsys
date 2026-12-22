@@ -1,0 +1,47 @@
+Selesai. Ada dua patch baru di assets/sql/, keduanya idempoten dan sudah divalidasi (read-only, tanpa DDL/DML).
+
+1) assets/sql/patch_coa_penjualan_v2.sql — 419 baris
+Pengganti patch lama (fix_jurnal_penjualan_currency_coa.sql sudah saya hapus agar tidak ada dua versi). Isi:
+
+Bagian	Perubahan
+0	Backup definisi fungsi → sc_trx.patch_log
+PATCH A	Sisip blok 5.2.0 RESOLVE COA PER ACCOUNT ROLE (SALES) di loop mapping fn_post_accounting_transaction(): AR→currency.ppiutang, SALES→currency.ppendapatan, SALES_RETURN→currency.pretur, TAX→tax_dtl.prk_keluaran, COGS→mbarang.pcogs, INVENTORY→mbarang.ppersediaan. COA eksplisit di journal_type_coa tetap diutamakan; fallback lama (idcoa/counter_idcoa) dipertahankan sisi-aware (D/K). Bila patch lama sudah terpasang → dilewati
+PATCH B	Koreksi nilai HPP: value_source = 'COST' untuk SALESX/SALRET tidak punya stkblc sendiri (stock_effect NONE), jadi sebelumnya jatuh ke v_trx.nilai = nilai jual. Sekarang diambil dari stkblc DELIVR/DELRET dokumen yang sama (match line_no, fallback idbarang), dan module SALES tidak lagi fallback ke nilai jual (baris jasa → 0 → COGS & INVENTORY dilewati, jurnal tetap balance)
+3	Verifikasi statis (raise exception bila belum terpasang)
+4	Re-post SALESX/SALRET (blok siap-pakai, di-komentari)
+5	Verifikasi hasil + deteksi jurnal yang masih 1 COA / HPP = nilai jual
+akhir	Cara rollback dari patch_log
+2) assets/sql/patch_trigger_transaction_dt_hd.sql — 441 baris (trigger transaction_dt/hd)
+Bagian	Perubahan
+0	Backup fn_prepare_transaction_dt, fn_transaction_dt_sync_hd, fn_transaction_accounting
+PATCH A	fn_prepare_transaction_dt() (trigger trg_01_transaction_prepare) diberi blok 10.0: untuk module = 'SALES', counter_idcoa diisi dari currency.ppiutang (role AR) sesuai currcode, sehingga transaction_dt memuat Perkiraan Asal + Perkiraan Lawan mengikuti currency
+PATCH B	fn_transaction_dt_sync_hd() diganti: rebuild transaction_hd untuk pasangan (docno, doctype) NEW dan OLD (dulu hanya NEW → header dokumen lama tertinggal/yatim saat docno berubah), docno kosong dilewati; agregasi, balance, dan ON CONFLICT uq_transaction_hd tetap sama
+PATCH C	CREATE OR REPLACE TRIGGER trg_01_transaction_prepare + tr_transaction_dt_sync_hd (PostgreSQL 14+, server Anda 18.7)
+4/5	Verifikasi statis + query cek counter_idcoa dan header yatim
+Bukti akar masalah & hasil simulasi (read-only)
+Data saat ini: seluruh 5 baris jurnal SALESX idcoa = 411101; COGS 232.180.453,80 = nilai jual (bukan HPP).
+HPP yang benar ada di stkblc DELIVR: line 3 = 67.886.522,00 ; line 4 = 166.935.284,05.
+Simulasi jurnal setelah patch untuk INV/2612/PT0001 (per baris transaksi):
+
+Dr 113101 PIUTANG DAGANG DN - RUPIAH        99.372.750,00
+Dr 5511   HARGA POKOK PENJUALAN             67.886.522,00
+Cr 115104 BARANG JADI JTS 2_ROUNDBAR        67.886.522,00
+Cr 214116 HUTANG PPN YANG BELUM DIFAKTURKAN  9.847.750,00
+Cr 411101 [DN] PENDAPATAN                   89.525.000,00
+Total D = K = 167.259.272,00   (selisih 0,00)
+Struktur ini persis mengikuti gambar acuan (AR, HPP, Persediaan, PPN, Pendapatan) dan balance per baris.
+
+Validasi statis yang sudah saya jalankan
+Anchor unik & tepat: IF v_coa IS NULL THEN (pos 17085, window v_tx_dc OK), IF NULLIF(BTRIM(COALESCE(NEW.module,... (pos 14783), SELECT COALESCE(SUM(sb.totalcost),0) dan v_value := COALESCE(NULLIF(v_cost,0), masing-masing 1 kemunculan
+Simulasi overlay string (bukan eksekusi) untuk PATCH A & B: sisipan masuk tepat sebelum fallback & validasi routing; blok IF/END IF, CASE/END CASE, LOOP/END LOOP seimbang
+Penanda dolar-quote berpasangan: v2 $patch$=6, $new_code$=$cost$=$val$=$verif$=$repost$=2; trigger $patch$=4, $function$=$new_code$=$verif$=2; BEGIN/COMMIT = 1/1 di kedua file; /* */ seimbang
+Scratch file inspeksi di writable/ sudah dibersihkan
+Cara menjalankan (perubahan DB tidak saya eksekusi — aturan read-only)
+
+& "C:\Program Files\PostgreSQL\16\bin\psql.exe" -U postgres -d DB_Jaccounting_After_Migrate `
+  -f "d:\XAMPP85\htdocs\ci4-85\assets\sql\patch_coa_penjualan_v2.sql"
+& "C:\Program Files\PostgreSQL\16\bin\psql.exe" -U postgres -d DB_Jaccounting_After_Migrate `
+  -f "d:\XAMPP85\htdocs\ci4-85\assets\sql\patch_trigger_transaction_dt_hd.sql"
+Urutannya: patch COA dulu, lalu patch trigger. Setelah itu buka blok bagian 4 pada patch_coa_penjualan_v2.sql dan jalankan untuk re-post jurnal penjualan yang sudah POSTED, lalu periksa query bagian 5.
+
+Catatan: assets/sql/fn_post_accounting_transaction.sql adalah snapshot lama — jangan dijalankan setelah patch ini (akan menimpa fungsi tanpa resolver COA). Peringatan ini juga sudah ditulis di header patch trigger.

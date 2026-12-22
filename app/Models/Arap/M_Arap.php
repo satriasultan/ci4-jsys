@@ -1824,10 +1824,64 @@ class M_Arap extends Model
     /* =====================================================================
        DAFTAR PIUTANG (AR OUTSTANDING) - menu I.L.A.4
        Sumber data: sc_trx.ar_hd + sc_trx.ar_allocation (READ ONLY).
-       Piutang dari invoice penjualan disinkronkan modul Penjualan
-       (sc_trx.fn_ar_sync_penjualan) di luar modul ini; saldo awal piutang
+       Piutang dari invoice penjualan ditarik otomatis saat halaman dibuka
+       (sc_trx.fn_ar_sync_penjualan, idempotent); saldo awal piutang
        diinput melalui menu Import Data (source_doctype OPENING_AR).
        ===================================================================== */
+
+    /**
+     * Tarik piutang invoice penjualan ke sc_trx.ar_hd.
+     *
+     * Fungsi sc_trx.fn_ar_sync_penjualan() bersifat idempotent:
+     * INSERT ... ON CONFLICT (source_doctype, source_docno) DO UPDATE
+     * + pg_advisory_xact_lock, sehingga pemanggilan berulang TIDAK membuat
+     * baris piutang ganda.
+     *
+     * Sumber invoice: sc_trx.penjualan dengan doctype SALES dan status
+     * FINAL USER (F), PRINTED (P), atau APPROVED (A). Invoice CANCEL (C)
+     * men-void piutang yang belum memiliki alokasi penerimaan aktif.
+     *
+     * @param string|null $docno nomor invoice tertentu (NULL = semua invoice)
+     * @return array jumlah_sync, jumlah_void
+     */
+    public function call_ar_sync_penjualan($docno = null)
+    {
+        $docno = trim((string) $docno);
+        $docno = $docno === '' ? null : $docno;
+
+        $row = $this->db->query(
+            'SELECT jumlah_sync, jumlah_void FROM sc_trx.fn_ar_sync_penjualan(?)',
+            array($docno)
+        )->getRowArray();
+
+        return array(
+            'jumlah_sync' => (int) ($row['jumlah_sync'] ?? 0),
+            'jumlah_void' => (int) ($row['jumlah_void'] ?? 0),
+        );
+    }
+
+    /**
+     * Jumlah invoice penjualan final/printed/approved yang BELUM terbentuk
+     * menjadi piutang (sc_trx.ar_hd).
+     *
+     * Dipakai halaman Daftar Piutang untuk mendeteksi database yang belum
+     * menerapkan assets/sql/daftar_piutang_patch01.sql (patch status 'A').
+     */
+    public function count_ar_sync_pending()
+    {
+        $row = $this->db->query(
+            "SELECT COUNT(*) AS total
+               FROM sc_trx.penjualan p
+               LEFT JOIN sc_trx.ar_hd a
+                 ON a.source_doctype = 'PENJUALAN'
+                AND BTRIM(a.source_docno) = BTRIM(p.docno)
+              WHERE UPPER(BTRIM(COALESCE(p.doctype, 'SALES'))) = 'SALES'
+                AND UPPER(BTRIM(COALESCE(p.status, ''))) IN ('F', 'P', 'A')
+                AND a.ar_uniqueid IS NULL"
+        )->getRowArray();
+
+        return (int) ($row['total'] ?? 0);
+    }
 
     /**
      * Whitelist kolom yang bisa difilter dari header tabel (ala Excel).

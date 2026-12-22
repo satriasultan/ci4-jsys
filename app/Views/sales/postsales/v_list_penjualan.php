@@ -23,6 +23,22 @@
 
 <?php echo $message;?>
 <?php echo $showUnfinish; ?>
+<?php if (isset($sync_state) && $sync_state === 'error') { ?>
+    <div class="alert alert-warning alert-dismissible fade show" role="alert">
+        <i class="fa fa-exclamation-triangle"></i>
+        Sinkronisasi piutang penjualan (<i>sc_trx.fn_ar_sync_penjualan</i>) gagal dijalankan.
+        Data piutang mungkin belum terbaru.
+        <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+    </div>
+<?php } elseif (isset($sync_state) && $sync_state === 'pending') { ?>
+    <div class="alert alert-warning alert-dismissible fade show" role="alert">
+        <i class="fa fa-exclamation-triangle"></i>
+        Masih ada invoice penjualan final/approved yang belum menjadi piutang.
+        Jalankan patch <i>assets/sql/daftar_piutang_patch01.sql</i> pada database
+        agar status invoice <b>APPROVED (A)</b> ikut ditarik ke Daftar Piutang.
+        <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+    </div>
+<?php } ?>
 <div class="row">
 	<div class="col-sm-12">
 		<div class="card">
@@ -38,34 +54,36 @@
                             </a>
                         <?php endif; ?>
                             <!-- <a class="dropdown-item disabled" data-bs-toggle="modal" data-bs-target="#filter"  href="#"><i class="fa fa-filter"></i><?php echo '   Filter'; ?></a> -->
-                        <a class="dropdown-item" href="#"  onclick="reload_tablePOTrx()"><i class="fa fa-refresh"></i><?php echo '    Reload'; ?> </a>
+                        <a class="dropdown-item" href="#"  onclick="reload_tablePenjualanTrx(); reload_tablePenjualanApprvTrx(); return false;"><i class="fa fa-refresh"></i><?php echo '    Reload'; ?> </a>
                     </div>
                 </div>
             </div><!-- /.card-header -->
-            <!-- <ul class="nav nav-tabs" id="soTab" role="tablist">
+            <ul class="nav nav-tabs" id="pjTab" role="tablist">
                 <li class="nav-item" role="presentation">
-                    <button class="nav-link active" 
-                            id="so-tab" 
-                            data-bs-toggle="tab" 
-                            data-bs-target="#so-content" 
-                            type="button" 
+                    <button class="nav-link active"
+                            id="pj-tab"
+                            data-bs-toggle="tab"
+                            data-bs-target="#pj-content"
+                            type="button"
                             role="tab">
                         Penjualan
                     </button>
                 </li>
                 <li class="nav-item" role="presentation">
-                    <button class="nav-link" 
-                            id="pending-tab" 
-                            data-bs-toggle="tab" 
-                            data-bs-target="#pending-content" 
-                            type="button" 
+                    <button class="nav-link"
+                            id="pending-tab"
+                            data-bs-toggle="tab"
+                            data-bs-target="#pending-content"
+                            type="button"
                             role="tab">
-                        Daftar SO Belum Approve
+                        Daftar Penjualan Belum Approve
                     </button>
                 </li>
-            </ul> -->
+            </ul>
 
 			<div class="card-body">
+                <div class="tab-content" id="pjTabContent">
+                    <div class="tab-pane fade show active" id="pj-content" role="tabpanel">
                 <div class="row">
                     <div class="col-md-12">
                         <div class="table-responsive"  style='overflow-x:auto;'>
@@ -99,6 +117,56 @@
                         </div>
                     </div>
                 </div>
+                    </div><!-- /pj-content -->
+
+                    <div class="tab-pane fade" id="pending-content" role="tabpanel">
+                        <?php if (isset($dtl_akses['a_approve1']) && trim($dtl_akses['a_approve1']) === 't'): ?>
+                            <div class="d-flex justify-content-end mb-2">
+                                <button type="button" id="btn-approve-selected-pj" class="btn btn-success" disabled
+                                        title="Centang dokumen lalu klik untuk approve sekaligus">
+                                    <i class="fa fa-check-circle"></i> Approve Terpilih <span id="count-selected-pj">0</span>
+                                </button>
+                            </div>
+                        <?php endif; ?>
+                        <div class="row">
+                            <div class="col-md-12">
+                                <div class="table-responsive"  style='overflow-x:auto;'>
+                                    <table id="tablepenjualanapprvTrx" class="table table-bordered table-striped"  style="width:100%;" cellspacing="0">
+                                        <thead class="text-center">
+                                            <tr>
+                                                <?php if (isset($dtl_akses['a_approve1']) && trim($dtl_akses['a_approve1']) === 't'): ?>
+                                                    <th style="min-width:20px; text-align:center; vertical-align:middle;"><input type="checkbox" id="check-all-pj" title="Pilih semua"></th>
+                                                <?php else: ?>
+                                                    <th style="min-width:20px; text-align:center; vertical-align:middle;">&nbsp;</th>
+                                                <?php endif; ?>
+                                                <th style="min-width:10px; text-align:center; vertical-align:middle;">No.</th>
+                                                <th style="min-width:10px; text-align:center; vertical-align:middle;">Action</th>
+                                                <th style="min-width:100px; text-align:center; vertical-align:middle;">Docno</th>
+                                                <th style="min-width:100px; text-align:center; vertical-align:middle;">Tanggal</th>
+                                                <th style="min-width:50px; text-align:center; vertical-align:middle;">Kode Customer</th>
+                                                <th style="min-width:150px; text-align:center; vertical-align:middle;">Nama Customer</th>
+                                                <th style="min-width:150px; text-align:center; vertical-align:middle;">Alamat Customer</th>
+                                                <th style="min-width:100px; text-align:center; vertical-align:middle;">Kota Customer</th>
+                                                <th style="min-width:150px; text-align:center; vertical-align:middle;">Deliver To</th>
+                                                <th style="min-width:150px; text-align:center; vertical-align:middle;">Alamat Kirim</th>
+                                                <th style="min-width:100px; text-align:center; vertical-align:middle;">Kota Kirim</th>
+                                                <th style="min-width:100px; text-align:center; vertical-align:middle;">Currency</th>
+                                                <th style="min-width:100px; text-align:center; vertical-align:middle;">Tanggal Jatuh Tempo</th>
+                                                <th style="min-width:100px; text-align:center; vertical-align:middle;">Salesman</th>
+                                                <th style="min-width:200px; text-align:center; vertical-align:middle;">Keterangan</th>
+                                                <th style="min-width:150px; text-align:center; vertical-align:middle;">Cost Center</th>
+                                                <th style="min-width:80px; text-align:center; vertical-align:middle;">Status</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+                        </div>
+                    </div><!-- /pending-content -->
+                </div><!-- /tab-content -->
+
 			</div><!-- /.card-body -->
 		</div><!-- /.card -->
 	</div>

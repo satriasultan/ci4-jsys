@@ -10,11 +10,17 @@
 <!-- =========================================================
      v_add_penerimaankb.php - Corporate Style
      Referensi tampilan : persediaan/pnm_brng/v_add_pnm_brg.php
-     Catatan : perubahan hanya pada font, warna, spacing, dan
-               kerapian layout. Nama field, id, dan fungsi
-               JavaScript tidak diubah.
+     Catatan : input detail memakai GRID INLINE (pola LPB,
+               assets/pagejs/finance/penerimaankb_grid.js) agar
+               entry lebih cepat; modal detail lama tetap ada
+               tetapi tidak dipakai lagi oleh tombol toolbar.
      ========================================================= -->
 <link rel="stylesheet" href="<?= base_url('assets/css/corp-form.css') ?>">
+<?php
+    $pkb_grid_css_path = ROOTPATH . 'assets/pagejs/finance/penerimaankb_grid.css';
+    $pkb_grid_css_ver  = is_file($pkb_grid_css_path) ? filemtime($pkb_grid_css_path) : date('Ymd');
+?>
+<link rel="stylesheet" href="<?= base_url('assets/pagejs/finance/penerimaankb_grid.css') ?>?v=<?= $pkb_grid_css_ver ?>">
 <style>
     /* Suplemen khusus Penerimaan Kas/Bank: tabel detail & separator angka
        mengikuti tema corporate yang sama. */
@@ -269,110 +275,71 @@
             <div class="card mt-3 card-primary">
                 <div class="card-header d-flex align-items-center flex-wrap gap-2">
                     <h3 class="card-title mb-0 me-3">
-                        Detail Perkiraan
+                        <i class="fa fa-list-alt"></i> Detail Perkiraan
                     </h3>
+                    <div class="header-actions ms-auto">
+                        <span class="pkb-selected-info" id="penerimaanKBGridSelectedInfo">0 baris dipilih</span>
+                        <button type="button" class="btn btn-success btn-sm btn-detail-action" id="btnAddDetail"
+                                data-bs-toggle="tooltip" title="Input Data (Ctrl + Q / Alt + N)"
+                                aria-label="Tambah Detail" onclick="btnInputDetail()">
+                            <i class="fa fa-plus"></i>
+                        </button>
+                        <button type="button" class="btn btn-warning btn-sm btn-detail-action" id="btnEditDetail"
+                                data-bs-toggle="tooltip" title="Edit Data (Ctrl + E)"
+                                aria-label="Edit Detail" onclick="editSelectedPenerimaanKBDetail()" disabled>
+                            <i class="fa fa-edit"></i>
+                        </button>
+                        <button type="button" class="btn btn-danger btn-sm btn-detail-action" id="btnDeleteDetail"
+                                data-bs-toggle="tooltip" title="Hapus Data (Ctrl + D)"
+                                aria-label="Hapus Detail" onclick="deleteSelectedPenerimaanKBDetail()" disabled>
+                            <i class="fa fa-trash"></i>
+                        </button>
+                    </div>
                 </div>
                 <div class="card-body">
                     <div class="row g-3">
-
                         <div class="col-12">
-                            <!-- TARIK PIUTANG CUSTOMER -->
-                            <div class="d-flex justify-content-between align-items-center mb-2 w-100">
-
-                                <!-- KIRI : TARIK PIUTANG -->
-                                <button type="button"
-                                        class="btn btn-primary"
-                                        data-bs-toggle="tooltip"
+                            <div class="pkb-grid-topbar">
+                                <button type="button" class="btn btn-primary btn-sm" data-bs-toggle="tooltip"
                                         title="Tarik sisa piutang customer dari dokumen penjualan (status F)"
                                         onclick="btnTarikPenerimaanKB()">
                                     <i class="fas fa-search"></i> Tarik Piutang Customer
                                 </button>
 
-                                <!-- KANAN : ACTION DETAIL -->
-                                <div class="d-flex align-items-center gap-1 detail-action-toolbar">
-
-                                    <!-- TAMBAH -->
-                                    <button type="button"
-                                            class="btn btn-success btn-sm btn-detail-action"
-                                            id="btnAddDetail"
-                                            data-bs-toggle="tooltip"
-                                            title="Tambah Detail"
-                                            aria-label="Tambah Detail"
-                                            onclick="btnInputDetail()">
-                                        <i class="fa fa-plus"></i>
-                                    </button>
-
-                                    <!-- EDIT -->
-                                    <button type="button"
-                                            class="btn btn-warning btn-sm btn-detail-action"
-                                            id="btnEditDetail"
-                                            data-bs-toggle="tooltip"
-                                            title="Edit Detail"
-                                            aria-label="Edit Detail"
-                                            onclick="editSelectedPenerimaanKBDetail()"
-                                            disabled>
-                                        <i class="fa fa-edit"></i>
-                                    </button>
-
-                                    <!-- DELETE -->
-                                    <button type="button"
-                                            class="btn btn-danger btn-sm btn-detail-action"
-                                            id="btnDeleteDetail"
-                                            data-bs-toggle="tooltip"
-                                            title="Hapus Detail"
-                                            aria-label="Hapus Detail"
-                                            onclick="deleteSelectedPenerimaanKBDetail()"
-                                            disabled>
-                                        <i class="fa fa-trash"></i>
-                                    </button>
-
+                                <div class="pkb-grid-toolbar">
+                                    <label class="mb-0" for="penerimaanKBGridSearch">Search:</label>
+                                    <input type="text" id="penerimaanKBGridSearch" class="form-control form-control-sm"
+                                           placeholder="Cari no. bukti / perkiraan / keterangan..." autocomplete="off">
+                                    <span class="pkb-grid-count">
+                                        <i class="fa fa-list-ol"></i> Total: <strong id="penerimaanKBGridTotalRow">0</strong> baris
+                                    </span>
                                 </div>
-
                             </div>
-                        </div>
-                        <div class="allocation-box">
-                            <div class="table-responsive">
-                                <table id="tabpenerimaankbdtl"
-                                       class="table table-bordered table-hover table-sm mb-0"
-                                       width="100%">
-                                    <thead class="table-light">
+
+                            <div class="pkb-detail-scroll">
+                                <table id="penerimaanKBGrid" class="table table-bordered table-hover table-sm mb-0">
+                                    <thead>
                                         <tr>
-                                            <th width="30">
-                                                <input type="checkbox" id="checkAll">
-                                            </th>
-                                            <th>No. Bukti</th>
-                                            <th>Perkiraan</th>
-                                            <th>Keterangan</th>
-                                            <th class="text-center">DK</th>
-                                            <th>Cost/Profit Center</th>
-                                            <th class="text-end">Nilai</th>
+                                            <th width="34"><input type="checkbox" id="checkAll" aria-label="Pilih semua detail"></th>
+                                            <th style="min-width:150px;">No. Bukti</th>
+                                            <th style="min-width:260px;">Perkiraan</th>
+                                            <th style="min-width:220px;">Keterangan</th>
+                                            <th class="text-center" style="width:64px;">DK</th>
+                                            <th style="min-width:120px;">Cost/Profit Center</th>
+                                            <th class="text-end" style="min-width:140px;">Nilai</th>
+                                            <th style="width:84px;">Aksi</th>
                                         </tr>
                                     </thead>
-                                    <tbody id="bodyPenerimaanKBDetail">
-                                        <tr>
-                                            <td colspan="7" class="allocation-empty">
-                                                <i class="fa fa-box-open text-muted"></i>
-                                                Belum ada piutang yang dialokasikan.
-                                            </td>
-                                        </tr>
-                                    </tbody>
+                                    <tbody id="penerimaanKBGridBody"></tbody>
                                 </table>
                             </div>
 
-                            <!-- TOTAL ALOKASI NILAI -->
                             <div class="d-flex justify-content-end align-items-center border-top bg-light px-1 py-2">
-                                <label for="totalalokasi"
-                                       class="form-label mb-0 me-2 fw-semibold">
-                                    Total Alokasi
-                                </label>
-
-                                <input type="text"
-                                       name="totalalokasi"
-                                       id="totalalokasi"
+                                <label for="totalalokasi" class="form-label mb-0 me-2 fw-semibold">Total Alokasi</label>
+                                <input type="text" name="totalalokasi" id="totalalokasi"
                                        class="form-control form-control-sm text-end"
                                        style="max-width: 220px; font-size: 17px; font-weight: 700;"
-                                       value="0"
-                                       readonly>
+                                       value="0" readonly>
                             </div>
                         </div>
                     </div>
@@ -591,7 +558,7 @@
 
 </div><!-- /.corp-form-container -->
 
-<script type="application/javascript" src="<?= base_url('assets/pagejs/finance/penerimaankb.js') ?>?v=20261111b"></script>
+<script type="application/javascript" src="<?= base_url('assets/pagejs/finance/penerimaankb.js') ?>?v=20261220"></script>
 <script type="text/javascript">
     $(function() {
         $("#example1").dataTable();
@@ -715,3 +682,9 @@
 
 <!-- Autofill cabang default sesuai session user login (dijalankan setelah script utama) -->
 <script type="application/javascript" src="<?= base_url('assets/pagejs/finance/penerimaankb_branch_autofill.js') ?>"></script>
+<?php
+    $pkb_grid_js_path = ROOTPATH . 'assets/pagejs/finance/penerimaankb_grid.js';
+    $pkb_grid_js_ver  = is_file($pkb_grid_js_path) ? filemtime($pkb_grid_js_path) : date('Ymd');
+?>
+<!-- Grid detail inline (pola LPB): menggantikan input detail via modal -->
+<script type="application/javascript" src="<?= base_url('assets/pagejs/finance/penerimaankb_grid.js') ?>?v=<?= $pkb_grid_js_ver ?>"></script>

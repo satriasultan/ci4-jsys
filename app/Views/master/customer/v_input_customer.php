@@ -113,6 +113,7 @@
 <?php
 $isIT = isset($userinfo['rolename']) && trim($userinfo['rolename']) === 'IT';
 $disabled = $isIT ? '' : 'disabled';
+$customerTypeValue = isset($customertype) ? $customertype : 'CUSTOMER';
 ?>
 <div class="row">
     <!-- left column -->
@@ -161,10 +162,21 @@ $disabled = $isIT ? '' : 'disabled';
                                             <input type="text" name="kdcustomer" required class="form-control" id="kdcustomer" maxlength="60" <?= $type == 'UPDATE' ? 'disabled' : '' ?> placeholder="Kode Customer" style="text-transform:uppercase;">
                                         </div>
                                     </div>
-                                    <div class="col-md-6">
+                                    <div class="col-md-3">
                                         <div class="form-group">
                                             <label for="nmcustomer">Nama Customer</label>
                                             <input type="text" name="nmcustomer" required class="form-control" id="nmcustomer" maxlength="250" placeholder="Nama Customer" style="text-transform:uppercase;">
+                                        </div>
+                                    </div>
+                                    <div class="col-md-3">
+                                        <div class="form-group">
+                                            <label for="customertype">Tipe Customer</label>
+                                            <select name="customertype" id="customertype" class="form-control">
+                                                <option value="CUSTOMER" <?= $customerTypeValue == 'CUSTOMER' ? 'selected' : '' ?>>CUSTOMER</option>
+                                                <option value="CUSTDEST" <?= $customerTypeValue == 'CUSTDEST' ? 'selected' : '' ?>>CUSTDEST</option>
+                                                <option value="TRADER" <?= $customerTypeValue == 'TRADER' ? 'selected' : '' ?>>TRADER</option>
+                                                <option value="ENDUSER" <?= $customerTypeValue == 'ENDUSER' ? 'selected' : '' ?>>ENDUSER</option>
+                                            </select>
                                         </div>
                                     </div>
                                     <div class="col-md-3">
@@ -588,7 +600,7 @@ $disabled = $isIT ? '' : 'disabled';
                 </div>
                 <!-- /.card-body -->
                 <div class="card-footer">
-                    <a href="<?= base_url('master/data/customer') ?>" class="btn btn-default">Kembali</a>
+                    <a id="btnBackCustomer" href="<?= base_url('master/data/customer?customertype=' . $customerTypeValue) ?>" class="btn btn-default">Kembali</a>
                     <button id="btnSave" onclick="saveInputCustomer();" class="btn btn-primary float-right">Submit</button>
                 </div>
             </form>
@@ -607,7 +619,7 @@ $disabled = $isIT ? '' : 'disabled';
 
 
 
-<script type="application/javascript" src="<?= base_url('assets/pagejs/master/customer/customer.js') ?>"></script>
+<script type="application/javascript" src="<?= base_url('assets/pagejs/master/customer/customer.js') ?>?v=<?= @filemtime(FCPATH . 'assets/pagejs/master/customer/customer.js') ?>"></script>
 <script type="text/javascript">
     $(function() {
         $("#example1").dataTable();

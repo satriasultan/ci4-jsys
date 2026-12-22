@@ -30,7 +30,7 @@ function getMode() {
             type:       'LPB',
             previewUrl: HOST_URL + 'report/trans/previewLaporanLPB',
             bodyId:     'tblPreviewLPBBody',
-            colspan:    37        // No + 36 data (LPB -> PO -> PP -> jurnal hutang)
+            colspan:    47        // No + 46 data (LPB + master supplier/barang + jurnal hutang)
         };
     }
     if (jenis === 'void_po') {
@@ -228,7 +228,7 @@ function getMode() {
             type: 'BH',
             previewUrl: HOST_URL + 'report/trans/previewLaporanBukuHutang',
             bodyId: 'tblPreviewBHBody',
-            colspan: 8        // No + kode + nama + saldo awal + penambahan + pembayaran + saldo akhir + sisa hutang (aging)
+            colspan: 9        // No + kode + nama + curr + saldo awal + penambahan + pembayaran + saldo akhir + aging
         };
     }
     if (jenis === 'bukupiutang') {
@@ -291,7 +291,7 @@ function getMode() {
             type:       'NS',
             previewUrl: HOST_URL + 'report/trans/previewLaporanNeracaSaldo',
             bodyId:     'tblPreviewNSBody',
-            colspan:    11       // No + 10 data (saldo awal + mutasi + saldo akhir D/K)
+            colspan:    9        // COA, Nama, Induk, Saldo Awal, Debet, Kredit, Saldo Akhir, LEVEL_, Job
         };
     }
 
@@ -319,6 +319,41 @@ function getMode() {
         previewUrl: HOST_URL + 'report/trans/previewLaporanPP',
         bodyId:     'tblPreviewPPBody',
         colspan:    15
+    };
+}
+
+/* =========================================================
+   PARAMETER FILTER HALAMAN (dipakai preview, Excel, & filter header)
+   ========================================================= */
+function lapFilterParams() {
+    var mode = getMode();
+
+    var tgl = $('#lapTglRange').val() || '';
+    if (mode.type === 'LR') tgl = $('#lapTglSingle').val() || '';
+
+    return {
+        jenisLaporan:  $('#jenisLaporan').val(),
+        tglrange:      tgl,
+        periode:       $('#lapPeriode').val() || '',
+        docno:         $('#lapDocno').val() || '',
+        idbarang:      $('#lapIdbarang').val() || '',
+        kdsupplier:    $('#lapKdsupplier').val() || '',
+        kdprk:         $('#lapKdprk').val() || '',
+        colfilters:    $('#bbColFilters').val() || '',
+        jenisKasBank:  $('#lapJenisKasBank').val() || '',
+        interval:      $('#lapInterval').val() || 30,
+        horizon:       $('#lapHorizon').val() || 30,
+        status_hutang: $('#lapStatusHutang').val() || 'OUTSTANDING',
+        status_nota:   $('#lapStatusNota').val() || 'SEMUA',
+        statusJurnal:  $('#lapStatusJurnal').val() || 'POSTED',
+        journalType:   $('#lapJournalType').val() || '',
+        levelNeraca:   $('#lapLevelNeraca').val() || 5,
+        status_wo:     $('#lapStatusWo').val() || '',
+        wono:          $('#lapWono').val() || '',
+        cabang:        $('#lapCabang').val() || '',
+        pemohon:       $('#lapPemohon').val() || '',
+        kdcustomer:    $('#lapKdcustomer').val() || '',
+        idlocation:    $('#lapIdlocation').val() || ''
     };
 }
 
@@ -379,30 +414,10 @@ function tarikData(page) {
         url: mode.previewUrl,
         type: 'POST',
         dataType: 'json',
-        data: {
-            jenisLaporan: jenis,
-            tglrange:     tgl,
-            periode:      periode,
-            docno:        docno,
-            idbarang:     idbarang,
-            kdsupplier:   kdsupp,
-            kdprk:     $('#lapKdprk').val(),
-            colfilters:  $('#bbColFilters').val() || '',
-            jenisKasBank: $('#lapJenisKasBank').val() || '',
-            interval:  $('#lapInterval').val() || 30,
-            horizon:   $('#lapHorizon').val() || 30,
-            status_hutang: $('#lapStatusHutang').val() || 'OUTSTANDING',
-            status_nota:  $('#lapStatusNota').val() || 'SEMUA',
-            statusJurnal:  $('#lapStatusJurnal').val() || 'POSTED',
-            journalType:   $('#lapJournalType').val() || '',
-            levelNeraca:   $('#lapLevelNeraca').val() || 5,
-            cabang:       cabang,
-            pemohon:      pemohon,
-            kdcustomer:   kdcust,
-            idlocation:   idlocation,
-            page:         page,
-            perpage:      lapState.perpage
-        },
+        data: $.extend(lapFilterParams(), {
+            page:    page,
+            perpage: lapState.perpage
+        }),
         success: function (res) {
             if (!res || res.status !== 'ok') {
                 Swal.fire('Error', 'Gagal memuat data.', 'error');
@@ -488,62 +503,55 @@ function renderPreview(rows, page, perpage, mode) {
     rows.forEach(function (r, i) {
         
         if (mode.type === 'LPB') {
-        /* ---------- PEMBELIAN / PENERIMAAN BARANG: 36 kolom ---------- */
-        var supplier = $.trim(r.kdsupplier || '');
-        var nmSupp   = $.trim(r.nmsupplier || '');
-
-        if (nmSupp !== '') {
-            supplier = supplier !== '' ? supplier + ' - ' + nmSupp : nmSupp;
-        }
-
-        var job  = $.trim(r.job || '');
-        var nmJob = $.trim(r.nmjob || '');
-        if (nmJob !== '') {
-            job = job !== '' ? job + ' - ' + nmJob : nmJob;
-        }
-
-        var badgeJurnal = (r.status_jurnal === 'POSTED')
-            ? '<span class="badge badge-success">POSTED</span>'
-            : '<span class="badge badge-secondary">BELUM TERJURNAL</span>';
-
+        /* ---------- PEMBELIAN / PENERIMAAN BARANG: 46 kolom ---------- */
         html += '<tr>' +
             '<td>' + (startNo + i) + '</td>' +
-            '<td>' + escapeHtml(r.docnolpb) + '</td>' +
+            '<td>' + escapeHtml(r.no_jurnal) + '</td>' +
             '<td>' + escapeHtml(r.tgl_lpb) + '</td>' +
-            '<td>' + escapeHtml(r.jthtempo) + '</td>' +
-            '<td>' + escapeHtml(r.docnopo) + '</td>' +
-            '<td>' + escapeHtml(r.tgl_po) + '</td>' +
-            '<td>' + escapeHtml(r.docnopp) + '</td>' +
-            '<td>' + escapeHtml(r.tgl_pp) + '</td>' +
-            '<td>' + escapeHtml(supplier) + '</td>' +
-            '<td>' + escapeHtml(job) + '</td>' +
+            '<td>' + escapeHtml(r.tgl_jt) + '</td>' +
+            '<td>' + escapeHtml(r.currcode) + '</td>' +
+            '<td class="text-right">' + fmtNum(r.kurs) + '</td>' +
+            '<td>' + escapeHtml(r.kdsupplier) + '</td>' +
+            '<td>' + escapeHtml(r.nmsupplier) + '</td>' +
+            '<td>' + escapeHtml(r.alamat) + '</td>' +
+            '<td>' + escapeHtml(r.kota) + '</td>' +
+            '<td>' + escapeHtml(r.kdsalesman) + '</td>' +
+            '<td>' + escapeHtml(r.nmsalesman) + '</td>' +
             '<td>' + escapeHtml(r.idbarang) + '</td>' +
             '<td>' + escapeHtml(r.nmbarang) + '</td>' +
             '<td>' + escapeHtml(r.unit) + '</td>' +
             '<td class="text-right">' + fmtNum(r.qty_lpb) + '</td>' +
-            '<td class="text-right">' + ((r.qty_po === null || r.qty_po === undefined) ? '-' : fmtNum(r.qty_po)) + '</td>' +
-            '<td class="text-right">' + ((r.qty_pp === null || r.qty_pp === undefined) ? '-' : fmtNum(r.qty_pp)) + '</td>' +
-            '<td class="text-right">' + fmtNum(r.qty_diterima) + '</td>' +
-            '<td class="text-right' + (Number(r.sisa_po) > 0 ? ' text-danger' : '') + '">' + ((r.sisa_po === null || r.sisa_po === undefined) ? '-' : fmtNum(r.sisa_po)) + '</td>' +
-            '<td class="text-right">' + fmtNum(r.harga) + '</td>' +
-            '<td>' + escapeHtml(r.currcode) + '</td>' +
-            '<td class="text-right">' + fmtNum(r.kurs) + '</td>' +
-            '<td class="text-right">' + fmtNum(r.nilai_valas) + '</td>' +
-            '<td class="text-right">' + fmtNum(r.nilai_idr) + '</td>' +
-            '<td>' + escapeHtml(r.nofaktur) + '</td>' +
-            '<td>' + escapeHtml(r.nosj) + '</td>' +
+            '<td class="text-right">' + fmtNum(r.qty_bonus) + '</td>' +
+            '<td class="text-right">' + fmtNum(r.nilai_bonus) + '</td>' +
+            '<td class="text-right">' + fmtNum(r.nilai_bruto) + '</td>' +
+            '<td class="text-right">' + fmtNum(r.nilai_disc) + '</td>' +
+            '<td class="text-right">' + fmtNum(r.nilai_pajak) + '</td>' +
+            '<td>' + escapeHtml(r.ppn_non) + '</td>' +
             '<td>' + escapeHtml(r.capexno) + '</td>' +
-            '<td>' + escapeHtml(r.ket_pp) + '</td>' +
-            '<td>' + escapeHtml(r.ket_ppdtl) + '</td>' +
-            '<td>' + escapeHtml(r.ket_po) + '</td>' +
-            '<td>' + escapeHtml(r.ket_podtl) + '</td>' +
+            '<td>' + escapeHtml(r.job) + '</td>' +
+            '<td>' + escapeHtml(r.nmjob) + '</td>' +
+            '<td>' + escapeHtml(r.nofaktur) + '</td>' +
+            '<td class="text-right">' + fmtNum(r.biaya1) + '</td>' +
+            '<td class="text-right">' + fmtNum(r.biaya2) + '</td>' +
+            '<td>' + escapeHtml(r.idprincipal) + '</td>' +
+            '<td>' + escapeHtml(r.nmprincipal) + '</td>' +
             '<td>' + escapeHtml(r.ket_lpb) + '</td>' +
+            '<td>' + escapeHtml(r.npwp) + '</td>' +
+            '<td>' + escapeHtml(r.batch) + '</td>' +
+            '<td>' + escapeHtml(r.tgl_expired) + '</td>' +
+            '<td>' + escapeHtml(r.kadar) + '</td>' +
+            '<td>' + escapeHtml(r.tgl_lulus) + '</td>' +
+            '<td>' + escapeHtml(r.penanggung_jawab) + '</td>' +
+            '<td>' + escapeHtml(r.docnopo) + '</td>' +
+            '<td>' + escapeHtml(r.docnopp) + '</td>' +
+            '<td>' + escapeHtml(r.idjenisproduk) + '</td>' +
+            '<td>' + escapeHtml(r.nmjenisproduk) + '</td>' +
             '<td>' + escapeHtml(r.ket_lpbdtl) + '</td>' +
+            '<td>' + escapeHtml(r.ket_pp) + '</td>' +
             '<td>' + escapeHtml(r.idcoa_hutang) + '</td>' +
             '<td>' + escapeHtml(r.nmcoa_hutang) + '</td>' +
             '<td>' + escapeHtml(r.tgl_jurnal) + '</td>' +
             '<td class="text-right">' + fmtNum(r.nilai_hutang) + '</td>' +
-            '<td class="text-center">' + badgeJurnal + '</td>' +
         '</tr>';
     } else if (mode.type === 'VPO') {
             /* ---------- VOID PO: 19 kolom ---------- */
@@ -1360,6 +1368,7 @@ function renderPreview(rows, page, perpage, mode) {
                 '<td>' + (startNo + i) + '</td>' +
                 '<td>' + escapeHtml(r.kdsupplier) + '</td>' +
                 '<td>' + escapeHtml(r.nmsupplier) + '</td>' +
+                '<td class="text-center">' + escapeHtml(r.currcode || 'IDR') + '</td>' +
                 '<td class="text-right">' + fmtNum(r.saldo_awal) + '</td>' +
                 '<td class="text-right">' + fmtNum(r.penambahan) + '</td>' +
                 '<td class="text-right">' + fmtNum(r.pembayaran) + '</td>' +
@@ -1441,11 +1450,14 @@ function renderPreview(rows, page, perpage, mode) {
                 '</tr>';
         } else if (mode.type === 'BB') {
             /* ---------- BUKU BESAR DETAIL: 9 kolom ---------- */
-            // Konversi format tanggal dari YYYY-MM-DD ke DD-MM-YYYY
-            var tglBB = r.docdate;
-            if (tglBB && tglBB.indexOf('-') !== -1) {
-                var parts = tglBB.split('-');
-                if(parts.length === 3) tglBB = parts[2] + '-' + parts[1] + '-' + parts[0];
+            // Tanggal buku besar ditampilkan dengan format DD/MM/YYYY
+            var tglBB = r.docdate || '';
+            if (/^\d{2}-\d{2}-\d{4}$/.test(tglBB)) {
+                var partsBB = tglBB.split('-');
+                tglBB = partsBB[0] + '/' + partsBB[1] + '/' + partsBB[2];
+            } else if (/^\d{4}-\d{2}-\d{2}/.test(tglBB)) {
+                var pBB = tglBB.substring(0, 10).split('-');
+                tglBB = pBB[2] + '/' + pBB[1] + '/' + pBB[0];
             }
 
             html += '<tr>' +
@@ -1484,24 +1496,24 @@ function renderPreview(rows, page, perpage, mode) {
                 '<td>' + escapeHtml(r.cabang) + '</td>' +
                 '</tr>';
         } else if (mode.type === 'NS') {
-            /* ---------- NERACA SALDO - LEVEL: 11 kolom ---------- */
+            /* ---------- NERACA SALDO - LEVEL: 9 kolom ---------- */
             var lvlNS = parseInt(r.level, 10) || 0;
             var rowClsNS = '';
             if (lvlNS > 0 && lvlNS <= 2)            rowClsNS = 'ns-row-group';
             else if (r.kelompok === 'LABA RUGI')    rowClsNS = 'ns-row-laba-rugi';
 
+            /* Saldo Awal & Saldo Akhir disajikan NET:
+               debet = positif, kredit = negatif (tanpa kolom D/K terpisah) */
             html += '<tr' + (rowClsNS ? ' class="' + rowClsNS + '"' : '') + '>' +
-                '<td>' + (startNo + i) + '</td>' +
                 '<td>' + escapeHtml(r.idcoa) + '</td>' +
                 '<td class="ns-wrap">' + escapeHtml(r.nmcoa) + '</td>' +
-                '<td class="text-center">' + lvlNS + '</td>' +
-                '<td>' + escapeHtml(r.kelompok) + '</td>' +
-                '<td class="text-right">' + fmtNum(r.saldo_awal_debet) + '</td>' +
-                '<td class="text-right">' + fmtNum(r.saldo_awal_kredit) + '</td>' +
+                '<td class="text-center">' + escapeHtml(r.induk) + '</td>' +
+                '<td class="text-right">' + fmtNum(r.saldo_awal_net) + '</td>' +
                 '<td class="text-right">' + fmtNum(r.mutasi_debet) + '</td>' +
                 '<td class="text-right">' + fmtNum(r.mutasi_kredit) + '</td>' +
-                '<td class="text-right"><b>' + fmtNum(r.saldo_akhir_debet) + '</b></td>' +
-                '<td class="text-right"><b>' + fmtNum(r.saldo_akhir_kredit) + '</b></td>' +
+                '<td class="text-right"><b>' + fmtNum(r.saldo_akhir_net) + '</b></td>' +
+                '<td class="text-center">' + lvlNS + '</td>' +
+                '<td>' + escapeHtml(r.job) + '</td>' +
                 '</tr>';
         } else if (mode.type === 'JT') {
             /* ---------- JURNAL TRANSAKSI: 16 kolom ---------- */
@@ -1663,7 +1675,12 @@ function uhDate(v) {
     if (!v) return '';
     var s = String(v).substring(0, 10);
     var p = s.split('-');
-    if (p.length === 3) return p[2] + '-' + p[1] + '-' + p[0];
+    if (p.length === 3) {
+        // YYYY-MM-DD / YYYY-MM-DD HH:MM:SS  ->  DD/MM/YYYY
+        if (p[0].length === 4) return p[2] + '/' + p[1] + '/' + p[0];
+        // DD-MM-YYYY  ->  DD/MM/YYYY
+        return p[0] + '/' + p[1] + '/' + p[2];
+    }
     return s;
 }
 
@@ -2413,3 +2430,202 @@ function formatCOASelection(repo) {
     if (kd !== '' && nm !== '') return kd + ' - ' + nm;
     return nm || kd || repo.text;
 }
+
+/* =========================================================
+   FILTER HEADER (EXCEL-STYLE) UNTUK SEMUA LAPORAN
+   ---------------------------------------------------------
+   Peta: jenisLaporan -> daftar key kolom sesuai urutan <th>.
+   null = kolom tidak bisa difilter (mis. kolom No / kolom gabungan).
+   Laporan yang sudah punya filter header sendiri di view-nya
+   (Kartu Stock, Posisi/Penerimaan/Pemakaian Barang, Analisa Mutasi,
+   Buku Besar) tidak didaftarkan di sini.
+   ========================================================= */
+var LAP_HEADER_FILTER_KEYS = {
+    'outstanding': [
+        null, 'docno', 'docdate', 'cabang', 'pemohon', 'idbarang', 'nmbarang', 'unit',
+        'qty', 'qtypo', 'qtyvoid', 'qty_proses', 'description', 'capexno', 'keterangan_pp'
+    ],
+    'history': [
+        null, 'docno_pp', 'jurnal', 'docdate', 'userid', 'idbarang', 'qty', 'qty_realisasi',
+        'nama_user', 'nmbarang', 'unit', 'spec', 'ket_pp_header', 'ket_detail',
+        'tglpakai', 'job', 'status_outstanding'
+    ],
+    'outstanding_po': [
+        null, 'docno', 'docdate', 'cabang', 'kdsupplier', 'nmsupplier', 'pemohon', 'idbarang',
+        'nmbarang', 'unit', 'qty', 'qtybonus', 'qtylpb', 'qtyvoid', 'qty_proses', 'harga',
+        'nilai', 'multidisc', 'totaldiscount', 'nilaipajak', 'descriptionpo', 'descriptionpp',
+        'keterangan_po'
+    ],
+    'history_po': [
+        null, 'docno_po', 'jurnal', 'docdate', 'kdsupplier', 'nmsupplier', 'idbarang',
+        'nmbarang', 'qty', 'qty_realisasi', 'unit', 'nilai', 'job', 'nama_job', 'harga_po',
+        'ket_item_pp', 'tgl_kirim', 'status_outstanding'
+    ],
+    'void_po': [
+        null, 'docno', 'docdate', 'cabang', 'kdsupplier', 'nmsupplier', 'docnopo', 'idbarang',
+        'nmbarang', 'unit', 'qty', 'harga', 'nilai', 'descriptionpo', 'descriptionpp',
+        'capexno', 'keterangan_vp', 'currcode'
+    ],
+    'lpb': [
+        null, 'no_jurnal', 'tgl_lpb', 'tgl_jt', 'currcode', 'kurs', 'kdsupplier', 'nmsupplier',
+        'alamat', 'kota', 'kdsalesman', 'nmsalesman', 'idbarang', 'nmbarang', 'unit',
+        'qty_lpb', 'qty_bonus', 'nilai_bonus', 'nilai_bruto', 'nilai_disc', 'nilai_pajak',
+        'ppn_non', 'capexno', 'job', 'nmjob', 'nofaktur', 'biaya1', 'biaya2', 'idprincipal',
+        'nmprincipal', 'ket_lpb', 'npwp', 'batch', 'tgl_expired', 'kadar', 'tgl_lulus',
+        'penanggung_jawab', 'docnopo', 'docnopp', 'idjenisproduk', 'nmjenisproduk',
+        'ket_lpbdtl', 'ket_pp', 'idcoa_hutang', 'nmcoa_hutang', 'tgl_jurnal', 'nilai_hutang'
+    ],
+    'salesorder': [
+        null, 'docno', 'docdate', null, 'trader', 'enduser', 'pocust', 'ordernumber',
+        'idbarang', 'nmbarang', 'grade', 'sizes', 'cutlhmm', 'unit', 'qty_so', 'qty_do',
+        'qty_pjo', 'qty_realisasi', 'balance', 'harga', 'nilai', 'job', 'namajob'
+    ],
+    'penjualan': [
+        null, 'docno', 'docdate', 'docnoso', 'docdate_so', 'docnodo', 'docdate_do',
+        'docno_penerimaan', 'tgl_penerimaan', 'nilai_penerimaan', 'status', 'tgljt',
+        'currcode', 'kurs', 'kdcustomer', 'nmcustomer', 'alamatcustomer', 'nmkota',
+        'kdsalesman', 'nmsalesman', 'idbarang', 'nmbarang', 'qty', 'unit', 'harga',
+        'nilaidisc', 'nilaibruto', 'nilaipajak', 'nilai', 'job', 'namajob', 'npwp',
+        'market', 'region', 'idgudang', 'nmgudang', 'idspec', 'keteranganbarang',
+        'specbarang', 'idprincipal', 'nmprincipal', 'golongan', 'jenisproduk',
+        'kelompokbarang', 'desa', 'kecamatan', 'wilayah', 'keteranganpenjualan'
+    ],
+    'masterbarang': [
+        null, 'idbarang', 'nmbarang', 'minstock', 'ppersediaan', 'unit', 'description',
+        'discontinue', 'inputby', 'inputdate', 'idgroup', 'berat', 'lsize', 'psize', 'tsize',
+        'idtype', 'idgolonganbarang', 'idjenisproduk', 'idkelompokbarang', 'launchingdate',
+        'deflocation', 'batch', 'idprincipal', 'batasexpdate', 'fastmoving', 'withserialno',
+        'prksuratjalan', 'volume', 'lokasireff', 'satuandinkes', 'konversidinkes', 'job',
+        'approval', 'tglapproved', 'approvedby', 'prkrevenue', 'prkhpp', 'prkproduksi',
+        'kategoribarang', 'gw', 'kdtax', 'satuantax'
+    ],
+    'mastercustomer': [
+        null, 'kdcustomer', 'nmcustomer', 'cp', 'phone', 'fax', 'alamat', 'kodepos', 'npwp',
+        'keterangan', 'plafon', 'nmkota', 'nmmarket', 'blacklist', 'namanpwp', 'alamatnpwp',
+        'nmkotanpwp', 'email', 'jabatan', 'npkp', 'grade', 'koderetur', 'salesman',
+        'kolektor', 'billto', 'sendto', 'statusfpj', 'jthtempo', 'jenisidpembeli',
+        'idtkupembeli', 'namapsa', 'emailpsa', 'telppsa', 'noijinpsa', 'namaapoteker',
+        'kodestra', 'nosipa', 'telpapoteker', 'emailapoteker', 'alamatapoteker',
+        'masaberlakusipa', 'masaberlakupsa'
+    ],
+    'mastersupplier': [
+        null, 'kdsupplier', 'nmsupplier', 'cp', 'phone', 'fax', 'alamat', 'kodepos', 'npwp',
+        'keterangan', 'nmkota', 'nmmarket', 'email', 'jabatan', 'npkp', 'jthtempo'
+    ],
+    'poharian': [
+        null, 'docdate', 'docno', 'nmbarang', 'nmsupplier', 'qty', 'unit', 'harga',
+        'currcode', 'kurs', 'keterangan', 'senddate'
+    ],
+    'umurhutang': [
+        null, 'nobukti', 'tgl_doc', 'nofaktur', 'kdsupplier', 'nmsupplier', 'alamatsupplier',
+        'kdprk', 'nmprk', 'currcode', 'kurs', 'nilai_hutang', 'nilai_bayar', 'sisa', null,
+        'tgl_jt_supplier', 'tgl_jt', 'status_bayar', 'status_jt', 'umur', 'belum_jt',
+        'nilai_jt_1', 'nilai_jt_2', 'nilai_jt_3', 'nilai_jt_4', 'no_bukti', 'tgl_bayar',
+        'keterangan'
+    ],
+    'umurpiutang': [
+        null, 'docno', 'kdcustomer', 'nmcustomer', 'kdprk', 'nmprk', 'docdate', 'tgljt',
+        'dk', 'keterangan', 'currcode', 'kurs', 'nilai', 'nilai_belum_jt', 'nilai_jt_1',
+        'nilai_jt_2', 'nilai_jt_3', 'nilai_jt_4', 'umur', 'kodejob', 'namajob',
+        'alamatcustomer', 'kotacustomer', 'kdsalesman', 'nmsalesman'
+    ],
+
+    'umurpiutangglobal': [
+        null, 'kdcustomer', 'nmcustomer', 'alamatcustomer', 'kotacustomer', 'nmsalesman',
+        'jml_nota', 'belum_jt', 'jt_1', 'jt_2', 'jt_3', 'jt_4', 'total_sisa', 'terlambat',
+        'umur_maks', 'pct_total'
+    ],
+    'historynotapiutang': [
+        null, 'tgl', 'nobukti', 'no_bukti_bank', 'kdparty', 'nmparty', 'kdprk', 'nmprk',
+        'currcode', 'kurs', 'debet', 'kredit', 'saldo', 'tgl_jt', 'umur', 'status_nota',
+        'cabang', 'namajob'
+    ],
+    'historynotahutang': [
+        null, 'kdparty', 'nmparty', 'tgl', 'nobukti', 'no_bukti_bank', 'kdprk', 'nmprk',
+        'currcode', 'kurs', 'kredit', 'debet', 'saldo', 'tgl_jt', 'umur', 'status_nota',
+        'cabang', 'namajob'
+    ],
+    'posisihutang': [
+        null, 'kdprk', 'nmprk', 'kdsupplier', 'nmsupplier', 'jml_nota', 'tgl_nota_terakhir',
+        'tgl_jt_terdekat', 'saldo_awal', 'debet', 'kredit', 'saldo_akhir'
+    ],
+    'posisipiutang': [
+        null, 'kdprk', 'nmprk', 'currcode', 'kdcustomer', 'nmcustomer', 'saldo_awal',
+        'debet', 'kredit', 'saldo_akhir'
+    ],
+    'bukuhutang': [
+        null, 'kdsupplier', 'nmsupplier', 'currcode', 'saldo_awal', 'penambahan',
+        'pembayaran', 'saldo_akhir', 'umur_aging'
+    ],
+    'bukupiutang': [
+        null, 'tgl', 'kdcustomer', 'nmcustomer', 'kdprk', 'nmprk', 'jenis', 'bukti',
+        'nofaktur', 'keterangan', 'currcode', 'kurs', 'tgl_jt', 'debet', 'kredit', 'saldo',
+        'cabang'
+    ],
+    'proyeksihutang': [
+        null, 'kdsupplier', 'nmsupplier', 'nobukti', 'nofaktur', 'tgl_doc', 'tgl_jt', 'umur',
+        'nilai_hutang', 'nilai_bayar', 'sisa', 'sisa_idr', 'periode_label', 'prioritas', 'cabang'
+    ],
+    'proyeksipiutang': [
+        null, 'kdcustomer', 'nmcustomer', 'nobukti', 'nofaktur', 'tgl_doc', 'tgl_jt', 'umur',
+        'nilai_piutang', 'nilai_bayar', 'sisa', 'sisa_idr', 'periode_label', 'prioritas', 'cabang'
+    ],
+    'laporanwo': [
+        null, 'wono', 'bomno', 'keterangan_bom', 'batchno', 'idbarang', 'nmbarang', 'qty',
+        'dk', 'unit', 'hrg_stdcost', 'jns', 'finish_date', 'status_wo', 'jenis_transaksi',
+        'docno_realisasi'
+    ],
+    'kasbankdetail': [
+        null, 'kdprk', 'nmprk', 'currcode', 'tgl', 'docno', 'journal_type', 'ref_docno',
+        'keterangan', 'debet', 'kredit', 'saldo', 'cabang'
+    ],
+    'neracasaldo': [
+        'idcoa', 'nmcoa', 'induk', 'saldo_awal_net', 'mutasi_debet', 'mutasi_kredit',
+        'saldo_akhir_net', 'level', 'job'
+    ],
+    'jurnaltransaksi': [
+        null, 'jurnal_id', 'tgl', 'docno', 'journal_type', 'module', 'ref_docno', 'idcoa',
+        'nmcoa', 'keterangan', 'debet', 'kredit', 'cabang', 'currcode', 'status', 'cek_balance'
+    ],
+    'labarugi': [
+        null, 'parent', 'description', 'bulan_lalu', 'bulan_berjalan', 'tahun_berjalan', 'job'
+    ]
+};
+
+/* Muat komponen filter header bila belum ada di halaman */
+function lapLoadReportColFilter(cb) {
+    if (window.ReportColFilter) return cb();
+
+    var s = document.createElement('script');
+    s.src = HOST_URL + 'assets/pagejs/report/reportcolfilter.js';
+    s.onload = cb;
+    (document.body || document.head).appendChild(s);
+}
+
+/* Pasang filter header otomatis pada tabel preview laporan */
+$(function () {
+    if (!$('#jenisLaporan').length) return;
+
+    var jenis = $('#jenisLaporan').val() || 'outstanding';
+    var keys  = LAP_HEADER_FILTER_KEYS[jenis];
+    if (!keys) return;                       // laporan sudah punya filter sendiri
+
+    var mode   = getMode();
+    var $table = $('#' + mode.bodyId).closest('table');
+    if (!$table.length) return;
+    if ($table.find('thead th[data-cf]').length) return;
+
+    var tableId = $table.attr('id');
+    if (!tableId) return;
+
+    lapLoadReportColFilter(function () {
+        window.lapColFilter = new ReportColFilter({
+            table:    '#' + tableId,
+            hidden:   '#bbColFilters',
+            keys:     keys,
+            endpoint: mode.previewUrl,
+            extraData: function () { return lapFilterParams(); },
+            onApply:  function () { tarikData(1); }
+        });
+    });
+});

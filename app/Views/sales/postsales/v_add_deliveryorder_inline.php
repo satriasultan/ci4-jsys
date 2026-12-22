@@ -317,6 +317,51 @@
 
 
                             </div>
+                            <!-- Informasi dari Sales Order (read-only, tidak bisa diedit) -->
+                            <div class="row do-so-info-row">
+                                <div class="col-md-2">
+                                    <div class="form-group">
+                                        <label for="do_pocust">No. PO Customer</label>
+                                        <input type="text" id="do_pocust" class="form-control" readonly tabindex="-1"
+                                               placeholder="Dari Sales Order"
+                                               style="background:#e9ecef;text-transform:uppercase;">
+                                    </div>
+                                </div>
+                                <div class="col-md-2">
+                                    <div class="form-group">
+                                        <label for="do_ordernumber">Order Number</label>
+                                        <input type="text" id="do_ordernumber" class="form-control" readonly tabindex="-1"
+                                               placeholder="Dari Sales Order"
+                                               style="background:#e9ecef;text-transform:uppercase;">
+                                    </div>
+                                </div>
+                                <div class="col-md-3">
+                                    <div class="form-group">
+                                        <label for="do_customerdestination">Customer Destination</label>
+                                        <input type="text" id="do_customerdestination" class="form-control" readonly tabindex="-1"
+                                               placeholder="Dari Sales Order"
+                                               style="background:#e9ecef;text-transform:uppercase;">
+                                    </div>
+                                </div>
+                                <div class="col-md-3">
+                                    <div class="form-group">
+                                        <label for="do_trader">Trader</label>
+                                        <input type="text" id="do_trader" class="form-control" readonly tabindex="-1"
+                                               placeholder="Dari Sales Order"
+                                               style="background:#e9ecef;text-transform:uppercase;">
+                                    </div>
+                                </div>
+                                <div class="col-md-2">
+                                    <div class="form-group">
+                                        <label for="do_enduser">End User</label>
+                                        <input type="text" id="do_enduser" class="form-control" readonly tabindex="-1"
+                                               placeholder="Dari Sales Order"
+                                               style="background:#e9ecef;text-transform:uppercase;">
+                                    </div>
+                                </div>
+                            </div>
+
+
 
                         </div>
                 </div>
@@ -391,6 +436,10 @@
                                             <th>Item SO</th>
                                             <th>Item DO</th>
                                             <th>Spec</th>
+                                            <th>Size</th>
+                                            <th>Cut L</th>
+                                            <th>Unit L</th>
+                                            <th>Weight</th>
                                             <th class="so-col-unit">Satuan</th>
                                             <th>Qty SO</th>
                                             <th>Qty</th>

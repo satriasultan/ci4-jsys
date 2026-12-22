@@ -198,6 +198,22 @@
 
 <?php echo $message;?>
 <?php echo $showUnfinish; ?>
+<?php if (isset($sync_state) && $sync_state === 'error') { ?>
+    <div class="alert alert-warning alert-dismissible fade show" role="alert">
+        <i class="fa fa-exclamation-triangle"></i>
+        Sinkronisasi piutang penjualan (<i>sc_trx.fn_ar_sync_penjualan</i>) gagal dijalankan.
+        Data yang tampil mungkin belum terbaru.
+        <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+    </div>
+<?php } elseif (isset($sync_state) && $sync_state === 'pending') { ?>
+    <div class="alert alert-warning alert-dismissible fade show" role="alert">
+        <i class="fa fa-exclamation-triangle"></i>
+        Masih ada invoice penjualan final/approved yang belum menjadi piutang.
+        Jalankan patch <i>assets/sql/daftar_piutang_patch01.sql</i> pada database
+        agar status invoice <b>APPROVED (A)</b> ikut ditarik ke Daftar Piutang.
+        <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+    </div>
+<?php } ?>
 <div class="row">
     <div class="col-sm-12">
         <div class="card">

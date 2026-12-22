@@ -122,9 +122,32 @@ create table sc_mst.kolektor(
 alter table sc_mst.customer
 add column chold char(6)
 
+alter table sc_mst.customer add column customertype character(20) default 'CUSTOMER';
+## ada 3 kategori customertype
+
+#CUSTOMER
+CUSTDEST
+TRADER
+ENDUSER
+
 
 -- INSERT INTO sc_mst.kolektor
 --     (kdkolektor, nmkolektor, alamat, idkota ,createdby)
 -- VALUES
 --     ('MKT', 'MARKETING', 'RAYA TAMAN NO. 1 SEPANJANG', '3515','SYSTEM');
 -- END OF KOLEKTOR
+
+prompt
+
+di menu http://localhost:85/ci4-85/sales/postsales/addSalesOrder sales order ada 3 pilihan 
+
+customer destination, trader , end user tiap 2 field si sebelahnya ada button + jadi 1 dengan field input gunaya untuk
+penambahan dari masing-masing customer customertype  untuk ditambahkan ke tabel customer ,
+ jadi ada 4 customertype 
+
+CUSTOMER
+CUSTDEST
+TRADER
+ENDUSER
+dan setiap customertype yang lookup dari menu add salesorder jika tidak ada bisa ditambahkan manual muncul modal penambahan customer dengan customertype nya masing-masing
+codecustomer bisa automatis urut 4digit berdasarkan customertype nya 

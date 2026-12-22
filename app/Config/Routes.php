@@ -334,9 +334,13 @@ $routes->group('/ka/finance', ["namespace" => "App\Controllers\Finance"], functi
 
     $routes->add('getPenjualanCust', 'Finance::getPenjualanCust');
     $routes->add('tarikPiutangCustomer', 'Finance::tarikPiutangCustomer');
+    // Lookup piutang by No. Bukti (autofill grid detail Penerimaan KB)
+    $routes->post('lookupPiutangPenerimaanKB', 'Finance::lookupPiutangPenerimaanKB');
     $routes->add('addPenerimaanKB', 'Finance::addPenerimaanKB');
     $routes->add('detailPenerimaanKB', 'Finance::detailPenerimaanKB');
     $routes->add('list_tmp_penerimaankb_dtl', 'Finance::list_tmp_penerimaankb_dtl');
+    // Grid inline detail Penerimaan Kas/Bank (pola sama dengan LPB)
+    $routes->post('list_tmp_penerimaankb_dtl_grid', 'Finance::list_tmp_penerimaankb_dtl_grid');
     // $routes->add('showing_sikbsp_mst', 'Finance::showing_sikbsp_mst');
 
     $routes->add('clearEntryPenerimaanKB', 'Finance::clearEntryPenerimaanKB');
@@ -394,6 +398,9 @@ $routes->group('/ka/finance', ["namespace" => "App\Controllers\Finance"], functi
     $routes->add('addPengeluaranKB', 'Finance::addPengeluaranKB');
     $routes->add('detailPengeluaranKB', 'Finance::detailPengeluaranKB');
     $routes->add('list_tmp_pengeluarankb_dtl', 'Finance::list_tmp_pengeluarankb_dtl');
+    // Grid inline detail Pengeluaran Kas/Bank + lookup hutang by No. Bukti
+    $routes->post('list_tmp_pengeluarankb_dtl_grid', 'Finance::list_tmp_pengeluarankb_dtl_grid');
+    $routes->post('lookupHutangPengeluaranKB', 'Finance::lookupHutangPengeluaranKB');
     // $routes->add('showing_sikbsp_mst', 'Finance::showing_sikbsp_mst');
 
 
@@ -525,9 +532,15 @@ $routes->group('/tools/qtools', ["namespace" => "App\\Controllers\\Tools"], func
 });
 
 $routes->group('/tools/proses', ["namespace" => "App\Controllers\Tools"], function ($routes) {
-    /* Proses Tutup Bulan (Accounting Closing) - 4 tahap:
-       Registrasi -> Diagnostik -> Mulai Closing -> Tutup Periode */
+    /* Proses Tutup Bulan (Accounting Closing) - satu halaman 4 langkah:
+       Pilih periode -> Validasi & preview -> Preview jurnal -> Eksekusi closing. */
     $routes->add('tutupbulan', 'Closing::index');
+    $routes->post('closingPreview', 'Closing::closingPreview');
+    $routes->post('closingExecute', 'Closing::closingExecute');
+    $routes->post('closingReopen', 'Closing::closingReopen');
+    $routes->post('closingReport', 'Closing::closingReport');
+
+    /* Endpoint lama (kompatibilitas) */
     $routes->add('processTutupBulan', 'Closing::processTutupBulan');
     $routes->add('registerClosingPeriod', 'Closing::registerClosingPeriod');
     $routes->add('getClosingDiagnostics', 'Closing::getClosingDiagnostics');
@@ -582,6 +595,17 @@ $routes->group('/tools/proses', ["namespace" => "App\Controllers\Tools"], functi
     $routes->add('uploadSaldoAwalAR', 'SaldoAwalAR::uploadar');
     $routes->post('uploadSaldoAwalAR/validasi', 'SaldoAwalAR::validasiar');
     $routes->post('uploadSaldoAwalAR/proses', 'SaldoAwalAR::prosesar');
+
+    /* Upload Saldo Awal Perkiraan / GL (menu I.T.D.4).
+       Template resmi: import_gl_template.xls
+       (Perkiraan | Nama Perkiraan | Lvl | Saldo Awal).
+       Alur: upload -> staging JSON milik user -> kroscek ->
+             simpan final ke dokumen JUP (sc_tmp.jup + trigger finalize). */
+    $routes->add('uploadSaldoAwalGL', 'SaldoAwalGL::uploadgl');
+    $routes->post('uploadSaldoAwalGL/upload', 'SaldoAwalGL::prosesUploadGL');
+    $routes->post('uploadSaldoAwalGL/update', 'SaldoAwalGL::updateStagingGL');
+    $routes->post('uploadSaldoAwalGL/batal', 'SaldoAwalGL::batalGL');
+    $routes->post('uploadSaldoAwalGL/simpan', 'SaldoAwalGL::simpanFinalGL');
 
     /* Upload Master Barang (CSV) - menu I.T.D.8.
        Alur: upload CSV -> staging sc_im.mbarang_import (hanya barang baru &
@@ -942,6 +966,8 @@ $routes->group('/sales/postsales', ["namespace" => "App\Controllers\Sales"], fun
     $routes->add('finalEntrySalesOrder', 'PostSales::finalEntrySalesOrder');
     $routes->add('showing_salesordertemp', 'PostSales::showing_salesordertemp');
     $routes->add('updateStatusSalesOrder', 'PostSales::updateStatusSalesOrder');
+    // Approve beberapa Sales Order sekaligus (checkbox tab "Daftar SO Belum Approve")
+    $routes->post('approveMultiSalesOrder', 'PostSales::approveMultiSalesOrder');
 
 
     $routes->add('save_salesorder_detail', 'PostSales::save_salesorder_detail');
@@ -1062,6 +1088,8 @@ $routes->group('/sales/postsales', ["namespace" => "App\Controllers\Sales"], fun
     $routes->add('finalEntryPenjualan', 'PostSales::finalEntryPenjualan');
     $routes->add('showing_penjualantemp', 'PostSales::showing_penjualantemp');
     $routes->add('updateStatusPenjualan', 'PostSales::updateStatusPenjualan');
+    // Approve beberapa Penjualan sekaligus (checkbox tab "Daftar Penjualan Belum Approve")
+    $routes->post('approveMultiPenjualan', 'PostSales::approveMultiPenjualan');
 
 
     $routes->add('save_penjualan_detail', 'PostSales::save_penjualan_detail');
@@ -1086,6 +1114,10 @@ $routes->group('/sales/postsales', ["namespace" => "App\Controllers\Sales"], fun
     $routes->post('pjListSO', 'PostSales::pjListSO');
     $routes->post('pjListSODetail', 'PostSales::pjListSODetail');
     $routes->post('pjPullSO', 'PostSales::pjPullSO');
+    // Referensi SO (read-only) untuk header Penjualan (pocust / trader / dll)
+    $routes->post('pjSoRef', 'PostSales::pjSoRef');
+    // Hapus dokumen Penjualan final (detail + referensi jurnal + stok)
+    $routes->post('deletePenjualanFinal', 'PostSales::deletePenjualanFinal');
     $routes->add("recalculate_tax_temp", "PostSales::recalculate_tax_temp");
     $routes->post(
         'laporan_jurnal_transaksi_pjo', 'PostSales::laporan_jurnal_transaksi_pjo');
@@ -1229,6 +1261,13 @@ $routes->group('/sales/presales', ["namespace" => "App\Controllers\Sales"], func
     $routes->post('proformaPullPjoSelection', 'PreSales::proformaPullPjoSelection');
     $routes->post('proformaSaveDraft', 'PreSales::proformaSaveDraft');
     $routes->post('proformaRefreshTotals', 'PreSales::proformaRefreshTotals');
+    // Pastikan header proforma otomatis terbentuk saat customer dipilih
+    $routes->post('proformaPrepare', 'PreSales::proformaPrepare');
+    // Approval / Disapproval Invoice (otoritas a_approve1 kodemenu I.S.A.3)
+    $routes->post('list_proforma_apprv', 'PreSales::list_proforma_apprv');
+    $routes->post('updateStatusProforma', 'PreSales::updateStatusProforma');
+    $routes->post('approveMultiProforma', 'PreSales::approveMultiProforma');
+    $routes->post('markProformaPrinted', 'PreSales::markProformaPrinted');
 
 });
 
@@ -1254,6 +1293,10 @@ $routes->group('/master/data', ["namespace" => "App\Controllers\Master"], functi
     $routes->add("hapus_customer(:any)", "Customer::hapus_customer$1");
     $routes->add("del_customer(:any)", "Customer::del_customer$1");
     $routes->add("input_customer", "Customer::input_customer");
+    // Lookup & tambah cepat customer dari transaksi (Sales Order)
+    $routes->post("nextCustomerCode", "Customer::nextCustomerCode");
+    $routes->post("checkCustomerCode", "Customer::checkCustomerCode");
+    $routes->post("quickAddCustomer", "Customer::quickAddCustomer");
 
 
 

@@ -309,8 +309,12 @@
                                             <!-- <th>PO</th> -->
                                             <th>ID Barang</th>
                                             <th>Nama Barang</th>
+                                            <th>Grade</th>
+                                            <th>Sizes</th>
+                                            <th>Cut L (mm)</th>
+                                            <th>Unit L</th>
+                                            <th>Nama Item (PO)</th>
                                             <th>Principal</th>
-                                            <th>Gudang</th>
                                             <th>Spec</th>
                                             <th>Satuan</th>
                                             <th>Qty</th>
@@ -321,7 +325,10 @@
                                             <th>Biaya 1</th>
                                             <th>Biaya 2</th> -->
                                             <th>Nilai</th>
-                                            <th>BOM Description</th>
+                                            <th>ETD</th>
+                                            <th>ETA</th>
+                                            <th>Gudang</th>
+                                            <th style="max-width: 200px;">BOM Description</th>
                                             <!-- <th>Keterangan PP</th> -->
                                         </tr>
                                     </thead>
@@ -632,7 +639,13 @@
 
 </div>
 
-<script type="application/javascript" src="<?= base_url('assets/pagejs/sales/postsales/salesorder/salesorder_detail.js') ?>"></script>
+<?php
+/* Cache-busting JS detail Sales Order */
+$soDetailJsRel = 'assets/pagejs/sales/postsales/salesorder/salesorder_detail.js';
+$soDetailJsAbs = (defined('FCPATH') ? FCPATH : '') . $soDetailJsRel;
+$soDetailJsVer = is_file($soDetailJsAbs) ? filemtime($soDetailJsAbs) : date('YmdHis');
+?>
+<script type="application/javascript" src="<?= base_url($soDetailJsRel) ?>?v=<?= $soDetailJsVer ?>"></script>
 <script type="text/javascript">
     $(function() {
         $("#example1").dataTable();

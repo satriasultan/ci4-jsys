@@ -1188,6 +1188,8 @@ function saveSalesOrderDetail() {
         // formData.append('biayavol2', convertToDbNumber($('#biayavol').val()));
         // formData.append('alamatkirim', $('#alamatkirim').val());
         formData.append('keterangan', $('#keterangan').val());
+        // No. PO Customer ikut dikirim (validasi header di server)
+        formData.append('pocust', $('#pocust').val());
         // formData.append('estpakai', $('#estpakai').val());
 
         // docno gabungan (lebih aman pakai hidden header)

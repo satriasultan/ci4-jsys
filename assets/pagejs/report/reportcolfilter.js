@@ -78,6 +78,7 @@
             table:     '',
             hidden:    '#bbColFilters',
             endpoint:  '',
+            keys:      null,      // mode otomatis: array key per <th> (null = kolom tanpa filter)
             extraData: function () { return {}; },
             canReload: function () { return !!($('#lapTglRange').val() || ''); },
             onApply:   null
@@ -157,6 +158,28 @@
 
         injectStyle();
         self.syncFromInput();
+
+        /* Mode otomatis: pasang key filter pada <th> berdasarkan urutan kolom.
+           (dipakai laporan yang tidak menulis data-cf langsung di view) */
+        if ($.isArray(self.opts.keys) && self.opts.keys.length) {
+            $(self.opts.table + ' thead tr:first th').each(function (i) {
+                var key = self.opts.keys[i];
+                if (!key) return;
+                var $th = $(this);
+                if (!$th.attr('data-cf')) {
+                    $th.attr('data-cf', String(key));
+                    $th.attr('data-cf-label', $.trim($th.text()));
+                }
+            });
+        }
+
+        /* Pastikan input hidden tersedia (dipakai preview & cetak Excel) */
+        if (!$(self.opts.hidden).length) {
+            var $hidden = $('<input type="hidden" id="bbColFilters" name="colfilters" value="">');
+            var $form   = $('#formLaporanParam');
+            if ($form.length) $form.append($hidden);
+            else $(self.opts.table).closest('.card').append($hidden);
+        }
 
         $(self.opts.table + ' thead th[data-cf]').each(function () {
             var $th = $(this);

@@ -49,8 +49,226 @@ class Customer extends BaseController
         $data['dtl_akses'] = $this->m_role->detail_user_akses($role, $kmenu)->getRowArray();        
         $pterror = " and userid='$nama'";
         $this->m_trxerror->q_deltrxerror($pterror);
+        $data['customertype'] = $this->getCustomerType($this->request->getGet('customertype'));
         return $this->template->render('master/customer/v_list_customer',$data);
     }
+
+    private function getCustomerType($customertype = null)
+    {
+        $type = strtoupper(trim((string) $customertype));
+        $types = array('CUSTOMER', 'CUSTDEST', 'TRADER', 'ENDUSER');
+        return in_array($type, $types, true) ? $type : 'CUSTOMER';
+    }
+
+    /* =========================================================
+     * LOOKUP & TAMBAH CEPAT CUSTOMER DARI TRANSAKSI (SALES ORDER)
+     * customertype: CUSTOMER / CUSTDEST / TRADER / ENDUSER
+     * Kode customer otomatis: prefix tetap per tipe + nomor urut 4 digit
+     *   CUSTOMER -> C0001
+     *   CUSTDEST -> CD0001
+     *   TRADER   -> T0001
+     *   ENDUSER  -> E0001
+     * ========================================================= */
+    private function customerCodePrefix($customertype)
+    {
+        $type = $this->getCustomerType($customertype);
+
+        $prefixes = array(
+            'CUSTOMER' => 'C',
+            'CUSTDEST' => 'CD',
+            'TRADER'   => 'T',
+            'ENDUSER'  => 'E',
+        );
+
+        return array($type, $prefixes[$type]);
+    }
+
+    private function generateNextCustomerCode($customertype)
+    {
+        list($type, $prefix) = $this->customerCodePrefix($customertype);
+
+        $nomor = 0;
+        $row = $this->m_customer->q_max_nomor_kdcustomer($type, $prefix)->getRowArray();
+        if ($row && isset($row['nomor'])) {
+            $nomor = intval($row['nomor']);
+        }
+
+        $nomor++;
+        $attempt = 0;
+        $kdcustomer = $prefix . str_pad((string) $nomor, 4, '0', STR_PAD_LEFT);
+
+        // Pastikan kode hasil generate belum dipakai
+        while ($attempt < 100) {
+            $cek = $this->m_customer->q_cek_kdcustomer($kdcustomer)->getRowArray();
+            if (!$cek || intval($cek['jumlah']) === 0) {
+                break;
+            }
+            $nomor++;
+            $attempt++;
+            $kdcustomer = $prefix . str_pad((string) $nomor, 4, '0', STR_PAD_LEFT);
+        }
+
+        return array($type, $kdcustomer);
+    }
+
+    function nextCustomerCode()
+    {
+        list($type, $kdcustomer) = $this->generateNextCustomerCode($this->request->getPost('customertype'));
+
+        return $this->response->setJSON(array(
+            'status'       => true,
+            'customertype' => $type,
+            'kdcustomer'   => $kdcustomer,
+        ));
+    }
+
+    function checkCustomerCode()
+    {
+        $kdcustomer = strtoupper(trim((string) $this->request->getPost('kdcustomer')));
+
+        if ($kdcustomer === '') {
+            return $this->response->setJSON(array(
+                'status'     => true,
+                'exists'     => false,
+                'kdcustomer' => '',
+            ));
+        }
+
+        $cek = $this->m_customer->q_cek_kdcustomer($kdcustomer)->getRowArray();
+
+        return $this->response->setJSON(array(
+            'status'     => true,
+            'exists'     => ($cek && intval($cek['jumlah']) > 0),
+            'kdcustomer' => $kdcustomer,
+        ));
+    }
+
+    function quickAddCustomer()
+    {
+        $nama = trim((string) $this->session->get('nama'));
+
+        list($type, $autoKdcustomer) = $this->generateNextCustomerCode($this->request->getPost('customertype'));
+
+        $kdcustomerInput = strtoupper(trim((string) $this->request->getPost('kdcustomer')));
+        $nmcustomer = strtoupper(trim((string) $this->request->getPost('nmcustomer')));
+        $alamat     = strtoupper(trim((string) $this->request->getPost('alamat_kantor')));
+        $phone      = strtoupper(trim((string) $this->request->getPost('phone')));
+        $email      = strtoupper(trim((string) $this->request->getPost('email')));
+        $npwp       = strtoupper(trim((string) $this->request->getPost('npwp')));
+        $jthtempo   = trim((string) $this->request->getPost('jthtempo'));
+
+        if ($nmcustomer === '') {
+            return $this->response->setJSON(array(
+                'status'   => false,
+                'messages' => 'Nama customer wajib diisi',
+            ));
+        }
+
+        if (strlen($nmcustomer) > 200) {
+            return $this->response->setJSON(array(
+                'status'   => false,
+                'messages' => 'Nama customer maksimal 200 karakter',
+            ));
+        }
+
+        /* Kode customer: kosong = otomatis, atau diisi manual (maks. 6 karakter) */
+        if ($kdcustomerInput !== '') {
+            if (strlen($kdcustomerInput) > 8) {
+                return $this->response->setJSON(array(
+                    'status'   => false,
+                    'messages' => 'Kode customer maksimal 8 karakter',
+                ));
+            }
+
+            if (!preg_match('/^[A-Z0-9._-]+$/', $kdcustomerInput)) {
+                return $this->response->setJSON(array(
+                    'status'   => false,
+                    'messages' => 'Kode customer hanya boleh huruf, angka, titik, garis bawah, atau strip',
+                ));
+            }
+
+            $kdcustomer = $kdcustomerInput;
+        } else {
+            $kdcustomer = $autoKdcustomer;
+        }
+
+        $cekKode = $this->m_customer->q_cek_kdcustomer($kdcustomer)->getRowArray();
+        if ($cekKode && intval($cekKode['jumlah']) > 0) {
+            return $this->response->setJSON(array(
+                'status'   => false,
+                'messages' => 'Kode customer ' . $kdcustomer . ' sudah digunakan',
+            ));
+        }
+
+        // Hindari data ganda: nama sama pada tipe yang sama dikembalikan datanya
+        $existing = $this->m_customer->q_customer_by_name_type($type, $nmcustomer)->getRowArray();
+        if ($existing) {
+            return $this->response->setJSON(array(
+                'status'   => true,
+                'existing' => true,
+                'messages' => 'Customer sudah terdaftar dengan kode ' . trim($existing['kdcustomer']),
+                'items'    => array(
+                    'kdcustomer'    => trim($existing['kdcustomer']),
+                    'nmcustomer'    => trim($existing['nmcustomer']),
+                    'alamat_kantor' => trim($existing['alamat_kantor']),
+                    'grade'         => trim($existing['grade']),
+                    'jthtempo'      => $existing['jthtempo'],
+                    'customertype'  => trim($existing['customertype']),
+                ),
+            ));
+        }
+
+        $info = array(
+            'kdcustomer'    => $kdcustomer,
+            'nmcustomer'    => $nmcustomer,
+            'alamat_kantor' => ($alamat !== '' ? $alamat : null),
+            'phone'         => ($phone !== '' ? $phone : null),
+            'email'         => ($email !== '' ? $email : null),
+            'npwp'          => ($npwp !== '' ? $npwp : null),
+            'jthtempo'      => ($jthtempo !== '' && is_numeric($jthtempo) ? $jthtempo : null),
+            'chold'         => 'NO',
+            'customertype'  => $type,
+            'status'        => 'F',
+            'createdby'     => $nama,
+            'createddate'   => date('Y-m-d H:i:s'),
+        );
+
+        $this->db->transBegin();
+
+        if (!$this->db->table('sc_mst.customer')->insert($info)) {
+            $this->db->transRollback();
+
+            return $this->response->setJSON(array(
+                'status'   => false,
+                'messages' => 'Data customer gagal disimpan',
+            ));
+        }
+
+        $this->db->transCommit();
+
+        /* LOG AKTIVITAS : INPUT CUSTOMER (quick add dari Sales Order) */
+        try {
+            $this->logingdata->insert(trim($kdcustomer), 'I.M', 'I.M.B.1', $info);
+        } catch (\Throwable $e) {
+            log_message('warning', 'Log input customer gagal: ' . $e->getMessage());
+        }
+
+        return $this->response->setJSON(array(
+            'status'   => true,
+            'existing' => false,
+            'messages' => 'Customer ' . trim($kdcustomer) . ' berhasil ditambahkan',
+            'items'    => array(
+                'kdcustomer'    => trim($kdcustomer),
+                'nmcustomer'    => $nmcustomer,
+                'alamat_kantor' => $alamat,
+                'grade'         => '',
+                'jthtempo'      => ($jthtempo !== '' && is_numeric($jthtempo) ? $jthtempo : 0),
+                'customertype'  => $type,
+            ),
+        ));
+    }
+
+
 
     function list_customer(){
         $kmenu = 'I.M.B.1';
@@ -111,6 +329,7 @@ class Customer extends BaseController
 
             $row[] = $btnActions;
             $row[] = $lm->kdcustomer;
+            $row[] = trim($lm->customertype);
             $row[] = $lm->nmcustomer;
             $row[] = $lm->alamat_kantor;
             $row[] = $lm->namakotakab;
@@ -180,6 +399,7 @@ class Customer extends BaseController
         }
         $data['type']="INPUT";
         $data['nama']=$nama;
+        $data['customertype'] = $this->getCustomerType($this->request->getGet('customertype'));
 
         $data['back_url'] = base_url("master/data");
         $data['typeform'] = 'INPUT';
@@ -236,6 +456,7 @@ class Customer extends BaseController
         $data['type']="UPDATE";
         $data['nama']=$nama;
         $data['id']=$var;
+        $data['customertype'] = $this->getCustomerType($this->request->getGet('customertype'));
 
         $idParam = hex2bin($this->request->getGet('id'));
         $data['typeform'] = 'UPDATE';
@@ -296,6 +517,7 @@ class Customer extends BaseController
         $data['type']="DETAIL";
         $data['nama']=$nama;
         $data['id']=$var;
+        $data['customertype'] = $this->getCustomerType($this->request->getGet('customertype'));
 
         $idParam = $var;
         $data['typeform'] = 'DETAIL';
@@ -343,6 +565,16 @@ class Customer extends BaseController
             ]);
         }
 
+        // PROTEKSI : customer yang sudah memiliki transaksi tidak boleh dihapus
+        $trx = $this->m_customer->q_cek_customer_transaksi($customer['kdcustomer']);
+        if (!empty($trx)) {
+            return $this->response->setJSON([
+                'success' => false,
+                'message' => 'Data customer ' . trim($customer['kdcustomer']) .
+                    ' tidak dapat dihapus karena sudah memiliki transaksi ' . $trx['modul'] . '.'
+            ]);
+        }
+
         // soft delete
         $builder->where('id', $id);
         $builder->update([
@@ -379,6 +611,14 @@ class Customer extends BaseController
             ->select('id, kdcustomer, nmcustomer')
             ->where('id', $id)
             ->get()->getRowArray();
+
+        /* PROTEKSI : customer yang sudah memiliki transaksi tidak boleh dihapus */
+        if (!empty($row_customer)) {
+            $trx = $this->m_customer->q_cek_customer_transaksi($row_customer['kdcustomer']);
+            if (!empty($trx)) {
+                return redirect()->to(base_url('master/data/customer'));
+            }
+        }
 
         $builder->where('id',$id);
         $builder->delete();
@@ -439,6 +679,7 @@ class Customer extends BaseController
             $kdcustomer          = strtoupper(trim($dataprocess->kdcustomer));
             $nmcustomer      = strtoupper(trim($dataprocess->nmcustomer));
             $chold = $dataprocess->chold;
+            $customertype = $this->getCustomerType(isset($dataprocess->customertype) ? $dataprocess->customertype : '');
 
             $provinsi_kantor = $dataprocess->provinsi_kantor;
             $kota_kantor = $dataprocess->kota_kantor;
@@ -534,6 +775,7 @@ class Customer extends BaseController
                     'kdcustomer' => $kdcustomer,
                     'nmcustomer' => $nmcustomer,
                     'chold' => $chold,
+                    'customertype' => $customertype,
 
                     'provinsi_kantor' => $provinsi_kantor,
                     'kota_kantor'     => $kota_kantor,
@@ -697,6 +939,11 @@ class Customer extends BaseController
                     'updatedate'=> $createddate
                 ];
 
+                // customertype hanya ikut diupdate bila dikirim dari form
+                if (isset($dataprocess->customertype) && trim((string) $dataprocess->customertype) !== '') {
+                    $info['customertype'] = $customertype;
+                }
+
 
                     // if ($status !== null) {
                     //     $info['status'] = $status;
@@ -726,6 +973,21 @@ class Customer extends BaseController
                 $builder = $this->db->table('sc_mst.customer');
                 $builder->where('id' , $id);
                 $row_customer = $this->db->table('sc_mst.customer')->where('id', $id)->get()->getRowArray();
+
+                // PROTEKSI : customer yang sudah memiliki transaksi tidak boleh dihapus
+                if (!empty($row_customer)) {
+                    $trx = $this->m_customer->q_cek_customer_transaksi($row_customer['kdcustomer']);
+                    if (!empty($trx)) {
+                        $getResult = array(
+                            'status' => false,
+                            'messages' => 'Data customer ' . trim($row_customer['kdcustomer']) .
+                                ' tidak dapat dihapus karena sudah memiliki transaksi ' . $trx['modul'] . '.'
+                        );
+                        echo json_encode($getResult);
+                        return;
+                    }
+                }
+
                 if ($builder->delete()) {
                     /* LOG AKTIVITAS : DELETE CUSTOMER */
                     $this->logingdata->delete(trim($kdcustomer), 'I.M', 'I.M.B.1', [

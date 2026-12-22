@@ -9,6 +9,26 @@ use function PHPUnit\Framework\isEmpty;
 class PreSales extends BaseController
 {
 
+    /**
+     * Catat aktivitas transaksi penjualan ke sc_log.logtrans.
+     * Log tidak boleh menggagalkan proses bisnis.
+     */
+    private function salesLog($menu, $docno, $action, array $data = [], $uniqueid = null)
+    {
+        $docno = trim((string) $docno);
+
+        if ($docno === '') {
+            return false;
+        }
+
+        try {
+            return $this->logingdata->write($docno, $action, 'I.S', $menu, $data, $uniqueid);
+        } catch (\Throwable $e) {
+            log_message('error', 'salesLog: ' . $e->getMessage());
+            return false;
+        }
+    }
+
     public function taskmanagement()
     {
         $data['title']="Task Management";
@@ -1041,13 +1061,21 @@ class PreSales extends BaseController
             // $row[] = $no;
             $row[] = $lm->idurut;
             //item
+            $kdBarang = trim((string) $lm->idbarang);
+            $nmBarang = trim((string) $lm->nmbarang);
+            $kdEsc    = htmlspecialchars($kdBarang, ENT_QUOTES, 'UTF-8');
+            $nmEsc    = htmlspecialchars($nmBarang, ENT_QUOTES, 'UTF-8');
+
+            /* Baris MULTI menyimpan nmbarang = "docno - keterangan" (sc_trx.penjualan),
+               jadi kode barang tidak perlu ditulis ulang di depan nama. */
+            $labelBarang = ($kdBarang !== '' && $nmBarang !== ''
+                    && strncasecmp($nmBarang, $kdBarang, strlen($kdBarang)) === 0)
+                ? $nmEsc
+                : $kdEsc . ' <i class="fa fa-circle text-success" style="font-size:8px;"></i> ' . $nmEsc;
+
             $row[] = '<select disabled class="idbarang-dropdown" style="width: 100%; height: 20px!important; font-size: 12px;" data-id="' . htmlspecialchars($lm->idurut, ENT_QUOTES, 'UTF-8') . '">
                 <option value="" disabled>-- Choose --</option>
-                <option value="' . htmlspecialchars($lm->idbarang, ENT_QUOTES, 'UTF-8') . '">'
-                . htmlspecialchars($lm->idbarang, ENT_QUOTES, 'UTF-8') .
-                ' <i class="fa fa-circle text-success" style="font-size:8px;"></i> ' .
-                htmlspecialchars($lm->nmbarang, ENT_QUOTES, 'UTF-8') .
-                '</option>
+                <option value="' . $kdEsc . '">' . $labelBarang . '</option>
             </select>';
 
 
@@ -1124,13 +1152,21 @@ class PreSales extends BaseController
             // $row[] = $no;
             $row[] = $lm->idurut;
             //item
+            $kdBarang = trim((string) $lm->idbarang);
+            $nmBarang = trim((string) $lm->nmbarang);
+            $kdEsc    = htmlspecialchars($kdBarang, ENT_QUOTES, 'UTF-8');
+            $nmEsc    = htmlspecialchars($nmBarang, ENT_QUOTES, 'UTF-8');
+
+            /* Baris MULTI menyimpan nmbarang = "docno - keterangan" (sc_trx.penjualan),
+               jadi kode barang tidak perlu ditulis ulang di depan nama. */
+            $labelBarang = ($kdBarang !== '' && $nmBarang !== ''
+                    && strncasecmp($nmBarang, $kdBarang, strlen($kdBarang)) === 0)
+                ? $nmEsc
+                : $kdEsc . ' <i class="fa fa-circle text-success" style="font-size:8px;"></i> ' . $nmEsc;
+
             $row[] = '<select disabled class="idbarang-dropdown" style="width: 100%; height: 20px!important; font-size: 12px;" data-id="' . htmlspecialchars($lm->idurut, ENT_QUOTES, 'UTF-8') . '">
                 <option value="" disabled>-- Choose --</option>
-                <option value="' . htmlspecialchars($lm->idbarang, ENT_QUOTES, 'UTF-8') . '">'
-                . htmlspecialchars($lm->idbarang, ENT_QUOTES, 'UTF-8') .
-                ' <i class="fa fa-circle text-success" style="font-size:8px;"></i> ' .
-                htmlspecialchars($lm->nmbarang, ENT_QUOTES, 'UTF-8') .
-                '</option>
+                <option value="' . $kdEsc . '">' . $labelBarang . '</option>
             </select>';
 
 
@@ -1205,7 +1241,10 @@ class PreSales extends BaseController
         $paramdtl2 = " and coalesce(inputby,'')='$nama'";
 
         $header = $this->m_presales->q_offering_master_temp($param);
-        $status = trim($header->getRowArray()['status']);
+        $headerRowOffering = $header->getRowArray();
+        $status = trim((string) ($headerRowOffering['status'] ?? ''));
+        $docnoOffering = trim((string) ($headerRowOffering['docno'] ?? ''));
+        $isUpdateOffering = ($docnoOffering !== '' && $this->db->table('sc_trx.offering')->where('docno', $docnoOffering)->countAllResults() > 0);
         $cek = $this->m_presales->q_offering_dtl_temp($paramdtl);
         $cek2 = $this->m_presales->q_offering_dtl_temp($paramdtl2);
 
@@ -1272,6 +1311,14 @@ class PreSales extends BaseController
 
                 // $docno = trim(bin2hex(trim($dtlerror['nomorakhir1'])));
 
+                $this->salesLog('I.S.A.2', $docnoOffering, $isUpdateOffering ? 'U' : 'I', [
+                    'docno'      => $docnoOffering,
+                    'brand'      => $brand,
+                    'size'       => $size,
+                    'qty'        => $qty,
+                    'status'     => 'F',
+                ]);
+
                 return redirect()->to(base_url('/sales/presales/offering'));
             } else {
                 $infotrxerror = array(
@@ -1300,6 +1347,11 @@ class PreSales extends BaseController
         $iupdate = array('status' => 'C');
         $builder->where('docno', $docno);
         if ($builder->update($iupdate)) {
+            $this->salesLog('I.S.A.2', $docno, 'C', [
+                'docno'  => trim((string) $docno),
+                'status' => 'C',
+            ]);
+
             // // Hapus data dari tabel offering dan offeringdtl sesuai docno dan status 'C'
             // $builder->where('docno', $docno); 
             // $builder->where('status', 'C');
@@ -1590,7 +1642,7 @@ class PreSales extends BaseController
 
     public function proforma()
     {
-        $data['title']="Proforma Invoice & Invoicing";
+        $data['title']="Invoicing";
         $dtlbranch=$this->m_global->q_branch()->getRowArray();
         $branch=$dtlbranch['branch'];
         /* CODE UNTUK VERSI*/
@@ -1636,6 +1688,10 @@ class PreSales extends BaseController
             $body = " Entry not finished found....!!!";
             $data['showUnfinish'] = $this->m_trxerror->unfinish($nama, $urlclear, $urlnext, $title, $body);
         } else { $data['showUnfinish'] = '' ; }
+
+        /* Otoritas menu (approval / disapprove invoice) */
+        $role = trim((string) $this->session->get('roleid'));
+        $data['dtl_akses'] = $this->m_role->detail_user_akses($role, $kodemenu)->getRowArray();
 
         //auto insert unit
         $pterror = " and userid='$nama'";
@@ -1701,6 +1757,7 @@ class PreSales extends BaseController
         $role = trim((string) $this->session->get('roleid'));
         $akses = $this->m_role->detail_user_akses($role, 'I.S.A.3')->getRowArray();
         $canUpdate = trim((string) ($akses['a_update'] ?? '')) === 't';
+        $canApprove = trim((string) ($akses['a_approve1'] ?? '')) === 't';
 
         $list = $this->m_presales->get_t_front_proforma_view();
         $data = array();
@@ -1709,6 +1766,7 @@ class PreSales extends BaseController
             $no++;
             $row = array();
             $canModify = $canUpdate && trim((string) $lm->inputby) === $nama;
+            $statusCode = strtoupper(trim((string) ($lm->status ?? '')));
             // $row[] = '<div class="dropdown">
             //                 <button class="btn btn-primary btn-sm dropdown-toggle " style="margin:0px; color:#FFFFFF;" id="menu1" type="button" data-bs-toggle="dropdown" autocomplete="off" aria-expanded="false"><i class="fa fa-bars"></i>
             //                     <span class="caret"></span></button>
@@ -1731,11 +1789,34 @@ class PreSales extends BaseController
                 <i class="fa fa-eye"></i> Detail Proforma Invoice 
             </a>';
 
-            $printBtn = '<a style="background-color: #00ff8e;" class="dropdown-item" 
-                            href="' . base_url('sales/presales/show_proforma') . '/?id=' . bin2hex(trim($lm->docno)) . '&docno=' . bin2hex(trim($lm->docno)) . '" 
-                            onclick="return confirm(\'Print This Data Detail : ' . trim($lm->docno) . '\')">
-                            <i class="fa fa-print"></i> Print Proforma Invoice 
-                        </a>';
+            $printBtn = '';
+            /* Tombol cetak hanya muncul setelah invoice di-approve (A) / sudah tercetak (P) */
+            if (in_array($statusCode, ['A', 'P'], true)) {
+                $printBtn = '<a style="background-color: #00ff8e;" class="dropdown-item" 
+                                href="' . base_url('sales/presales/show_proforma') . '/?id=' . bin2hex(trim($lm->docno)) . '&docno=' . bin2hex(trim($lm->docno)) . '" 
+                                onclick="return confirm(\'Print This Data Detail : ' . trim($lm->docno) . '\')">
+                                <i class="fa fa-print"></i> Print Proforma Invoice 
+                            </a>';
+            }
+
+            $approveBtn = '';
+            $disapproveBtn = '';
+
+            if ($canApprove) {
+                if (in_array($statusCode, ['F', 'D'], true)) {
+                    $approveBtn = '<a class="dropdown-item bg-success" href="#" 
+                        onclick="proformaSetStatus(\'' . htmlspecialchars(trim($lm->docno), ENT_QUOTES, 'UTF-8') . '\', \'A\'); return false;">
+                        <i class="fa fa-check-circle"></i> Approve
+                    </a>';
+                }
+
+                if ($statusCode === 'A') {
+                    $disapproveBtn = '<a class="dropdown-item bg-danger" href="#" 
+                        onclick="proformaSetStatus(\'' . htmlspecialchars(trim($lm->docno), ENT_QUOTES, 'UTF-8') . '\', \'D\'); return false;">
+                        <i class="fa fa-times-circle"></i> Disapprove
+                    </a>';
+                }
+            }
 
             $deleteBtn = '<a class="dropdown-item bg-danger" 
                             href="' . base_url('sales/presales/deleteProforma') . '/?id=' . bin2hex(trim($lm->docno)) . '&docno=' . bin2hex(trim($lm->docno)) . '" 
@@ -1753,9 +1834,9 @@ class PreSales extends BaseController
             $statusDesc = strtoupper(trim((string) ($lm->status_desc ?? $lm->status ?? '')));
 
             if (!in_array($statusDesc, ['CETAK/PRINT', 'CANCEL', 'CANCELED'], true)) {
-                $actionButtons = $detailBtn . $printBtn;
-                if ($canModify) {
-                    $actionButtons = $updateBtn . $printBtn . $deleteBtn . $detailBtn;
+                $actionButtons = $detailBtn . $printBtn . $approveBtn . $disapproveBtn;
+                if ($canModify && in_array($statusCode, ['F', 'D'], true)) {
+                    $actionButtons = $updateBtn . $printBtn . $deleteBtn . $detailBtn . $approveBtn . $disapproveBtn;
                 }
 
                 $dropdownMenu = '<div class="dropdown">
@@ -1767,13 +1848,14 @@ class PreSales extends BaseController
                     $actionButtons . '</div>
                                 </div>';
             } else {
-                // Status CETAK/PRINT atau CANCEL: hanya Detail.
+                // Status CETAK/PRINT: Detail + cetak ulang. CANCEL: hanya Detail.
+                $canceled = in_array($statusDesc, ['CANCEL', 'CANCELED'], true);
                 $dropdownMenu = '<div class="dropdown">
                                     <button class="btn btn-primary btn-sm dropdown-toggle" style="margin:0px; color:#FFFFFF;" 
                                         id="menu1" type="button" data-bs-toggle="dropdown" autocomplete="off" aria-expanded="false">
                                         <i class="fa fa-bars"></i><span class="caret"></span>
                                     </button>
-                                    <div class="dropdown-menu" role="menu">' . $detailBtn . '</div>
+                                    <div class="dropdown-menu" role="menu">' . ($canceled ? $detailBtn : ($detailBtn . $printBtn)) . '</div>
                                 </div>';
             }
 
@@ -1807,6 +1889,12 @@ class PreSales extends BaseController
                 case 'FINAL USER':
                     $badgeClass = 'badge-info';
                     break;
+                case 'APPROVED':
+                    $badgeClass = 'badge-success';
+                    break;
+                case 'DISAPPROVED':
+                    $badgeClass = 'badge-danger';
+                    break;
                 case 'DITARIK PO':
                     $badgeClass = 'badge-success';
                     break;
@@ -1839,6 +1927,373 @@ class PreSales extends BaseController
             "data" => $data,
         );
         echo $this->fiky_encryption->jDatatable($output);
+    }
+
+    /**
+     * Daftar Invoice/Proforma untuk tab "Daftar Belum Approve" (semua user).
+     * Otoritas a_approve1 (kodemenu I.S.A.3) untuk checkbox approve.
+     */
+    function list_proforma_apprv(){
+        $role = trim((string) $this->session->get('roleid'));
+        $akses = $this->m_role->detail_user_akses($role, 'I.S.A.3')->getRowArray();
+        $canApprove = trim((string) ($akses['a_approve1'] ?? '')) === 't';
+
+        $list = $this->m_presales->get_t_front_proforma_apprv_view();
+        $data = array();
+        $no = isset($_POST['start']) ? (int) $_POST['start'] : 0;
+
+        foreach ($list as $lm) {
+            $no++;
+            $row = array();
+
+            $docno  = trim((string) ($lm->docno ?? ''));
+            $docHex = bin2hex($docno);
+            $st     = strtoupper(trim((string) ($lm->status ?? '')));
+            $stDesc = strtoupper(trim((string) ($lm->status_desc ?? $st)));
+
+            /* Checkbox bulk approve: hanya status FINAL USER (F) */
+            $chkCell = '<div class="text-center"><input type="checkbox" disabled></div>';
+            if ($canApprove && $st === 'F') {
+                $chkCell = '<div class="text-center"><input type="checkbox" class="row-approve-pf"'
+                    . ' value="' . htmlspecialchars($docno, ENT_QUOTES, 'UTF-8') . '"'
+                    . ' data-status="' . htmlspecialchars($st, ENT_QUOTES, 'UTF-8') . '"></div>';
+            }
+
+            $detailBtn = '<a class="dropdown-item" style="background-color:#3badf6;"
+                href="' . base_url('sales/presales/detailProforma') . '/?id=' . $docHex . '&docno=' . $docHex . '"
+                onclick="return confirm(\'View This Detail : ' . htmlspecialchars($docno, ENT_QUOTES, 'UTF-8') . '\')">
+                <i class="fa fa-eye"></i> Detail
+            </a>';
+
+            $approveBtn = '';
+            $disapproveBtn = '';
+
+            if ($canApprove && $st === 'F') {
+                $approveBtn = '<a class="dropdown-item bg-success" href="#"
+                    onclick="proformaSetStatus(\'' . htmlspecialchars($docno, ENT_QUOTES, 'UTF-8') . '\', \'A\'); return false;">
+                    <i class="fa fa-check-circle"></i> Approve
+                </a>';
+            }
+
+            if ($canApprove && $st === 'A') {
+                $disapproveBtn = '<a class="dropdown-item bg-danger" href="#"
+                    onclick="proformaSetStatus(\'' . htmlspecialchars($docno, ENT_QUOTES, 'UTF-8') . '\', \'D\'); return false;">
+                    <i class="fa fa-times-circle"></i> Disapprove
+                </a>';
+            }
+
+            $menuContent = $detailBtn . $approveBtn . $disapproveBtn;
+
+            /* Tombol cetak tersedia setelah invoice di-approve (A) / tercetak (P) */
+            if (in_array($st, ['A', 'P'], true)) {
+                $printBtn = '<a class="dropdown-item" style="background-color:#00ff8e;"
+                    href="' . base_url('sales/presales/show_proforma') . '/?id=' . $docHex . '&docno=' . $docHex . '"
+                    onclick="return confirm(\'Print : ' . htmlspecialchars($docno, ENT_QUOTES, 'UTF-8') . '\')">
+                    <i class="fa fa-print"></i> Print
+                </a>';
+
+                $menuContent = $detailBtn . $printBtn . $approveBtn . $disapproveBtn;
+            }
+
+            $dropdownMenu = '<div class="dropdown">
+                <button class="btn btn-primary btn-sm dropdown-toggle" type="button"
+                        data-bs-toggle="dropdown" aria-expanded="false">
+                    <i class="fa fa-bars"></i>
+                </button>
+                <div class="dropdown-menu">' . $menuContent . '</div>
+            </div>';
+
+            $badge = ($st === 'A') ? 'badge-success' : 'badge-info';
+
+            $row[] = $chkCell;
+            $row[] = $dropdownMenu;
+            $row[] = '<span style="font-weight:bold">' . htmlspecialchars($docno, ENT_QUOTES, 'UTF-8') . '</span>';
+            $row[] = !empty($lm->docdate) ? date('d-m-Y', strtotime($lm->docdate)) : '';
+            $row[] = htmlspecialchars(trim((string) ($lm->jnsinvoice ?? '')), ENT_QUOTES, 'UTF-8');
+            $row[] = htmlspecialchars(trim((string) ($lm->nmcust ?? $lm->nmcustomer ?? '')), ENT_QUOTES, 'UTF-8');
+            $row[] = htmlspecialchars(trim((string) ($lm->alamatcust ?? $lm->address ?? '')), ENT_QUOTES, 'UTF-8');
+            $row[] = '<span style="font-weight:bold">' . htmlspecialchars(trim((string) ($lm->rolejob ?? '')), ENT_QUOTES, 'UTF-8') . '</span>';
+            $row[] = '<div class="text-end">' . number_format((float) ($lm->total ?? 0), 2, ',', '.') . '</div>';
+            $row[] = '<span style="font-size:12px" class="badge ' . $badge . '">' . htmlspecialchars($stDesc) . '</span>';
+
+            $data[] = $row;
+        }
+
+        $output = array(
+            "draw" => $_POST['draw'] ?? 1,
+            "recordsTotal" => $this->m_presales->t_front_proforma_apprv_view_count_all(),
+            "recordsFiltered" => $this->m_presales->t_front_proforma_apprv_view_count_filtered(),
+            "data" => $data,
+        );
+        echo $this->fiky_encryption->jDatatable($output);
+    }
+
+    /**
+     * Approve / Disapprove satu invoice.
+     * Transisi: F (FINAL USER) / D (DISAPPROVED) -> A (APPROVED);
+     *            A -> D (DISAPPROVED).
+     * Otoritas: sc_mst.role_permissions.a_approve1 = 't' (kodemenu I.S.A.3).
+     */
+    public function updateStatusProforma()
+    {
+        $docno  = strtoupper(trim((string) $this->request->getPost('docno')));
+        $status = strtoupper(trim((string) $this->request->getPost('status')));
+        $role   = trim((string) $this->session->get('roleid'));
+        $nama   = trim((string) $this->session->get('nama'));
+
+        $akses = $this->m_role->detail_user_akses($role, 'I.S.A.3')->getRowArray();
+        if (trim((string) ($akses['a_approve1'] ?? '')) !== 't') {
+            return $this->response->setJSON([
+                'success' => false,
+                'message' => 'Anda tidak berhak melakukan approval invoice (a_approve1 tidak aktif untuk role ' . $role . ').',
+            ]);
+        }
+
+        if ($docno === '' || !in_array($status, ['A', 'D'], true)) {
+            return $this->response->setJSON([
+                'success' => false,
+                'message' => 'Parameter approval tidak valid.',
+            ]);
+        }
+
+        $row = $this->db->table('sc_trx.proforma')
+            ->select('docno, status')
+            ->where('docno', $docno)
+            ->get()
+            ->getRowArray();
+
+        if (!$row) {
+            return $this->response->setJSON([
+                'success' => false,
+                'message' => 'Dokumen ' . $docno . ' tidak ditemukan.',
+            ]);
+        }
+
+        $current = strtoupper(trim((string) ($row['status'] ?? '')));
+
+        if ($status === 'A' && !in_array($current, ['F', 'D'], true)) {
+            return $this->response->setJSON([
+                'success' => false,
+                'message' => 'Dokumen berstatus ' . ($current === '' ? '-' : $current) . ', tidak dapat di-approve.',
+            ]);
+        }
+
+        if ($status === 'D' && $current !== 'A') {
+            return $this->response->setJSON([
+                'success' => false,
+                'message' => 'Dokumen berstatus ' . ($current === '' ? '-' : $current) . ', tidak dapat di-disapprove.',
+            ]);
+        }
+
+        $this->db->table('sc_trx.proforma')
+            ->where('docno', $docno)
+            ->where('status', $current)
+            ->update([
+                'status'     => $status,
+                'updateby'   => $nama,
+                'updatedate' => date('Y-m-d H:i:s'),
+            ]);
+
+        if ($this->db->affectedRows() === 0) {
+            return $this->response->setJSON([
+                'success' => false,
+                'message' => 'Status gagal diubah (dokumen sudah diproses user lain).',
+            ]);
+        }
+
+        $this->m_global->insertlogtrans($docno, ($status === 'A' ? 'A' : 'D'), 'I.S', 'I.S.A.3');
+
+        return $this->response->setJSON([
+            'success' => true,
+            'message' => 'Status ' . $docno . ' berhasil diubah menjadi ' . ($status === 'A' ? 'APPROVED' : 'DISAPPROVED') . '.',
+        ]);
+    }
+
+    /**
+     * Tandai invoice/proforma sudah dicetak.
+     * Dipanggil dari tombol "Cetak / Print" pada halaman v_print_invoice.
+     * Transisi: A (APPROVED) -> P (CETAK/PRINT), sekaligus isi printby/printdate.
+     * Dokumen yang sudah P tetap sukses (cetak ulang, tanpa update ulang).
+     */
+    public function markProformaPrinted()
+    {
+        $docno = strtoupper(trim((string) $this->request->getPost('docno')));
+        $nama  = trim((string) $this->session->get('nama'));
+
+        if ($docno === '') {
+            return $this->response->setJSON([
+                'success' => false,
+                'message' => 'Nomor dokumen tidak valid.',
+            ]);
+        }
+
+        /* Dokumen approved ada di sc_trx; sc_tmp hanya untuk draft. */
+        $schema = 'sc_trx';
+        $row = $this->db->table('sc_trx.proforma')
+            ->select('docno, status')
+            ->where('docno', $docno)
+            ->get()
+            ->getRowArray();
+
+        if (!$row) {
+            $schema = 'sc_tmp';
+            $row = $this->db->table('sc_tmp.proforma')
+                ->select('docno, status')
+                ->where('docno', $docno)
+                ->get()
+                ->getRowArray();
+        }
+
+        if (!$row) {
+            return $this->response->setJSON([
+                'success' => false,
+                'message' => 'Dokumen ' . $docno . ' tidak ditemukan.',
+            ]);
+        }
+
+        $current = strtoupper(trim((string) ($row['status'] ?? '')));
+
+        if ($current === 'P') {
+            return $this->response->setJSON([
+                'success' => true,
+                'status'  => 'P',
+                'message' => 'Status ' . $docno . ' sudah CETAK/PRINT.',
+            ]);
+        }
+
+        if ($current !== 'A') {
+            return $this->response->setJSON([
+                'success' => false,
+                'message' => 'Dokumen berstatus ' . ($current === '' ? '-' : $current)
+                    . ', status CETAK/PRINT hanya dapat diubah dari APPROVED.',
+            ]);
+        }
+
+        $this->db->table($schema . '.proforma')
+            ->where('docno', $docno)
+            ->where('status', $current)
+            ->update([
+                'status'     => 'P',
+                'printby'    => $nama,
+                'printdate'  => date('Y-m-d H:i:s'),
+                'updateby'   => $nama,
+                'updatedate' => date('Y-m-d H:i:s'),
+            ]);
+
+        if ($this->db->affectedRows() === 0) {
+            return $this->response->setJSON([
+                'success' => false,
+                'message' => 'Status gagal diubah (dokumen sudah diproses user lain).',
+            ]);
+        }
+
+        $this->m_global->insertlogtrans($docno, 'P', 'I.S', 'I.S.A.3');
+
+        return $this->response->setJSON([
+            'success' => true,
+            'status'  => 'P',
+            'message' => 'Status ' . $docno . ' berhasil diubah menjadi CETAK/PRINT.',
+        ]);
+    }
+
+    /**
+     * Approve beberapa invoice sekaligus (checkbox tab "Daftar Belum Approve").
+     * Otoritas: sc_mst.role_permissions.a_approve1 = 't' (kodemenu I.S.A.3).
+     */
+    public function approveMultiProforma()
+    {
+        $docnos   = $this->request->getPost('docnos');
+        $statuses = $this->request->getPost('statuses');
+
+        if (!is_array($docnos) || empty($docnos)) {
+            return $this->response->setJSON([
+                'success' => false,
+                'message' => 'Tidak ada dokumen yang dipilih',
+            ]);
+        }
+
+        $role = trim((string) $this->session->get('roleid'));
+        $nama = trim((string) $this->session->get('nama'));
+
+        $akses = $this->m_role->detail_user_akses($role, 'I.S.A.3')->getRowArray();
+        if (trim((string) ($akses['a_approve1'] ?? '')) !== 't') {
+            return $this->response->setJSON([
+                'success' => false,
+                'message' => 'Anda tidak berhak melakukan approval invoice (a_approve1 tidak aktif untuk role ' . $role . ').',
+            ]);
+        }
+
+        $approved = array();
+        $failed   = array();
+
+        foreach ($docnos as $i => $docnoRaw) {
+            $docno = strtoupper(trim((string) $docnoRaw));
+            if ($docno === '') {
+                continue;
+            }
+
+            $expect = isset($statuses[$i]) ? strtoupper(trim((string) $statuses[$i])) : 'F';
+            if ($expect === '') {
+                $expect = 'F';
+            }
+
+            $row = $this->db->table('sc_trx.proforma')
+                ->select('docno, status')
+                ->where('docno', $docno)
+                ->get()
+                ->getRowArray();
+
+            if (!$row) {
+                $failed[] = array('docno' => $docno, 'message' => 'Invoice ' . $docno . ' tidak ditemukan.');
+                continue;
+            }
+
+            $current = strtoupper(trim((string) ($row['status'] ?? '')));
+
+            if ($current !== $expect) {
+                $failed[] = array(
+                    'docno'   => $docno,
+                    'message' => 'Invoice ' . $docno . ' sudah berubah status menjadi ' . ($current === '' ? '-' : $current) . '.',
+                );
+                continue;
+            }
+
+            if (!in_array($current, array('F', 'D'), true)) {
+                $failed[] = array(
+                    'docno'   => $docno,
+                    'message' => 'Invoice ' . $docno . ' berstatus ' . ($current === '' ? '-' : $current) . ', tidak dapat di-approve.',
+                );
+                continue;
+            }
+
+            $this->db->table('sc_trx.proforma')
+                ->where('docno', $docno)
+                ->where('status', $expect)
+                ->update(array(
+                    'status'     => 'A',
+                    'updateby'   => $nama,
+                    'updatedate' => date('Y-m-d H:i:s'),
+                ));
+
+            if ($this->db->affectedRows() === 0) {
+                $failed[] = array(
+                    'docno'   => $docno,
+                    'message' => 'Invoice ' . $docno . ' gagal di-approve (sudah diproses user lain).',
+                );
+                continue;
+            }
+
+            $this->m_global->insertlogtrans($docno, 'A', 'I.S', 'I.S.A.3');
+            $approved[] = $docno;
+        }
+
+        return $this->response->setJSON(array(
+            'success'        => true,
+            'approved'       => $approved,
+            'failed'         => $failed,
+            'count_approved' => count($approved),
+            'count_failed'   => count($failed),
+        ));
     }
 
     function clearEntryProforma()
@@ -1918,7 +2373,7 @@ class PreSales extends BaseController
     function addProforma()
     {
         /* Penambahan Squence */
-        $data['title']="Input Proforma Invoice";
+        $data['title']="Input Invoice";
         $dtlbranch=$this->m_global->q_branch()->getRowArray();
         $branch=$dtlbranch['branch'];
         /* CODE UNTUK VERSI*/
@@ -2443,27 +2898,36 @@ class PreSales extends BaseController
         $docno = trim($this->request->getPost('docno')); // ambil dari POST
         $list = $this->m_presales->get_t_proforma_dtl_temp_view($docno);
         $data = array();
-        $no = $_POST['start'];
+        $no = isset($_POST['start']) ? (int) $_POST['start'] : 0;
         foreach ($list as $lm) {
             $no++;
             $row = array();
             // $row[] = $no;
-            $row[] = $lm->idurut;
+            $row[] = (int) $lm->idurut;
             //item
-            $row[] = '<select disabled class="idbarang-dropdown" style="width: 100%; height: 20px!important; font-size: 12px;" data-id="' . htmlspecialchars($lm->idurut, ENT_QUOTES, 'UTF-8') . '">
+            $kdBarang = trim((string) ($lm->idbarang ?? ''));
+            $nmBarang = trim((string) ($lm->nmbarang ?? ''));
+            $kdEsc    = htmlspecialchars($kdBarang, ENT_QUOTES, 'UTF-8');
+            $nmEsc    = htmlspecialchars($nmBarang, ENT_QUOTES, 'UTF-8');
+
+            /* Baris MULTI menyimpan nmbarang = "docno - keterangan" (sc_trx.penjualan),
+               jadi kode barang tidak perlu ditulis ulang di depan nama. */
+            $labelBarang = ($kdBarang !== '' && $nmBarang !== ''
+                    && strncasecmp($nmBarang, $kdBarang, strlen($kdBarang)) === 0)
+                ? $nmEsc
+                : $kdEsc . ' <i class="fa fa-circle text-success" style="font-size:8px;"></i> ' . $nmEsc;
+
+            $row[] = '<select disabled class="idbarang-dropdown" data-idbarang="' . $kdEsc . '" data-nmbarang="' . $nmEsc . '" style="width: 100%; height: 20px!important; font-size: 12px;" data-id="' . htmlspecialchars($lm->idurut, ENT_QUOTES, 'UTF-8') . '">
                 <option value="" disabled>-- Choose --</option>
-                <option value="' . htmlspecialchars($lm->idbarang, ENT_QUOTES, 'UTF-8') . '">'
-                . htmlspecialchars($lm->idbarang, ENT_QUOTES, 'UTF-8') .
-                ' <i class="fa fa-circle text-success" style="font-size:8px;"></i> ' .
-                htmlspecialchars($lm->nmbarang, ENT_QUOTES, 'UTF-8') .
-                '</option>
+                <option value="' . $kdEsc . '">' . $labelBarang . '</option>
             </select>';
 
 
-            $row[] = '<input class="form-control ratakanan jaccseparator" style="margin:0px; background-color:#d6d5d5;width: 100%;" type="text" id="qty_'.$lm->idurut.'" name="qty_'.$lm->idurut.'" value="'.number_format($lm->qty, 4, '.', ',').'" disabled  min="0">';
-            $row[] = '<select disabled class="unit-dropdown" style="width: 100%; height: 20px!important; font-size: 12px; " data-id="' . htmlspecialchars($lm->idurut, ENT_QUOTES, 'UTF-8') . '">
+            $row[] = '<input class="form-control ratakanan jaccseparator pf-grid-qty" data-id="'.(int) $lm->idurut.'" style="margin:0px; background-color:#fff;width:100%;" type="text" id="qty_'.(int) $lm->idurut.'" name="qty_'.(int) $lm->idurut.'" value="'.number_format((float) ($lm->qty ?? 0), 2, '.', ',').'" min="0" title="Klik untuk ubah Weight">';
+            $unitVal = trim((string) ($lm->unit ?? ''));
+            $row[] = '<select disabled class="unit-dropdown" data-unit="' . htmlspecialchars($unitVal, ENT_QUOTES, 'UTF-8') . '" style="width: 100%; height: 20px!important; font-size: 12px; " data-id="' . htmlspecialchars($lm->idurut, ENT_QUOTES, 'UTF-8') . '">
             <option value="" disabled>-- Choose --</option>
-            <option value="' . htmlspecialchars($lm->unit, ENT_QUOTES, 'UTF-8') . '">' . htmlspecialchars($lm->unit, ENT_QUOTES, 'UTF-8') . '</option>
+            <option value="' . htmlspecialchars($unitVal, ENT_QUOTES, 'UTF-8') . '" selected>' . htmlspecialchars($unitVal, ENT_QUOTES, 'UTF-8') . '</option>
             </select>';
             //qty
 
@@ -2472,14 +2936,18 @@ class PreSales extends BaseController
             $row[] = '
             <div style="display:flex; align-items:center;">
                 <span style="margin-right:4px; font-size:12px;font-weight:bold">Rp</span>
-                <input class="form-control ratakanan jaccseparator" 
-                    style="margin:0px; background-color:#d6d5d5; width:100%;" 
+                <input class="form-control ratakanan jaccseparator pf-grid-price" 
+                    data-id="'.(int) $lm->idurut.'"
+                    style="margin:0px; background-color:#fff; width:100%;" 
                     type="text"  
                     id="price_'.$lm->idurut.'" 
                     name="price_'.$lm->idurut.'" 
-                    value="'.number_format((float) ($lm->harga ?? 0), 4, '.', ',').'" 
-                    disabled min="0">
+                    value="'.number_format((float) ($lm->harga ?? 0), 2, '.', ',').'" 
+                    min="0" title="Klik untuk ubah Price">
             </div>';
+
+            //currency code (kolom baru: keterangan, berat, harga, currency)
+            $row[] = '<input class="form-control pf-currency" style="margin:0px; background-color:#d6d5d5;width:100%; text-align:center; text-transform:uppercase;" type="text" id="currcode_'.$lm->idurut.'" name="currcode_'.$lm->idurut.'" value="'.htmlspecialchars(strtoupper(trim((string) ($lm->currcode ?? ''))), ENT_QUOTES, 'UTF-8').'" disabled>';
 
             //exchange
             $row[] = '
@@ -2489,7 +2957,7 @@ class PreSales extends BaseController
                     type="text"  
                     id="amount_'.$lm->idurut.'" 
                     name="amount_'.$lm->idurut.'" 
-                    value="'.number_format($lm->amount, 4, '.', ',').'" 
+                    value="'.number_format((float) ($lm->amount ?? 0), 3, '.', ',').'" 
                     disabled  min="0">
             </div>';
             //usdmt
@@ -2507,14 +2975,14 @@ class PreSales extends BaseController
             // </div>';    
 
             //description
-            $row[] = '<input class="form-control "   style="text-transform: uppercase;margin:0px; background-color:#d6d5d5;width: 100%" type="text" id="description_' . htmlspecialchars($lm->idurut, ENT_QUOTES, 'UTF-8') . '" name="description_' . htmlspecialchars($lm->idurut, ENT_QUOTES, 'UTF-8') . '" value="' . htmlspecialchars($lm->description, ENT_QUOTES, 'UTF-8') . '" disabled >';
+            $row[] = '<input class="form-control "   style="text-transform: uppercase;margin:0px; background-color:#d6d5d5;width: 100%" type="text" id="description_' . htmlspecialchars($lm->idurut, ENT_QUOTES, 'UTF-8') . '" name="description_' . htmlspecialchars($lm->idurut, ENT_QUOTES, 'UTF-8') . '" value="' . htmlspecialchars((string) ($lm->description ?? ''), ENT_QUOTES, 'UTF-8') . '" disabled >';
 
 
             $data[] = $row;
         }
 
         $output = array(
-            "draw" => $_POST['draw'],
+            "draw" => $_POST['draw'] ?? 1,
             "recordsTotal" => $this->m_presales->t_proforma_dtl_temp_view_count_all($docno),
             "recordsFiltered" => $this->m_presales->t_proforma_dtl_temp_view_count_filtered($docno),
             "data" => $data,
@@ -2533,17 +3001,25 @@ class PreSales extends BaseController
             // $row[] = $no;
             $row[] = $lm->idurut;
             //item
+            $kdBarang = trim((string) $lm->idbarang);
+            $nmBarang = trim((string) $lm->nmbarang);
+            $kdEsc    = htmlspecialchars($kdBarang, ENT_QUOTES, 'UTF-8');
+            $nmEsc    = htmlspecialchars($nmBarang, ENT_QUOTES, 'UTF-8');
+
+            /* Baris MULTI menyimpan nmbarang = "docno - keterangan" (sc_trx.penjualan),
+               jadi kode barang tidak perlu ditulis ulang di depan nama. */
+            $labelBarang = ($kdBarang !== '' && $nmBarang !== ''
+                    && strncasecmp($nmBarang, $kdBarang, strlen($kdBarang)) === 0)
+                ? $nmEsc
+                : $kdEsc . ' <i class="fa fa-circle text-success" style="font-size:8px;"></i> ' . $nmEsc;
+
             $row[] = '<select disabled class="idbarang-dropdown" style="width: 100%; height: 20px!important; font-size: 12px;" data-id="' . htmlspecialchars($lm->idurut, ENT_QUOTES, 'UTF-8') . '">
                 <option value="" disabled>-- Choose --</option>
-                <option value="' . htmlspecialchars($lm->idbarang, ENT_QUOTES, 'UTF-8') . '">'
-                . htmlspecialchars($lm->idbarang, ENT_QUOTES, 'UTF-8') .
-                ' <i class="fa fa-circle text-success" style="font-size:8px;"></i> ' .
-                htmlspecialchars($lm->nmbarang, ENT_QUOTES, 'UTF-8') .
-                '</option>
+                <option value="' . $kdEsc . '">' . $labelBarang . '</option>
             </select>';
 
 
-            $row[] = '<input class="form-control ratakanan jaccseparator" style="margin:0px; background-color:#d6d5d5;width: 100%;" type="text" id="qty_'.$lm->idurut.'" name="qty_'.$lm->idurut.'" value="'.number_format($lm->qty, 4, '.', ',').'" disabled  min="0">';
+            $row[] = '<input class="form-control ratakanan jaccseparator" style="margin:0px; background-color:#d6d5d5;width: 100%;" type="text" id="qty_'.$lm->idurut.'" name="qty_'.$lm->idurut.'" value="'.number_format($lm->qty, 2, '.', ',').'" disabled  min="0">';
             $row[] = '<select disabled class="unit-dropdown" style="width: 100%; height: 20px!important; font-size: 12px; " data-id="' . htmlspecialchars($lm->idurut, ENT_QUOTES, 'UTF-8') . '">
             <option value="" disabled>-- Choose --</option>
             <option value="' . htmlspecialchars($lm->unit, ENT_QUOTES, 'UTF-8') . '">' . htmlspecialchars($lm->unit, ENT_QUOTES, 'UTF-8') . '</option>
@@ -2560,7 +3036,7 @@ class PreSales extends BaseController
                     type="text"  
                     id="price_'.$lm->idurut.'" 
                     name="price_'.$lm->idurut.'" 
-                    value="'.number_format((float) ($lm->harga ?? 0), 4, '.', ',').'" 
+                    value="'.number_format((float) ($lm->harga ?? 0), 2, '.', ',').'" 
                     disabled min="0">
             </div>';
 
@@ -2572,7 +3048,7 @@ class PreSales extends BaseController
                     type="text"  
                     id="amount_'.$lm->idurut.'" 
                     name="amount_'.$lm->idurut.'" 
-                    value="'.number_format($lm->amount, 4, '.', ',').'" 
+                    value="'.number_format($lm->amount, 3, '.', ',').'" 
                     disabled  min="0">
             </div>';
             //usdmt
@@ -2751,6 +3227,9 @@ class PreSales extends BaseController
                 'vat'         => $totals['vat'],
                 'pph22'       => $totals['pph22'],
                 'ttlprice'    => $totals['ttlprice'],
+                'dpp'         => $totals['grosssales'],
+                'jumlahpajak' => $totals['vat'],
+                'total'       => $totals['ttlprice'],
                 'docnotmp'    => $proformaDocno,
 
                 'description'       => $desc,
@@ -2786,6 +3265,11 @@ class PreSales extends BaseController
             $builder->where('inputby', $nama);
             $builder->update($updateHeader);
 
+            // Tentukan aksi log: dokumen sudah ada di sc_trx => UPDATE
+            $proformaIsUpdate = ($this->db->table('sc_trx.proforma')
+                ->where('docno', $proformaDocno)
+                ->countAllResults() > 0);
+
             $info = array(
                 'status' => 'F'
             );
@@ -2800,6 +3284,53 @@ class PreSales extends BaseController
 
                 // return redirect()->to(base_url('/sales/presales/performainvoice'));
                 $this->session->remove('proforma_revisi');
+
+                /* =============================================================
+                 * INVOICE / PROFORMA FINAL (APPROVED) → PENJUALAN CETAK/PRINT
+                 * Penjualan yang ditarik ke dokumen ini (dari header maupun
+                 * detail tarikan) diubah statusnya menjadi 'P' (CETAK/PRINT).
+                 * Tujuannya: setelah approve dari menu invoicing, status
+                 * Penjualan tidak kembali menjadi APPROVED.
+                 * ============================================================= */
+                $pjoRefs = [];
+                if ($docnopjo !== '') {
+                    $pjoRefs[strtoupper(trim($docnopjo))] = true;
+                }
+
+                foreach ($detailRows as $dRow) {
+                    $refPjo = strtoupper(trim((string) ($dRow['docnopjo'] ?? '')));
+
+                    if ($refPjo !== '') {
+                        $pjoRefs[$refPjo] = true;
+                    }
+                }
+
+                foreach (array_keys($pjoRefs) as $pjoDoc) {
+                    $this->db->table('sc_trx.penjualan')
+                        ->where('docno', $pjoDoc)
+                        ->whereIn('status', ['A', 'F'])
+                        ->update([
+                            'status'     => 'P',
+                            'updateby'   => $nama,
+                            'updatedate' => date('Y-m-d H:i:s'),
+                        ]);
+
+                    if ($this->db->affectedRows() > 0) {
+                        $this->salesLog('I.S.B.4', $pjoDoc, 'P', [
+                            'status'   => 'P',
+                            'source'   => 'PROFORMA',
+                            'proforma' => $proformaDocno,
+                        ]);
+                    }
+                }
+
+                $this->salesLog('I.S.A.3', $proformaDocno, $proformaIsUpdate ? 'U' : 'I', [
+                    'docno'      => $proformaDocno,
+                    'jnsinvoice' => $jnsinvoice,
+                    'docnopjo'   => $docnopjo,
+                    'ttlprice'   => $totals['ttlprice'] ?? 0,
+                    'status'     => 'F',
+                ]);
 
                 return $this->response->setJSON([
                     'status'      => 'success',
@@ -2847,6 +3378,11 @@ class PreSales extends BaseController
         $builder = $this->db->table('sc_trx.proforma');
         $builder->where('docno', $docno);
         $builder->update(['status' => 'C']);
+
+        $this->salesLog('I.S.A.3', $docno, 'C', [
+            'docno'  => trim((string) $docno),
+            'status' => 'C',
+        ]);
 
         return redirect()->to(base_url('sales/presales/performainvoice'))
             ->with('proforma_success', 'Dokumen proforma berhasil dibatalkan.');
@@ -2897,7 +3433,51 @@ class PreSales extends BaseController
 
             $builder->delete();
 
-            $getResult = array('status' => true, 'messages' => 'Data Deleting'.' Code: ');
+            /* Detail kosong → lepaskan referensi sumber PJO pada header supaya
+               Penjualan bisa ditarik kembali dan customer boleh dipilih ulang. */
+            $sisaRow = $this->db->query(
+                "SELECT COUNT(*) AS n FROM sc_tmp.proformadtl
+                  WHERE BTRIM(docno) = BTRIM(?) AND BTRIM(inputby) = BTRIM(?)",
+                [$docno, $nama]
+            )->getRowArray();
+            $sisa = (int) ($sisaRow['n'] ?? 0);
+
+            if ($sisa === 0) {
+                $this->db->table('sc_tmp.proforma')
+                    ->where('docno', $docno)
+                    ->where('inputby', $nama)
+                    ->update([
+                        'docnopjo'                 => null,
+                        'docnoso'                  => null,
+                        'docnodo'                  => null,
+                        'pono'                     => null,
+                        'podate'                   => null,
+                        'jurnalno'                 => null,
+                        'invmode'                  => null,
+                        'customerdestination'      => null,
+                        'customerdestination_addr' => null,
+                        'trader'                   => null,
+                        'trader_addr'              => null,
+                        'enduser'                  => null,
+                        'enduser_addr'             => null,
+                        'grosssales'               => 0,
+                        'netsales'                 => 0,
+                        'taxbasis'                 => 0,
+                        'vat'                      => 0,
+                        'ttlprice'                 => 0,
+                        'dpp'                      => 0,
+                        'jumlahpajak'              => 0,
+                        'total'                    => 0,
+                        'updateby'                 => $nama,
+                        'updatedate'               => date('Y-m-d H:i:s'),
+                    ]);
+            }
+
+            $getResult = array(
+                'status'       => true,
+                'messages'     => 'Data Deleting'.' Code: ',
+                'detail_empty' => ($sisa === 0),
+            );
             echo json_encode($getResult);
         } else {
             $getResult = array('status' => false, 'messages' => 'Data Fail, Try Again');
@@ -2912,17 +3492,14 @@ class PreSales extends BaseController
      */
     public function list_penjualan_proforma()
     {
-        $branch = trim((string) $this->session->get('idbranchjob'));
-        if ($branch === '') {
-            $branch = trim((string) $this->session->get('loccode'));
-        }
-
+        /* Daftar Penjualan untuk proforma tidak dibatasi cabang / job proforma:
+           Penjualan dari cabang mana pun tetap muncul & bisa ditarik. */
         $customer = trim((string) ($this->request->getPost('_customer_')
             ?? $this->request->getPost('cust')
             ?? ''));
         $search   = trim((string) $this->request->getPost('_search_'));
 
-        $items = $this->m_presales->q_list_penjualan_proforma($branch, $customer, $search);
+        $items = $this->m_presales->q_list_penjualan_proforma('', $customer, $search);
 
         return $this->response->setJSON([
             'total_count'           => count($items),
@@ -3230,14 +3807,19 @@ class PreSales extends BaseController
             ->where('docno', $header['docno'])
             ->where('inputby', $header['inputby'])
             ->update([
-                'grosssales' => $totals['grosssales'],
-                'netsales'   => $totals['netsales'],
-                'taxbasis'   => $totals['taxbasis'],
-                'vat'        => $totals['vat'],
-                'pph22'      => $totals['pph22'],
-                'ttlprice'   => $totals['ttlprice'],
-                'updateby'   => $header['inputby'],
-                'updatedate' => date('Y-m-d H:i:s'),
+                'grosssales'  => $totals['grosssales'],
+                'netsales'    => $totals['netsales'],
+                'taxbasis'    => $totals['taxbasis'],
+                'vat'         => $totals['vat'],
+                'pph22'       => $totals['pph22'],
+                'ttlprice'    => $totals['ttlprice'],
+                /* DPP header = gross (dasar pengenaan pajak Penjualan),
+                   jumlahpajak = PPN, total = grand total. */
+                'dpp'         => $totals['grosssales'],
+                'jumlahpajak' => $totals['vat'],
+                'total'       => $totals['ttlprice'],
+                'updateby'    => $header['inputby'],
+                'updatedate'  => date('Y-m-d H:i:s'),
             ]);
 
         return $totals;
@@ -3313,6 +3895,16 @@ class PreSales extends BaseController
             return $this->response->setJSON(['status' => false, 'message' => 'Qty (Weight) harus lebih besar dari 0.']);
         }
 
+        $currcode    = strtoupper(trim((string) $this->request->getPost('currcode')));
+
+        if (!preg_match('/^[A-Z]{3}$/', $currcode)) {
+            $currcode = strtoupper(trim((string) ($header['currcode'] ?? '')));
+        }
+
+        if ($currcode === '') {
+            $currcode = 'IDR';
+        }
+
         $amount = round($qty * $price, 4);
 
         // Kolom detail mengikuti skema sc_tmp.proformadtl (tidak ada kolom "price"):
@@ -3327,7 +3919,7 @@ class PreSales extends BaseController
             'nilai'       => $amount,
             'amount'      => $amount,
             'invmode'     => (strtoupper(trim((string) ($header['invmode'] ?? ''))) === 'MULTI' ? 'MULTI' : 'SINGLE'),
-            'currcode'    => trim((string) ($header['currcode'] ?? '')),
+            'currcode'    => $currcode,
             'kurs'        => (float) ($header['kurs'] ?? 1),
             'description' => $description,
         ];
@@ -3391,15 +3983,13 @@ class PreSales extends BaseController
     /** Daftar Penjualan (PJO) FINAL + jurnal SALESX POSTED untuk modal Tarik Data. */
     public function proformaListPjo()
     {
-        $branch = trim((string) $this->session->get('idbranchjob'));
-        if ($branch === '') {
-            $branch = trim((string) $this->session->get('loccode'));
-        }
-
+        /* Cabang / Job proforma TIDAK membatasi daftar Penjualan.
+           Penjualan dari cabang / job mana pun tetap bisa ditarik ke proforma
+           (customer tetap harus sama, divalidasi saat proses tarik). */
         $customer = strtoupper(trim((string) $this->request->getPost('cust')));
         $search   = trim((string) $this->request->getPost('search'));
 
-        $items = $this->m_presales->q_list_penjualan_proforma($branch, $customer, $search);
+        $items = $this->m_presales->q_list_penjualan_proforma('', $customer, $search);
 
         return $this->response->setJSON([
             'status' => true,
@@ -3473,6 +4063,14 @@ class PreSales extends BaseController
                 'kdcustomer' => trim((string) ($header['kdcustomer'] ?? '')),
                 'nmcustomer' => trim((string) ($header['nmcustomer'] ?? '')),
                 'jurnalno'   => trim((string) ($header['jurnalno'] ?? '')),
+                'keterangan' => trim((string) ($header['keterangan'] ?? '')),
+                // Referensi SO (auto-select pada header proforma)
+                'customerdestination'      => trim((string) ($header['customerdestination'] ?? '')),
+                'customerdestination_addr' => trim((string) ($header['customerdestination_addr'] ?? '')),
+                'trader'                   => trim((string) ($header['trader'] ?? '')),
+                'trader_addr'              => trim((string) ($header['trader_addr'] ?? '')),
+                'enduser'                  => trim((string) ($header['enduser'] ?? '')),
+                'enduser_addr'             => trim((string) ($header['enduser_addr'] ?? '')),
             ] : null,
             'rows'   => $out,
         ]);
@@ -3493,14 +4091,24 @@ class PreSales extends BaseController
         $mode  = strtolower(trim((string) $this->request->getPost('mode')));
         $mode  = ($mode === 'multi') ? 'multi' : 'single';
 
-        if ($docno === '') {
-            return $this->response->setJSON([
-                'status'  => false,
-                'message' => 'No. Jurnal/Dokumen proforma belum terbentuk.',
-            ]);
+        $header = ($docno !== '') ? $this->proformaTmpHeader($docno, $nama) : null;
+
+        /* Belum ada header? Bentuk otomatis (skema input hanya pilih Customer,
+           tidak perlu klik Proses terlebih dahulu). */
+        if (!$header) {
+            [$okEnsure, $msgEnsure, $headerEnsure, $infoEnsure] = $this->proformaEnsureTmpHeader($nama);
+
+            if (!$okEnsure) {
+                return $this->response->setJSON([
+                    'status'  => false,
+                    'message' => $msgEnsure,
+                ]);
+            }
+
+            $docno  = (string) ($infoEnsure['docno'] ?? '');
+            $header = $headerEnsure;
         }
 
-        $header = $this->proformaTmpHeader($docno, $nama);
         if (!$header || trim((string) ($header['status'] ?? '')) !== 'E') {
             return $this->response->setJSON([
                 'status'  => false,
@@ -3613,6 +4221,13 @@ class PreSales extends BaseController
                     $idspec = '';
                 }
 
+                /* Keterangan detail inline (mode SINGLE): nama barang PO dari
+                   detail Sales Order yang berelasi (uniqueidso / docnoso + idbarang). */
+                $nmPo = trim((string) ($row->nameitemcust ?? ''));
+                if ($nmPo === '') {
+                    $nmPo = trim((string) ($row->nmbarangso ?? ''));
+                }
+
                 $details[] = [
                     'docnopjo'      => $pdoc,
                     'idurutpjo'     => (int) $row->idurut,
@@ -3632,7 +4247,9 @@ class PreSales extends BaseController
                     'idspec'        => $idspec,
                     'currcode'      => trim((string) ($pjo['currcode'] ?? '')),
                     'kurs'          => (float) ($pjo['kurs'] ?? 1),
-                    'description'   => (string) ($row->description ?? ''),
+                    'description'   => ($nmPo !== '')
+                        ? strtoupper($nmPo)
+                        : (string) ($row->description ?? ''),
                 ];
             }
 
@@ -3685,12 +4302,20 @@ class PreSales extends BaseController
                 $kurs = (float) ($pjoAgg['kurs'] ?? 1);
                 $kurs = $kurs > 0 ? $kurs : 1;
 
+                /* Nama barang mode MULTI: "docno - keterangan" (sc_trx.penjualan).
+                   nmbarang bertipe character(150) → batasi panjangnya. */
+                $ketAgg = trim((string) ($pjoAgg['keterangan'] ?? ''));
+                $nmAgg  = ($ketAgg !== '') ? ($pdocAgg . ' - ' . $ketAgg) : $pdocAgg;
+                $nmAgg  = function_exists('mb_substr')
+                    ? mb_substr($nmAgg, 0, 150)
+                    : substr($nmAgg, 0, 150);
+
                 $details[] = [
                     'docnopjo'      => $pdocAgg,
                     'idurutpjo'     => null,
                     'uniqueidpjo'   => null,
                     'idbarang'      => substr($pdocAgg, 0, 20), // idbarang diisi No. Penjualan (char 20)
-                    'nmbarang'      => 'PENJUALAN',
+                    'nmbarang'      => $nmAgg,
                     'unit'          => 'UNIT',
                     'qty'           => 1,
                     'price'         => round($nilai, 4),
@@ -3784,6 +4409,12 @@ class PreSales extends BaseController
                 'isinclusive' => trim((string) ($primary['isinclusive'] ?? '')),
                 'currcode'    => trim((string) ($primary['currcode'] ?? '')),
                 'kurs'        => (float) ($primary['kurs'] ?? 1),
+                'customerdestination'      => trim((string) ($primary['customerdestination'] ?? '')),
+                'customerdestination_addr' => trim((string) ($primary['customerdestination_addr'] ?? '')),
+                'trader'                   => trim((string) ($primary['trader'] ?? '')),
+                'trader_addr'              => trim((string) ($primary['trader_addr'] ?? '')),
+                'enduser'                  => trim((string) ($primary['enduser'] ?? '')),
+                'enduser_addr'             => trim((string) ($primary['enduser_addr'] ?? '')),
                 'invmode'     => ($mode === 'multi' ? 'MULTI' : 'SINGLE'),
                 'dpp'         => round($dppSum, 4),
                 'jumlahpajak' => round($ppnSum, 4),
@@ -3808,16 +4439,354 @@ class PreSales extends BaseController
             ? count($details) . ' dokumen Penjualan berhasil ditarik (1 dokumen = 1 baris detail).'
             : count($details) . ' detail penjualan berhasil ditarik.';
 
+        /* Referensi SO (trader / customer destination / end user) untuk header proforma */
+        $refDoc = $docs[$primaryDocno] ?? ($docs ? $docs[array_key_first($docs)] : []);
+        $refOut = array(
+            'trader'                   => trim((string) ($refDoc['trader'] ?? '')),
+            'trader_addr'              => trim((string) ($refDoc['trader_addr'] ?? '')),
+            'customerdestination'      => trim((string) ($refDoc['customerdestination'] ?? '')),
+            'customerdestination_addr' => trim((string) ($refDoc['customerdestination_addr'] ?? '')),
+            'enduser'                  => trim((string) ($refDoc['enduser'] ?? '')),
+            'enduser_addr'             => trim((string) ($refDoc['enduser_addr'] ?? '')),
+        );
+
         return $this->response->setJSON([
             'status'   => true,
             'message'  => $message,
+            'docno'    => $docno,
             'mode'     => $mode,
             'docnopjo' => $primaryDocno,
             'docs'     => array_keys($docs),
             'inserted' => count($details),
             'totals'   => $totals,
+            'ref'      => $refOut,
         ]);
     }
+
+    /* =========================================================================
+     * AUTO HEADER (TANPA KLIK PROSES)
+     * -------------------------------------------------------------------------
+     * Skema input addProforma disamakan dengan addPenjualan: cukup pilih
+     * Customer, daftar Penjualan langsung bisa ditarik. Header temporary
+     * dibentuk otomatis (status E) saat pertama kali dibutuhkan.
+     * ========================================================================= */
+
+    /**
+     * Bangun nomor dokumen proforma berikutnya (pola getRolePOProforma).
+     * Mempertimbangkan nomor di sc_trx.proforma & sc_tmp.proforma.
+     */
+    private function proformaBuildDocno(string $rolejob, string $jnsinvoice): array
+    {
+        $rolejob    = strtoupper(trim($rolejob));
+        $jnsinvoice = strtoupper(trim($jnsinvoice));
+
+        $codeMap = ['PROFORMA' => 'PROF', 'INVOICE' => 'INVC'];
+        $code    = $codeMap[$jnsinvoice] ?? $jnsinvoice;
+
+        $logindate = trim((string) $this->session->get('logindate'));
+        $ts        = ($logindate !== '') ? strtotime($logindate) : time();
+        $month     = (int) date('m', $ts);
+        $year      = date('Y', $ts);
+
+        $romawi = [
+            1 => 'I', 2 => 'II', 3 => 'III', 4 => 'IV', 5 => 'V', 6 => 'VI',
+            7 => 'VII', 8 => 'VIII', 9 => 'IX', 10 => 'X', 11 => 'XI', 12 => 'XII',
+        ];
+        $bulanRomawi = $romawi[$month] ?? date('m', $ts);
+
+        $pattern = $rolejob . '/' . $code . '/%/' . $bulanRomawi . '/' . $year;
+        $used    = [];
+
+        foreach (['sc_trx.proforma', 'sc_tmp.proforma'] as $table) {
+            $rows = $this->db->table($table)
+                ->select('docno')
+                ->like('docno', $pattern, 'after')
+                ->get()
+                ->getResultArray();
+
+            foreach ($rows as $row) {
+                $parts = explode('/', (string) ($row['docno'] ?? ''));
+                if (isset($parts[2]) && ctype_digit(trim($parts[2]))) {
+                    $used[] = (int) trim($parts[2]);
+                }
+            }
+        }
+
+        $used   = array_values(array_unique($used));
+        $newSeq = 1;
+
+        if (!empty($used)) {
+            $maxSeq = max($used);
+            $newSeq = $maxSeq + 1;
+
+            for ($i = 1; $i <= $maxSeq; $i++) {
+                if (!in_array($i, $used, true)) {
+                    $newSeq = $i;
+                    break;
+                }
+            }
+        }
+
+        $seqStr = str_pad((string) $newSeq, 4, '0', STR_PAD_LEFT);
+
+        return [
+            'docno'      => $rolejob . '/' . $code . '/' . $seqStr . '/' . $bulanRomawi . '/' . $year,
+            'prefix'     => $rolejob . '/' . $code,
+            'infix'      => $seqStr,
+            'suffix'     => $bulanRomawi . '/' . $year,
+            'rolejob'    => $rolejob,
+            'jnsinvoice' => $jnsinvoice,
+        ];
+    }
+
+    /**
+     * Pastikan header temporary proforma milik user ada.
+     * @return array{0:bool,1:string,2:array|null,3:array}
+     */
+    private function proformaEnsureTmpHeader(string $nama): array
+    {
+        $cust = strtoupper(trim((string) $this->request->getPost('cust')));
+
+        $jnsinvoice = strtoupper(trim((string) $this->request->getPost('jnsinvoice')));
+        if (!in_array($jnsinvoice, ['PROFORMA', 'INVOICE'], true)) {
+            $jnsinvoice = 'PROFORMA';
+        }
+
+        $rolejob = strtoupper(trim((string) $this->request->getPost('rolejob')));
+        if ($rolejob === '') {
+            $rolejob = 'JTS';
+        }
+
+        $cabang = strtoupper(trim((string) $this->request->getPost('cabang')));
+        if ($cabang === '') {
+            $cabang = strtoupper(trim((string) $this->session->get('idbranchjob')));
+        }
+
+        $docdate = $this->proformaDateOrNull($this->request->getPost('docdate'));
+        if ($docdate === null) {
+            $docdate = date('Y-m-d');
+        }
+
+        $docnoIn = strtoupper(trim((string) $this->request->getPost('docno')));
+
+        /* Nomor manual dari Prefix / Infix / Suffix (bila diisi user). */
+        if ($docnoIn === '') {
+            $pfPrefix = strtoupper(trim((string) $this->request->getPost('prefix')));
+            $pfInfix  = strtoupper(trim((string) $this->request->getPost('infix')));
+            $pfSuffix = strtoupper(trim((string) $this->request->getPost('suffix')));
+
+            if ($pfPrefix !== '' && $pfInfix !== '' && $pfSuffix !== '') {
+                $docnoIn = $pfPrefix . '/' . $pfInfix . '/' . $pfSuffix;
+            }
+        }
+
+        $existing = $this->db->table('sc_tmp.proforma')
+            ->where('inputby', $nama)
+            ->orderBy('inputdate', 'DESC')
+            ->limit(1)
+            ->get()
+            ->getRowArray();
+
+        if ($existing) {
+            $existCust = strtoupper(trim((string) ($existing['cust'] ?? '')));
+
+            if ($cust !== '' && $existCust !== '' && $existCust !== $cust) {
+                /* Selama detail masih kosong (belum pernah ditarik / sudah dihapus
+                   semua), customer masih boleh diganti: header draft disesuaikan. */
+                $dtlCountRow = $this->db->query(
+                    "SELECT COUNT(*) AS n FROM sc_tmp.proformadtl
+                      WHERE BTRIM(docno) = BTRIM(?) AND BTRIM(inputby) = BTRIM(?)",
+                    [trim((string) ($existing['docno'] ?? '')), $nama]
+                )->getRowArray();
+                $hasDtl = (int) ($dtlCountRow['n'] ?? 0);
+
+                if ($hasDtl > 0) {
+                    return [
+                        false,
+                        'Masih ada draft proforma untuk customer ' . $existCust
+                            . '. Selesaikan atau batalkan draft tersebut terlebih dahulu.',
+                        null,
+                        [],
+                    ];
+                }
+
+                $custRowGanti = $this->m_presales->q_customer_proforma($cust);
+
+                $this->db->table('sc_tmp.proforma')
+                    ->where('docno', trim((string) ($existing['docno'] ?? '')))
+                    ->where('inputby', $nama)
+                    ->update([
+                        'cust'                     => $cust,
+                        'kdcustomer'               => $cust,
+                        'nmcustomer'               => trim((string) ($custRowGanti['nmcustomer'] ?? '')),
+                        'address'                  => strtoupper(trim((string) ($custRowGanti['alamat_kantor'] ?? ''))),
+                        'phone'                    => strtoupper(trim((string) ($custRowGanti['phone'] ?? ''))),
+                        'fax'                      => strtoupper(trim((string) ($custRowGanti['fax'] ?? ''))),
+                        'docnopjo'                 => null,
+                        'docnoso'                  => null,
+                        'docnodo'                  => null,
+                        'pono'                     => null,
+                        'podate'                   => null,
+                        'jurnalno'                 => null,
+                        'invmode'                  => null,
+                        'customerdestination'      => null,
+                        'customerdestination_addr' => null,
+                        'trader'                   => null,
+                        'trader_addr'              => null,
+                        'enduser'                  => null,
+                        'enduser_addr'             => null,
+                        'dpp'                      => 0,
+                        'jumlahpajak'              => 0,
+                        'total'                    => 0,
+                        'updateby'                 => $nama,
+                        'updatedate'               => date('Y-m-d H:i:s'),
+                    ]);
+
+                $existing = $this->db->table('sc_tmp.proforma')
+                    ->where('docno', trim((string) ($existing['docno'] ?? '')))
+                    ->where('inputby', $nama)
+                    ->get()
+                    ->getRowArray();
+
+                if (!$existing) {
+                    return [false, 'Header proforma gagal disesuaikan dengan customer baru.', null, []];
+                }
+            }
+
+            return [
+                true,
+                '',
+                $existing,
+                [
+                    'docno'      => trim((string) ($existing['docno'] ?? '')),
+                    'jnsinvoice' => strtoupper(trim((string) ($existing['jnsinvoice'] ?? $jnsinvoice))),
+                    'rolejob'    => strtoupper(trim((string) ($existing['rolejob'] ?? $rolejob))),
+                    'cabang'     => trim((string) ($existing['cabang'] ?? $cabang)),
+                    'docdate'    => trim((string) ($existing['docdate'] ?? $docdate)),
+                ],
+            ];
+        }
+
+        if ($cust === '') {
+            return [false, 'Pilih Customer terlebih dahulu.', null, []];
+        }
+
+        /* Nomor dokumen: pakai dari form bila valid & belum dipakai. */
+        $docno  = $docnoIn;
+        $built  = [];
+        $isUsed = false;
+
+        if ($docno !== '' && substr_count($docno, '/') >= 4) {
+            foreach (['sc_trx.proforma', 'sc_tmp.proforma'] as $table) {
+                $cek = $this->db->query(
+                    "SELECT 1 FROM {$table} WHERE BTRIM(docno) = BTRIM(?) LIMIT 1",
+                    [$docno]
+                )->getRowArray();
+
+                if ($cek) {
+                    $isUsed = true;
+                    break;
+                }
+            }
+        }
+
+        if ($docno === '' || substr_count($docno, '/') < 4 || $isUsed) {
+            $built = $this->proformaBuildDocno($rolejob, $jnsinvoice);
+            $docno = $built['docno'];
+        } else {
+            $parts = explode('/', $docno);
+            $built = [
+                'prefix' => $parts[0] . '/' . $parts[1],
+                'infix'  => $parts[2],
+                'suffix' => $parts[3] . '/' . $parts[4],
+            ];
+        }
+
+        $custRow = $this->m_presales->q_customer_proforma($cust);
+
+        $address = strtoupper(trim((string) $this->request->getPost('address')));
+        if ($address === '') {
+            $address = strtoupper(trim((string) ($custRow['alamat_kantor'] ?? '')));
+        }
+
+        $phone = strtoupper(trim((string) $this->request->getPost('phone')));
+        if ($phone === '') {
+            $phone = strtoupper(trim((string) ($custRow['phone'] ?? '')));
+        }
+
+        $insert = [
+            'docno'      => $docno,
+            'docdate'    => $docdate,
+            'cust'       => $cust,
+            'kdcustomer' => $cust,
+            'nmcustomer' => trim((string) ($custRow['nmcustomer'] ?? '')),
+            'address'    => $address,
+            'phone'      => $phone,
+            'fax'        => strtoupper(trim((string) $this->request->getPost('fax'))),
+            'cabang'     => $cabang,
+            'jnsinvoice' => $jnsinvoice,
+            'rolejob'    => $rolejob,
+            'status'     => 'E',
+            'inputby'    => $nama,
+            'inputdate'  => date('Y-m-d H:i:s'),
+        ];
+
+        $this->db->table('sc_tmp.proforma')->insert($insert);
+
+        $header = $this->proformaTmpHeader($docno, $nama);
+
+        if (!$header) {
+            return [false, 'Header proforma gagal dibentuk. Periksa data lalu coba lagi.', null, []];
+        }
+
+        $this->session->remove('proforma_revisi');
+
+        return [
+            true,
+            '',
+            $header,
+            [
+                'docno'      => $docno,
+                'prefix'     => $built['prefix'] ?? '',
+                'infix'      => $built['infix'] ?? '',
+                'suffix'     => $built['suffix'] ?? '',
+                'jnsinvoice' => $jnsinvoice,
+                'rolejob'    => $rolejob,
+                'cabang'     => $cabang,
+                'docdate'    => $docdate,
+            ],
+        ];
+    }
+
+    /** Endpoint: pastikan header proforma ada (dipanggil dari addProforma). */
+    public function proformaPrepare()
+    {
+        if (!$this->proforma_can_update()) {
+            return $this->response->setJSON([
+                'status'  => false,
+                'message' => 'Anda tidak memiliki hak update untuk menu ini.',
+            ]);
+        }
+
+        $nama = trim((string) $this->session->get('nama'));
+
+        [$ok, $message, $header, $info] = $this->proformaEnsureTmpHeader($nama);
+
+        if (!$ok) {
+            return $this->response->setJSON([
+                'status'  => false,
+                'message' => $message,
+            ]);
+        }
+
+        return $this->response->setJSON([
+            'status'   => true,
+            'docno'    => $info['docno'] ?? '',
+            'identity' => $info,
+            'header'   => $header,
+        ]);
+    }
+
 
     /**
      * Simpan proforma sebagai DRAFT (status D).
@@ -3975,35 +4944,46 @@ class PreSales extends BaseController
 
     private function proforma_hitung_totals(array $header, array $details, bool $fromPjo): array
     {
+        /* Gross = total nilai detail (mengikuti hasil edit / tambah / hapus baris). */
         $gross = 0.0;
         foreach ($details as $detail) {
             $row = is_array($detail) ? $detail : (array) $detail;
-            $gross += (float) ($row['amount'] ?? 0);
+            $gross += (float) ($row['nilai'] ?? ($row['amount'] ?? 0));
         }
 
         $downpayment = (float) ($header['downpayment'] ?? 0);
-        $pph22       = (float) ($header['pph22'] ?? 0);
+        $headerDpp   = (float) ($header['dpp'] ?? 0);
+        $headerPpn   = (float) ($header['jumlahpajak'] ?? 0);
 
-        if ($fromPjo) {
-            $dpp  = (float) ($header['dpp'] ?? 0);
-            $ppn  = (float) ($header['jumlahpajak'] ?? 0);
-            $gross = $dpp > 0 ? $dpp : $gross;
-            $net   = $gross - $downpayment;
-            $tax   = $dpp;
-            $vat   = $ppn;
-            $total = $net + $vat + $pph22;
-        } else {
-            $net   = $gross - $downpayment;
-            $tax   = (11 / 12) * $net;
-            $vat   = $tax * 0.12;
-            $pph22 = $net * 0.003;
-            $total = $net + $vat + $pph22;
+        /* Bila berasal dari PJO dan detail BELUM berubah (DPP header == total
+           detail), pakai angka pajak Penjualan agar identik dengan jurnalnya. */
+        $pakaiPjo = $fromPjo && $headerDpp > 0 && abs($headerDpp - $gross) < 0.01;
+
+        $net = $gross - $downpayment;
+        if ($net < 0) {
+            $net = 0.0;
         }
+
+        if ($pakaiPjo) {
+            $taxBasis = $headerDpp;
+            $vat      = $headerPpn;
+        } else {
+            /* DPP nilai lain = 11/12 x DPP (gross) ; PPN 12% x DPP (= 11% x gross).
+               Down Payment hanya mengurangi nilai bayar (net), bukan DPP pajak. */
+            $taxBasis = round((11 / 12) * $gross, 4);
+            $vat      = round($taxBasis * 0.12, 4);
+        }
+
+        /* PPh 22 = 0,3% x DPP (gross). Field PPh22 di form read-only/otomatis,
+           sehingga selalu dihitung ulang mengikuti perubahan detail. */
+        $pph22 = round($gross * 0.003, 4);
+
+        $total = $net + $vat + $pph22;
 
         return [
             'grosssales' => round($gross, 4),
             'netsales'   => round($net, 4),
-            'taxbasis'   => round($tax, 4),
+            'taxbasis'   => round($taxBasis, 4),
             'vat'        => round($vat, 4),
             'pph22'      => round($pph22, 4),
             'ttlprice'   => round($total, 4),
@@ -4067,47 +5047,43 @@ class PreSales extends BaseController
             return redirect()->to(base_url('sales/presales/performainvoice'));
         }
 
-        $headerProforma = $this->db->table('sc_trx.proforma')
-            ->select('jnsinvoice')
+        $header = $this->db->table('sc_trx.proforma')
             ->where('docno', $docno)
             ->get()
             ->getRowArray();
 
-        if (!$headerProforma) {
+        $schema = 'sc_trx';
+
+        if (!$header) {
+            $header = $this->db->table('sc_tmp.proforma')
+                ->where('docno', $docno)
+                ->get()
+                ->getRowArray();
+            $schema = 'sc_tmp';
+        }
+
+        if (!$header) {
             return redirect()->to(base_url('sales/presales/performainvoice'));
         }
 
-        $jnsinvoice = strtoupper(trim((string) ($headerProforma['jnsinvoice'] ?? '')));
-        $builder = $this->db->table('sc_trx.proforma');
+        /* Cetak hanya untuk dokumen yang sudah di-approve (A) / sudah tercetak (P). */
+        $statusDoc = strtoupper(trim((string) ($header['status'] ?? '')));
+        if (!in_array($statusDoc, ['A', 'P'], true)) {
+            return redirect()->to(base_url('sales/presales/performainvoice'))
+                ->with('proforma_error', 'Invoice ' . $docno . ' belum di-approve. Tombol cetak tersedia setelah status APPROVED.');
+        }
 
-        //    $builder = $builder
-        //         ->where('docno', $docno)
-        //         ->update([
-        //             'status'=> 'P',
-        //             'printby' => $nama,
-        //             'printdate' => date('Y-m-d H:i:s')
-        //         ]);
-
-
-        $enc_docno = $this->fiky_encryption->sealed($docno);
-
-        //$enc_docdate= $this->fiky_encryption->sealed($docdate);
-        // $enc_idlocation = $this->fiky_encryption->sealed($idlocation);
-        // $enc_idgroup = $this->fiky_encryption->sealed($idgroup);
-        // $enc_formheader = $this->fiky_encryption->sealed($formheader);
-
-        $title = $jnsinvoice === 'INVOICE' ? " Report Invoice" : " Report Proforma Invoice";
-
-        //$datajson =  base_url("manufactur/production/api_proforma/?enc_idbarang=$enc_idbarang&enc_docdate=$enc_docdate&enc_idlocation=$enc_idlocation&enc_idgroup=$enc_idgroup") ;
-        $datajson =  base_url("sales/presales/api_proforma/?enc_docno=$enc_docno") ;
-
-        // if($formheader==="HEADER"){
-        $datamrt =  base_url("assets/mrt/invoice.mrt") ;
-        // } else {
-        //     $datamrt =  base_url("assets/mrt/report_proforma_non_header.mrt") ;
-        // }
-
-        return $this->fiky_report->render($datajson,$datamrt,$title,$nama,$module,$table,$docno,$menu);
+        /* Layout cetak (merah) dipakai untuk INVOICE maupun PROFORMA.
+           Perbedaannya hanya pada judul di dalam view. */
+        return view('sales/presales/v_print_invoice', [
+            'header' => $header,
+            'detail' => $this->m_presales->q_proformadtl_print($docno, $schema),
+            'branch' => $this->m_global->q_master_branch()->getRowArray(),
+            'docno'  => $docno,
+            'nama'   => $nama,
+            /* No. PO Customer diambil dari relasi Sales Order (pocust). */
+            'pocust' => $this->m_presales->q_proforma_pocust($docno, $schema),
+        ]);
     }
 
     function api_proforma(){

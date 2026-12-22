@@ -220,20 +220,24 @@
     $canChooseBranch    = $isHeadOfficeBranch && !$isPlantBranch;
 ?>
 
-<div class="card card-primary card-outline">
+<div class="card card-primary card-outline pf-header-card">
     <div class="card-header">
-        <h3 class="card-title"><i class="fa fa-info-circle"></i> Informasi Umum Proforma Invoice</h3>
+        <h3 class="card-title"><i class="fa fa-info-circle"></i> Informasi Umum Invoice</h3>
     </div>
     <form  action="<?php echo base_url('sales/presales/saveProforma')?>" method="post" id="formsaveMstMRP" enctype="multipart/form-data" role="form">
     <div class="card-body">
         <div class="row align-items-start"> 
-            <!-- Baris 1: Identitas dokumen -->
+            <!-- Baris 1: Identitas dokumen (selalu tampil).
+                 Skema input mengikuti addPenjualan: Customer tetap ditampilkan
+                 di bawah dan daftar Penjualan langsung muncul saat dipilih. -->
+            <div class="col-12" id="pfDocIdentity">
+                <div class="row">
             <div class="form-group col-lg-2 col-md-4">
                 <label for="jnsinvoice">Jenis Invoice <span style="color:red">*</span></label>
                 <select name="jnsinvoice" id="jnsinvoice" class="form-control">
-                    <option value="" selected disabled>- Choose Jenis -</option>
+                    <option value="" disabled>- Choose Jenis -</option>
                     <option value="PROFORMA">PROFORMA</option>
-                    <option value="INVOICE">INVOICE</option>
+                    <option value="INVOICE" selected>INVOICE</option>
                     <!-- <option value="MSMJ">MSM JAPAN</option> -->
                 </select>
             </div>
@@ -246,14 +250,14 @@
                     <option value="MSMJ">MSM JAPAN</option>
                 </select>
             </div>
-            <div class="form-group col-lg-2 col-md-4">
+            <div class="form-group col-lg-3 col-md-4">
                 <label for="cabang">Cabang / Job <span style="color:red">*</span></label>
                 <select name="cabang" id="cabang" class="form-control" required
                     data-session-branch-id="<?= esc($sessionBranchId) ?>"
                     data-session-branch-name="<?= esc($sessionBranchName) ?>"
                     data-can-choose-branch="<?= $canChooseBranch ? '1' : '0' ?>"></select>
             </div>
-            <div class="form-group col-lg-4 col-md-6">
+            <div class="form-group col-lg-3 col-md-6">
                 <label for="prefix">No. Dokumen <span style="color:red">*</span></label>
                 <div class="pf-docno-group">
                     <input type="text" name="prefix" id="prefix" class="form-control" placeholder="Prefix" readonly>
@@ -269,9 +273,29 @@
                 <label for="docdate">Tanggal Dokumen/Periode <span style="color:red">*</span></label>
                 <input type="text" class="form-control" id="docdate" name="docdate" data-date-format="dd-mm-yyyy" placeholder="dd-mm-yyyy" autocomplete="off" style="text-transform: uppercase;" required>
             </div>
-            <div class="form-group col-lg-4 col-md-6">
+                </div>
+            </div>
+
+            <!-- Customer selalu tampil paling atas (skema addPenjualan) -->
+            <div class="col-12">
+                <div class="pf-form-divider"><i class="fa fa-user"></i> Customer</div>
+            </div>
+            <div class="form-group col-lg-8 col-md-8">
                 <label for="cust">Customer <span style="color:red">*</span></label>
-                <select class="form-control" id="cust" name="cust"></select>
+                <div class="input-group">
+                    <select class="form-control" id="cust" name="cust"></select>
+                    <button type="button" class="btn btn-primary pf-btn-add-customer"
+                            data-customertype="CUSTOMER" data-target="#cust" title="Tambah Customer">
+                        <i class="fa fa-plus"></i>
+                    </button>
+                </div>
+                <small class="pf-customer-hint">
+                    <i class="fa fa-bolt"></i>
+                    Pilih Customer &rarr; muncul pilihan mode tarik data:
+                    <b>Single</b> (detail barang dari satu nomor Penjualan) atau
+                    <b>Multiple</b> (beberapa nomor Penjualan dari customer yang sama).
+                    Hanya Penjualan <b>APPROVED</b> / FINAL yang belum dibuatkan INVOICE.
+                </small>
             </div>
             <div class="form-group col-lg-4 col-md-6">
                 <label for="address">Alamat Customer</label>
@@ -347,7 +371,13 @@
             </div>
             <div class="form-group col-lg-6 col-md-6">
                 <label for="customerdestination">Customer Destination</label>
-                <select class="form-control" id="customerdestination" name="customerdestination"></select>
+                <div class="input-group">
+                    <select class="form-control" id="customerdestination" name="customerdestination"></select>
+                    <button type="button" class="btn btn-primary pf-btn-add-customer"
+                            data-customertype="CUSTDEST" data-target="#customerdestination" title="Tambah Customer Destination">
+                        <i class="fa fa-plus"></i>
+                    </button>
+                </div>
                 <small style="color:#64748b;font-size:11px;">Pilih dari customer atau ketik manual.</small>
             </div>
             <div class="form-group col-lg-6 col-md-6">
@@ -356,7 +386,13 @@
             </div>
             <div class="form-group col-lg-6 col-md-6">
                 <label for="trader">Trader</label>
-                <select class="form-control" id="trader" name="trader"></select>
+                <div class="input-group">
+                    <select class="form-control" id="trader" name="trader"></select>
+                    <button type="button" class="btn btn-primary pf-btn-add-customer"
+                            data-customertype="TRADER" data-target="#trader" title="Tambah Trader">
+                        <i class="fa fa-plus"></i>
+                    </button>
+                </div>
                 <small style="color:#64748b;font-size:11px;">Pilih dari customer atau ketik manual.</small>
             </div>
             <div class="form-group col-lg-6 col-md-6">
@@ -365,7 +401,13 @@
             </div>
             <div class="form-group col-lg-6 col-md-6">
                 <label for="enduser">End User</label>
-                <select class="form-control" id="enduser" name="enduser"></select>
+                <div class="input-group">
+                    <select class="form-control" id="enduser" name="enduser"></select>
+                    <button type="button" class="btn btn-primary pf-btn-add-customer"
+                            data-customertype="ENDUSER" data-target="#enduser" title="Tambah End User">
+                        <i class="fa fa-plus"></i>
+                    </button>
+                </div>
                 <small style="color:#64748b;font-size:11px;">Pilih dari customer atau ketik manual.</small>
             </div>
             <div class="form-group col-lg-6 col-md-6">
@@ -380,9 +422,12 @@
         </div>
     </div>
     <?php if (empty($dtldata)) { ?>
-        <div class="card-footer">
-            <span class="float-left" style="color: red;">Klik button proses terlebih dahulu untuk melanjutkan pengisian item Penawaran</span>
-            <button type="submit"  class="btn btn-primary float-right"><i class="fa fa-repeat"></i> Proses</button>
+        <div class="card-footer" id="pfProsesFooter">
+            <span class="float-left" style="color:#0f5132;">
+                Pilih <b>Customer</b> untuk langsung menampilkan daftar Penjualan yang belum dibuatkan INVOICE.
+                Tombol <b>Proses Manual</b> hanya dipakai bila header ingin dibentuk manual.
+            </span>
+            <button type="submit"  class="btn btn-outline-primary float-right"><i class="fa fa-repeat"></i> Proses Manual</button>
         </div>
     <?php } ?>
     </form>
@@ -391,28 +436,22 @@
 <div class="card card-primary">
     <div class="card-header clearfix">
         <h3 class="card-title">
-            <i class="fa fa-list-alt"></i> Detail Item Proforma Invoice
-            <span class="badge pf-status-badge"><?= esc(strtoupper(trim((string) ($dtldata['status'] ?? ''))) === 'E' ? 'DRAFT ENTRY' : (strtoupper(trim((string) ($dtldata['status'] ?? ''))) === 'D' ? 'DRAFT' : (strtoupper(trim((string) ($dtldata['status'] ?? ''))) === 'F' ? 'FINAL' : '-'))) ?></span>
-            <?php if (!empty($dtldata) && strtoupper(trim((string) ($dtldata['status'] ?? ''))) === 'E') { ?>
-            <button type="button" class="btn btn-info pf-tarik-pjo" id="btnTarikPJOData"
+            <i class="fa fa-list-alt"></i> Detail Item Invoice
+            <span class="badge pf-status-badge" id="pfStatusBadge"><?= esc(strtoupper(trim((string) ($dtldata['status'] ?? ''))) === 'E' ? 'DRAFT ENTRY' : (strtoupper(trim((string) ($dtldata['status'] ?? ''))) === 'D' ? 'DRAFT' : (strtoupper(trim((string) ($dtldata['status'] ?? ''))) === 'F' ? 'FINAL' : '-'))) ?></span>
+            <button type="button" class="btn btn-info pf-tarik-pjo d-none" id="btnTarikPJOData"
                     title="Pilih Customer terlebih dahulu" disabled>
                 <i class="fa fa-download"></i> Tarik Data Penjualan
             </button>
-            <?php } ?>
         </h3>
 
-        <?php if (!empty($dtldata) && strtoupper(trim((string) ($dtldata['status'] ?? ''))) === 'E') { ?>
-        <div class="header-actions">
+        <div class="header-actions pf-detail-actions d-none">
             <button type="button" class="btn btn-success btn-lg action-btn" id="pfBtnAdd"
                     title="Input Data (Ctrl + Q / Alt+N)"><i class="fa fa-plus"></i></button>
             <button type="button" class="btn btn-warning btn-lg action-btn" id="pfBtnUpdate"
                     title="Update Data (Ctrl + E)"><i class="fa fa-edit"></i></button>
             <button type="button" class="btn btn-danger btn-lg action-btn" id="pfBtnDelete"
                     title="Hapus Data (Ctrl + D)"><i class="fa fa-trash"></i></button>
-            <button type="button" class="btn btn-info btn-lg action-btn" id="btn_add_item"
-                    onclick="openAddNewItemModal()" title="Add New Master Item"><i class="fa fa-plus-square"></i></button>
         </div>
-        <?php } ?>
     </div>
     <div class="card-body">
         <div class="row">
@@ -426,6 +465,7 @@
                                 <th width="110">Weight</th>
                                 <th class="pf-col-unit" width="90">Unit</th>
                                 <th width="150">Price</th>
+                                <th class="pf-col-curr" width="70">Curr</th>
                                 <th width="160">Amount</th>
                                 <th>Keterangan</th>
                                 <th class="pf-col-aksi" width="76">Aksi</th>
@@ -450,6 +490,7 @@
                     <i class="fa fa-bolt"></i>
                     Tambah item: <kbd>Alt</kbd> + <kbd>N</kbd> / <kbd>Ctrl</kbd> + <kbd>Q</kbd> atau tombol <b>+</b>.
                     Edit: centang baris lalu <kbd>Ctrl</kbd> + <kbd>E</kbd> atau klik pensil.
+                    <b>Weight</b> &amp; <b>Price</b> bisa langsung diubah pada grid (klik kolomnya, <kbd>Enter</kbd> untuk simpan).
                     <kbd>Enter</kbd> menyimpan baris, <kbd>Esc</kbd> membatalkan.
                 </div>
             </div>
@@ -669,146 +710,13 @@
 </div> -->
 
 
-<!-- WC BY MODAL-->
-<!-- Modal Add New Master Item -->
-<div class="modal fade" id="modalAddItem" tabindex="-1" role="dialog" aria-labelledby="modalAddItemLabel" aria-hidden="true">
-    <div class="modal-dialog modal-lg" role="document">
-        <div class="modal-content">
-        
-        <!-- Header -->
-        <div class="modal-header bg-info text-white">
-            <h5 class="modal-title" id="modalAddItemLabel">
-            <i class="fa fa-plus-square"></i> Add New Master Item
-            </h5>
-            <button type="button" class="close text-white" data-bs-dismiss="modal" aria-label="Close">
-            <span aria-hidden="true">&times;</span>
-            </button>
-        </div>
-        
-        <!-- Body -->
-        <!-- Body -->
-        <div class="modal-body">
-            <form id="formAddItem">
-            <div class="row">
-                
-                <!-- Kolom 1 -->
-                <div class="col-md-4">
-                    <input type="hidden" id="type" name="type" value="INPUTSALES" autocomplete="off">
-                    <div class="form-group">
-                        <label for="idbarang">Item ID</label>
-                        <input type="text" name="idbarang" class="form-control" id="idbarang" maxlength="20" placeholder="Item ID" style="text-transform:uppercase;">
-                    </div>
-                    <div class="form-group">
-                        <label for="nmbarang">Item Name</label>
-                        <input type="text" name="nmbarang" class="form-control" id="nmbarang" maxlength="60" placeholder="Item Name" style="text-transform:uppercase;">
-                    </div>
-                    <div class="form-group">
-                        <label for="idgroup">Group</label>
-                        <select name="idgroup" id="idgroup" class="form-control" style="text-transform:uppercase;"></select>
-                    </div>
-                    <div class="form-group">
-                        <label for="subunitenable">Sub Unit Enable</label>
-                        <select name="subunitenable" class="form-control" style="text-transform:uppercase;">
-                        <option value="NO">NO</option>
-                        <option value="YES">YES</option>
-                        </select>
-                    </div>
-                    <div class="form-group">
-                        <label for="unit">Unit</label>
-                        <select name="unit" id="unit" class="form-control" style="text-transform:uppercase;"></select>
-                    </div>
-                    <div class="form-group">
-                        <label for="subunit">Sub Unit (Satuan Kecil)</label>
-                        <select name="subunit" id="subunit" class="form-control" style="text-transform:uppercase;"></select>
-                    </div>
-                    </div>
-
-                    <!-- Kolom 2 -->
-                    <div class="col-md-4">
-                    <div class="form-group">
-                        <label for="idbarcode">ID Barcode/SKU</label>
-                        <input type="text" name="idbarcode" class="form-control" id="idbarcode" placeholder="ID Barcode/SKU">
-                    </div>
-                    <div class="form-group">
-                        <label for="mfgdate">MFG Date</label>
-                        <input type="text" name="mfgdate" class="form-control" id="mfgdate" placeholder="MFG Date">
-                    </div>
-                    <div class="form-group">
-                        <label for="expdate">Expired Date</label>
-                        <input type="text" name="expdate" class="form-control" id="expdate" placeholder="Expire Date">
-                    </div>
-                    <div class="form-group">
-                        <label for="maks_daystock">Max Save Life (Days)</label>
-                        <input type="text" name="maks_daystock" class="form-control fikyseparator ratakanan" id="maks_daystock" placeholder="Maks Save life (Days)">
-                    </div>
-                    <div class="form-group">
-                        <label for="deflocation">Default Location</label>
-                        <select name="deflocation" id="deflocation" class="form-control" style="text-transform:uppercase;"></select>
-                    </div>
-                    <div class="form-group">
-                        <label for="defarea">Default Area</label>
-                        <select name="defarea" id="defarea" class="form-control" style="text-transform:uppercase;"></select>
-                    </div>
-                    </div>
-
-                    <!-- Kolom 3 -->
-                    <div class="col-md-4">
-                    <div class="form-group">
-                        <label for="setminstock">Set Minimum Stock</label>
-                        <select name="setminstock" class="form-control" style="text-transform:uppercase;">
-                        <option value="NO">NO</option>
-                        <option value="YES">YES</option>
-                        </select>
-                    </div>
-                    <div class="form-group">
-                        <label for="minstock">Minimum Stock (Set Minimum Will Be Appear In Report)</label>
-                        <input type="text" name="minstock" class="form-control fikyseparator ratakanan" id="minstock" placeholder="Set Your Minimum Stock" maxlength="18">
-                    </div>
-                    <div class="form-group">
-                        <label for="chold">Hold Item</label>
-                        <select name="chold" class="form-control" style="text-transform:uppercase;">
-                        <option value="NO">NO</option>
-                        <option value="YES">YES</option>
-                        </select>
-                    </div>
-                    <div class="form-group">
-                        <label for="description">Description</label>
-                        <textarea name="description" class="form-control" rows="3" placeholder="Enter Your Description..." style="text-transform:uppercase;"></textarea>
-                    </div>
-                    <div class="form-group">
-                        <label for="tipebarang">Tipe Barang</label>
-                        <input type="text" name="tipebarang" value="SALES" class="form-control" id="tipebarang" placeholder="Tipe Barang" disabled maxlength="18">
-                    </div>
-                </div>
-
-            </div>
-            </form>
-        </div>
-        
-        <!-- Footer -->
-        <div class="modal-footer">
-            <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">
-            <i class="fa fa-times"></i> Cancel
-            </button>
-            <button type="button" class="btn btn-success" onclick="saveNewItem()">
-            <i class="fa fa-save"></i> Save New Item
-            </button>
-        </div>
-
-        </div>
-    </div>
-</div>
-
-
-
-
 <!--Modal untuk Filter-->
 <div class="modal fade" id="insertsikbsp">
     <div class="modal-dialog modal-lg">
         <div class="modal-content">
             <form id="form-filter">
                 <div class="modal-header">
-                    <h4 class="modal-title">Insert Detail Proforma</h4>
+                    <h4 class="modal-title">Insert Detail</h4>
                     <button type="button" class="close" data-bs-dismiss="modal" aria-label="Close">
                         <span aria-hidden="true">&times;</span>
                     </button>
@@ -846,7 +754,7 @@
 
                 </div>
                 <div class="modal-footer ">
-                    <button onclick="insert_detail_sikbsp()" class="btn btn-success float-right" style="margin-left:5px"><i class="fa fa-plus-circle"></i> Insert Detail Proforma </button>
+                    <button onclick="insert_detail_sikbsp()" class="btn btn-success float-right" style="margin-left:5px"><i class="fa fa-plus-circle"></i> Insert Detail </button>
 
                 </div>
             </form>
@@ -857,7 +765,144 @@
 </div>
 
 <!-- /.modal -->
+<!-- ============================================= -->
+<!-- MODAL TAMBAH CUSTOMER CEPAT (CUSTOMERTYPE)    -->
+<!-- Sama seperti sales/postsales/addSalesOrder     -->
+<!-- ============================================= -->
+<div class="modal fade" id="modalQuickCustomer" tabindex="-1" aria-labelledby="modalQuickCustomerLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+
+            <div class="modal-header bg-primary text-white">
+                <h5 class="modal-title" id="modalQuickCustomerLabel">Tambah Customer</h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+
+            <div class="modal-body">
+                <form id="formQuickCustomer" autocomplete="off">
+                    <input type="hidden" id="pfqc_customertype" value="CUSTOMER">
+                    <input type="hidden" id="pfqc_target" value="#cust">
+
+                    <div class="row">
+                        <div class="col-md-6 mb-3">
+                            <label class="form-label">Tipe Customer</label>
+                            <input type="text" id="pfqc_customertype_text" class="form-control" readonly>
+                        </div>
+                        <div class="col-md-6 mb-3">
+                            <label class="form-label">Kode Customer</label>
+                            <input type="text" id="pfqc_kdcustomer" class="form-control" maxlength="8"
+                                   placeholder="Otomatis / bisa diubah"
+                                   style="text-transform: uppercase;">
+                            <small class="text-muted">Otomatis. Bisa diubah manual, maksimal 8 karakter.</small>
+                            <div id="pfqc_kdcustomer_info" class="small mt-1"></div>
+                        </div>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label" for="pfqc_nmcustomer">Nama Customer <span class="text-danger">*</span></label>
+                        <input type="text" id="pfqc_nmcustomer" class="form-control" maxlength="200" required
+                               placeholder="Nama Customer" style="text-transform: uppercase;">
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label" for="pfqc_alamat_kantor">Alamat</label>
+                        <textarea id="pfqc_alamat_kantor" class="form-control" rows="2"
+                                  placeholder="Alamat Customer" style="text-transform: uppercase;"></textarea>
+                    </div>
+
+                    <div class="row">
+                        <div class="col-md-6 mb-3">
+                            <label class="form-label" for="pfqc_phone">No. Telepon</label>
+                            <input type="text" id="pfqc_phone" class="form-control" maxlength="20" placeholder="No. Telepon">
+                        </div>
+                        <div class="col-md-6 mb-3">
+                            <label class="form-label" for="pfqc_npwp">NPWP</label>
+                            <input type="text" id="pfqc_npwp" class="form-control" maxlength="30" placeholder="NPWP">
+                        </div>
+                    </div>
+
+                    <div class="row">
+                        <div class="col-md-6 mb-3">
+                            <label class="form-label" for="pfqc_email">Email</label>
+                            <input type="text" id="pfqc_email" class="form-control" maxlength="150" placeholder="Email">
+                        </div>
+                        <div class="col-md-6 mb-3">
+                            <label class="form-label" for="pfqc_jthtempo">Jatuh Tempo (hari)</label>
+                            <input type="text" id="pfqc_jthtempo" class="form-control ratakanan" placeholder="0">
+                        </div>
+                    </div>
+                </form>
+            </div>
+
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Batal</button>
+                <button type="button" class="btn btn-primary" id="btnSaveQuickCustomer">
+                    <i class="fa fa-save"></i> Simpan
+                </button>
+            </div>
+
+        </div>
+    </div>
+</div>
+
+
 <style type="text/css">
+    /* =========================================================
+       HEADER PROFORMA — RAPI & NYAMAN
+       Catatan: tema corp memakai font 15px + padding !important,
+       jadi tinggi field di sini dibuat cukup (38px) dan padding /
+       font di-override agar teks tidak terpotong atas/bawah.
+       ========================================================= */
+    .pf-header-card .card-header { padding: 9px 14px; }
+    .pf-header-card .card-header h3 { font-size: 14px; }
+    .pf-header-card .card-body { padding: 14px 16px 8px; }
+    .pf-header-card .card-footer { padding: 9px 16px; }
+    .pf-header-card .form-group { margin-bottom: 10px; }
+    .pf-header-card label { margin-bottom: 3px; font-size: 12.5px !important; font-weight: 600 !important; }
+
+    .pf-header-card .form-control,
+    .pf-header-card select.form-control {
+        height: 38px;
+        min-height: 38px;
+        padding: 6px 10px !important;
+        font-size: 14px !important;
+        line-height: 1.35 !important;
+    }
+    .pf-header-card textarea.form-control {
+        height: 64px;
+        min-height: 64px;
+        padding: 6px 10px !important;
+        font-size: 14px !important;
+        line-height: 1.4 !important;
+        resize: vertical;
+    }
+    .pf-header-card .form-control[readonly],
+    .pf-header-card .form-control:disabled { background-color: #e9edf2 !important; }
+
+    /* Tanggal dokumen / tanggal invoice tetap aktif walau identitas terkunci */
+    .pf-header-card #pfDocIdentity.pf-locked #docdate {
+        background-color: #ffffff !important;
+        color: #111111 !important;
+    }
+    .pf-header-card .select2-container .select2-selection--single {
+        height: 38px !important;
+        min-height: 38px !important;
+    }
+    .pf-header-card .select2-container .select2-selection--single .select2-selection__rendered {
+        height: 36px;
+        line-height: 36px !important;
+        padding-left: 10px !important;
+        padding-right: 26px !important;
+        font-size: 14px !important;
+    }
+    .pf-header-card .select2-container .select2-selection--single .select2-selection__arrow {
+        top: 1px !important;
+        height: 36px !important;
+    }
+    .pf-header-card .pf-form-divider { margin: 6px 0 8px 0; padding: 4px 9px; font-size: 11.5px; }
+    .pf-header-card .pf-customer-hint { margin-top: 3px; padding: 4px 7px; font-size: 11px; }
+    .pf-header-card .pf-docno-group .form-control { height: 38px; min-height: 38px; }
+
     .pf-docno-group { display:flex; align-items:center; gap:6px; }
     .pf-docno-group .form-control { text-align:center; font-weight:600; }
     .pf-docno-group #prefix, .pf-docno-group #sufix { flex:1.15; background-color:#f8f9fa; }
@@ -865,6 +910,14 @@
     .pf-docno-sep { color:#64748b; font-weight:700; }
     .pf-header-note { margin:0 0 10px 0; font-size:11.5px; color:#64748b; }
     .pf-form-divider { margin:6px 0 10px 0; padding:4px 10px; font-size:12px; font-weight:600; color:#1e3a5f; background:#eef4ff; border-left:3px solid #0d6efd; border-radius:3px; }
+    /* Hint customer-first pada addProforma */
+    .pf-customer-hint { display:block; margin-top:4px; padding:5px 8px; font-size:11.5px; line-height:1.5; color:#0f5132; background:#ecfdf5; border-left:3px solid #16a34a; border-radius:4px; }
+    .pf-customer-hint i { margin-right:4px; color:#16a34a; }
+    /* Identitas dokumen yang muncul setelah customer dipilih */
+    #pfDocIdentity { animation: pfFadeIn .18s ease; }
+    @keyframes pfFadeIn { from { opacity:0; transform:translateY(-2px); } to { opacity:1; transform:none; } }
+    #pfDocIdentity.pf-locked .form-control,
+    #pfDocIdentity.pf-locked .select2-container { background:#f1f5f9; }
     .corp-form-container .card-header h3.card-title .pf-tarik-pjo { margin-left:12px; padding:6px 16px; font-size:14px; font-weight:600; line-height:1.35; border-radius:4px; }
     .pf-status-badge { margin-left:10px; font-size:11px; vertical-align:middle; background:#0d6efd; color:#fff; }
     .pf-sumber-info { margin-left:10px; font-size:12px; font-weight:600; color:#0d6efd; }
@@ -875,6 +928,22 @@
     #t_proforma_dtl tfoot tr.pf-inline-row .select2-container .select2-selection--single .select2-selection__rendered { padding-left:5px!important; padding-right:18px!important; line-height:26px!important; font-size:11px!important; }
     #t_proforma_dtl thead th.pf-col-unit, #t_proforma_dtl tbody td.pf-col-unit-cell { width:90px!important; min-width:90px!important; }
     #t_proforma_dtl thead th.pf-col-aksi, #t_proforma_dtl tbody td.pf-col-aksi-cell, #t_proforma_dtl tfoot td.pf-col-aksi { width:76px!important; min-width:76px!important; text-align:center!important; white-space:nowrap!important; padding-left:4px!important; padding-right:4px!important; }
+#t_proforma_dtl thead th.pf-col-curr, #t_proforma_dtl tbody td.pf-col-curr-cell { width:70px!important; min-width:70px!important; }
+#t_proforma_dtl tbody td.pf-col-curr-cell .form-control { text-align:center!important; font-size:11.5px!important; text-transform:uppercase; }
+/* Tombol + menyatu dengan field customer (input-group + select2) */
+.input-group .select2-container {
+    flex: 1 1 auto;
+    width: auto !important;
+    min-width: 0;
+}
+.input-group .pf-btn-add-customer {
+    flex: 0 0 40px;
+    width: 40px;
+    padding-left: 0;
+    padding-right: 0;
+}
+
+
     #t_proforma_dtl tfoot td.pf-col-no { width:30px!important; min-width:30px!important; text-align:center!important; padding:2px!important; }
     #t_proforma_dtl tfoot tr.pf-inline-row .pf-inline-btn, #t_proforma_dtl tbody .pf-row-btn { display:inline-flex; align-items:center; justify-content:center; width:26px; height:26px; margin:0 1px; padding:0; font-size:12px; line-height:1; color:#fff; border:none; border-radius:4px; cursor:pointer; }
     #t_proforma_dtl tfoot tr.pf-inline-row .pf-inline-btn:hover, #t_proforma_dtl tbody .pf-row-btn:hover { transform:translateY(-1px); box-shadow:0 2px 5px rgba(15,23,42,.22); }
@@ -913,6 +982,20 @@
     #modalTarikPJOData .pjo-doc-picked.pf-none { color:#94a3b8; font-weight:400; }
     #modalTarikPJOData .pjo-doc-open { color:#0d6efd; white-space:nowrap; font-size:11px; }
     #modalTarikPJOData td.pjo-doc-check-cell { text-align:center; }
+    /* ===== Parent - Child (hierarki No. Penjualan -> detail barang) ===== */
+    #modalTarikPJOData .pjo-doc-toggle { display:inline-block; width:12px; margin-right:4px; color:#0d6efd; }
+    #modalTarikPJOData tr.pjo-doc-row.pjo-doc-open-row > td { background-color:#e3efff; }
+    #modalTarikPJOData tr.pjo-doc-child > td.pjo-doc-child-cell {
+        padding: 5px 7px 7px !important;
+        background-color: #f8fafc !important;
+        border-top: none !important;
+    }
+    #modalTarikPJOData .pjo-child-box .pjo-item-head { margin: 0 0 5px 0; gap: 8px; }
+    #modalTarikPJOData .pjo-child-box .pjo-item-head .pjo-item-title { font-size: 11.5px; }
+    #modalTarikPJOData .pjo-child-box .pjo-item-tools { margin-left: auto; display: flex; align-items: center; gap: 10px; font-size: 11px; }
+    #modalTarikPJOData .pjo-child-box .pjo-item-tools label { margin: 0; font-weight: 600; cursor: pointer; }
+    #modalTarikPJOData .pjo-child-box .pjo-item-note { color: #475569; }
+    #modalTarikPJOData .pjo-child-loading { padding: 6px 8px; font-size: 11.5px; color: #64748b; }
     #modalPilihModePJO .pf-mode-btn { width:100%; padding:16px; font-size:14px; font-weight:600; }
 </style>
 <!-- ================= MODAL PILIH MODE TARIK ================= -->
@@ -928,12 +1011,14 @@
                 <div class="row g-2">
                     <div class="col-6">
                         <button type="button" class="btn btn-outline-primary pf-mode-btn" data-mode="single">
-                            <i class="fa fa-file-text-o"></i><br>Single<br><small>Satu dokumen penjualan</small>
+                            <i class="fa fa-file-text-o"></i><br>Single<br>
+                            <small>Satu dokumen penjualan &mdash; pilih detail barang</small>
                         </button>
                     </div>
                     <div class="col-6">
                         <button type="button" class="btn btn-outline-success pf-mode-btn" data-mode="multi">
-                            <i class="fa fa-files-o"></i><br>Multiple<br><small>Beberapa dokumen, customer<br></small>
+                            <i class="fa fa-files-o"></i><br>Multiple<br>
+                            <small>Beberapa dokumen, 1 customer &mdash; per nomor penjualan</small>
                         </button>
                     </div>
                 </div>
@@ -983,40 +1068,15 @@
                         </table>
                     </div>
                     <div class="pjo-pick-note" id="pjoPickNote">
-                        Klik baris Penjualan untuk membuka <b>detail item</b>, lalu centang item yang akan ditarik.
+                        Klik <b>No. Penjualan</b> untuk membuka <b>detail barang</b> (parent - child),
+                        lalu centang item yang akan ditarik.
                     </div>
-                </div>
-
-                <!-- TAMPILAN 2 : DETAIL ITEM SATU DOKUMEN PENJUALAN -->
-                <div id="pjoItemView" style="display:none;">
-                    <div class="pjo-item-head">
-                        <button type="button" class="btn btn-sm btn-outline-secondary" id="btnBackPJO"><i class="fa fa-arrow-left"></i> Kembali ke Daftar</button>
-                        <span class="pjo-item-title">Detail Item Penjualan <b id="pjoItemDocno">-</b></span>
-                        <span class="pjo-item-cust" id="pjoItemCust"></span>
-                    </div>
-                    <div class="pjo-pick-wrap">
-                        <table class="table table-sm table-bordered pjo-pick-dtl mb-0" id="tblPJOItemList">
-                            <thead class="bg-primary text-white">
-                                <tr>
-                                    <th width="34" class="text-center"><input type="checkbox" id="pjoItemChkAll" title="Centang semua item"></th>
-                                    <th>Item</th>
-                                    <th width="110">Spec</th>
-                                    <th width="46">Sat</th>
-                                    <th width="74" class="text-end">Qty</th>
-                                    <th width="100" class="text-end">Harga</th>
-                                    <th width="112" class="text-end">Nilai</th>
-                                </tr>
-                            </thead>
-                            <tbody><tr><td colspan="7" class="text-center text-muted py-2">Memuat detail...</td></tr></tbody>
-                        </table>
-                    </div>
-                    <div class="pjo-pick-note" id="pjoItemNote"></div>
                 </div>
             </div>
             <div class="modal-footer">
                 <button type="button" class="btn btn-outline-danger" id="btnResetPJO"><i class="fa fa-eraser"></i> Reset Pilihan</button>
                 <button type="button" class="btn btn-default" data-bs-dismiss="modal"><i class="fa fa-times"></i> Batal</button>
-                <button type="button" class="btn btn-success btn-lg" id="btnPullPJOData"><i class="fa fa-download"></i> Tarik ke Proforma (<span id="pjoPickCount">0</span>)</button>
+                <button type="button" class="btn btn-success btn-lg" id="btnPullPJOData"><i class="fa fa-download"></i> Tarik Data Penjualan (<span id="pjoPickCount">0</span>)</button>
             </div>
         </div>
     </div>

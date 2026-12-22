@@ -900,6 +900,17 @@ function tablePenjualanDetail(){
                     json.recordsTotal = json.dataTables.recordsTotal;
                     json.recordsFiltered = json.dataTables.recordsFiltered;
                     json.data = json.dataTables.data;
+
+                    // Grid detail = 15 kolom (sama dengan grid input Penjualan
+                    // tanpa kolom Aksi). Rapikan baris agar DataTables tidak
+                    // memunculkan warning "unknown parameter".
+                    if ($.isArray(json.data)) {
+                        $.each(json.data, function (i, row) {
+                            if (!$.isArray(row)) return;
+                            while (row.length < 15) row.push('');
+                        });
+                    }
+
                     return JSON.stringify(json); // return JSON string
                 }
             },
@@ -914,6 +925,11 @@ function tablePenjualanDetail(){
                         // row[1] = kolom ID (ID Tax)
                         return '<input type="checkbox" class="row-check" value="' + row[0] + '">';
                     }
+                },
+                {
+                    /* Kolom Satuan (index 8) — samakan dengan grid input */
+                    "targets": 8,
+                    "className": "pj-col-unit-cell"
                 },
                 {
                     "targets": [ -1 ],
@@ -2084,4 +2100,87 @@ $(document).ready(function() {
 
 
 
+});
+
+/* =========================================================================
+ * HAPUS DOKUMEN PENJUALAN (detail page)
+ * -------------------------------------------------------------------------
+ * Menghapus dokumen final sc_trx.penjualan beserta:
+ *   - detail sc_trx.penjualan_dtl  (mengembalikan outstanding SO)
+ *   - referensi jurnal sc_trx.transaction_dt (DELIVR & SALESX)
+ *     -> trigger transaction_dt membalik stok (stkblc) & jurnal akunting
+ * Endpoint: POST sales/postsales/deletePenjualanFinal
+ * ========================================================================= */
+function pjDetailEsc(value) {
+    return $('<div>').text(value === undefined || value === null ? '' : String(value)).html();
+}
+
+$(document).on('click', '#btnDeletePenjualan', function (e) {
+    e.preventDefault();
+
+    var $btn  = $(this);
+    var docno = $.trim(String($btn.attr('data-docno') || $('#docno').val() || ''));
+
+    if (docno === '') {
+        Swal.fire('Perhatian', 'Nomor Penjualan tidak ditemukan.', 'warning');
+        return;
+    }
+
+    Swal.fire({
+        icon: 'warning',
+        title: 'Hapus Penjualan?',
+        html: 'Dokumen <b>' + pjDetailEsc(docno) + '</b> akan dihapus.<br><br>' +
+              'Detail transaksi, referensi jurnal (<b>DELIVR</b> &amp; <b>SALESX</b>), ' +
+              'jurnal akuntansi (<b>jurnal_hd</b> / <b>jurnal_dt</b>), serta pengaruh stok ikut dibatalkan / dihapus.<br>' +
+              '<b>Tindakan ini tidak dapat dibatalkan.</b>',
+        showCancelButton: true,
+        confirmButtonText: 'Ya, Hapus',
+        cancelButtonText: 'Batal',
+        confirmButtonColor: '#dc2626',
+        reverseButtons: true,
+        focusCancel: true
+    }).then(function (res) {
+        if (!res.isConfirmed) return;
+
+        $btn.prop('disabled', true);
+
+        Swal.fire({
+            title: 'Memproses...',
+            text: 'Menghapus dokumen dan referensi jurnal',
+            allowOutsideClick: false,
+            allowEscapeKey: false,
+            didOpen: function () {
+                Swal.showLoading();
+            }
+        });
+
+        $.ajax({
+            url: HOST_URL + 'sales/postsales/deletePenjualanFinal',
+            type: 'POST',
+            dataType: 'json',
+            data: { docno: docno },
+            success: function (resp) {
+                if (!resp || !resp.success) {
+                    $btn.prop('disabled', false);
+                    Swal.fire('Gagal', (resp && resp.message) ? resp.message : 'Dokumen gagal dihapus', 'error');
+                    return;
+                }
+
+                Swal.fire({
+                    icon: 'success',
+                    title: 'Berhasil',
+                    text: resp.message || 'Dokumen berhasil dihapus',
+                    timer: 1600,
+                    showConfirmButton: false
+                }).then(function () {
+                    window.location.href = resp.redirect || (HOST_URL + 'sales/postsales/penjualan');
+                });
+            },
+            error: function (xhr) {
+                $btn.prop('disabled', false);
+                console.error(xhr.responseText);
+                Swal.fire('Server Error', 'Gagal menghubungi server (' + xhr.status + ')', 'error');
+            }
+        });
+    });
 });

@@ -281,7 +281,7 @@ foreach ($docs as $d) {
                                     <th class="text-end">Nilai Hutang</th>
                                     <th class="text-end">Nilai Rp</th>
                                     <th>COA Hutang</th>
-                                    <th>COA Lawan</th>
+                                    <th>COA Lawan <span class="fw-normal">(opsional)</span></th>
                                     <th>Status</th>
                                     <th>Keterangan</th>
                                     <th>Aksi</th>
@@ -314,8 +314,8 @@ foreach ($docs as $d) {
                                         <td class="text-end"><?= number_format((float) $d['kurs'], 2, ',', '.'); ?></td>
                                         <td class="text-end"><?= number_format((float) $d['nilai_hutang'], 2, ',', '.'); ?></td>
                                         <td class="text-end"><?= number_format((float) $d['nilai_rupiah'], 2, ',', '.'); ?></td>
-                                        <td><?= esc($d['details'][1]['coa'] ?? ''); ?></td>
-                                        <td><?= esc($d['details'][0]['coa'] ?? ''); ?></td>
+                                        <td><?= esc($d['coa_hutang'] ?? ''); ?></td>
+                                        <td><?= ($d['coa_lawan'] ?? '') !== '' ? esc($d['coa_lawan']) : '<span class="text-muted">-</span>'; ?></td>
                                         <td><span class="badge bg-<?= $badge; ?>"><?= esc($label); ?></span></td>
                                         <td class="ih-ket"><?= esc($d['validation_message'] !== '' ? $d['validation_message'] : $d['remarks']); ?></td>
                                         <td>
@@ -360,7 +360,7 @@ foreach ($docs as $d) {
                         </tbody>
                     </table>
                 </div>
-                <div class="small text-muted">Pratinjau jurnal saldo awal (D = COA lawan, K = COA hutang). Saat <span class="fw-semibold">Simpan Final</span>, prosedur <i>sc_im.sp_ap_opening_to_ap</i> membuat header hutang di <i>sc_trx.ap_hd</i> dan langsung memposting jurnal <span class="fw-semibold">OPENAP</span> ke <i>sc_trx.transaction_dt</i> dengan nomor bukti jurnal yang diisi pada form.</div>
+                <div class="small text-muted">Pratinjau jurnal saldo awal (D = COA lawan, K = COA hutang). COA lawan boleh kosong karena modul ini adalah sistem saldo awal: baris tanpa COA lawan hanya dibukukan sebagai dokumen hutang (<i>sc_trx.ap_hd</i>) tanpa jurnal <span class="fw-semibold">OPENAP</span>. Saat <span class="fw-semibold">Simpan Final</span>, prosedur <i>sc_im.sp_ap_opening_to_ap</i> membuat header hutang di <i>sc_trx.ap_hd</i> dan memposting jurnal <span class="fw-semibold">OPENAP</span> ke <i>sc_trx.transaction_dt</i> untuk baris yang COA lawannya terisi, dengan nomor bukti jurnal yang diisi pada form.</div>
             </div>
             <div class="modal-footer">
                 <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Tutup</button>

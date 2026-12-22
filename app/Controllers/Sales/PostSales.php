@@ -10,6 +10,26 @@ use function PHPUnit\Framework\isEmpty;
 class PostSales extends BaseController
 {
 
+    /**
+     * Catat aktivitas transaksi penjualan ke sc_log.logtrans.
+     * Log tidak boleh menggagalkan proses bisnis.
+     */
+    private function salesLog($menu, $docno, $action, array $data = [], $uniqueid = null)
+    {
+        $docno = trim((string) $docno);
+
+        if ($docno === '') {
+            return false;
+        }
+
+        try {
+            return $this->logingdata->write($docno, $action, 'I.S', $menu, $data, $uniqueid);
+        } catch (\Throwable $e) {
+            log_message('error', 'salesLog: ' . $e->getMessage());
+            return false;
+        }
+    }
+
     //Sales Order External
 
 
@@ -986,7 +1006,10 @@ class PostSales extends BaseController
         $paramdtl2 = " and coalesce(inputby,'')='$nama'";
 
         $header = $this->m_postsales->q_salesorderexternal_master_temp($param);
-        $status = trim($header->getRowArray()['status']);
+        $headerRowExt = $header->getRowArray();
+        $status   = trim((string) ($headerRowExt['status'] ?? ''));
+        $docnoExt = trim((string) ($headerRowExt['docno'] ?? ''));
+        $isUpdateExt = ($docnoExt !== '' && $this->db->table('sc_trx.salesorderexternal')->where('docno', $docnoExt)->countAllResults() > 0);
         $cek = $this->m_postsales->q_salesorderexternal_dtl_temp($paramdtl);
         $cek2 = $this->m_postsales->q_salesorderexternal_dtl_temp($paramdtl2);
 
@@ -1101,6 +1124,16 @@ class PostSales extends BaseController
 
                 // $docno = trim(bin2hex(trim($dtlerror['nomorakhir1'])));
 
+                $this->salesLog('I.S.B.6', $docnoExt, $isUpdateExt ? 'U' : 'I', [
+                    'docno'    => $docnoExt,
+                    'cust'     => $cust,
+                    'trader'   => $trader,
+                    'enduser'  => $enduser,
+                    'ttlprice' => $ttlprice,
+                    'currency' => $currency,
+                    'status'   => 'F',
+                ]);
+
                 // return redirect()->to(base_url('/sales/postsales/salesorderexternal'));
                 return $this->response->setJSON([
                     'status' => 'success',
@@ -1137,6 +1170,11 @@ class PostSales extends BaseController
         $iupdate = array('status' => 'C');
         $builder->where('docno', $docno);
         if ($builder->update($iupdate)) {
+            $this->salesLog('I.S.B.6', $docno, 'C', [
+                'docno'  => trim((string) $docno),
+                'status' => 'C',
+            ]);
+
             // // Hapus data dari tabel salesorderexternal dan salesorderexternaldtl sesuai docno dan status 'C'
             // $builder->where('docno', $docno); 
             // $builder->where('status', 'C');
@@ -1553,9 +1591,99 @@ class PostSales extends BaseController
         return $this->template->render('sales/postsales/v_detail_salesorder',$data);
     }
 
+    /**
+     * Daftar docno SO yang sudah dipakai transaksi Delivery Order / Penjualan
+     * (dokumen final maupun draft, selain yang berstatus CANCEL).
+     * Dipakai untuk mengunci Update / Batal Sales Order.
+     */
+    private function soUsedDocnos(): array
+    {
+        static $cache = null;
+
+        if ($cache !== null) {
+            return $cache;
+        }
+
+        $sql = "SELECT DISTINCT TRIM(sd.docno) AS docno
+                  FROM sc_trx.deliveryorder_dtl d
+                  JOIN sc_trx.deliveryorder h ON h.docno = d.docno
+                  JOIN sc_trx.salesorder_dtl sd
+                    ON (TRIM(sd.uniqueid) = TRIM(d.uniqueidso) OR TRIM(sd.docno) = TRIM(d.docnoso))
+                 WHERE (COALESCE(TRIM(d.uniqueidso), '') <> '' OR COALESCE(TRIM(d.docnoso), '') <> '')
+                   AND UPPER(TRIM(COALESCE(h.status, ''))) <> 'C'
+                UNION
+                SELECT DISTINCT TRIM(sd.docno)
+                  FROM sc_tmp.deliveryorder_dtl d
+                  JOIN sc_tmp.deliveryorder h ON h.docno = d.docno
+                  JOIN sc_trx.salesorder_dtl sd
+                    ON (TRIM(sd.uniqueid) = TRIM(d.uniqueidso) OR TRIM(sd.docno) = TRIM(d.docnoso))
+                 WHERE (COALESCE(TRIM(d.uniqueidso), '') <> '' OR COALESCE(TRIM(d.docnoso), '') <> '')
+                   AND UPPER(TRIM(COALESCE(h.status, ''))) <> 'C'
+                UNION
+                SELECT DISTINCT TRIM(sd.docno)
+                  FROM sc_trx.penjualan_dtl p
+                  JOIN sc_trx.penjualan h ON h.docno = p.docno
+                  JOIN sc_trx.salesorder_dtl sd
+                    ON (TRIM(sd.uniqueid) = TRIM(p.uniqueidso)
+                        OR TRIM(sd.uniqueid) = TRIM(p.uniqueid)
+                        OR TRIM(sd.docno) = TRIM(p.docnoso))
+                 WHERE (COALESCE(TRIM(p.uniqueidso), '') <> ''
+                        OR COALESCE(TRIM(p.uniqueid), '') <> ''
+                        OR COALESCE(TRIM(p.docnoso), '') <> '')
+                   AND UPPER(TRIM(COALESCE(h.status, ''))) <> 'C'
+                UNION
+                SELECT DISTINCT TRIM(sd.docno)
+                  FROM sc_tmp.penjualan_dtl p
+                  JOIN sc_tmp.penjualan h ON h.docno = p.docno
+                  JOIN sc_trx.salesorder_dtl sd
+                    ON (TRIM(sd.uniqueid) = TRIM(p.uniqueidso)
+                        OR TRIM(sd.uniqueid) = TRIM(p.uniqueid)
+                        OR TRIM(sd.docno) = TRIM(p.docnoso))
+                 WHERE (COALESCE(TRIM(p.uniqueidso), '') <> ''
+                        OR COALESCE(TRIM(p.uniqueid), '') <> ''
+                        OR COALESCE(TRIM(p.docnoso), '') <> '')
+                   AND UPPER(TRIM(COALESCE(h.status, ''))) <> 'C'";
+
+        $map = array();
+
+        try {
+            $rows = $this->db->query($sql)->getResultArray();
+            foreach ($rows as $row) {
+                $docno = trim((string) ($row['docno'] ?? ''));
+                if ($docno !== '') {
+                    $map[$docno] = true;
+                }
+            }
+        } catch (\Throwable $e) {
+            log_message('error', 'soUsedDocnos: ' . $e->getMessage());
+        }
+
+        $cache = $map;
+
+        return $map;
+    }
+
+    /** Cek satu SO sudah dipakai DO / Penjualan. */
+    private function soIsUsedByTransaction($docno): bool
+    {
+        $docno = trim((string) $docno);
+
+        if ($docno === '') {
+            return false;
+        }
+
+        $used = $this->soUsedDocnos();
+
+        return isset($used[$docno]);
+    }
+
     function list_salesorder(){
         /* Monitoring SO: satu baris per detail barang (header + detail) */
         $list = $this->m_postsales->get_t_front_salesorder_line_view();
+
+        /* SO yang sudah dipakai DO / Penjualan tidak boleh diupdate / dibatalkan */
+        $usedDocnos = $this->soUsedDocnos();
+
         $data = array();
         $no = isset($_POST['start']) ? (int) $_POST['start'] : 0;
 
@@ -1588,15 +1716,24 @@ class PostSales extends BaseController
             $approveBtn  = '';
             $disapproveBtn  = '';
             $cancelBtn  = '';
+            $usedInfo   = '';
+
+            // Status SO: F=FINAL USER, P=CETAK/PRINT, A=APPROVED, D=DISAPPROVED,
+            // E=REVISION/EDITING, C=CANCEL, DO=DIPROSES DO
+            $statusCode = strtoupper(trim((string) $lm->status));
+            $isCancel   = ($statusCode === 'C');
+            $isUsed     = isset($usedDocnos[$docno]) || $statusCode === 'DO';
+            $isOwner    = ($nama !== '' && strcasecmp(trim((string) $lm->inputby), $nama) === 0);
+
+            $updatableStatus   = in_array($statusCode, array('F', 'P', 'A', 'D', 'E'), true);
+            $cancellableStatus = in_array($statusCode, array('F', 'P', 'A', 'D'), true);
 
             // =========================
             // Build button by access
             // =========================
 
-            if ($canUpdate && trim($lm->inputby) == $nama && empty($lm->printby) &&
-                empty($lm->printdate) &&
-                trim($status) == 'FINAL USER'
-            ) {
+            // Update diizinkan selama SO belum dipakai DO / Penjualan
+            if ($canUpdate && $isOwner && !$isUsed && $updatableStatus) {
                 $updateBtn = '
                 <a class="dropdown-item bg-warning" 
                     href="' . base_url('sales/postsales/updateSalesOrder') . '/?id=' . $docnoHex . '&docno=' . $docnoHex . '" 
@@ -1625,12 +1762,15 @@ class PostSales extends BaseController
                 </a>';
             }
 
-            if ($canDelete && trim($lm->inputby) == $nama && empty($lm->printby) &&
-                empty($lm->printdate) &&
-                trim($status) == 'FINAL USER'
-            ) {
+            // Batal diizinkan selama SO belum dipakai DO / Penjualan
+            if ($canDelete && $isOwner && !$isUsed && $cancellableStatus) {
                 $cancelBtn =  '<a class="dropdown-item bg-danger" href="#" onclick="setToCancel(\'' . trim($lm->docno) . '\');">
                         <i class="fa fa-undo"></i> Batalkan Sales Order</a>';
+            }
+
+            if ($isUsed && !$isCancel && ($canUpdate || $canDelete)) {
+                $usedInfo = '<a class="dropdown-item disabled text-muted" href="javascript:void(0)">
+                        <i class="fa fa-lock"></i> Sudah dipakai DO / Penjualan (tidak bisa update / batal)</a>';
             }
 
 
@@ -1649,25 +1789,23 @@ class PostSales extends BaseController
 
             $menuContent = '';
 
-            if ($status === 'CETAK/PRINT') {
+            if ($isCancel) {
 
-                // hanya detail jika ada akses
+                // Dokumen CANCEL hanya boleh dilihat
                 if ($canView) {
                     $menuContent .= $detailBtn;
-                    $menuContent .= $printBtn;
                 }
 
-            } else if($status === 'CANCEL'){
-                $menuContent .= $detailBtn;
             } else {
 
-                // selain status tersebut → tampilkan sesuai hak akses
+                // selain CANCEL → tampilkan sesuai hak akses / aturan pemakaian
                 if ($canUpdate) $menuContent .= $updateBtn;
                 if ($canPrint)  $menuContent .= $printBtn;
                 if ($canView)   $menuContent .= $detailBtn;
                 if ($canApprove)   $menuContent .= $approveBtn;
                 if ($canApprove)   $menuContent .= $disapproveBtn;
                 if ($canDelete)   $menuContent .= $cancelBtn;
+                $menuContent .= $usedInfo;
             }
 
             // =========================
@@ -2199,7 +2337,7 @@ class PostSales extends BaseController
             // Build button by access
             // =========================
 
-            if ($canUpdate && $status = "FINAL USER") {
+            if ($canUpdate && trim($status) === 'FINAL USER') {
                 $updateBtn = '
                 <a class="dropdown-item bg-warning" 
                     href="' . base_url('sales/postsales/updateSalesOrder') . '/?id=' . $docnoHex . '&docno=' . $docnoHex . '" 
@@ -2222,19 +2360,20 @@ class PostSales extends BaseController
                 $printBtn = '
                 <a class="dropdown-item" 
                     style="background-color:#00ff8e;" 
-                    href="' . base_url('sales/postsales/show_po') . '/?id=' . $docnoHex . '&docno=' . $docnoHex . '" 
+                    href="' . base_url('sales/postsales/show_salesorder') . '/?id=' . $docnoHex . '&docno=' . $docnoHex . '" 
                     onclick="return guardPeriodeTutup(event) && confirm(\'Print Sales Order : ' . $docno . '\')">
                     <i class="fa fa-print"></i> Print Sales Order 
                 </a>';
             }
 
 
-            if (trim($status) !== 'APPROVED' && trim($status) !== 'REVISION/EDITING') {
+            // Approve hanya untuk dokumen berstatus FINAL USER (otoritas a_approve1)
+            if (trim($status) === 'FINAL USER') {
                 $approveBtn = '<a class="dropdown-item bg-success" href="#" onclick="setToApproved(\'' . trim($lm->docno) . '\');">
                         <i class="fa fa-check-circle"></i> Approve</a>';
             }
 
-            if (trim($status) == 'APPROVED') {
+            if (trim($status) === 'APPROVED') {
                 $disapproveBtn = '<a class="dropdown-item bg-danger" href="#" onclick="setToDisapproved(\'' . trim($lm->docno) . '\');">
                     <i class="fa fa-times-circle"></i> Disapprove</a>';
             }
@@ -2284,7 +2423,16 @@ class PostSales extends BaseController
                 $dropdownMenu = '';
             }
 
-            $row[] = $no;
+            // Checkbox approve: hanya aktif untuk user dengan a_approve1 dan status FINAL USER
+            $statusCodeApprv = strtoupper(trim((string) $lm->status));
+            $chkCell = '<div class="text-center"><input type="checkbox" disabled></div>';
+            if ($canApprove && $statusCodeApprv === 'F') {
+                $chkCell = '<div class="text-center"><input type="checkbox" class="row-approve-so"'
+                    . ' value="' . htmlspecialchars($docno, ENT_QUOTES, 'UTF-8') . '"'
+                    . ' data-status="' . htmlspecialchars($statusCodeApprv, ENT_QUOTES, 'UTF-8') . '"></div>';
+            }
+
+            $row[] = $chkCell;
             $row[] = $dropdownMenu;
 
             $row[] = $lm->docno;
@@ -2655,6 +2803,15 @@ class PostSales extends BaseController
             return $this->response->setJSON([
                 'success' => false,
                 'message' => 'No. Jurnal tidak boleh kosong'
+            ]);
+        }
+
+        // No. PO Customer wajib diisi sebelum input detail (mode ADD).
+        // Mode EDIT (idurut terisi) tetap diizinkan agar baris lama dapat diperbaiki.
+        if (empty($idurut) && trim((string) $this->request->getPost('pocust')) === '') {
+            return $this->response->setJSON([
+                'success' => false,
+                'message' => 'No. PO Customer wajib diisi sebelum input detail'
             ]);
         }
 
@@ -3163,21 +3320,16 @@ class PostSales extends BaseController
 
     public function updateStatusSalesOrder()
     {
-        $docno = $this->request->getPost('docno');
-        $status = $this->request->getPost('status');
-        if (!$docno || !$status) {
+        $nama   = trim((string) $this->session->get('nama'));
+        $docno  = trim((string) $this->request->getPost('docno'));
+        $status = strtoupper(trim((string) $this->request->getPost('status')));
+
+        if ($docno === '' || $status === '') {
             return $this->response->setJSON([
                 'success' => false,
                 'message' => 'Parameter tidak lengkap'
             ]);
         }
-
-        $db = \Config\Database::connect();
-        $builder = $db->table('sc_trx.salesorder');
-        $builder->where('docno', $docno);
-        /*tambahan sultan*/
-        $info = array('status' => $status);
-        $update = $builder->update($info);
 
         $action = '';
         switch ($status) {
@@ -3190,6 +3342,106 @@ class PostSales extends BaseController
                     'message' => 'Status tidak valid'
                 ]);
         }
+
+        /* =====================================================================
+         * OTORITAS APPROVAL
+         * Approve (A) & Disapprove/Reject (F) hanya untuk user yang memiliki
+         * hak a_approve1 = 't' pada sc_mst.role_permissions kodemenu I.S.B.1
+         * ===================================================================== */
+        $roleApv    = trim((string) $this->session->get('roleid'));
+        $aksesApv   = $this->m_role->detail_user_akses($roleApv, 'I.S.B.1')->getRowArray();
+        $canApprove = isset($aksesApv['a_approve1']) && trim($aksesApv['a_approve1']) === 't';
+
+        if (($status === 'A' || $status === 'F') && !$canApprove) {
+            return $this->response->setJSON([
+                'success' => false,
+                'message' => 'Anda tidak berhak melakukan approval Sales Order (a_approve1 tidak aktif untuk role ' . $roleApv . ').'
+            ]);
+        }
+
+        $db = \Config\Database::connect();
+        $so = $db->table('sc_trx.salesorder')->where('docno', $docno)->get()->getRowArray();
+
+        if (!$so) {
+            return $this->response->setJSON([
+                'success' => false,
+                'message' => 'Sales Order ' . $docno . ' tidak ditemukan'
+            ]);
+        }
+
+        $current = strtoupper(trim((string) ($so['status'] ?? '')));
+        $owner   = trim((string) ($so['inputby'] ?? ''));
+
+        /* ===== VALIDASI TRANSISI STATUS APPROVAL ===== */
+        if ($status === 'A' && !in_array($current, array('F', 'D'), true)) {
+            return $this->response->setJSON([
+                'success' => false,
+                'message' => 'Sales Order berstatus ' . ($current === '' ? '-' : $current) . ' tidak dapat di-approve (harus FINAL USER).'
+            ]);
+        }
+
+        if ($status === 'F' && !in_array($current, array('A', 'P'), true)) {
+            return $this->response->setJSON([
+                'success' => false,
+                'message' => 'Sales Order berstatus ' . ($current === '' ? '-' : $current) . ' tidak dapat di-disapprove.'
+            ]);
+        }
+
+        if ($current === 'C') {
+            return $this->response->setJSON([
+                'success' => false,
+                'message' => 'Sales Order sudah berstatus CANCEL'
+            ]);
+        }
+
+        if ($status === 'C') {
+            if ($current === 'DO') {
+                return $this->response->setJSON([
+                    'success' => false,
+                    'message' => 'Sales Order sudah diproses DO, tidak dapat dibatalkan'
+                ]);
+            }
+
+            if ($current === 'E') {
+                return $this->response->setJSON([
+                    'success' => false,
+                    'message' => 'Sales Order sedang dalam revisi/editing. Batalkan dari halaman input Sales Order.'
+                ]);
+            }
+
+            if ($owner !== '' && $nama !== '' && strcasecmp($owner, $nama) !== 0) {
+                return $this->response->setJSON([
+                    'success' => false,
+                    'message' => 'Hanya user yang menginput Sales Order ini yang dapat membatalkan'
+                ]);
+            }
+
+            if ($this->soIsUsedByTransaction($docno)) {
+                return $this->response->setJSON([
+                    'success' => false,
+                    'message' => 'Sales Order ' . $docno . ' sudah dipakai transaksi Delivery Order / Penjualan, tidak dapat dibatalkan'
+                ]);
+            }
+        }
+
+        $info = array(
+            'status'     => $status,
+            'updateby'   => $nama,
+            'updatedate' => date('Y-m-d H:i:s'),
+        );
+
+        // Untuk CANCEL: normalisasi ke FINAL USER dulu agar trigger mencatat F -> C
+        if ($status === 'C' && $current !== 'F') {
+            $db->table('sc_trx.salesorder')->where('docno', $docno)->update(array(
+                'status'     => 'F',
+                'updateby'   => $nama,
+                'updatedate' => date('Y-m-d H:i:s'),
+            ));
+        }
+
+        $builder = $db->table('sc_trx.salesorder');
+        $builder->where('docno', $docno);
+        $update = $builder->update($info);
 
         if ($update) {
             // ===============================
@@ -3210,13 +3462,141 @@ class PostSales extends BaseController
 
 
 
+    /**
+     * Approve beberapa Sales Order sekaligus (checkbox pada tab
+     * "Daftar SO Belum Approve" halaman /sales/postsales/salesorder).
+     *
+     * Otoritas mengikuti pola menu PP:
+     * sc_mst.role_permissions -> kodemenu = 'I.S.B.1' dan a_approve1 = 't'.
+     */
+    public function approveMultiSalesOrder()
+    {
+        $docnos   = $this->request->getPost('docnos');
+        $statuses = $this->request->getPost('statuses');
+
+        if (!is_array($docnos) || empty($docnos)) {
+            return $this->response->setJSON([
+                'success' => false,
+                'message' => 'Tidak ada dokumen yang dipilih'
+            ]);
+        }
+
+        $role = trim((string) $this->session->get('roleid'));
+        $nama = trim((string) $this->session->get('nama'));
+
+        /* ===== Otoritas approval (a_approve1 pada kodemenu I.S.B.1) ===== */
+        $akses = $this->m_role->detail_user_akses($role, 'I.S.B.1')->getRowArray();
+        if (!isset($akses['a_approve1']) || trim($akses['a_approve1']) !== 't') {
+            return $this->response->setJSON([
+                'success' => false,
+                'message' => 'Anda tidak berhak melakukan approval Sales Order (a_approve1 tidak aktif untuk role ' . $role . ').'
+            ]);
+        }
+
+        $db       = \Config\Database::connect();
+        $approved = array();
+        $failed   = array();
+
+        foreach ($docnos as $i => $docnoRaw) {
+            $docno = trim((string) $docnoRaw);
+            if ($docno === '') {
+                continue;
+            }
+
+            $expect = isset($statuses[$i]) ? strtoupper(trim((string) $statuses[$i])) : 'F';
+            if ($expect === '') {
+                $expect = 'F';
+            }
+
+            $row = $db->table('sc_trx.salesorder')
+                ->select('docno, status, inputby')
+                ->where('docno', $docno)
+                ->get()->getRowArray();
+
+            if (!$row) {
+                $failed[] = array('docno' => $docno, 'message' => 'Sales Order ' . $docno . ' tidak ditemukan.');
+                continue;
+            }
+
+            $current = strtoupper(trim((string) ($row['status'] ?? '')));
+
+            /* SO yang statusnya sudah berubah (diproses user lain) dilewati */
+            if ($current !== $expect) {
+                $failed[] = array(
+                    'docno'   => $docno,
+                    'message' => 'SO ' . $docno . ' sudah berubah status menjadi ' . ($current === '' ? '-' : $current) . '.'
+                );
+                continue;
+            }
+
+            /* Hanya dokumen FINAL USER / DISAPPROVED yang boleh di-approve */
+            if (!in_array($current, array('F', 'D'), true)) {
+                $failed[] = array(
+                    'docno'   => $docno,
+                    'message' => 'SO ' . $docno . ' berstatus ' . ($current === '' ? '-' : $current) . ', tidak dapat di-approve.'
+                );
+                continue;
+            }
+
+            $db->transBegin();
+
+            $db->table('sc_trx.salesorder')
+                ->where('docno', $docno)
+                ->where('status', $expect)
+                ->update(array(
+                    'status'     => 'A',
+                    'updateby'   => $nama,
+                    'updatedate' => date('Y-m-d H:i:s'),
+                ));
+
+            if ($db->affectedRows() === 0) {
+                $db->transRollback();
+                $failed[] = array(
+                    'docno'   => $docno,
+                    'message' => 'SO ' . $docno . ' gagal di-approve (sudah diproses user lain).'
+                );
+                continue;
+            }
+
+            /* Log transaksi (action A = APPROVE, modul I.S, menu I.S.B.1) */
+            $this->m_global->insertlogtrans($docno, 'A', 'I.S', 'I.S.B.1');
+
+            $db->transCommit();
+            $approved[] = $docno;
+        }
+
+        return $this->response->setJSON(array(
+            'success'        => true,
+            'approved'       => $approved,
+            'failed'         => $failed,
+            'count_approved' => count($approved),
+            'count_failed'   => count($failed),
+        ));
+    }
+
+
     function updateSalesOrder()
     {
-        $nama = trim($this->session->get('nama'));
-        $docno = hex2bin($this->request->getGet('id'));
+        $nama  = trim((string) $this->session->get('nama'));
+        $docno = $this->request->getGet('id');
+        $docno = $docno ? @hex2bin($docno) : '';
+        $docno = trim((string) $docno);
+
+        if ($docno === '') {
+            session()->setFlashdata('periode_error', 'Nomor Sales Order tidak valid.');
+            return redirect()->to(base_url('sales/postsales/salesorder'));
+        }
+
         $param = " and coalesce(docno,'')='$docno'";
         $dtl = $this->m_postsales->q_salesorder_master($param)->getRowArray();
-        $status = trim($dtl['status']);
+
+        if (!$dtl) {
+            session()->setFlashdata('periode_error', 'Sales Order ' . $docno . ' tidak ditemukan.');
+            return redirect()->to(base_url('sales/postsales/salesorder'));
+        }
+
+        $status = strtoupper(trim((string) ($dtl['status'] ?? '')));
+        $owner  = trim((string) ($dtl['inputby'] ?? ''));
 
         $logindate = trim($this->session->get('logindate'));
 
@@ -3232,21 +3612,56 @@ class PostSales extends BaseController
             return redirect()->to(base_url('sales/postsales/salesorder'));
         }
 
-        if ($status === 'F' || $status === 'P') {
-            // Update hanya status di tabel sc_trx.standart_usage_mst
-            $info = array(
-                'status' => 'E',
+        if ($owner !== '' && $nama !== '' && strcasecmp($owner, $nama) !== 0) {
+            session()->setFlashdata('periode_error',
+                'Sales Order ' . $docno . ' bukan milik user login, tidak dapat diupdate.'
             );
-            $builder = $this->db->table('sc_trx.salesorder');
-            $builder->where('trim(docno)', $docno);
-            $builder->update($info);
-
-            // Redirect ke halaman addStdUsage
-            return redirect()->to(base_url('sales/postsales/addSalesOrder'));
-        } else {
-            // Jika status bukan 'F', redirect ke halaman mrpgroup
             return redirect()->to(base_url('sales/postsales/salesorder'));
         }
+
+        if ($status === 'C') {
+            session()->setFlashdata('periode_error',
+                'Sales Order ' . $docno . ' sudah berstatus CANCEL, tidak dapat diupdate.'
+            );
+            return redirect()->to(base_url('sales/postsales/salesorder'));
+        }
+
+        /* SO yang sudah dipakai DO / Penjualan tidak boleh diupdate */
+        if ($status === 'DO' || $this->soIsUsedByTransaction($docno)) {
+            session()->setFlashdata('periode_error',
+                'Sales Order ' . $docno . ' sudah dipakai transaksi Delivery Order / Penjualan. Update tidak dapat dilakukan.'
+            );
+            return redirect()->to(base_url('sales/postsales/salesorder'));
+        }
+
+        // Sudah dalam revisi/editing: langsung buka halaman input
+        if ($status === 'E') {
+            return redirect()->to(base_url('sales/postsales/addSalesOrder'));
+        }
+
+        $now = date('Y-m-d H:i:s');
+
+        /* Normalisasi ke FINAL USER dulu agar trigger revisi F -> E
+           menyalin header + detail SO ke sc_tmp (mekanisme edit existing). */
+        if ($status !== 'F') {
+            $this->db->table('sc_trx.salesorder')
+                ->where('docno', $docno)
+                ->update(array(
+                    'status'     => 'F',
+                    'updateby'   => $nama,
+                    'updatedate' => $now,
+                ));
+        }
+
+        $this->db->table('sc_trx.salesorder')
+            ->where('docno', $docno)
+            ->update(array(
+                'status'     => 'E',
+                'updateby'   => $nama,
+                'updatedate' => $now,
+            ));
+
+        return redirect()->to(base_url('sales/postsales/addSalesOrder'));
     }
 
     function showing_salesordertrx(){
@@ -3797,8 +4212,14 @@ class PostSales extends BaseController
             // $row[] = $lm->docnopo;
             $row[] = $lm->idbarang;
             $row[] = $lm->nmbarang;
+            // Grade / Sizes / Cut L / Unit L / Nama Item (PO) — sama dengan grid
+            // inline add Sales Order (kolom char() di TRIM karena blank-padded).
+            $row[] = trim((string) $lm->grade);
+            $row[] = trim((string) $lm->sizes);
+            $row[] = '<div class="ratakanan">'. $this->soFormatGridNumber($lm->cutlhmm) . '</div>';
+            $row[] = trim((string) $lm->unitlh) !== '' ? trim((string) $lm->unitlh) : 'MM';
+            $row[] = trim((string) $lm->nameitemcust);
             $row[] = $lm->idprincipal;
-            $row[] = $lm->idgudang;
             $row[] = $lm->idspec;
             $row[] = $lm->unit;
             $row[] = '<div class="ratakanan">'. $this->soFormatGridNumber($lm->qty) . '</div>';
@@ -3809,6 +4230,9 @@ class PostSales extends BaseController
             // $row[] = '<div class="ratakanan">'. number_format($lm->biaya, 0, '.', ',') . '</div>';
             // $row[] = '<div class="ratakanan">'. number_format($lm->biaya2, 0, '.', ',') . '</div>';
             $row[] = '<div class="ratakanan text-bold">'. $this->soFormatGridNumber($lm->nilai) . '</div>';
+            $row[] = '<div class="text-center">'. ($lm->etd ? date('d-m-Y', strtotime($lm->etd)) : '') . '</div>';
+            $row[] = '<div class="text-center">'. ($lm->eta ? date('d-m-Y', strtotime($lm->eta)) : '') . '</div>';
+            $row[] = '<div class="text-center">'. trim((string) $lm->idgudang) . '</div>';
             $row[] = $lm->bomdesc;
             // $row[] = $lm->descriptionpp;
             $data[] = $row;
@@ -3840,6 +4264,7 @@ class PostSales extends BaseController
 
         $status = $headerRow ? trim($headerRow['status']) : '';
         $docno  = $headerRow ? trim($headerRow['docno']) : '';
+        $isUpdateDoc = ($docno !== '' && $this->db->table('sc_trx.salesorder')->where('docno', $docno)->countAllResults() > 0);
 
         // Detail tidak valid (unit kosong / qty 0 / nmbarang kosong / harga 0 / nilai 0)
         $cek = $this->db->table('sc_tmp.salesorder_dtl')
@@ -4018,6 +4443,14 @@ class PostSales extends BaseController
                 }
 
                 $this->db->transComplete();
+
+                $this->salesLog('I.S.B.1', $docno, $isUpdateDoc ? 'U' : 'I', [
+                    'docno'      => $docno,
+                    'kdcustomer' => $headerRow['kdcustomer'] ?? '',
+                    'nmcustomer' => $headerRow['nmcustomer'] ?? '',
+                    'total'      => $total_clean,
+                    'status'     => 'F',
+                ]);
             } catch (\Throwable $e) {
                 $this->db->transRollback();
 
@@ -5927,6 +6360,7 @@ class PostSales extends BaseController
 
         $status = $headerRow ? trim($headerRow['status']) : '';
         $docno  = $headerRow ? trim($headerRow['docno']) : '';
+        $isUpdateDoc = ($docno !== '' && $this->db->table('sc_trx.deliveryorder')->where('docno', $docno)->countAllResults() > 0);
 
         // Detail tidak valid (unit kosong / qty 0 / nmbarang kosong)
         $cek = $this->db->table('sc_tmp.deliveryorder_dtl')
@@ -6113,6 +6547,13 @@ class PostSales extends BaseController
                 }
 
                 $this->db->transComplete();
+
+                $this->salesLog('I.S.B.2', $docno, $isUpdateDoc ? 'U' : 'I', [
+                    'docno'           => $docno,
+                    'kdcustomer'      => $headerRow['kdcustomer'] ?? '',
+                    'kdcustomerdeliv' => $headerRow['kdcustomerdeliv'] ?? '',
+                    'status'          => 'F',
+                ]);
             } catch (\Throwable $e) {
                 $this->db->transRollback();
 
@@ -7632,6 +8073,7 @@ class PostSales extends BaseController
 
         $status = $headerRow ? trim($headerRow['status']) : '';
         $docno  = $headerRow ? trim($headerRow['docno']) : '';
+        $isUpdateDoc = ($docno !== '' && $this->db->table('sc_trx.suratjalan')->where('docno', $docno)->countAllResults() > 0);
 
         // Detail tidak valid (unit kosong / qty 0 / nmbarang kosong)
         $cek = $this->db->table('sc_tmp.suratjalan_dtl')
@@ -7776,6 +8218,13 @@ class PostSales extends BaseController
                 }
 
                 $this->db->transComplete();
+
+                $this->salesLog('I.S.B.3', $docno, $isUpdateDoc ? 'U' : 'I', [
+                    'docno'           => $docno,
+                    'kdcustomer'      => $headerRow['kdcustomer'] ?? '',
+                    'kdcustomerdeliv' => $headerRow['kdcustomerdeliv'] ?? '',
+                    'status'          => 'F',
+                ]);
             } catch (\Throwable $e) {
                 $this->db->transRollback();
 
@@ -8019,6 +8468,11 @@ class PostSales extends BaseController
             $data['showUnfinish'] = $this->m_trxerror->unfinish($nama, $urlclear, $urlnext, $title, $body);
         } else { $data['showUnfinish'] = '' ; }
 
+        /* Tarik piutang invoice penjualan ke sc_trx.ar_hd setiap halaman
+           dibuka (sc_trx.fn_ar_sync_penjualan, idempotent) - pola sama
+           dengan menu ARAP > Daftar Piutang (I.L.A.4). */
+        $data['sync_state'] = $this->pjSyncArPenjualanOnOpen();
+
         $kmenu = 'I.S.B.4';
         $role = trim($this->session->get('roleid'));
         $data['dtl_akses'] = $this->m_role->detail_user_akses($role, $kmenu)->getRowArray();
@@ -8026,6 +8480,37 @@ class PostSales extends BaseController
         $pterror = " and userid='$nama'";
         $this->m_trxerror->q_deltrxerror($pterror);
         return $this->template->render('sales/postsales/v_list_penjualan',$data);
+    }
+
+    /**
+     * Panggil sc_trx.fn_ar_sync_penjualan() SETIAP kali halaman Penjualan
+     * dibuka (pola sama dengan menu ARAP > Daftar Piutang / I.L.A.4).
+     *
+     * - Idempotent: INSERT ... ON CONFLICT (source_doctype, source_docno)
+     *   + pg_advisory_xact_lock => tidak ada baris piutang ganda walau
+     *   halaman dibuka berulang kali.
+     * - Status invoice yang ditarik: FINAL USER (F), PRINTED (P), APPROVED (A);
+     *   CANCEL (C) men-void piutang yang belum memiliki alokasi penerimaan.
+     *
+     * @return string ok|pending|error
+     */
+    private function pjSyncArPenjualanOnOpen()
+    {
+        try {
+            $this->m_arap->call_ar_sync_penjualan();
+
+            /* Masih ada invoice final/approved yang belum menjadi piutang =>
+               kemungkinan patch SQL (status 'A') belum diterapkan. */
+            if ($this->m_arap->count_ar_sync_pending() > 0) {
+                return 'pending';
+            }
+
+            return 'ok';
+        } catch (\Throwable $e) {
+            log_message('error', 'fn_ar_sync_penjualan (penjualan): {message}', array('message' => $e->getMessage()));
+
+            return 'error';
+        }
     }
 
     function detailPenjualan()
@@ -8140,15 +8625,7 @@ class PostSales extends BaseController
                 </a>';
             }
 
-            if($canPrint){
-                $printBtn = '
-                <a class="dropdown-item" 
-                    style="background-color:#00ff8e;" 
-                    href="' . base_url('sales/postsales/show_penjualan') . '/?id=' . $docnoHex . '&docno=' . $docnoHex . '" 
-                    onclick="return guardPeriodeTutup(event) && confirm(\'Print Penjualan : ' . $docno . '\')">
-                    <i class="fa fa-print"></i> Print Penjualan 
-                </a>';
-            }
+            /* Print Penjualan dihapus dari daftar — alur approval menggantikan cetak. */
 
 
             // if (trim($status) !== 'APPROVED' && trim($status) !== 'REVISION/EDITING') {
@@ -8169,14 +8646,12 @@ class PostSales extends BaseController
                 // hanya detail jika ada akses
                 if ($canView) {
                     $menuContent .= $detailBtn;
-                    $menuContent .= $printBtn;
                 }
 
             } else {
 
                 // selain status tersebut → tampilkan sesuai hak akses
                 if ($canUpdate) $menuContent .= $updateBtn;
-                if ($canPrint)  $menuContent .= $printBtn;
                 if ($canView)   $menuContent .= $detailBtn;
                 // if ($canApprove)   $menuContent .= $approveBtn;
                 // if ($canApprove)   $menuContent .= $disapproveBtn;
@@ -8342,23 +8817,16 @@ class PostSales extends BaseController
                 </a>';
             }
 
-            if($canPrint){
-                $printBtn = '
-                <a class="dropdown-item" 
-                    style="background-color:#00ff8e;" 
-                    href="' . base_url('sales/postsales/show_po') . '/?id=' . $docnoHex . '&docno=' . $docnoHex . '" 
-                    onclick="return confirm(\'Print Penjualan : ' . $docno . '\')">
-                    <i class="fa fa-print"></i> Print Penjualan 
-                </a>';
-            }
+            /* Print Penjualan dihapus dari daftar approve — alur approval menggantikan cetak. */
 
 
-            if (trim($status) !== 'APPROVED' && trim($status) !== 'REVISION/EDITING') {
+            // Approve hanya untuk dokumen FINAL USER (otoritas a_approve1)
+            if (trim($status) === 'FINAL USER') {
                 $approveBtn = '<a class="dropdown-item bg-success" href="#" onclick="setToApproved(\'' . trim($lm->docno) . '\');">
                         <i class="fa fa-check-circle"></i> Approve</a>';
             }
 
-            if (trim($status) == 'APPROVED') {
+            if (trim($status) === 'APPROVED') {
                 $disapproveBtn = '<a class="dropdown-item bg-danger" href="#" onclick="setToDisapproved(\'' . trim($lm->docno) . '\');">
                     <i class="fa fa-times-circle"></i> Disapprove</a>';
             }
@@ -8371,14 +8839,12 @@ class PostSales extends BaseController
                 // hanya detail jika ada akses
                 if ($canView) {
                     $menuContent .= $detailBtn;
-                    $menuContent .= $printBtn;
                 }
 
             } else {
 
-                // selain status tersebut → tampilkan sesuai hak akses
+                // selain status tersebut: tampilkan sesuai hak akses
                 if ($canUpdate) $menuContent .= $updateBtn;
-                if ($canPrint)  $menuContent .= $printBtn;
                 if ($canView)   $menuContent .= $detailBtn;
                 if ($canApprove)   $menuContent .= $approveBtn;
                 if ($canApprove)   $menuContent .= $disapproveBtn;
@@ -8408,6 +8874,16 @@ class PostSales extends BaseController
                 $dropdownMenu = '';
             }
 
+            // Checkbox approve: aktif hanya untuk user dengan a_approve1 & status FINAL USER
+            $statusCodeApprv = strtoupper(trim((string) $lm->status));
+            $chkCell = '<div class="text-center"><input type="checkbox" disabled></div>';
+            if ($canApprove && $statusCodeApprv === 'F') {
+                $chkCell = '<div class="text-center"><input type="checkbox" class="row-approve-pj"'
+                    . ' value="' . htmlspecialchars($docno, ENT_QUOTES, 'UTF-8') . '"'
+                    . ' data-status="' . htmlspecialchars($statusCodeApprv, ENT_QUOTES, 'UTF-8') . '"></div>';
+            }
+
+            $row[] = $chkCell;
             $row[] = $no;
             $row[] = $dropdownMenu;
 
@@ -8596,6 +9072,14 @@ class PostSales extends BaseController
         $data['userlogin'] = $nama;
         $param = " and trim(inputby)='$nama'";
         $data['dtldata'] = $this->m_postsales->q_penjualan_master_temp($param)->getRowArray();
+
+        /* Referensi SO (read-only) untuk header Penjualan:
+           No. PO Customer, Order Number, No. DP, Tgl. Kirim, Customer
+           Destination, Trader, End User. Sumber: sc_trx.salesorder dari SO
+           yang detailnya sudah ditarik ke dokumen ini. */
+        $docnoDraft    = trim((string) ($data['dtldata']['docno'] ?? ''));
+        $data['soref'] = ($docnoDraft !== '') ? $this->pjSoRefRows($docnoDraft, $nama) : [];
+
         $logindate  = trim($this->session->get('logindate'));
         $ts    = strtotime($logindate);
 
@@ -8709,6 +9193,103 @@ class PostSales extends BaseController
             'total_count'            => $count,
             'items'                  => $items,
             'incomplete_getResults'  => false,
+        ]);
+    }
+
+    /**
+     * Referensi Sales Order untuk header Penjualan (READ-ONLY).
+     *
+     * sc_tmp.penjualan / sc_trx.penjualan tidak memiliki kolom pocust,
+     * ordernumber, nodp, delivdate, customerdestination, trader, maupun
+     * enduser. Karena itu nilai referensi dibaca langsung dari
+     * sc_trx.salesorder milik SO yang detailnya sudah ditarik ke dokumen
+     * Penjualan ini (kolom docnoso pada sc_tmp.penjualan_dtl — terisi baik
+     * oleh Tarik SO maupun Tarik DO).
+     *
+     * @return array<int,array<string,string>>
+     */
+    private function pjSoRefRows($docno, $inputby)
+    {
+        $docno   = trim((string) $docno);
+        $inputby = trim((string) $inputby);
+
+        if ($docno === '' || $inputby === '') {
+            return [];
+        }
+
+        $sql = "SELECT TRIM(so.docno)                                AS docno,
+                       so.docdate,
+                       TRIM(COALESCE(so.kdcustomer, ''))           AS kdcustomer,
+                       TRIM(COALESCE(so.nmcustomer, ''))           AS nmcustomer,
+                       TRIM(COALESCE(so.pocust, ''))               AS pocust,
+                       TRIM(COALESCE(so.ordernumber, ''))          AS ordernumber,
+                       TRIM(COALESCE(so.nodp, ''))                 AS nodp,
+                       so.delivdate,
+                       TRIM(COALESCE(so.customerdestination, ''))  AS customerdestination,
+                       TRIM(COALESCE(so.trader, ''))               AS trader,
+                       TRIM(COALESCE(so.enduser, ''))              AS enduser,
+                       TRIM(COALESCE(so.keterangan, ''))           AS keterangan,
+                       TRIM(COALESCE(so.status, ''))               AS status,
+                       /* Mata uang & pajak header SO (untuk auto-fill header Penjualan) */
+                       TRIM(COALESCE(so.currcode, ''))             AS currcode,
+                       COALESCE(so.kurs, 1)                        AS kurs,
+                       TRIM(COALESCE(so.idtax, ''))                AS idtax,
+                       /* isinclusive bertipe boolean */
+                       CASE WHEN COALESCE(so.isinclusive, false)
+                            THEN 'YES' ELSE 'NO' END               AS isinclusive
+                  FROM sc_trx.salesorder so
+                 WHERE TRIM(so.docno) IN (
+                           SELECT DISTINCT TRIM(d.docnoso)
+                             FROM sc_tmp.penjualan_dtl d
+                            WHERE TRIM(d.docno) = ?
+                              AND COALESCE(TRIM(d.inputby), '') = ?
+                              AND COALESCE(TRIM(d.docnoso), '') <> ''
+                       )
+                 ORDER BY so.docdate ASC, so.docno ASC";
+
+        $rows = $this->db->query($sql, [$docno, $inputby])->getResultArray();
+        $out  = [];
+
+        foreach ($rows as $row) {
+            $docdate = trim((string) ($row['docdate'] ?? ''));
+            $deliv   = trim((string) ($row['delivdate'] ?? ''));
+
+            $out[] = [
+                'docno'                => (string) ($row['docno'] ?? ''),
+                'docdate'              => ($docdate !== '') ? date('d-m-Y', strtotime($docdate)) : '',
+                'kdcustomer'           => (string) ($row['kdcustomer'] ?? ''),
+                'nmcustomer'           => (string) ($row['nmcustomer'] ?? ''),
+                'pocust'               => (string) ($row['pocust'] ?? ''),
+                'ordernumber'          => (string) ($row['ordernumber'] ?? ''),
+                'nodp'                 => (string) ($row['nodp'] ?? ''),
+                'delivdate'            => ($deliv !== '') ? date('d-m-Y', strtotime($deliv)) : '',
+                'customerdestination'  => (string) ($row['customerdestination'] ?? ''),
+                'trader'               => (string) ($row['trader'] ?? ''),
+                'enduser'              => (string) ($row['enduser'] ?? ''),
+                'keterangan'           => (string) ($row['keterangan'] ?? ''),
+                'status'               => (string) ($row['status'] ?? ''),
+                'currcode'             => strtoupper(trim((string) ($row['currcode'] ?? ''))),
+                'kurs'                 => (float) ($row['kurs'] ?? 1),
+                'idtax'                => strtoupper(trim((string) ($row['idtax'] ?? ''))),
+                'isinclusive'          => $this->pjYesNo($row['isinclusive'] ?? null),
+            ];
+        }
+
+        return $out;
+    }
+
+    /**
+     * Endpoint referensi SO (dipakai JS untuk menyegarkan panel referensi
+     * setelah detail SO / DO ditarik tanpa reload halaman).
+     */
+    public function pjSoRef()
+    {
+        $nama  = trim((string) $this->session->get('nama'));
+        $docno = strtoupper(trim((string) $this->request->getPost('docno')));
+
+        return $this->response->setJSON([
+            'success' => true,
+            'rows'    => $this->pjSoRefRows($docno, $nama),
         ]);
     }
 
@@ -9174,7 +9755,7 @@ class PostSales extends BaseController
                        COALESCE(a.kurs, 0) AS kurs
                   FROM sc_trx.deliveryorder a
                  WHERE COALESCE(TRIM(a.docno), '') <> ''
-                   AND UPPER(TRIM(a.status)) = 'P'
+                   AND UPPER(TRIM(a.status)) IN ('A', 'P')
                    AND (? = '' OR TRIM(a.kdcustomer) = ?)
                    AND (? = '' OR a.docno ILIKE ? OR a.nmcustomer ILIKE ?)
                    AND EXISTS (
@@ -9331,12 +9912,15 @@ class PostSales extends BaseController
             ]);
         }
 
-        /* Hanya DO yang sudah POSTED (status P) yang boleh ditarik ke Penjualan.
-           Modal Tarik DO juga hanya menampilkan DO berstatus P (pjListDO). */
-        if (strtoupper(trim((string) ($doH['status'] ?? ''))) !== 'P') {
+        /* Hanya DO yang sudah APPROVED (A) atau CETAK/PRINT-POSTED (P) yang
+           boleh ditarik ke Penjualan — filter sama dengan pjListDO(). */
+        $doStatus = strtoupper(trim((string) ($doH['status'] ?? '')));
+
+        if (!in_array($doStatus, array('A', 'P'), true)) {
             return $this->response->setJSON([
                 'success' => false,
-                'message' => "DO {$docnodo} belum berstatus POSTED (P), tidak dapat ditarik",
+                'message' => "DO {$docnodo} berstatus " . ($doStatus === '' ? '-' : $doStatus)
+                    . ", hanya DO APPROVED (A) / CETAK-PRINT (P) yang dapat ditarik",
             ]);
         }
 
@@ -9356,6 +9940,13 @@ class PostSales extends BaseController
 
         /* Referensi SO / DO asal tarikan (ikut header DO) */
         $docnosoDo = strtoupper(trim((string) ($doH['docnoso'] ?? '')));
+
+        /* Header SO asal DO — mata uang & pajak Penjualan mengikuti SO.
+           Bila DO tidak memiliki SO, dipakai nilai header DO. */
+        $soH = null;
+        if ($docnosoDo !== '') {
+            $soH = $db->table('sc_trx.salesorder')->where('docno', $docnosoDo)->get()->getRowArray();
+        }
 
         if ($exists == 0) {
             $isinclusive = strtoupper(trim($this->request->getPost('isinclusive') ?? 'NO'));
@@ -9387,19 +9978,35 @@ class PostSales extends BaseController
                 $alamatcustomerdeliv = trim((string) ($doH['alamatcustomerdeliv'] ?? $doH['alamatcustomer'] ?? ''));
             }
 
-            $idtax = strtoupper(trim((string) $this->request->getPost('idtax')));
+            /* Mata uang & pajak header Penjualan otomatis mengikuti header SO
+               asal DO (fallback ke header DO, lalu nilai form). */
+            $currTaxSrc = $soH ?: $doH;
+
+            $idtax = strtoupper(trim((string) ($currTaxSrc['idtax'] ?? '')));
             if ($idtax === '') {
                 $idtax = strtoupper(trim((string) ($doH['idtax'] ?? '')));
             }
+            if ($idtax === '') {
+                $idtax = strtoupper(trim((string) $this->request->getPost('idtax')));
+            }
 
-            $currcode = strtoupper(trim((string) $this->request->getPost('currcode')));
+            $currcode = strtoupper(trim((string) ($currTaxSrc['currcode'] ?? '')));
             if ($currcode === '') {
                 $currcode = strtoupper(trim((string) ($doH['currcode'] ?? '')));
             }
+            if ($currcode === '') {
+                $currcode = strtoupper(trim((string) $this->request->getPost('currcode')));
+            }
 
-            $kurs = $this->request->getPost('kurs');
-            if (trim((string) $kurs) === '' || (float) $kurs <= 0) {
-                $kurs = $doH['kurs'] ?? 1;
+            $kurs = (float) ($currTaxSrc['kurs'] ?? 0);
+            if ($kurs <= 0) {
+                $kurs = (float) ($doH['kurs'] ?? 0);
+            }
+            if ($kurs <= 0) {
+                $kurs = (float) $this->request->getPost('kurs');
+            }
+            if ($kurs <= 0) {
+                $kurs = 1;
             }
 
             /* =================================================
@@ -9521,6 +10128,36 @@ class PostSales extends BaseController
                         ->where('inputby', $nama)
                         ->update($fill);
                 }
+            }
+
+            /* Selaraskan mata uang, pajak, dan kurs dengan header SO asal DO
+               (fallback header DO) agar draft langsung mengikuti SO. */
+            $syncSrc = $soH ?: $doH;
+            $sync    = [];
+
+            $syncCurr = strtoupper(trim((string) ($syncSrc['currcode'] ?? '')));
+            if ($syncCurr !== '') {
+                $sync['currcode'] = $syncCurr;
+            }
+
+            $syncTax = strtoupper(trim((string) ($syncSrc['idtax'] ?? '')));
+            if ($syncTax !== '') {
+                $sync['idtax'] = $syncTax;
+            }
+
+            $syncKurs = (float) ($syncSrc['kurs'] ?? 0);
+            if ($syncKurs > 0) {
+                $sync['kurs'] = $syncKurs;
+            }
+
+            if (!empty($sync)) {
+                $sync['updateby']   = $nama;
+                $sync['updatedate'] = date('Y-m-d H:i:s');
+
+                $db->table('sc_tmp.penjualan')
+                    ->where('docno', $docno)
+                    ->where('inputby', $nama)
+                    ->update($sync);
             }
         }
 
@@ -9820,6 +10457,15 @@ class PostSales extends BaseController
             'success'  => true,
             'reload'   => $reload,
             'inserted' => $inserted,
+            /* Header sumber tarikan: mata uang & pajak header Penjualan
+               otomatis mengikuti header SO (fallback header DO). */
+            'so_head'  => [
+                'docno'       => $docnosoDo,
+                'currcode'    => strtoupper(trim((string) ($soH['currcode'] ?? $doH['currcode'] ?? ''))),
+                'kurs'        => (float) ($soH['kurs'] ?? $doH['kurs'] ?? 0),
+                'idtax'       => strtoupper(trim((string) ($soH['idtax'] ?? $doH['idtax'] ?? ''))),
+                'isinclusive' => $this->pjYesNo($soH['isinclusive'] ?? $doH['isinclusive'] ?? null),
+            ],
             'message'  => $inserted > 0
                 ? $inserted . ' detail DO berhasil ditarik'
                 : 'Tidak ada detail baru (sudah ada di dokumen ini)',
@@ -9921,7 +10567,7 @@ class PostSales extends BaseController
                          GROUP BY z.docno) o
                     ON o.docno = TRIM(a.docno)
                  WHERE COALESCE(TRIM(a.docno), '') <> ''
-                   AND UPPER(TRIM(a.status)) = 'P'
+                   AND UPPER(TRIM(a.status)) IN ('A', 'P')
                    AND (? = '' OR TRIM(a.kdcustomer) = ?)
                    AND (? = '' OR a.docno ILIKE ? OR a.nmcustomer ILIKE ?)
                  ORDER BY a.docdate DESC, a.docno DESC
@@ -10119,11 +10765,15 @@ class PostSales extends BaseController
             ]);
         }
 
-        /* Hanya SO yang sudah POSTED (status P) yang boleh ditarik. */
-        if (strtoupper(trim((string) ($soH['status'] ?? ''))) !== 'P') {
+        /* Hanya SO yang sudah APPROVED (A) atau CETAK/PRINT-POSTED (P) yang
+           boleh ditarik — filter sama dengan pjListSO(). */
+        $soStatus = strtoupper(trim((string) ($soH['status'] ?? '')));
+
+        if (!in_array($soStatus, array('A', 'P'), true)) {
             return $this->response->setJSON([
                 'success' => false,
-                'message' => "SO {$docnoso} belum berstatus POSTED (P), tidak dapat ditarik",
+                'message' => "SO {$docnoso} berstatus " . ($soStatus === '' ? '-' : $soStatus)
+                    . ", hanya SO APPROVED (A) / CETAK-PRINT (P) yang dapat ditarik",
             ]);
         }
 
@@ -10189,19 +10839,24 @@ class PostSales extends BaseController
                 $alamatcustomerdeliv = $alamatcustomer;
             }
 
-            $idtax = strtoupper(trim((string) $this->request->getPost('idtax')));
+            /* Mata uang & pajak header Penjualan otomatis mengikuti header SO
+               (fallback ke nilai form bila SO tidak memiliki nilainya). */
+            $idtax = strtoupper(trim((string) ($soH['idtax'] ?? '')));
             if ($idtax === '') {
-                $idtax = strtoupper(trim((string) ($soH['idtax'] ?? '')));
+                $idtax = strtoupper(trim((string) $this->request->getPost('idtax')));
             }
 
-            $currcode = strtoupper(trim((string) $this->request->getPost('currcode')));
+            $currcode = strtoupper(trim((string) ($soH['currcode'] ?? '')));
             if ($currcode === '') {
-                $currcode = strtoupper(trim((string) ($soH['currcode'] ?? '')));
+                $currcode = strtoupper(trim((string) $this->request->getPost('currcode')));
             }
 
-            $kurs = $this->request->getPost('kurs');
-            if (trim((string) $kurs) === '' || (float) $kurs <= 0) {
-                $kurs = $soH['kurs'] ?? 1;
+            $kurs = (float) ($soH['kurs'] ?? 0);
+            if ($kurs <= 0) {
+                $kurs = (float) $this->request->getPost('kurs');
+            }
+            if ($kurs <= 0) {
+                $kurs = 1;
             }
 
             $pemohon = trim((string) $this->request->getPost('pemohon'));
@@ -10299,6 +10954,35 @@ class PostSales extends BaseController
                         ->where('inputby', $nama)
                         ->update($fill);
                 }
+            }
+
+            /* Selaraskan mata uang, pajak, dan kurs dengan header SO agar
+               draft langsung mengikuti SO. */
+            $sync = [];
+
+            $syncCurr = strtoupper(trim((string) ($soH['currcode'] ?? '')));
+            if ($syncCurr !== '') {
+                $sync['currcode'] = $syncCurr;
+            }
+
+            $syncTax = strtoupper(trim((string) ($soH['idtax'] ?? '')));
+            if ($syncTax !== '') {
+                $sync['idtax'] = $syncTax;
+            }
+
+            $syncKurs = (float) ($soH['kurs'] ?? 0);
+            if ($syncKurs > 0) {
+                $sync['kurs'] = $syncKurs;
+            }
+
+            if (!empty($sync)) {
+                $sync['updateby']   = $nama;
+                $sync['updatedate'] = date('Y-m-d H:i:s');
+
+                $db->table('sc_tmp.penjualan')
+                    ->where('docno', $docno)
+                    ->where('inputby', $nama)
+                    ->update($sync);
             }
         }
 
@@ -10543,6 +11227,17 @@ class PostSales extends BaseController
             'success'  => true,
             'reload'   => $reload,
             'inserted' => $inserted,
+            'so_ref'   => $this->pjSoRefRows($docno, $nama),
+            /* Header SO asal tarikan: mata uang & pajak header Penjualan
+               otomatis mengikuti SO. */
+            'so_head'  => [
+                'docno'       => $docnoso,
+                'currcode'    => strtoupper(trim((string) ($soH['currcode'] ?? ''))),
+                'kurs'        => (float) ($soH['kurs'] ?? 0),
+                'idtax'       => strtoupper(trim((string) ($soH['idtax'] ?? ''))),
+                'isinclusive' => $this->pjYesNo($soH['isinclusive'] ?? null),
+                'isopenprice' => $this->pjYesNo($soH['isopenprice'] ?? null),
+            ],
             'message'  => $inserted > 0
                 ? $inserted . ' detail SO berhasil ditarik'
                 : 'Tidak ada detail baru (sisa SO sudah habis / sudah ada di dokumen ini)',
@@ -10635,6 +11330,23 @@ class PostSales extends BaseController
         $reload = false;
 
         if ($exists == 0) {
+            /* Mata uang & pajak header Penjualan otomatis mengikuti header SO
+               (fallback ke nilai form bila SO tidak memiliki nilainya). */
+            $soCurrcode = strtoupper(trim((string) ($soData['currcode'] ?? '')));
+            if ($soCurrcode === '') {
+                $soCurrcode = strtoupper(trim((string) $this->request->getPost('currcode')));
+            }
+
+            $soIdtax = strtoupper(trim((string) ($soData['idtax'] ?? '')));
+            if ($soIdtax === '') {
+                $soIdtax = strtoupper(trim((string) $this->request->getPost('idtax')));
+            }
+
+            $soKurs = (float) ($soData['kurs'] ?? 0);
+            if ($soKurs <= 0) {
+                $soKurs = (float) $this->request->getPost('kurs');
+            }
+
             $isinclusive = strtoupper(trim($this->request->getPost('isinclusive') ?? 'NO'));
             $isinclusive = ($isinclusive === 'YES') ? 'YES' : 'NO';
 
@@ -10652,12 +11364,12 @@ class PostSales extends BaseController
                 'alamatcustomer'        => strtoupper($this->request->getPost('alamatcustomer')),
                 'kdcustomerdeliv'       => strtoupper($this->request->getPost('kdcustomerdeliv')),
                 'alamatcustomerdeliv'   => strtoupper($this->request->getPost('alamatcustomerdeliv')),
-                'idtax'                 => strtoupper($this->request->getPost('idtax')),
+                'idtax'                 => $soIdtax,
                 'kdsalesman'            => $this->request->getPost('kdsalesman'),
                 'gradecustomer'         => $this->request->getPost('gradecustomer'),
                 'carabayar'             => strtoupper($this->request->getPost('carabayar')),
-                'currcode'              => strtoupper($this->request->getPost('currcode')),
-                'kurs'                  => $this->request->getPost('kurs'),
+                'currcode'              => $soCurrcode,
+                'kurs'                  => $soKurs,
                 'keterangan'            => strtoupper($this->request->getPost('keterangan')),
                 'status'                => 'E',
                 'inputby'               => $nama,
@@ -10665,6 +11377,32 @@ class PostSales extends BaseController
             ]);
 
             $reload = true;
+        } else {
+            /* Header sudah ada (draft sebelumnya): selaraskan mata uang,
+               pajak, dan kurs dengan header SO yang ditarik. */
+            $sync = [];
+
+            $syncCurr = strtoupper(trim((string) ($soData['currcode'] ?? '')));
+            if ($syncCurr !== '') {
+                $sync['currcode'] = $syncCurr;
+            }
+
+            $syncTax = strtoupper(trim((string) ($soData['idtax'] ?? '')));
+            if ($syncTax !== '') {
+                $sync['idtax'] = $syncTax;
+            }
+
+            $syncKurs = (float) ($soData['kurs'] ?? 0);
+            if ($syncKurs > 0) {
+                $sync['kurs'] = $syncKurs;
+            }
+
+            if (!empty($sync)) {
+                $db->table('sc_tmp.penjualan')
+                    ->where('docno', $docno)
+                    ->where('inputby', $nama)
+                    ->update($sync);
+            }
         }
 
         $builderDetail = $db->table('sc_tmp.penjualan_dtl');
@@ -11138,33 +11876,37 @@ class PostSales extends BaseController
         return $this->response->setJSON([
             'success' => true,
             'reload'  => $reload,
-            'message' => $message
+            'message' => $message,
+            /* Header SO asal detail: dipakai JS untuk menyetel Mata Uang &
+               Pajak pada form header Penjualan. */
+            'so_head' => [
+                'docno'       => $docnoso,
+                'currcode'    => strtoupper(trim((string) ($soData['currcode'] ?? ''))),
+                'kurs'        => (float) ($soData['kurs'] ?? 0),
+                'idtax'       => strtoupper(trim((string) ($soData['idtax'] ?? ''))),
+                'isinclusive' => $this->pjYesNo($soData['isinclusive'] ?? null),
+            ],
         ]);
     }
 
 
     public function updateStatusPenjualan()
     {
-        $docno = $this->request->getPost('docno');
-        $status = $this->request->getPost('status');
-        if (!$docno || !$status) {
+        $nama   = trim((string) $this->session->get('nama'));
+        $docno  = trim((string) $this->request->getPost('docno'));
+        $status = strtoupper(trim((string) $this->request->getPost('status')));
+
+        if ($docno === '' || $status === '') {
             return $this->response->setJSON([
                 'success' => false,
                 'message' => 'Parameter tidak lengkap'
             ]);
         }
 
-        $db = \Config\Database::connect();
-        $builder = $db->table('sc_trx.penjualan');
-        $builder->where('docno', $docno);
-        /*tambahan sultan*/
-        $info = array('status' => $status);
-        $update = $builder->update($info);
-
         $action = '';
         switch ($status) {
             case 'A': $action = 'A'; break;  // APPROVED → 1 huruf
-            case 'F': $action = 'R'; break;  // REJECT → 1 huruf (R)
+            case 'F': $action = 'R'; break;  // DISAPPROVE / REJECT → 1 huruf (R)
             case 'C': $action = 'C'; break;  // CANCEL → 1 huruf
             default:
                 return $this->response->setJSON([
@@ -11173,16 +11915,80 @@ class PostSales extends BaseController
                 ]);
         }
 
+        /* =====================================================================
+         * OTORITAS APPROVAL
+         * Approve (A) & Disapprove/Reject (F) hanya untuk user yang memiliki
+         * hak a_approve1 = 't' pada sc_mst.role_permissions kodemenu I.S.B.4
+         * ===================================================================== */
+        $roleApv    = trim((string) $this->session->get('roleid'));
+        $aksesApv   = $this->m_role->detail_user_akses($roleApv, 'I.S.B.4')->getRowArray();
+        $canApprove = isset($aksesApv['a_approve1']) && trim($aksesApv['a_approve1']) === 't';
+
+        if (($status === 'A' || $status === 'F') && !$canApprove) {
+            return $this->response->setJSON([
+                'success' => false,
+                'message' => 'Anda tidak berhak melakukan approval Penjualan (a_approve1 tidak aktif untuk role ' . $roleApv . ').'
+            ]);
+        }
+
+        $db  = \Config\Database::connect();
+        $row = $db->table('sc_trx.penjualan')
+            ->select('docno, status, inputby')
+            ->where('docno', $docno)
+            ->get()->getRowArray();
+
+        if (!$row) {
+            return $this->response->setJSON([
+                'success' => false,
+                'message' => 'Penjualan ' . $docno . ' tidak ditemukan'
+            ]);
+        }
+
+        $current = strtoupper(trim((string) ($row['status'] ?? '')));
+        $owner   = trim((string) ($row['inputby'] ?? ''));
+
+        if ($current === 'C') {
+            return $this->response->setJSON([
+                'success' => false,
+                'message' => 'Penjualan sudah berstatus CANCEL'
+            ]);
+        }
+
+        /* ===== VALIDASI TRANSISI STATUS ===== */
+        if ($status === 'A' && !in_array($current, array('F', 'D'), true)) {
+            return $this->response->setJSON([
+                'success' => false,
+                'message' => 'Penjualan berstatus ' . ($current === '' ? '-' : $current) . ' tidak dapat di-approve (harus FINAL USER).'
+            ]);
+        }
+
+        if ($status === 'F' && !in_array($current, array('A', 'P'), true)) {
+            return $this->response->setJSON([
+                'success' => false,
+                'message' => 'Penjualan berstatus ' . ($current === '' ? '-' : $current) . ' tidak dapat di-disapprove.'
+            ]);
+        }
+
+        if ($status === 'C' && $owner !== '' && $nama !== '' && strcasecmp($owner, $nama) !== 0) {
+            return $this->response->setJSON([
+                'success' => false,
+                'message' => 'Hanya user yang menginput Penjualan ini yang dapat membatalkan'
+            ]);
+        }
+
+        $info = array(
+            'status'     => $status,
+            'updateby'   => $nama,
+            'updatedate' => date('Y-m-d H:i:s'),
+        );
+
+        $builder = $db->table('sc_trx.penjualan');
+        $builder->where('docno', $docno);
+        $update = $builder->update($info);
+
         if ($update) {
-            // ===============================
-            // LOG MENGGUNAKAN FUNGSI HELPER
-            // ===============================
-            $this->m_global->insertlogtrans(
-                $docno,
-                $action,           // A / R / C (1 huruf)
-                'I.S',             // kode module dari menuprg
-                'I.S.B.1'          // kode menu untuk PENJUALAN
-            );
+            // LOG MENGGUNAKAN FUNGSI HELPER (A / R / C)
+            $this->m_global->insertlogtrans($docno, $action, 'I.S', 'I.S.B.4');
 
             return $this->response->setJSON(['success' => true]);
         } else {
@@ -11190,6 +11996,119 @@ class PostSales extends BaseController
         }
     }
 
+
+
+    /**
+     * Approve beberapa Penjualan sekaligus (checkbox pada tab
+     * "Daftar Penjualan Belum Approve" halaman /sales/postsales/penjualan).
+     *
+     * Otoritas mengikuti pola Sales Order / PP:
+     * sc_mst.role_permissions -> kodemenu = 'I.S.B.4' dan a_approve1 = 't'.
+     */
+    public function approveMultiPenjualan()
+    {
+        $docnos   = $this->request->getPost('docnos');
+        $statuses = $this->request->getPost('statuses');
+
+        if (!is_array($docnos) || empty($docnos)) {
+            return $this->response->setJSON([
+                'success' => false,
+                'message' => 'Tidak ada dokumen yang dipilih'
+            ]);
+        }
+
+        $role = trim((string) $this->session->get('roleid'));
+        $nama = trim((string) $this->session->get('nama'));
+
+        /* ===== Otoritas approval (a_approve1 pada kodemenu I.S.B.4) ===== */
+        $akses = $this->m_role->detail_user_akses($role, 'I.S.B.4')->getRowArray();
+        if (!isset($akses['a_approve1']) || trim($akses['a_approve1']) !== 't') {
+            return $this->response->setJSON([
+                'success' => false,
+                'message' => 'Anda tidak berhak melakukan approval Penjualan (a_approve1 tidak aktif untuk role ' . $role . ').'
+            ]);
+        }
+
+        $db       = \Config\Database::connect();
+        $approved = array();
+        $failed   = array();
+
+        foreach ($docnos as $i => $docnoRaw) {
+            $docno = trim((string) $docnoRaw);
+            if ($docno === '') {
+                continue;
+            }
+
+            $expect = isset($statuses[$i]) ? strtoupper(trim((string) $statuses[$i])) : 'F';
+            if ($expect === '') {
+                $expect = 'F';
+            }
+
+            $row = $db->table('sc_trx.penjualan')
+                ->select('docno, status, inputby')
+                ->where('docno', $docno)
+                ->get()->getRowArray();
+
+            if (!$row) {
+                $failed[] = array('docno' => $docno, 'message' => 'Penjualan ' . $docno . ' tidak ditemukan.');
+                continue;
+            }
+
+            $current = strtoupper(trim((string) ($row['status'] ?? '')));
+
+            /* Dokumen yang statusnya sudah berubah (diproses user lain) dilewati */
+            if ($current !== $expect) {
+                $failed[] = array(
+                    'docno'   => $docno,
+                    'message' => 'Penjualan ' . $docno . ' sudah berubah status menjadi ' . ($current === '' ? '-' : $current) . '.'
+                );
+                continue;
+            }
+
+            /* Hanya dokumen FINAL USER / DISAPPROVED yang boleh di-approve */
+            if (!in_array($current, array('F', 'D'), true)) {
+                $failed[] = array(
+                    'docno'   => $docno,
+                    'message' => 'Penjualan ' . $docno . ' berstatus ' . ($current === '' ? '-' : $current) . ', tidak dapat di-approve.'
+                );
+                continue;
+            }
+
+            $db->transBegin();
+
+            $db->table('sc_trx.penjualan')
+                ->where('docno', $docno)
+                ->where('status', $expect)
+                ->update(array(
+                    'status'     => 'A',
+                    'updateby'   => $nama,
+                    'updatedate' => date('Y-m-d H:i:s'),
+                ));
+
+            if ($db->affectedRows() === 0) {
+                $db->transRollback();
+                $failed[] = array(
+                    'docno'   => $docno,
+                    'message' => 'Penjualan ' . $docno . ' gagal di-approve (sudah diproses user lain).'
+                );
+                continue;
+            }
+
+            /* Log transaksi (action A = APPROVE, modul I.S, menu I.S.B.4) */
+            $this->m_global->insertlogtrans($docno, 'A', 'I.S', 'I.S.B.4');
+
+            $db->transCommit();
+            $approved[] = $docno;
+        }
+
+        return $this->response->setJSON(array(
+            'success'        => true,
+            'approved'       => $approved,
+            'failed'         => $failed,
+            'count_approved' => count($approved),
+            'count_failed'   => count($failed),
+        ));
+    }
 
 
     function updatePenjualan()
@@ -11620,33 +12539,62 @@ class PostSales extends BaseController
         $docno = trim($this->request->getPost('docno')); // ambil dari POST
         $list = $this->m_postsales->get_t_penjualan_dtl_view($docno);
         $data = array();
+        $stockCache = [];
         $no = isset($_POST['start']) ? (int) $_POST['start'] : 0;
+
         foreach ($list as $lm) {
             $no++;
             $row = array();
-            // $row[] = $no;
+            /* Urutan kolom disamakan dengan grid input Penjualan
+               (v_add_penjualan / penjualan_inline):
+               0 idurut, 1 No. SJ/DO, 2 SO, 3 Item SJ/DO, 4 Item,
+               5 Principal, 6 Gudang, 7 Spec, 8 Satuan, 9 Qty,
+               10 Harga, 11 Multi Disc, 12 Nilai, 13 Keterangan, 14 Stok */
             $row[] = $lm->idurut;
-            //item
             $row[] = $this->penjualan_dtl_ref_doc($lm);
             $row[] = $lm->docnoso;
-            $row[] = $lm->idbarang;
-            $row[] = $lm->nmbarang;
+            // Kolom "Item SJ / DO" (barang menurut dokumen sumber) dan
+            // "Item" (barang yang dijual): kode tebal + nama barang.
+            $row[] = $this->penjualan_item_cell($lm, 'ref');
+            $row[] = $this->penjualan_item_cell($lm, 'item');
             $row[] = $lm->idprincipal;
             $row[] = $lm->idgudang;
             $row[] = $lm->idspec;
             $row[] = $lm->unit;
-            $row[] = '<div class="ratakanan">'. number_format($lm->qty, 4, '.', ',') . '</div>';
-            // $row[] = '<div class="ratakanan">'. number_format($lm->qtybonus, 0, '.', ',') . '</div>';
-            $row[] = '<div class="ratakanan">'. number_format($lm->harga, 4, '.', ',') . '</div>';
-            $row[] = '<div class="ratakanan">'. number_format($lm->multidisc, 4, '.', ',') . '</div>';
-            // $row[] = '<div class="ratakanan">'. number_format($lm->volitem, 0, '.', ',') . '</div>';
-            // $row[] = '<div class="ratakanan">'. number_format($lm->biaya, 0, '.', ',') . '</div>';
-            // $row[] = '<div class="ratakanan">'. number_format($lm->biaya2, 0, '.', ',') . '</div>';
-            $row[] = '<div class="ratakanan text-bold">'. number_format($lm->nilai, 4, '.', ',') . '</div>';
+            $row[] = '<div class="ratakanan">'. $this->soFormatGridNumber($lm->qty) . '</div>';
+            $row[] = '<div class="ratakanan">'. $this->soFormatGridNumber($lm->harga) . '</div>';
+            $row[] = '<div class="ratakanan">'. $this->soFormatGridNumber($lm->multidisc) . '% </div>';
+            $row[] = '<div class="ratakanan text-bold">'. $this->soFormatGridNumber($lm->nilai) . '</div>';
             $row[] = $lm->description;
-            // $row[] = $lm->descriptionpp;
-            $data[] = $row;
 
+            /* Kolom Stok gudang (menyesuaikan kolom "Stok" pada grid input) */
+            $idbarangRow = trim((string) $lm->idbarang);
+            $idgudangRow = trim((string) $lm->idgudang);
+            $idspecRow   = trim((string) ($lm->idspec ?? ''));
+
+            if ($idspecRow === '' || strtoupper($idspecRow) === 'NULL') {
+                $idspecRow = '';
+            }
+
+            $stockKey = $idbarangRow . '|' . $idgudangRow . '|' . $idspecRow;
+            if (!isset($stockCache[$stockKey])) {
+                $stockCache[$stockKey] = $this->sales_stock_saldo($idbarangRow, $idgudangRow, $idspecRow);
+            }
+
+            $stokRow     = (float) $stockCache[$stockKey];
+            $qtyRow      = (float) $lm->qty;
+            $stokRowText = $this->soFormatGridNumber($stokRow);
+
+            if ($idgudangRow === '') {
+                $row[] = '<div class="ratakanan text-danger" title="Gudang belum dipilih">- <i class="fa fa-exclamation-triangle"></i></div>';
+            } elseif ($qtyRow > $stokRow) {
+                $row[] = '<div class="ratakanan text-danger" title="Qty melebihi stok gudang (tersedia ' . $stokRowText . ')">'
+                       . $stokRowText . ' <i class="fa fa-exclamation-triangle"></i></div>';
+            } else {
+                $row[] = '<div class="ratakanan">' . $stokRowText . '</div>';
+            }
+
+            $data[] = $row;
         }
 
         $output = array(
@@ -11656,6 +12604,160 @@ class PostSales extends BaseController
             "data" => $data,
         );
         echo $this->fiky_encryption->jDatatable($output);
+    }
+
+    /**
+     * Hapus dokumen Penjualan final (sc_trx.penjualan).
+     *
+     * Detail yang dihapus otomatis mengembalikan (membebaskan) outstanding SO
+     * karena sisa SO dihitung dari dokumen nyata. Referensi jurnal transaksi
+     * (sc_trx.transaction_dt: DELIVR & SALESX) ikut dihapus; trigger yang sudah
+     * ada pada transaction_dt akan membalik stok (stkblc), jurnal akuntansi,
+     * dan transaction_hd.
+     */
+    public function deletePenjualanFinal()
+    {
+        $nama  = trim((string) $this->session->get('nama'));
+        $docno = strtoupper(trim((string) $this->request->getPost('docno')));
+
+        if ($nama === '') {
+            return $this->response->setJSON([
+                'success' => false,
+                'message' => 'Sesi login tidak valid, silakan login ulang.',
+            ]);
+        }
+
+        if ($docno === '') {
+            return $this->response->setJSON([
+                'success' => false,
+                'message' => 'Nomor Penjualan tidak valid.',
+            ]);
+        }
+
+        $db = $this->db;
+
+        $head = $db->query(
+            "SELECT BTRIM(docno) AS docno, docdate, BTRIM(COALESCE(status, '')) AS status
+               FROM sc_trx.penjualan
+              WHERE BTRIM(docno) = ?
+              LIMIT 1",
+            [$docno]
+        )->getRowArray();
+
+        if (!$head) {
+            return $this->response->setJSON([
+                'success' => false,
+                'message' => "Dokumen Penjualan {$docno} tidak ditemukan.",
+            ]);
+        }
+
+        $status = strtoupper(trim((string) ($head['status'] ?? '')));
+
+        if ($status === 'E') {
+            return $this->response->setJSON([
+                'success' => false,
+                'message' => 'Dokumen sedang dalam proses revisi (status E). Selesaikan / batalkan revisi terlebih dahulu.',
+            ]);
+        }
+
+        /* Guard periode tutup: dokumen pada periode TUTUP tidak boleh dihapus. */
+        $docdate = trim((string) ($head['docdate'] ?? ''));
+
+        if ($docdate !== '') {
+            $periode    = date('ym', strtotime($docdate));
+            $dtlPeriode = $this->m_postsales->q_cek_periode($periode)->getRowArray();
+
+            if ($dtlPeriode && strtoupper(trim((string) $dtlPeriode['flagproses'])) === 'TUTUP') {
+                return $this->response->setJSON([
+                    'success' => false,
+                    'message' => 'Periode ' . $periode . ' sudah TUTUP. Dokumen tidak dapat dihapus.',
+                ]);
+            }
+        }
+
+        $db->transBegin();
+
+        try {
+            /* 1) Referensi jurnal & stok. Trigger DELETE pada transaction_dt
+                  otomatis membalik stkblc, menandai CANCELLED jurnal yang
+                  terkait, dan menghitung ulang transaction_hd. */
+            $db->query(
+                "DELETE FROM sc_trx.transaction_dt
+                  WHERE BTRIM(docno) = ?
+                    AND journal_type IN ('DELIVR', 'SALESX')",
+                [$docno]
+            );
+
+            /* 2) Izinkan sistem menghapus detail jurnal (guard
+                  fn_validate_jurnal_detail_status hanya mengizinkan status
+                  DRAFT). Flag resmi sistem: sc_trx.journal_status_sync.
+                  Dipasang setelah delete transaction_dt karena trigger cancel
+                  jurnal mereset flag ini ke '0'. */
+            $db->query("SELECT set_config('sc_trx.journal_status_sync', '1', true)");
+
+            /* 3) Hapus referensi jurnal akuntansi dokumen (jurnal_hd +
+                  jurnal_dt), termasuk baris CANCELLED hasil reversal, agar
+                  tidak tersisa di laporan jurnal. Pola sama dengan modul
+                  Pengeluaran Kas/Bank (Finance). */
+            $db->query(
+                "DELETE FROM sc_trx.jurnal_dt
+                  WHERE jurnal_id IN (
+                        SELECT id
+                          FROM sc_trx.jurnal_hd
+                         WHERE BTRIM(docno) = BTRIM(?)
+                           AND UPPER(BTRIM(doctype)) = ?
+                  )",
+                [$docno, 'SALES']
+            );
+            $db->query(
+                "DELETE FROM sc_trx.jurnal_hd
+                  WHERE BTRIM(docno) = BTRIM(?)
+                    AND UPPER(BTRIM(doctype)) = ?",
+                [$docno, 'SALES']
+            );
+
+            /* 4) Detail & header dokumen final */
+            $db->query("DELETE FROM sc_trx.penjualan_dtl WHERE BTRIM(docno) = ?", [$docno]);
+            $db->query("DELETE FROM sc_trx.penjualan      WHERE BTRIM(docno) = ?", [$docno]);
+
+            /* 5) Bersihkan sisa draft (bila ada) dengan nomor yang sama */
+            $db->query("DELETE FROM sc_tmp.penjualan_dtl WHERE BTRIM(docno) = ?", [$docno]);
+            $db->query("DELETE FROM sc_tmp.penjualan      WHERE BTRIM(docno) = ?", [$docno]);
+
+            if ($db->transStatus() === false) {
+                $db->transRollback();
+
+                return $this->response->setJSON([
+                    'success' => false,
+                    'message' => 'Gagal menghapus dokumen, transaksi dibatalkan.',
+                ]);
+            }
+
+            $db->transCommit();
+
+            $this->salesLog('I.S.B.4', $docno, 'D', [
+                'docno'  => $docno,
+                'status' => $status,
+                'action' => 'DELETE FINAL',
+            ]);
+
+            return $this->response->setJSON([
+                'success'  => true,
+                'docno'    => $docno,
+                'redirect' => base_url('sales/postsales/penjualan'),
+                'message'  => 'Dokumen Penjualan ' . $docno . ' berhasil dihapus '
+                            . '(detail, referensi jurnal, jurnal akuntansi, dan pengaruh stok dibatalkan).',
+            ]);
+        } catch (\Throwable $e) {
+            $db->transRollback();
+
+            log_message('error', 'deletePenjualanFinal gagal: {pesan}', ['pesan' => $e->getMessage()]);
+
+            return $this->response->setJSON([
+                'success' => false,
+                'message' => 'Gagal menghapus dokumen: ' . $e->getMessage(),
+            ]);
+        }
     }
 
 
@@ -11674,6 +12776,7 @@ class PostSales extends BaseController
 
         $status = $headerRow ? trim($headerRow['status']) : '';
         $docno  = $headerRow ? trim($headerRow['docno']) : '';
+        $isUpdateDoc = ($docno !== '' && $this->db->table('sc_trx.penjualan')->where('docno', $docno)->countAllResults() > 0);
 
         // Detail tidak valid (unit kosong / qty 0 / nmbarang kosong / harga 0 / nilai 0)
         $cek = $this->db->table('sc_tmp.penjualan_dtl')
@@ -11862,6 +12965,14 @@ class PostSales extends BaseController
                 }
 
                 $this->db->transComplete();
+
+                $this->salesLog('I.S.B.4', $docno, $isUpdateDoc ? 'U' : 'I', [
+                    'docno'      => $docno,
+                    'kdcustomer' => $headerRow['kdcustomer'] ?? '',
+                    'nmcustomer' => $headerRow['nmcustomer'] ?? '',
+                    'total'      => $headerRow['total'] ?? 0,
+                    'status'     => 'F',
+                ]);
             } catch (\Throwable $e) {
                 $this->db->transRollback();
 
@@ -13093,7 +14204,10 @@ class PostSales extends BaseController
         $paramdtl2 = " and coalesce(inputby,'')='$nama'";
 
         $header = $this->m_postsales->q_soi_master_temp($param);
-        $status = trim($header->getRowArray()['status']);
+        $headerRowSoi = $header->getRowArray();
+        $status    = trim((string) ($headerRowSoi['status'] ?? ''));
+        $docnoSoi  = trim((string) ($headerRowSoi['docno'] ?? ''));
+        $isUpdateSoi = ($docnoSoi !== '' && $this->db->table('sc_trx.soi')->where('docno', $docnoSoi)->countAllResults() > 0);
         $cek = $this->m_postsales->q_soi_dtl_temp($paramdtl);
         $cek2 = $this->m_postsales->q_soi_dtl_temp($paramdtl2);
 
@@ -13151,6 +14265,14 @@ class PostSales extends BaseController
 
                 // $docno = trim(bin2hex(trim($dtlerror['nomorakhir1'])));
 
+                $this->salesLog('I.S.B.5', $docnoSoi, $isUpdateSoi ? 'U' : 'I', [
+                    'docno'     => $docnoSoi,
+                    'cust'      => $cust,
+                    'pocust'    => $pocust,
+                    'po'        => $po,
+                    'status'    => 'F',
+                ]);
+
                 // return redirect()->to(base_url('/sales/postsales/soi'));
                 return $this->response->setJSON([
                     'status' => 'success',
@@ -13187,6 +14309,11 @@ class PostSales extends BaseController
         $iupdate = array('status' => 'C');
         $builder->where('docno', $docno);
         if ($builder->update($iupdate)) {
+            $this->salesLog('I.S.B.5', $docno, 'C', [
+                'docno'  => trim((string) $docno),
+                'status' => 'C',
+            ]);
+
             // // Hapus data dari tabel soi dan soidtl sesuai docno dan status 'C'
             // $builder->where('docno', $docno);
             // $builder->where('status', 'C');

@@ -113,7 +113,7 @@ class Logtrans extends BaseController
         SELECT
             l.id_serial,
             l.inputdate,
-            TO_CHAR(l.inputdate, 'DD-MM-YYYY') AS tanggal,
+            TO_CHAR(l.inputdate, 'DD/MM/YYYY') AS tanggal,
             TO_CHAR(l.inputdate, 'HH24:MI:SS') AS jam,
             TRIM(COALESCE(l.docno, ''))        AS docno,
             TRIM(COALESCE(l.modul, ''))        AS modul,
@@ -171,7 +171,7 @@ class Logtrans extends BaseController
     private function logFilterColumns()
     {
         return [
-            'tanggal' => ['expr' => "TO_CHAR(l.inputdate, 'DD-MM-YYYY')", 'alias' => 'tanggal'],
+            'tanggal' => ['expr' => "TO_CHAR(l.inputdate, 'DD/MM/YYYY')", 'alias' => 'tanggal'],
             'docno'   => ['expr' => "TRIM(COALESCE(l.docno, ''))",       'alias' => 'docno'],
             'modul'   => ['expr' => "TRIM(COALESCE(l.modul, ''))",       'alias' => 'modul'],
             'menu'    => ['expr' => "TRIM(COALESCE(l.menu, ''))",        'alias' => 'menu'],
@@ -378,7 +378,7 @@ class Logtrans extends BaseController
             'perpage'   => $perpage,
             'total'     => $total,
             'totalPage' => $totalPage,
-            'periode'   => date('d-m-Y', strtotime($tglAwal)) . ' s/d ' . date('d-m-Y', strtotime($tglAkhir)),
+            'periode'   => date('d/m/Y', strtotime($tglAwal)) . ' s/d ' . date('d/m/Y', strtotime($tglAkhir)),
         ]);
     }
 
@@ -398,7 +398,7 @@ class Logtrans extends BaseController
         $row = $this->db->query("
             SELECT
                 l.id_serial,
-                TO_CHAR(l.inputdate, 'DD-MM-YYYY HH24:MI:SS') AS waktu,
+                TO_CHAR(l.inputdate, 'DD/MM/YYYY HH24:MI:SS') AS waktu,
                 TRIM(COALESCE(l.docno, ''))    AS docno,
                 TRIM(COALESCE(l.modul, ''))    AS modul,
                 TRIM(COALESCE(l.menu, ''))     AS menu,
@@ -776,7 +776,7 @@ class Logtrans extends BaseController
 
         /* --- sub judul (parameter laporan) --- */
         $caps = [
-            'Periode: ' . date('d-m-Y', strtotime($tglAwal)) . ' s/d ' . date('d-m-Y', strtotime($tglAkhir)),
+            'Periode: ' . date('d/m/Y', strtotime($tglAwal)) . ' s/d ' . date('d/m/Y', strtotime($tglAkhir)),
         ];
         if ($modul !== '')   $caps[] = 'Modul: ' . $modul;
         if ($aksi !== '')    $caps[] = 'Aksi: ' . $aksi;
@@ -908,7 +908,7 @@ class Logtrans extends BaseController
 
         $sum->setCellValue(
             'A2',
-            'Periode: ' . date('d-m-Y', strtotime($tglAwal)) . ' s/d ' . date('d-m-Y', strtotime($tglAkhir))
+            'Periode: ' . date('d/m/Y', strtotime($tglAwal)) . ' s/d ' . date('d/m/Y', strtotime($tglAkhir))
             . '   |   Total baris: ' . number_format(count($rows), 0, ',', '.')
         );
         $sum->getStyle('A2')->getFont()->setSize(9)->getColor()->setRGB('1F3864');

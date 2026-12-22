@@ -105,6 +105,13 @@
 </div>
 
 <?php echo $message;?>
+<?php if (session()->getFlashdata('periode_error')) : ?>
+    <div class="alert alert-warning alert-dismissible fade show" role="alert">
+        <i class="fa fa-exclamation-triangle"></i>
+        <?= esc(session()->getFlashdata('periode_error')) ?>
+        <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+    </div>
+<?php endif; ?>
 <?php echo $showUnfinish; ?>
 <div class="row">
 	<div class="col-sm-12">
@@ -187,13 +194,25 @@
                         </div>
                     </div>
                     <div class="tab-pane fade" id="pending-content" role="tabpanel">
+                        <?php if (isset($dtl_akses['a_approve1']) && trim($dtl_akses['a_approve1']) === 't'): ?>
+                            <div class="d-flex justify-content-end mb-2">
+                                <button type="button" id="btn-approve-selected-so" class="btn btn-success" disabled
+                                        title="Centang dokumen lalu klik untuk approve sekaligus">
+                                    <i class="fa fa-check-circle"></i> Approve Terpilih <span id="count-selected-so">0</span>
+                                </button>
+                            </div>
+                        <?php endif; ?>
                         <div class="row">
                             <div class="col-md-12">
                                 <div class="table-responsive"  style='overflow-x:auto;'>
                                     <table id="tablesalesorderapprvTrx" class="table table-bordered table-striped"  style="width:100%;" cellspacing="0">
                                         <thead class="text-center">
                                             <tr>
-                                                <th style="min-width:10px; text-align:center; vertical-align:middle;">No.</th>
+                                                <?php if (isset($dtl_akses['a_approve1']) && trim($dtl_akses['a_approve1']) === 't'): ?>
+                                                    <th style='min-width:20px; text-align:center; vertical-align:middle;'><input type='checkbox' id='check-all-so' title="Pilih semua"></th>
+                                                <?php else: ?>
+                                                    <th style='min-width:20px; text-align:center; vertical-align:middle;'>&nbsp;</th>
+                                                <?php endif; ?>
                                                 <th style="min-width:10px; text-align:center; vertical-align:middle;">Action</th>
                                                 <th style="min-width:100px; text-align:center; vertical-align:middle;">Docno</th>
                                                 <th style="min-width:100px; text-align:center; vertical-align:middle;">Tanggal</th>

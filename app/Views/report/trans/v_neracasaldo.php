@@ -131,18 +131,6 @@
                             </div>
                         </div>
                     </div>
-
-                    <div class="alert alert-info py-2 mb-0" style="font-size:12.5px;">
-                        <i class="fa fa-info-circle"></i>
-                        <b>Neraca Saldo / Trial Balance (menu I.H.G.3).</b>
-                        Menampilkan <b>saldo awal</b>, <b>mutasi debet/kredit</b> dan
-                        <b>saldo akhir</b> per akun COA untuk periode terpilih.
-                        Saldo akhir disajikan net pada sisi <b>debet</b> atau <b>kredit</b>,
-                        sehingga <b>total debet harus sama dengan total kredit</b> (balance).
-                        Hanya jurnal <b>POSTED</b> yang dihitung (CANCELLED diabaikan) dan
-                        setiap akun transaksi dipetakan ke satu akun level laporan agar
-                        tidak terjadi perhitungan ganda.
-                    </div>
                 </form>
             </div>
 
@@ -192,21 +180,19 @@
                     <table id="tblPreviewNS" class="table table-bordered table-striped table-hover" style="width:100%">
                         <thead>
                         <tr>
-                            <th>No</th>
-                            <th>Kode Akun</th>
-                            <th>Nama Akun</th>
-                            <th>Level</th>
-                            <th>Kelompok</th>
-                            <th>Saldo Awal Debet</th>
-                            <th>Saldo Awal Kredit</th>
-                            <th>Mutasi Debet</th>
-                            <th>Mutasi Kredit</th>
-                            <th>Saldo Akhir Debet</th>
-                            <th>Saldo Akhir Kredit</th>
+                            <th>COA</th>
+                            <th>Nama</th>
+                            <th>Induk</th>
+                            <th>Saldo Awal</th>
+                            <th>Debet</th>
+                            <th>Kredit</th>
+                            <th>Saldo Akhir</th>
+                            <th>LEVEL_</th>
+                            <th>Job</th>
                         </tr>
                         </thead>
                         <tbody id="tblPreviewNSBody">
-                        <tr><td colspan="11" class="text-center text-muted">Belum ada data.</td></tr>
+                        <tr><td colspan="9" class="text-center text-muted">Belum ada data.</td></tr>
                         </tbody>
                     </table>
                 </div>

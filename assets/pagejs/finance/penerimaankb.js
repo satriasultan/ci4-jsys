@@ -1920,6 +1920,7 @@ $("#kdcustomer").select2({
                 _start_: 1,
                 _perpage_: 2,
                 _paramglobal_: '',
+                _paramtype_: 'CUSTOMER', // filter: hanya customertype = 'CUSTOMER'
             };
         },
         processResults: function(data, params) {

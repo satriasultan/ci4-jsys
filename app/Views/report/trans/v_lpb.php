@@ -179,46 +179,56 @@
                         <thead>
                             <tr>
                                 <th>No</th>
-                                <th>No. LPB</th>
-                                <th>Tgl LPB</th>
-                                <th>Jatuh Tempo</th>
-                                <th>No. PO</th>
-                                <th>Tgl PO</th>
-                                <th>No. PP</th>
-                                <th>Tgl PP</th>
-                                <th>Supplier</th>
-                                <th>Job</th>
+                                <th>No. Jurnal</th>
+                                <th>Tanggal</th>
+                                <th>Tgl JT</th>
+                                <th>Mata Uang</th>
+                                <th>Kurs</th>
+                                <th>Kode Supplier</th>
+                                <th>Nama Supplier</th>
+                                <th>Alamat</th>
+                                <th>Kota</th>
+                                <th>Kode Salesman</th>
+                                <th>Salesman</th>
                                 <th>Kode Barang</th>
                                 <th>Nama Barang</th>
                                 <th>Satuan</th>
-                                <th>Qty LPB</th>
-                                <th>Qty PO</th>
-                                <th>Qty PP</th>
-                                <th>Qty Diterima</th>
-                                <th>Sisa PO</th>
-                                <th>Harga</th>
-                                <th>Curr</th>
-                                <th>Kurs</th>
-                                <th>Nilai Valas</th>
-                                <th>Nilai IDR</th>
+                                <th>Qty</th>
+                                <th>Qty Bonus</th>
+                                <th>Nilai Bonus</th>
+                                <th>Nilai Bruto</th>
+                                <th>Nilai Disc</th>
+                                <th>Nilai Pajak</th>
+                                <th>PPN/Non</th>
+                                <th>No Capex</th>
+                                <th>Kode Job</th>
+                                <th>Nama Job</th>
                                 <th>No. Faktur</th>
-                                <th>No. SJ</th>
-                                <th>No. Capex (PP)</th>
-                                <th>Ket. Header PP</th>
-                                <th>Ket. Detail PP</th>
-                                <th>Ket. Header PO</th>
-                                <th>Ket. Detail PO</th>
-                                <th>Ket. Header LPB</th>
-                                <th>Ket. Detail LPB</th>
+                                <th>Biaya 1</th>
+                                <th>Biaya 2</th>
+                                <th>Kode Principal</th>
+                                <th>Principal</th>
+                                <th>Keterangan LPB</th>
+                                <th>NPWP</th>
+                                <th>No.Batch/Spec</th>
+                                <th>Expired Date</th>
+                                <th>Kadar</th>
+                                <th>Tgl Lulus</th>
+                                <th>Penanggung Jawab</th>
+                                <th>No. PO</th>
+                                <th>No. PP</th>
+                                <th>Kode Jenis Produk</th>
+                                <th>Jenis Produk</th>
+                                <th>Keterangan Detail</th>
+                                <th>Keterangan PP</th>
                                 <th>Akun Hutang</th>
                                 <th>Nama Akun Hutang</th>
                                 <th>Tgl Jurnal</th>
                                 <th>Nilai Hutang</th>
-                                <th>Status Jurnal</th>
                             </tr>
                         </thead>
                         <tbody id="tblPreviewLPBBody">
-                            <tr><td colspan="37" class="text-center text-muted">Belum ada data.</td></tr>
+                            <tr><td colspan="47" class="text-center text-muted">Belum ada data.</td></tr>
                         </tbody>
                     </table>
                 </div>
@@ -245,4 +255,4 @@
 
 <iframe name="downloadFrame" style="display:none;"></iframe>
 
-<script src="<?= base_url('assets/pagejs/' . $pagejs) ?>"></script>
+<script src="<?= base_url('assets/pagejs/' . $pagejs) ?>?v=<?= is_file(FCPATH . 'assets/pagejs/' . $pagejs) ? filemtime(FCPATH . 'assets/pagejs/' . $pagejs) : time() ?>"></script>

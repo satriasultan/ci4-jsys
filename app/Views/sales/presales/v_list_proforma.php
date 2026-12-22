@@ -9,12 +9,16 @@
         background-color: #b73fff;
     }
 </style>
+<?php
+/* Otoritas approval/disapproval invoice: sc_mst.role_permissions.a_approve1 (I.S.A.3) */
+$canApprove = isset($dtl_akses['a_approve1']) && trim((string) $dtl_akses['a_approve1']) === 't';
+?>
 <div class="content-header">
     <div class="container-fluid">
         <div class="row mb-2">
             <div class="col-sm-6">
                 <!--h1 class="m-0"><?php echo ucwords(strtolower(trim($x['namamenu'])));?></h1-->
-                <h1 class="m-0"> Proforma Invoice</h1>
+                <h1 class="m-0"> Invoicing</h1>
             </div><!-- /.col -->
             <div class="col-sm-6">
                 <ol class="breadcrumb float-sm-right">
@@ -65,9 +69,33 @@
             </div> -->
             <div class="card-body">
                 <div class="card-header">
-                    <a href="<?= base_url('sales/presales/addProforma') ?>" class="btn btn-primary" style="margin:0px"><i class="fa fa-plus"></i>  Input Proforma Invoice  </a>
+                    <a href="<?= base_url('sales/presales/addProforma') ?>" class="btn btn-primary" style="margin:0px"><i class="fa fa-plus"></i>  Input Invoice  </a>
                     <!-- <a href="#" class="btn btn-default float-right" style="margin:0px"  data-bs-toggle="modal" data-bs-target="#filter" ><i class="fa fa-filter"></i>  Filter  </a> -->
                 </div><!-- /.card-header -->
+                <ul class="nav nav-tabs" id="pfTab" role="tablist">
+                    <li class="nav-item" role="presentation">
+                        <button class="nav-link active"
+                                id="pf-list-tab"
+                                data-bs-toggle="tab"
+                                data-bs-target="#custom-tabs-two-home"
+                                type="button"
+                                role="tab">
+                            Invoice / Proforma
+                        </button>
+                    </li>
+                    <?php if ($canApprove): ?>
+                    <li class="nav-item" role="presentation">
+                        <button class="nav-link"
+                                id="pf-approve-tab"
+                                data-bs-toggle="tab"
+                                data-bs-target="#pf-approve-content"
+                                type="button"
+                                role="tab">
+                            Daftar Belum Approve
+                        </button>
+                    </li>
+                    <?php endif; ?>
+                </ul>
                 <div class="tab-content" id="custom-tabs-two-tabContent">
                     <div class="tab-pane fade show active" id="custom-tabs-two-home" role="tabpanel" aria-labelledby="custom-tabs-two-home-tab">
                         <div class="row">
@@ -101,6 +129,41 @@
                             </div>
                         </div>
                     </div>
+
+                    <?php if ($canApprove): ?>
+                    <div class="tab-pane fade" id="pf-approve-content" role="tabpanel">
+                        <div class="d-flex justify-content-end mb-2">
+                            <button type="button" id="btn-approve-selected-pf" class="btn btn-success" disabled
+                                    title="Centang dokumen lalu klik untuk approve sekaligus">
+                                <i class="fa fa-check-circle"></i> Approve Terpilih <span id="count-selected-pf">0</span>
+                            </button>
+                        </div>
+                        <div class="row">
+                            <div class="col-md-12">
+                                <div class="card-body table-responsive" style='overflow-x:auto;'>
+                                    <table id="t_proforma_apprv" class="table table-striped table-bordered" cellspacing="0" width="100%">
+                                        <thead>
+                                            <tr>
+                                                <th width="1%"><input type="checkbox" id="pf-check-all" title="Pilih semua"></th>
+                                                <th width="1%">Action</th>
+                                                <th><div class="text-center text-wrap"> Document No. </div></th>
+                                                <th><div class="text-center text-wrap"> Document Date </div></th>
+                                                <th><div class="text-center text-wrap"> Jenis Invoice </div></th>
+                                                <th><div class="text-center text-wrap"> Customer </div></th>
+                                                <th><div class="text-center text-wrap"> Address </div></th>
+                                                <th><div class="text-center text-wrap"> Role Job </div></th>
+                                                <th><div class="text-center text-wrap"> Total </div></th>
+                                                <th><div class="text-center text-wrap"> Status </div></th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <?php endif; ?>
 
                 </div>
             </div>

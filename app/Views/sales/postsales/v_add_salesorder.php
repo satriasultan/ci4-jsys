@@ -115,14 +115,14 @@
                                     <div class="row">
                                         <div class="col-md-12">
                                             <div class="form-group">
-                                                <label for="pocust">No. PO Customer</label>
+                                                <label for="pocust">No. PO Customer <span class="text-danger">*</span></label>
                                                 <input name="pocust"
                                                     id="pocust"
                                                     class="form-control"
                                                     type="text"
                                                     maxlength="30"
                                                     placeholder="No. PO Customer"
-                                                    style="text-transform:uppercase;">
+                                                    style="text-transform:uppercase;" required>
                                             </div>
                                         </div>
                                     </div>
@@ -204,7 +204,16 @@
                                         <div class="col-md-12">
                                             <div class="form-group">
                                                 <label for="kdcustomer">Customer</label>
-                                                <select name="kdcustomer" id="kdcustomer" class="form-control select2" required></select>
+                                                <div class="input-group">
+                                                    <select name="kdcustomer" id="kdcustomer" class="form-control select2" required></select>
+                                                    <button type="button"
+                                                        class="btn btn-primary so-btn-add-customer"
+                                                        data-customertype="CUSTOMER"
+                                                        data-target="#kdcustomer"
+                                                        title="Tambah Customer">
+                                                        <i class="fa fa-plus"></i>
+                                                    </button>
+                                                </div>
                                             </div>
                                         </div>
                                         <div class="col-md-12">
@@ -342,19 +351,46 @@
                                 <div class="col-md-4">
                                     <div class="form-group">
                                         <label for="customerdestination">Customer Destination</label>
-                                        <select name="customerdestination" id="customerdestination" class="form-control"></select>
+                                        <div class="input-group">
+                                            <select name="customerdestination" id="customerdestination" class="form-control"></select>
+                                            <button type="button"
+                                                class="btn btn-primary so-btn-add-customer"
+                                                data-customertype="CUSTDEST"
+                                                data-target="#customerdestination"
+                                                title="Tambah Customer Destination">
+                                                <i class="fa fa-plus"></i>
+                                            </button>
+                                        </div>
                                     </div>
                                 </div>
                                 <div class="col-md-4">
                                     <div class="form-group">
                                         <label for="trader">Trader</label>
-                                        <select name="trader" id="trader" class="form-control"></select>
+                                        <div class="input-group">
+                                            <select name="trader" id="trader" class="form-control"></select>
+                                            <button type="button"
+                                                class="btn btn-primary so-btn-add-customer"
+                                                data-customertype="TRADER"
+                                                data-target="#trader"
+                                                title="Tambah Trader">
+                                                <i class="fa fa-plus"></i>
+                                            </button>
+                                        </div>
                                     </div>
                                 </div>
                                 <div class="col-md-4">
                                     <div class="form-group">
                                         <label for="enduser">End User</label>
-                                        <select name="enduser" id="enduser" class="form-control"></select>
+                                        <div class="input-group">
+                                            <select name="enduser" id="enduser" class="form-control"></select>
+                                            <button type="button"
+                                                class="btn btn-primary so-btn-add-customer"
+                                                data-customertype="ENDUSER"
+                                                data-target="#enduser"
+                                                title="Tambah End User">
+                                                <i class="fa fa-plus"></i>
+                                            </button>
+                                        </div>
                                     </div>
                                 </div>
                             </div>
@@ -817,9 +853,107 @@
 </div>
 
 
+<!-- ============================================= -->
+<!-- MODAL TAMBAH CUSTOMER CEPAT (CUSTOMERTYPE)    -->
+<!-- ============================================= -->
+<div class="modal fade" id="modalQuickCustomer" tabindex="-1" aria-labelledby="modalQuickCustomerLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+
+            <!-- HEADER -->
+            <div class="modal-header bg-primary text-white">
+                <h5 class="modal-title" id="modalQuickCustomerLabel">Tambah Customer</h5>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+
+            <!-- BODY -->
+            <div class="modal-body">
+                <form id="formQuickCustomer" autocomplete="off">
+                    <input type="hidden" id="qc_customertype" value="CUSTOMER">
+                    <input type="hidden" id="qc_target" value="#kdcustomer">
+
+                    <div class="row">
+                        <div class="col-md-6 mb-3">
+                            <label class="form-label">Tipe Customer</label>
+                            <input type="text" id="qc_customertype_text" class="form-control" readonly>
+                        </div>
+                        <div class="col-md-6 mb-3">
+                            <label class="form-label">Kode Customer</label>
+                            <input type="text" id="qc_kdcustomer" class="form-control" maxlength="8"
+                                   placeholder="Otomatis / bisa diubah"
+                                   style="text-transform: uppercase;">
+                            <small class="text-muted">Otomatis. Bisa diubah manual, maksimal 8 karakter.</small>
+                            <div id="qc_kdcustomer_info" class="small mt-1"></div>
+                        </div>
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label" for="qc_nmcustomer">Nama Customer <span class="text-danger">*</span></label>
+                        <input type="text" id="qc_nmcustomer" class="form-control" maxlength="200" required
+                               placeholder="Nama Customer" style="text-transform: uppercase;">
+                    </div>
+
+                    <div class="mb-3">
+                        <label class="form-label" for="qc_alamat_kantor">Alamat</label>
+                        <textarea id="qc_alamat_kantor" class="form-control" rows="2"
+                                  placeholder="Alamat Customer" style="text-transform: uppercase;"></textarea>
+                    </div>
+
+                    <div class="row">
+                        <div class="col-md-6 mb-3">
+                            <label class="form-label" for="qc_phone">No. Telepon</label>
+                            <input type="text" id="qc_phone" class="form-control" maxlength="20" placeholder="No. Telepon">
+                        </div>
+                        <div class="col-md-6 mb-3">
+                            <label class="form-label" for="qc_npwp">NPWP</label>
+                            <input type="text" id="qc_npwp" class="form-control" maxlength="30" placeholder="NPWP">
+                        </div>
+                    </div>
+
+                    <div class="row">
+                        <div class="col-md-6 mb-3">
+                            <label class="form-label" for="qc_email">Email</label>
+                            <input type="text" id="qc_email" class="form-control" maxlength="150" placeholder="Email">
+                        </div>
+                        <div class="col-md-6 mb-3">
+                            <label class="form-label" for="qc_jthtempo">Jatuh Tempo (hari)</label>
+                            <input type="text" id="qc_jthtempo" class="form-control ratakanan" placeholder="0">
+                        </div>
+                    </div>
+                </form>
+            </div>
+
+            <!-- FOOTER -->
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Batal</button>
+                <button type="button" class="btn btn-primary" id="btnSaveQuickCustomer">
+                    <i class="fa fa-save"></i> Simpan
+                </button>
+            </div>
+
+        </div>
+    </div>
+</div>
+
+
+
 </div>
 
 <style type="text/css">
+    /* Tombol + menyatu dengan field customer (input-group + select2) */
+    .input-group .select2-container {
+        flex: 1 1 auto;
+        width: auto !important;
+        min-width: 0;
+    }
+
+    .input-group .so-btn-add-customer {
+        flex: 0 0 40px;
+        width: 40px;
+        padding-left: 0;
+        padding-right: 0;
+    }
+
     /* Baris input detail inline pada tabel Detail Barang (pola grid PNM / PMK Barang) */
     #tabsalesorderdtl tfoot tr.so-inline-row td {
         padding: 4px 3px;

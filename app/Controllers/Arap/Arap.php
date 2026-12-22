@@ -6644,6 +6644,24 @@ ORDER BY
     }
 
     /**
+     * Rapikan source_ref staging untuk ditampilkan pada layar kroscek.
+     * Penanda teknis dilepas kembali:
+     * - TANPA-BUKTI-{row}  : baris tanpa NO BUKTI / DOCNO pada file;
+     * - akhiran -DUP{n}    : baris ganda (batch + supplier + source_ref sama)
+     *                        yang diberi akhiran agar lolos indeks unik
+     *                        uq_ap_opening_batch_ref_supplier.
+     */
+    private function hutangImportDisplayRef(string $ref): string
+    {
+        $ref = trim($ref);
+        if ($ref === '' || strncmp($ref, 'TANPA-BUKTI-', 12) === 0) {
+            return '';
+        }
+
+        return trim((string) preg_replace('/-DUP\d+$/', '', $ref));
+    }
+
+    /**
      * Susun nomor dokumen saldo awal mengikuti kontrak database:
      * OPN-{kode supplier}-{referensi} (dipotong 50 karakter).
      * Referensi berasal dari NO BUKTI / DOCNO pada file; bila kolom itu
@@ -7017,26 +7035,34 @@ ORDER BY
             $pesan[] = 'NILAI HUTANG HARUS LEBIH BESAR DARI NOL';
         }
 
-        foreach (array('coa_hutang' => 'COA HUTANG', 'coa_lawan' => 'COA LAWAN') as $field => $label) {
-            $kode = $item[$field];
-            if ($kode === '') {
-                $pesan[] = $label . ' KOSONG';
-                continue;
-            }
-
-            $dataCoa = $coa[$kode] ?? null;
+        $kodeHutang = $item['coa_hutang'];
+        if ($kodeHutang === '') {
+            $pesan[] = 'COA HUTANG KOSONG';
+        } else {
+            $dataCoa = $coa[$kodeHutang] ?? null;
             if ($dataCoa === null) {
-                $pesan[] = $label . ' (' . $kode . ') TIDAK TERDAFTAR';
-                continue;
+                $pesan[] = 'COA HUTANG (' . $kodeHutang . ') TIDAK TERDAFTAR';
+            } elseif ((int) $dataCoa['jmlanak'] > 0) {
+                $pesan[] = 'COA HUTANG (' . $kodeHutang . ') BUKAN AKUN DETAIL';
+            } elseif ($item['nmcoa_hutang'] === '') {
+                $item['nmcoa_hutang'] = (string) $dataCoa['nama'];
             }
-            if ((int) $dataCoa['jmlanak'] > 0) {
-                $pesan[] = $label . ' (' . $kode . ') BUKAN AKUN DETAIL';
-                continue;
-            }
+        }
 
-            $fieldNama = ($field === 'coa_hutang') ? 'nmcoa_hutang' : 'nmcoa_lawan';
-            if ($item[$fieldNama] === '') {
-                $item[$fieldNama] = (string) $dataCoa['nama'];
+        // COA lawan opsional: pada sistem saldo awal lawan akun boleh kosong.
+        // Bila diisi tetap divalidasi terhadap master COA dan tidak boleh sama
+        // dengan COA hutang.
+        $kodeLawan = $item['coa_lawan'];
+        if ($kodeLawan === '') {
+            $item['nmcoa_lawan'] = '';
+        } else {
+            $dataLawan = $coa[$kodeLawan] ?? null;
+            if ($dataLawan === null) {
+                $pesan[] = 'COA LAWAN (' . $kodeLawan . ') TIDAK TERDAFTAR';
+            } elseif ((int) $dataLawan['jmlanak'] > 0) {
+                $pesan[] = 'COA LAWAN (' . $kodeLawan . ') BUKAN AKUN DETAIL';
+            } elseif ($item['nmcoa_lawan'] === '') {
+                $item['nmcoa_lawan'] = (string) $dataLawan['nama'];
             }
         }
 
@@ -7125,11 +7151,7 @@ ORDER BY
 
         foreach ($rows as $row) {
             $status = strtoupper(trim((string) $row['import_status']));
-            $ref = trim((string) $row['source_ref']);
-            $tanpaBukti = strncmp($ref, 'TANPA-BUKTI-', 12) === 0;
-            if ($tanpaBukti) {
-                $ref = '';
-            }
+            $ref = $this->hutangImportDisplayRef((string) $row['source_ref']);
             $docno = ($ref === '')
                 ? ''
                 : substr('OPN-' . trim((string) $row['kdsupplier']) . '-' . $ref, 0, 50);
@@ -7143,6 +7165,30 @@ ORDER BY
             if ($status === 'E') {
                 $hasil['errors'][] = 'Baris ' . (int) $row['row_no'] . ' (' . trim((string) $row['kdsupplier']) . ' / ' . ($ref !== '' ? $ref : 'tanpa no bukti') . '): ' . trim((string) $row['validation_message']);
             }
+
+            $coaHutang = trim((string) $row['coa_hutang']);
+            $nmcoaHutang = trim((string) $row['nmcoa_hutang']);
+            $coaLawan = trim((string) $row['coa_lawan']);
+            $nmcoaLawan = trim((string) $row['nmcoa_lawan']);
+
+            // Saldo awal: baris tanpa COA lawan hanya membentuk dokumen hutang
+            // (sc_trx.ap_hd) tanpa jurnal OPENAP, sehingga sisi D tidak
+            // ditampilkan pada pratinjau jurnal.
+            $details = array();
+            if ($coaLawan !== '') {
+                $details[] = array(
+                    'dk' => 'D',
+                    'coa' => $coaLawan,
+                    'nmcoa' => $nmcoaLawan,
+                    'nilai' => $nilaiRupiah,
+                );
+            }
+            $details[] = array(
+                'dk' => 'K',
+                'coa' => $coaHutang,
+                'nmcoa' => $nmcoaHutang,
+                'nilai' => $nilaiRupiah,
+            );
 
             $hasil['docs'][] = array(
                 'docno' => $docno,
@@ -7162,20 +7208,11 @@ ORDER BY
                 'target_docno' => trim((string) $row['target_docno']),
                 'jurnal_docno' => trim((string) $row['docno']),
                 'journal_status' => trim((string) $row['journal_status']),
-                'details' => array(
-                    array(
-                        'dk' => 'D',
-                        'coa' => trim((string) $row['coa_lawan']),
-                        'nmcoa' => trim((string) $row['nmcoa_lawan']),
-                        'nilai' => $nilaiRupiah,
-                    ),
-                    array(
-                        'dk' => 'K',
-                        'coa' => trim((string) $row['coa_hutang']),
-                        'nmcoa' => trim((string) $row['nmcoa_hutang']),
-                        'nilai' => $nilaiRupiah,
-                    ),
-                ),
+                'coa_hutang' => $coaHutang,
+                'nmcoa_hutang' => $nmcoaHutang,
+                'coa_lawan' => $coaLawan,
+                'nmcoa_lawan' => $nmcoaLawan,
+                'details' => $details,
             );
         }
 
@@ -7353,44 +7390,109 @@ ORDER BY
         $now = date('Y-m-d H:i:s');
 
         $staging = array();
+        $meta = array();
         $tanggalHariIni = date('Y-m-d');
+        $kunciTerpakai = array();
+        $urutKunci = array();
 
         foreach ($rows as $row) {
-            $docdate = $row['docdate'] ?? null;
-            $duedate = $row['duedate'] ?? null;
+            $rowNo = (int) $row['row'];
+            $status = ($row['import_status'] === 'E') ? 'E' : 'V';
+            $pesan = trim((string) ($row['validation_message'] ?? ''));
+            $catatan = array();
 
+            $kdsupplier = substr((string) $row['kdsupplier'], 0, 30);
             $ref = trim((string) $row['source_ref']);
+
             // source_ref bertipe NOT NULL dan unik per batch + supplier. Baris
             // tanpa NO BUKTI / DOCNO tetap disimpan (penanda sementara) supaya
             // temuan validasinya tampil pada kroscek; status 'E' membuat baris
             // ini tidak pernah ikut diposting.
             if ($ref === '') {
-                $ref = 'TANPA-BUKTI-' . (int) $row['row'];
+                $ref = 'TANPA-BUKTI-' . $rowNo;
             }
 
-            // Kolom tanggal staging bertipe NOT NULL. Baris yang tanggalnya tidak
-            // valid tetap disimpan (memakai tanggal hari ini) supaya tampil pada
-            // kroscek, namun status 'E' dan pesan validasinya dipertahankan agar
-            // tidak pernah ikut diposting.
+            // Indeks unik uq_ap_opening_batch_ref_supplier (batch_id, kdsupplier,
+            // source_ref): baris ganda pada file tetap disimpan agar temuan BARIS
+            // GANDA tampil pada kroscek, tetapi source_ref-nya diberi akhiran
+            // -DUP{n} (dilepas lagi saat ditampilkan). Baris yang semula valid
+            // ikut ditandai error karena referensinya berubah.
+            $kunci = $kdsupplier . '|' . $ref;
+            if (isset($kunciTerpakai[$kunci])) {
+                $n = $urutKunci[$kunci] ?? 1;
+                do {
+                    $n++;
+                    $penanda = '-DUP' . $n;
+                    $kandidatRef = substr($ref, 0, 50 - strlen($penanda)) . $penanda;
+                    $kandidatKunci = $kdsupplier . '|' . $kandidatRef;
+                } while (isset($kunciTerpakai[$kandidatKunci]));
+                $urutKunci[$kunci] = $n;
+                $ref = $kandidatRef;
+                $kunci = $kandidatKunci;
+                if ($status !== 'E') {
+                    $status = 'E';
+                    $pesan = trim($pesan . ($pesan !== '' ? '; ' : '') . 'BARIS GANDA (SUPPLIER DAN NO BUKTI / DOCNO SAMA)');
+                }
+            }
+            $kunciTerpakai[$kunci] = true;
+
+            // Kolom tanggal staging bertipe NOT NULL dengan batasan
+            // ck_ap_opening_duedate (duedate >= docdate). Baris yang tanggalnya
+            // tidak valid tetap disimpan (dijepit memakai tanggal dokumen /
+            // tanggal hari ini) supaya tampil pada kroscek; nilai aslinya
+            // dicatat pada validation_message.
+            $docdate = $row['docdate'] ?? null;
+            $duedate = $row['duedate'] ?? null;
+            if ($docdate === null) {
+                $catatan[] = 'tanggal dokumen kosong/tidak valid';
+                $docdate = $tanggalHariIni;
+            }
+            if ($duedate === null || $duedate < $docdate) {
+                if ($duedate !== null && $duedate < $docdate) {
+                    $catatan[] = 'jatuh tempo file ' . $duedate . ' < tanggal dokumen ' . $docdate;
+                }
+                $duedate = $docdate;
+            }
+
+            // Batasan ck_ap_opening_kurs / ck_ap_opening_nilai menuntut kurs
+            // dan nilai_hutang > 0. Baris error tetap disimpan memakai nilai
+            // pengganti (1 / 0,01); status 'E' dan pesan validasinya tetap.
+            $kurs = $row['kurs'] === null ? null : (float) $row['kurs'];
+            if ($kurs === null || $kurs <= 0) {
+                $catatan[] = 'kurs file ' . ($row['kurs'] === null ? 'kosong' : (string) $row['kurs']);
+                $kurs = 1.0;
+            }
+            $nilai = $row['nilai_hutang'] === null ? null : (float) $row['nilai_hutang'];
+            if ($nilai === null || $nilai <= 0) {
+                $catatan[] = 'nilai hutang file ' . ($row['nilai_hutang'] === null ? 'kosong' : (string) $row['nilai_hutang']);
+                $nilai = 0.01;
+            }
+
+            if (!empty($catatan)) {
+                $pesan = trim($pesan . ($pesan !== '' ? '; ' : '') . 'NILAI FILE ASLI: ' . implode('; ', $catatan));
+            }
+
+            $meta[$rowNo] = array('status' => $status, 'message' => $pesan);
+
             $staging[] = array(
                 'batch_id' => $batchId,
-                'row_no' => (int) $row['row'],
+                'row_no' => $rowNo,
                 'source_ref' => substr($ref, 0, 50),
-                'kdsupplier' => substr($row['kdsupplier'], 0, 30),
-                'nsupplier' => substr($row['nsupplier'], 0, 250),
-                'docdate' => $docdate ?? $tanggalHariIni,
-                'duedate' => $duedate ?? ($docdate ?? $tanggalHariIni),
-                'currcode' => $row['currcode'] !== '' ? substr($row['currcode'], 0, 10) : 'IDR',
-                'kurs' => $row['kurs'] === null ? 0 : (float) $row['kurs'],
-                'nilai_hutang' => $row['nilai_hutang'] === null ? 0 : (float) $row['nilai_hutang'],
-                'coa_hutang' => substr($row['coa_hutang'], 0, 30),
-                'nmcoa_hutang' => substr($row['nmcoa_hutang'], 0, 250),
-                'coa_lawan' => substr($row['coa_lawan'], 0, 30),
-                'nmcoa_lawan' => substr($row['nmcoa_lawan'], 0, 250),
+                'kdsupplier' => $kdsupplier,
+                'nsupplier' => substr((string) $row['nsupplier'], 0, 250),
+                'docdate' => $docdate,
+                'duedate' => $duedate,
+                'currcode' => $row['currcode'] !== '' ? substr((string) $row['currcode'], 0, 10) : 'IDR',
+                'kurs' => $kurs,
+                'nilai_hutang' => $nilai,
+                'coa_hutang' => substr((string) $row['coa_hutang'], 0, 30),
+                'nmcoa_hutang' => substr((string) $row['nmcoa_hutang'], 0, 250),
+                'coa_lawan' => substr((string) $row['coa_lawan'], 0, 30),
+                'nmcoa_lawan' => substr((string) $row['nmcoa_lawan'], 0, 250),
                 'remarks' => $row['remarks'],
                 'docno' => $docnoJurnal,
-                'import_status' => ($row['import_status'] === 'E') ? 'E' : 'V',
-                'validation_message' => $row['validation_message'] !== '' ? $row['validation_message'] : null,
+                'import_status' => $status,
+                'validation_message' => $pesan !== '' ? $pesan : null,
                 'journal_status' => 'PENDING',
                 'inputby' => $nama,
                 'inputdate' => $now,
@@ -7427,17 +7529,17 @@ ORDER BY
         try {
             $db->query('CALL sc_im.sp_ap_opening_validate(?)', array($batchId));
 
-            foreach ($rows as $row) {
-                if (($row['import_status'] ?? '') !== 'E') {
+            foreach ($meta as $rowNo => $m) {
+                if ($m['status'] !== 'E') {
                     continue;
                 }
 
                 $db->table('sc_im.ap_opening_hutang')
                     ->where('batch_id', $batchId)
-                    ->where('row_no', (int) $row['row'])
+                    ->where('row_no', $rowNo)
                     ->update(array(
                         'import_status' => 'E',
-                        'validation_message' => $row['validation_message'],
+                        'validation_message' => $m['message'] !== '' ? $m['message'] : null,
                         'updatedate' => date('Y-m-d H:i:s'),
                     ));
             }
@@ -7477,8 +7579,8 @@ ORDER BY
         if (!empty($tolak)) {
             $pesan = array();
             foreach ($tolak as $baris) {
-                $refTampil = trim((string) $baris['source_ref']);
-                if (strncmp($refTampil, 'TANPA-BUKTI-', 12) === 0) {
+                $refTampil = $this->hutangImportDisplayRef((string) $baris['source_ref']);
+                if ($refTampil === '') {
                     $refTampil = 'tanpa no bukti';
                 }
                 $pesan[] = 'Baris ' . (int) $baris['row_no'] . ' (' . trim((string) $baris['kdsupplier']) . ' / ' . $refTampil . '): ' . trim((string) $baris['validation_message']);
@@ -7508,6 +7610,9 @@ ORDER BY
      * (sc_im.ap_opening_hutang.docno, maksimal 20 karakter) dan menolak
      * nomor bukti yang sudah dipakai transaksi lain. Nomor bukti diisi
      * manual oleh pengguna, tidak dibuat otomatis oleh sistem.
+     *
+     * Baris staging tanpa COA lawan (sistem saldo awal) hanya dibukukan ke
+     * sc_trx.ap_hd tanpa jurnal OPENAP (journal_status = SKIPPED_NO_LAWAN).
      */
     public function simpanImportHutang()
     {
@@ -7563,8 +7668,8 @@ ORDER BY
                   ORDER BY idurut",
                 array($batchId)
             )->getResultArray() as $baris) {
-                $refTampil = trim((string) $baris['source_ref']);
-                if (strncmp($refTampil, 'TANPA-BUKTI-', 12) === 0) {
+                $refTampil = $this->hutangImportDisplayRef((string) $baris['source_ref']);
+                if ($refTampil === '') {
                     $refTampil = 'tanpa no bukti';
                 }
                 $tolak[] = 'Baris ' . (int) $baris['row_no'] . ' (' . trim((string) $baris['kdsupplier']) . ' / ' . $refTampil . '): ' . trim((string) $baris['validation_message']);
@@ -7640,6 +7745,7 @@ ORDER BY
         $jmlMasuk = 0;
         $jmlSisa = 0;
         $jmlJurnal = 0;
+        $jmlTanpaLawan = 0;
         $totalDebet = 0.0;
         $totalKredit = 0.0;
         try {
@@ -7651,6 +7757,17 @@ ORDER BY
                 "SELECT COUNT(*) AS c FROM sc_im.ap_opening_hutang WHERE batch_id = ? AND import_status <> 'I'",
                 array($batchId)
             )->getRowArray()['c'] ?? 0);
+
+            // Saldo awal: baris tanpa COA lawan hanya dibukukan sebagai dokumen
+            // hutang (sc_trx.ap_hd) tanpa jurnal OPENAP.
+            $lawan = $this->db->query(
+                "SELECT COALESCE(COUNT(*) FILTER (WHERE BTRIM(COALESCE(coa_lawan, '')) = ''), 0) AS tanpa_lawan
+                   FROM sc_im.ap_opening_hutang
+                  WHERE batch_id = ?
+                    AND import_status = 'I'",
+                array($batchId)
+            )->getRowArray();
+            $jmlTanpaLawan = (int) ($lawan['tanpa_lawan'] ?? 0);
 
             $jurnal = $this->db->query(
                 "SELECT COUNT(*) AS baris,
@@ -7677,21 +7794,29 @@ ORDER BY
             return redirect()->to($redirect)->with('error', 'Tidak ada dokumen yang berhasil dibukukan. Kemungkinan nomor dokumen sudah ada di Daftar Hutang.');
         }
 
-        $pesanJurnal = ($jmlJurnal > 0)
-            ? ' Jurnal saldo awal OPENAP No. ' . $docnoJurnal . ' terposting ' . $jmlJurnal . ' baris (debet Rp '
-                . number_format($totalDebet, 2, ',', '.') . ' / kredit Rp ' . number_format($totalKredit, 2, ',', '.') . ').'
-            : ' Jurnal saldo awal OPENAP No. ' . $docnoJurnal . ' tidak terdeteksi pada sc_trx.transaction_dt; periksa prosedur sc_im.sp_ap_opening_to_ap.';
+        $catatanTanpaLawan = ($jmlTanpaLawan > 0)
+            ? ' ' . $jmlTanpaLawan . ' dokumen tanpa COA lawan hanya dibukukan ke Daftar Hutang (tanpa jurnal OPENAP).'
+            : '';
+
+        if ($jmlJurnal > 0) {
+            $pesanJurnal = ' Jurnal saldo awal OPENAP No. ' . $docnoJurnal . ' terposting ' . $jmlJurnal . ' baris (debet Rp '
+                . number_format($totalDebet, 2, ',', '.') . ' / kredit Rp ' . number_format($totalKredit, 2, ',', '.') . ').' . $catatanTanpaLawan;
+        } elseif ($jmlTanpaLawan > 0 && $jmlTanpaLawan === $jmlMasuk) {
+            $pesanJurnal = ' Seluruh dokumen tanpa COA lawan sehingga tidak ada jurnal OPENAP yang dibentuk (hanya dokumen hutang di sc_trx.ap_hd).';
+        } else {
+            $pesanJurnal = ' Jurnal saldo awal OPENAP No. ' . $docnoJurnal . ' tidak terdeteksi pada sc_trx.transaction_dt; periksa prosedur sc_im.sp_ap_opening_to_ap.';
+        }
 
         if ($jmlSisa > 0) {
             return redirect()->to($redirect)->with(
                 'success',
-                $jmlMasuk . ' dokumen saldo awal hutang berhasil diproses (AP status A + jurnal OPENAP). ' . $jmlSisa . ' baris dilewati karena nomor dokumen dan jurnalnya sudah ada di Daftar Hutang.' . $pesanJurnal
+                $jmlMasuk . ' dokumen saldo awal hutang berhasil diproses (AP status A, jurnal OPENAP untuk baris ber-COA lawan). ' . $jmlSisa . ' baris dilewati karena nomor dokumen dan jurnalnya sudah ada di Daftar Hutang.' . $pesanJurnal
             );
         }
 
         return redirect()->to($redirect)->with(
             'success',
-            $jmlMasuk . ' dokumen saldo awal hutang berhasil diproses (AP status A + jurnal OPENAP).' . $pesanJurnal
+            $jmlMasuk . ' dokumen saldo awal hutang berhasil diproses (AP status A, jurnal OPENAP untuk baris ber-COA lawan).' . $pesanJurnal
         );
     }
 
@@ -7735,8 +7860,8 @@ ORDER BY
     /* =====================================================================
        DAFTAR PIUTANG (AR OUTSTANDING) - MENU I.L.A.4
        Sumber data: sc_trx.ar_hd + sc_trx.ar_allocation (READ ONLY).
-       Piutang invoice penjualan disinkronkan modul Penjualan
-       (sc_trx.fn_ar_sync_penjualan) di luar modul ini; saldo awal piutang
+       Piutang invoice penjualan ditarik otomatis saat halaman dibuka
+       (sc_trx.fn_ar_sync_penjualan, idempotent); saldo awal piutang
        diinput melalui menu Import Data (source_doctype OPENING_AR).
        ===================================================================== */
     public function daftar_piutang()
@@ -7775,6 +7900,11 @@ ORDER BY
 
         $data['showUnfinish'] = '';
 
+        /* Tarik invoice penjualan (FINAL/PRINTED/APPROVED) ke sc_trx.ar_hd
+           setiap halaman dibuka. Fungsi idempotent (ON CONFLICT
+           source_doctype+source_docno), jadi piutang tidak pernah dobel. */
+        $data['sync_state'] = $this->_sync_ar_penjualan_on_open();
+
         $kmenu = 'I.L.A.4';
         $role = trim($this->session->get('roleid'));
         $data['dtl_akses'] = $this->m_role->detail_user_akses($role, $kmenu)->getRowArray();
@@ -7783,6 +7913,35 @@ ORDER BY
         $this->m_trxerror->q_deltrxerror($pterror);
 
         return $this->template->render('arap/v_list_daftar_piutang', $data);
+    }
+
+    /**
+     * Panggil sc_trx.fn_ar_sync_penjualan() SETIAP kali halaman Daftar
+     * Piutang dibuka.
+     *
+     * - Tanpa throttle: pemanggilan tidak dibatasi per session.
+     * - Idempotent: INSERT ... ON CONFLICT (source_doctype, source_docno)
+     *   + advisory lock => tidak ada baris piutang ganda walau berulang.
+     *
+     * @return string ok|pending|error
+     */
+    private function _sync_ar_penjualan_on_open()
+    {
+        try {
+            $this->m_arap->call_ar_sync_penjualan();
+
+            /* Masih ada invoice final/approved yang belum menjadi piutang =>
+               kemungkinan patch SQL (status 'A') belum diterapkan. */
+            if ($this->m_arap->count_ar_sync_pending() > 0) {
+                return 'pending';
+            }
+
+            return 'ok';
+        } catch (\Throwable $e) {
+            log_message('error', 'fn_ar_sync_penjualan: {message}', array('message' => $e->getMessage()));
+
+            return 'error';
+        }
     }
 
     /**

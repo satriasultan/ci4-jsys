@@ -501,6 +501,11 @@
         }
     }
 
+    /* Kosongkan informasi read-only dari SO (dipakai saat customer berganti) */
+    function doClearSoInfo() {
+        $('#do_pocust, #do_ordernumber, #do_customerdestination, #do_trader, #do_enduser').val('');
+    }
+
     function initCustomer() {
         ajaxSelect('#kdcustomer', U.listCustomer, null, fmtCust, fmtCustSel, function (data) {
             $('#nmcustomer').val($.trim(data.nmcustomer || ''));
@@ -516,6 +521,18 @@
                 $('#nmcustomerdeliv').val($.trim(data.nmcustomer || ''));
                 $('#alamatcustomerdeliv').val($.trim(data.alamat_kantor || ''));
             }
+
+            /* Info SO dikosongkan hanya saat DO belum terhubung ke SO */
+            if (!$.trim($('#docnoso').val() || '')) {
+                doClearSoInfo();
+            }
+
+            /* Auto event klik Tarik SO setelah customer dipilih */
+            setTimeout(function () {
+                if ($.trim($('#kdcustomer').val() || '') === '') { return; }
+                if (!refreshDocno()) { return; }
+                $('#btnTarikSO').trigger('click');
+            }, 350);
         });
 
         ajaxSelect('#kdcustomerdeliv', U.listCustomer, null, fmtCust, fmtCustSel, function (data) {
@@ -649,6 +666,13 @@
         if (h.idrev) { $('#idrev').val($.trim(h.idrev)); }
         if (h.keterangan) { $('#keterangan').val($.trim(h.keterangan)); }
         if (h.carabayar) { $('#carabayar').val($.trim(h.carabayar)); }
+
+        /* Informasi read-only dari header SO */
+        $('#do_pocust').val($.trim(h.pocust || ''));
+        $('#do_ordernumber').val($.trim(h.ordernumber || ''));
+        $('#do_customerdestination').val($.trim(h.customerdestination || ''));
+        $('#do_trader').val($.trim(h.trader || ''));
+        $('#do_enduser').val($.trim(h.enduser || ''));
         if (h.kurs !== undefined && h.kurs !== null) {
             $('#kurs').val(doFormatNumber(h.kurs, doMaxDecimals($('#kurs')[0])));
         }
@@ -988,7 +1012,7 @@
     }
 
 
-    /* Bangun <tr> input inline (15 kolom mengikuti header grid) */
+    /* Bangun <tr> input inline (19 kolom mengikuti header grid) */
     function doBuildRow(row) {
         row = row || null;
         var itemSo = row
@@ -1005,6 +1029,10 @@
             .append($('<td></td>').append(itemSo))
             .append($('<td></td>').append('<select class="so-inline-item" style="width:100%"></select>'))
             .append($('<td></td>').append('<select class="so-inline-spec" style="width:100%"></select>'))
+            .append($('<td></td>').append('<span class="do-so-size"></span>'))
+            .append($('<td class="text-end"></td>').append('<span class="do-so-cutl"></span>'))
+            .append($('<td></td>').append('<span class="do-so-unitl"></span>'))
+            .append($('<td class="text-end"></td>').append('<span class="do-so-weight"></span>'))
             .append($('<td></td>').append('<select class="form-control form-control-sm so-inline-unit" data-field="unit" style="width:100%"><option value="">-- Pilih --</option></select>'))
             .append($('<td></td>').append('<input type="text" class="form-control form-control-sm text-end" data-field="qtyso" readonly tabindex="-1" placeholder="0">'))
             .append($('<td></td>').append('<input type="text" class="form-control form-control-sm jaccseparator text-end" data-field="qty" placeholder="0" inputmode="decimal" title="' + hintNum + '">'))
@@ -1041,6 +1069,10 @@
             $tr.find('[data-field="hargasatuan"]').val(row.hargasatuan === null || row.hargasatuan === undefined ? '' : doFormatNumber(row.hargasatuan, NUM_DECIMALS));
             $tr.find('[data-field="multidisc"]').val(row.multidisc === null || row.multidisc === undefined ? '' : doFormatNumber(row.multidisc, doMaxDecimals($tr.find('[data-field="multidisc"]')[0])));
             $tr.find('[data-field="description"]').val($.trim(row.description || ''));
+            $tr.find('.do-so-size').text(row.idbarangso ? $.trim(row.sizes || '') : '');
+            $tr.find('.do-so-cutl').text(row.idbarangso && row.cutlhmm !== null && row.cutlhmm !== undefined ? fmt(row.cutlhmm, 2) : '');
+            $tr.find('.do-so-unitl').text(row.idbarangso ? $.trim(row.unitlh || '') : '');
+            $tr.find('.do-so-weight').text(row.idbarangso && row.weight !== null && row.weight !== undefined ? fmt(row.weight, 2) : '');
             $tr.data('stok', num(row.stokakhir));
             $tr.find('.do-stok').text(fmt(row.stokakhir, 2));
         }
@@ -1285,7 +1317,7 @@
         $tb.empty();
 
         if (!S.rows.length) {
-            $tb.append('<tr><td colspan="15" class="dataTables_empty"><i class="fa fa-plus-circle"></i> Belum ada item &mdash; tekan Alt+N atau klik tombol + di atas tabel</td></tr>');
+            $tb.append('<tr><td colspan="19" class="dataTables_empty"><i class="fa fa-plus-circle"></i> Belum ada item &mdash; tekan Alt+N atau klik tombol + di atas tabel</td></tr>');
             doSyncEmpty();
             return;
         }
@@ -1309,6 +1341,10 @@
                 + '<td>' + itemSo + '</td>'
                 + '<td>' + itemDo + '</td>'
                 + '<td>' + txt($.trim(r.idspec)) + '</td>'
+                + '<td>' + txt($.trim(r.sizes || '')) + '</td>'
+                + '<td class="text-end">' + (r.idbarangso ? fmt(r.cutlhmm, 2) : '') + '</td>'
+                + '<td>' + txt($.trim(r.unitlh || '')) + '</td>'
+                + '<td class="text-end">' + (r.idbarangso ? fmt(r.weight, 2) : '') + '</td>'
                 + '<td class="so-col-unit-cell">' + txt($.trim(r.unit)) + '</td>'
                 + '<td class="text-end">' + fmt(r.qtyso, 2) + '</td>'
                 + '<td class="text-end' + (over ? ' text-danger fw-bold' : '') + '">' + fmt(r.qty, 2) + '</td>'

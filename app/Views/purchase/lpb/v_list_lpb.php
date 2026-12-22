@@ -32,6 +32,14 @@
 
 <?php echo $message;?>
 <?php echo $showUnfinish; ?>
+<?php if (isset($sync_state) && $sync_state === 'error') { ?>
+    <div class="alert alert-warning alert-dismissible fade show" role="alert">
+        <i class="fa fa-exclamation-triangle"></i>
+        Sinkronisasi hutang dari LPB (<i>sc_trx.sp_ap_sync_lpb</i>) gagal dijalankan.
+        Data hutang mungkin belum terbaru.
+        <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+    </div>
+<?php } ?>
 <div class="row">
 	<div class="col-sm-12">
 		<div class="card">

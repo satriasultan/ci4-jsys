@@ -1,11 +1,17 @@
 <!-- =========================================================
      v_add_pengeluarankb.php - Corporate Style
      Referensi tampilan : purchase/po/v_add_po.php
-     Catatan : perubahan hanya pada font, warna, spacing, dan
-               kerapian layout. Nama field, id, dan fungsi
-               JavaScript tidak diubah.
+     Catatan : input detail memakai GRID INLINE (pola Penerimaan
+               KB / LPB, assets/pagejs/finance/pengeluarankb_grid.js)
+               agar entry lebih cepat; modal detail lama tetap ada
+               tetapi tidak dipakai lagi oleh tombol toolbar.
      ========================================================= -->
 <link rel="stylesheet" href="<?= base_url('assets/css/corp-form.css') ?>">
+<?php
+    $pko_grid_css_path = ROOTPATH . 'assets/pagejs/finance/pengeluarankb_grid.css';
+    $pko_grid_css_ver  = is_file($pko_grid_css_path) ? filemtime($pko_grid_css_path) : date('Ymd');
+?>
+<link rel="stylesheet" href="<?= base_url('assets/pagejs/finance/pengeluarankb_grid.css') ?>?v=<?= $pko_grid_css_ver ?>">
 <style>
     /* Suplemen khusus Pengeluaran Kas/Bank: tabel detail & separator angka
        mengikuti tema corporate yang sama. */
@@ -390,129 +396,74 @@
                 ====================================================== -->
                 <div class="card mt-3 card-primary">
                     <div class="card-header d-flex align-items-center flex-wrap gap-2">
-                        <h3 class="card-title mb-0 me-3">Bukti Alokasi Nilai</h3>
+                        <h3 class="card-title mb-0 me-3">
+                            <i class="fa fa-list-alt"></i> Bukti Alokasi Nilai
+                        </h3>
+                        <div class="header-actions ms-auto">
+                            <span class="pko-selected-info" id="pengeluaranKBGridSelectedInfo">0 baris dipilih</span>
+                            <button type="button" class="btn btn-success btn-sm btn-detail-action" id="btnAddDetail"
+                                    onclick="addDetailPengeluaranKB()"
+                                    data-bs-toggle="tooltip" title="Input Data (Ctrl + Q / Alt + N)"
+                                    aria-label="Tambah Detail">
+                                <i class="fa fa-plus"></i>
+                            </button>
+                            <button type="button" class="btn btn-warning btn-sm btn-detail-action" id="btnEditDetail"
+                                    onclick="editSelectedPengeluaranKBDetail()"
+                                    data-bs-toggle="tooltip" title="Edit Data (Ctrl + E)"
+                                    aria-label="Edit Detail" disabled>
+                                <i class="fa fa-edit"></i>
+                            </button>
+                            <button type="button" class="btn btn-danger btn-sm btn-detail-action" id="btnDeleteDetail"
+                                    onclick="deleteSelectedTterimaDetail()"
+                                    data-bs-toggle="tooltip" title="Hapus Data (Ctrl + D)"
+                                    aria-label="Hapus Detail" disabled>
+                                <i class="fa fa-trash"></i>
+                            </button>
+                        </div>
                     </div>
 
                     <div class="card-body">
                         <!--                <hr class="my-4">-->
 
                         <div class="row g-3">
-
-
-                            <!-- =========================================
-                                 LEFT : ALOKASI
-                            ========================================== -->
-
                             <div class="col-12">
-                                <!-- TARIK PENERIMAAN - TETAP -->
-                                <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2 w-100">
-
-                                    <!-- KIRI : TARIK PENERIMAAN -->
-                                    <button type="button" class="btn btn-primary" onclick="btnTarikPengeluaranKB()">
+                                <div class="pko-grid-topbar">
+                                    <button type="button" class="btn btn-primary btn-sm" onclick="btnTarikPengeluaranKB()"
+                                            data-bs-toggle="tooltip" title="Tarik Penerimaan (LPB) & Hutang Supplier">
                                         <i class="fas fa-search"></i> Tarik Pengeluaran Kas Bank
                                     </button>
 
-
-                                    <!-- KANAN : ACTION DETAIL -->
-                                    <div class="d-flex align-items-center gap-1 detail-action-toolbar">
-
-                                        <!-- TAMBAH -->
-                                        <button type="button"
-                                                class="btn btn-success btn-sm btn-detail-action"
-                                                id="btnAddDetail"
-                                                onclick="addDetailPengeluaranKB()"
-                                                title="Tambah Detail"
-                                                aria-label="Tambah Detail">
-                                            <i class="fa fa-plus"></i>
-                                        </button>
-
-                                        <!-- EDIT -->
-                                        <button type="button"
-                                                class="btn btn-warning btn-sm btn-detail-action"
-                                                id="btnEditDetail"
-                                                onclick="editSelectedPengeluaranKBDetail()"
-                                                title="Edit Detail"
-                                                aria-label="Edit Detail"
-                                                disabled>
-                                            <i class="fa fa-edit"></i>
-                                        </button>
-
-                                        <!-- DELETE -->
-                                        <button type="button"
-                                                class="btn btn-danger btn-sm btn-detail-action"
-                                                id="btnDeleteDetail"
-                                                onclick="deleteSelectedTterimaDetail()"
-                                                title="Hapus Detail"
-                                                aria-label="Hapus Detail"
-                                                disabled>
-                                            <i class="fa fa-trash"></i>
-                                        </button>
-
+                                    <div class="pko-grid-toolbar">
+                                        <label class="mb-0" for="pengeluaranKBGridSearch">Search:</label>
+                                        <input type="text" id="pengeluaranKBGridSearch" class="form-control form-control-sm"
+                                               placeholder="Cari no. bukti / perkiraan / keterangan..." autocomplete="off">
+                                        <span class="pko-grid-count">
+                                            <i class="fa fa-list-ol"></i> Total: <strong id="pengeluaranKBGridTotalRow">0</strong> baris
+                                        </span>
                                     </div>
-
                                 </div>
 
+                                <div class="pko-detail-scroll">
+                                    <table id="pengeluaranKBGrid" class="table table-bordered table-hover table-sm mb-0">
+                                        <thead>
+                                            <tr>
+                                                <th width="34"><input type="checkbox" id="checkAll" aria-label="Pilih semua detail"></th>
+                                                <th style="min-width:150px;">No. Bukti</th>
+                                                <th style="min-width:260px;">Perkiraan</th>
+                                                <th style="min-width:220px;">Keterangan</th>
+                                                <th class="text-center" style="width:64px;">DK</th>
+                                                <th style="min-width:120px;">Cost/Profit Center</th>
+                                                <th class="text-end" style="min-width:140px;">Nilai</th>
+                                                <th style="width:84px;">Aksi</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody id="pengeluaranKBGridBody"></tbody>
+                                    </table>
+                                </div>
                             </div>
 
 
-                            <div class="allocation-box">
-
-                                <div class="table-responsive">
-
-                                    <table id="tabpengeluarankbdtl"
-                                           class="table table-bordered table-hover table-sm align-middle mb-0"
-                                           width="100%">
-
-                                        <thead class="table-light">
-
-                                        <tr>
-
-                                            <th width="30">
-                                                <input type="checkbox"
-                                                       id="checkAll">
-                                            </th>
-
-                                            <th>No. Bukti</th>
-                                            <th>Perkiraan</th>
-                                            <th>
-                                                Keterangan
-                                            </th>
-                                            <th class="text-center">
-                                                DK
-                                            </th>
-                                            <th>
-                                                Cost/Profit Center
-                                            </th>
-                                            <th class="text-end">
-                                                Nilai
-                                            </th>
-
-                                        </tr>
-
-                                        </thead>
-
-
-                                        <tbody id="bodyTterimaDetail">
-
-                                        <tr>
-
-                                            <td colspan="7"
-                                                class="allocation-empty">
-
-                                                <i class="fa fa-box-open text-muted"></i>
-
-                                                Belum ada detail alokasi.
-
-                                            </td>
-
-                                        </tr>
-
-                                        </tbody>
-
-                                    </table>
-
-                                </div>
-
+                            <div class="col-12">
                                 <!-- TOTAL ALOKASI NILAI -->
                                 <div class="allocation-summary">
                                     <label for="totalalokasi"
@@ -532,7 +483,6 @@
                                         Nilai belum diisi
                                     </span>
                                 </div>
-
                             </div>
                         </div>
                     </div>
@@ -891,6 +841,12 @@
 
 <script type="application/javascript" src="<?= base_url('assets/pagejs/finance/pengeluarankb.js') ?>?v=<?= is_file(FCPATH . 'assets/pagejs/finance/pengeluarankb.js') ? filemtime(FCPATH . 'assets/pagejs/finance/pengeluarankb.js') : time() ?>"></script>
 <script type="application/javascript" src="<?= base_url('assets/pagejs/finance/pengeluarankb_balance.js') ?>?v=<?= is_file(FCPATH . 'assets/pagejs/finance/pengeluarankb_balance.js') ? filemtime(FCPATH . 'assets/pagejs/finance/pengeluarankb_balance.js') : time() ?>"></script>
+<?php
+    $pko_grid_js_path = ROOTPATH . 'assets/pagejs/finance/pengeluarankb_grid.js';
+    $pko_grid_js_ver  = is_file($pko_grid_js_path) ? filemtime($pko_grid_js_path) : date('Ymd');
+?>
+<!-- Grid detail inline (pola Penerimaan KB / LPB): menggantikan input detail via modal -->
+<script type="application/javascript" src="<?= base_url('assets/pagejs/finance/pengeluarankb_grid.js') ?>?v=<?= $pko_grid_js_ver ?>"></script>
 <script type="text/javascript">
     $(function() {
         $("#example1").dataTable();

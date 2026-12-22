@@ -289,7 +289,7 @@
         }
         if (col === 'docdate' && /^\d{4}-\d{2}-\d{2}$/.test(v)) {
             var p = v.split('-');
-            return p[2] + '-' + p[1] + '-' + p[0];
+            return p[2] + '/' + p[1] + '/' + p[0];
         }
         return v === '' ? '(kosong)' : v;
     }

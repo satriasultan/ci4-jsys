@@ -127,6 +127,7 @@
                             <th>No</th>
                             <th>Kode Supplier</th>
                             <th>Nama Supplier</th>
+                            <th>Curr</th>
                             <th>Saldo Awal Hutang</th>
                             <th>Penambahan</th>
                             <th>Pembayaran</th>
@@ -135,7 +136,7 @@
                         </tr>
                         </thead>
                         <tbody id="tblPreviewBHBody">
-                        <tr><td colspan="8" class="text-center text-muted">Belum ada data.</td></tr>
+                        <tr><td colspan="9" class="text-center text-muted">Belum ada data.</td></tr>
                         </tbody>
                     </table>
                 </div>

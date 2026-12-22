@@ -89,10 +89,12 @@ function documentReadable(){
                         url: HOST_URL + 'api/globalmodule/list_customer?var=' + json.dataTables.items[0].cust,
                         dataType: 'json',
                     }).then(function (datax) {
+                        if (!datax || !datax.items || !datax.items.length) return;
+
                         var option = new Option(datax.items[0].nmcustomer, datax.items[0].kdcustomer, true, true);
                         $('[name="cust"]').append(option).trigger('change').trigger({
                             type: 'select2:select',
-                            params: { data: datax }
+                            params: { data: datax.items[0] }
                         });
                     });
 
@@ -102,10 +104,12 @@ function documentReadable(){
                         url: HOST_URL + 'api/globalmodule/list_bank_sales?var=' + json.dataTables.items[0].bank,
                         dataType: 'json',
                     }).then(function (datax) {
+                        if (!datax || !datax.items || !datax.items.length) return;
+
                         var option = new Option(datax.items[0].nmbank, datax.items[0].id, true, true);
                         $('[name="bank"]').append(option).trigger('change').trigger({
                             type: 'select2:select',
-                            params: { data: datax }
+                            params: { data: datax.items[0] }
                         });
                     });
     
@@ -552,6 +556,13 @@ $('#rolejob').on('change', generateDocNo);
 // trigger juga ketika jnsinvoice berubah
 $('#jnsinvoice').on('change', generateDocNo);
 
+// trigger ketika cabang / job berubah → No. Dokumen otomatis terisi
+$(document).on('change', '#cabang', function () {
+    if (window.PF_HEADER_READY) return; // dokumen sudah terbentuk: nomor jangan ditimpa
+
+    generateDocNo();
+});
+
 // -------------------------- end of selectize ---------------------------------
 
 
@@ -560,13 +571,17 @@ function generateDocNo() {
 
         let rolejob = $('#rolejob').val();
         let jnsinvoice = $('#jnsinvoice').val();
-        if (rolejob && jnsinvoice) {
+        let cabang = $.trim(String($('#cabang').val() || ''));
+
+        /* No. Dokumen dibentuk setelah Cabang, Role/Job & Jenis Invoice terisi */
+        if (rolejob && jnsinvoice && cabang) {
             $.ajax({
                 url: HOST_URL + '/sales/presales/getRolePOProforma',
                 method: 'GET',
                 data: {
                     jnsinvoice:  $('#jnsinvoice').val(),
                     rolejob: rolejob,
+                    cabang: cabang,
                     codemenu: 'I.S.A.2'
                 },
                 dataType: 'json',
@@ -1134,6 +1149,7 @@ $("#cust").select2({
                 _start_: 1,
                 _perpage_: 2,
                 _paramglobal_: '',
+                _paramtype_: 'CUSTOMER',
                 _parameterx_: '',
                 term: params.term,
             };
@@ -1197,13 +1213,14 @@ function formatCustSelection(repo) {
    Dropdown diambil dari seluruh customer (sc_mst.customer) melalui
    api/globalmodule/list_customer; alamat otomatis memakai kolom
    alamat_kantor milik sc_mst.customer. Nilai boleh diketik manual. */
-function proformaCustomerPick(selector, addressSelector, placeholder) {
+function proformaCustomerPick(selector, addressSelector, placeholder, customertype) {
     $(selector).select2({
         placeholder: placeholder,
         allowClear: true,
         tags: true,
         multiple: false,
         width: '100%',
+        dropdownParent: $(document.body),
         ajax: {
             url: HOST_URL + 'api/globalmodule/list_customer',
             type: 'POST',
@@ -1217,6 +1234,8 @@ function proformaCustomerPick(selector, addressSelector, placeholder) {
                     _start_: 1,
                     _perpage_: 20,
                     _paramglobal_: '',
+                    /* Filter sc_mst.customer sesuai customertype (CUSTDEST/TRADER/ENDUSER) */
+                    _paramtype_: customertype || '',
                     _parameterx_: '',
                     term: params.term || ''
                 };
@@ -1265,7 +1284,7 @@ function proformaCustomerPick(selector, addressSelector, placeholder) {
     });
 }
 
-function proformaCustomerPickValue(selector, value) {
+function proformaCustomerPickValue(selector, value, addressSelector) {
     var val = proformaTrim(value);
 
     if (val === '') return;
@@ -1275,11 +1294,54 @@ function proformaCustomerPickValue(selector, value) {
     }
 
     $(selector).val(val).trigger('change.select2');
+
+    /* Alamat rekanan otomatis dari master customer bila alamat masih kosong
+       (mis. hasil tarik SO tidak membawa alamat). */
+    if (addressSelector && $(addressSelector).length && proformaTrim($(addressSelector).val()) === '') {
+        proformaFillCustomerAddress(val, addressSelector);
+    }
 }
 
-proformaCustomerPick('#customerdestination', '#customerdestination_addr', 'Cari / ketik customer destination');
-proformaCustomerPick('#trader', '#trader_addr', 'Cari / ketik trader');
-proformaCustomerPick('#enduser', '#enduser_addr', 'Cari / ketik end user');
+/* Ambil alamat_kantor dari sc_mst.customer berdasarkan nama customer. */
+function proformaFillCustomerAddress(nmcustomer, addressSelector) {
+    var nm = proformaTrim(nmcustomer);
+    if (nm === '' || !addressSelector || !$(addressSelector).length) return;
+
+    $.ajax({
+        url: HOST_URL + 'api/globalmodule/list_customer',
+        type: 'POST',
+        dataType: 'json',
+        data: {
+            _search_: nm,
+            _page_: 1,
+            _draw_: true,
+            _start_: 1,
+            _perpage_: 20,
+            _paramglobal_: '',
+            _paramtype_: '',
+            _parameterx_: '',
+            term: nm
+        },
+        success: function(res) {
+            var items = (res && res.items) ? res.items : [];
+
+            for (var i = 0; i < items.length; i++) {
+                if (proformaTrim(items[i].nmcustomer).toUpperCase() === nm.toUpperCase()) {
+                    var alamat = proformaTrim(items[i].alamat_kantor);
+
+                    if (alamat !== '' && proformaTrim($(addressSelector).val()) === '') {
+                        $(addressSelector).val(alamat.toUpperCase());
+                    }
+                    break;
+                }
+            }
+        }
+    });
+}
+
+proformaCustomerPick('#customerdestination', '#customerdestination_addr', 'Cari / ketik customer destination', 'CUSTDEST');
+proformaCustomerPick('#trader', '#trader_addr', 'Cari / ketik trader', 'TRADER');
+proformaCustomerPick('#enduser', '#enduser_addr', 'Cari / ketik end user', 'ENDUSER');
 
 
 
@@ -1317,7 +1379,7 @@ $("#bank").select2({
                 $('#bank').trigger({
                     type: 'select2:select',
                     params: {
-                        data: data
+                        data: data.items[0]
                     }
                 });
             }
@@ -1339,14 +1401,16 @@ $("#bank").select2({
     templateResult: formatDept, // omitted for brevity, see the source of this page
     templateSelection: formatDeptSelection // omitted for brevity, see the source of this page
 }).on('select2:select', function (e) {
-    var data = e.params.data;
+    var data = e.params.data || {};
+    /* Normalisasi: bisa item langsung atau pembungkus { items: [...] } */
+    var item = (data && data.items && data.items.length) ? data.items[0] : data;
 
-    if (data.alamat) $('#alamatbank').val(data.alamat);
-    // if (data.kodepos) $('#kodeposbank').val(data.kodepos);
-    if (data.accname) $('#accname').val(data.accname);
-    if (data.accno) $('#accno').val(data.accno);
-    if (data.nmbank) $('#nmbank').val(data.nmbank);
-    if (data.swiftcode) $('#swiftcode').val(data.swiftcode);    
+    if (item.alamat) $('#alamatbank').val(item.alamat);
+    // if (item.kodepos) $('#kodeposbank').val(item.kodepos);
+    if (item.accname) $('#accname').val(item.accname);
+    if (item.accno) $('#accno').val(item.accno);
+    if (item.nmbank) $('#nmbank').val(item.nmbank);
+    if (item.swiftcode) $('#swiftcode').val(item.swiftcode);
 });
 
 /* Format Group */
@@ -1771,15 +1835,9 @@ function delay(callback, ms) {
 
 $(document).ready(function() {
 
-    var infix = $('#infix').val(); // misal 2508
-    if (!infix) {
-        // Kalau kosong/null, disable & clear input
-        $('#docdate').val('').prop('disabled', true);
-    } else {
-        // Kalau ada nilai, enable kembali
-        $('#docdate').prop('disabled', false);
-        // lanjut proses parsing infix → set datepicker min/max
-    }
+    /* Tanggal dokumen / tanggal invoice selalu aktif — jangan di-disable. */
+    $('#docdate').prop('disabled', false).prop('readonly', false);
+
     documentReadable();
     // checkTableData();
     // calculateSummary();
@@ -1971,37 +2029,48 @@ function calculateSummary() {
     var pjo = window.proformaPjo;
     var gross = 0;
 
-    if (pjo && proformaNum(pjo.dpp) > 0) {
-        gross = proformaNum(pjo.dpp);
-    } else {
-        $('#t_proforma_dtl tbody tr').each(function() {
-            gross += proformaNum($(this).find('input.amount').val());
-        });
+    /* Gross selalu dari detail; bila dokumen dari PJO dan detail belum berubah
+       (total detail == DPP PJO), pakai angka PJO agar sama dengan jurnal. */
+    $('#t_proforma_dtl tbody tr').each(function() {
+        gross += proformaNum($(this).find('input.amount').val());
+    });
+
+    var pjoDpp   = pjo ? proformaNum(pjo.dpp) : 0;
+    var pakaiPjo = pjoDpp > 0 && Math.abs(pjoDpp - gross) < 0.01;
+
+    if (pakaiPjo) {
+        gross = pjoDpp;
     }
 
-    var dp = proformaNum($('#downpayment').val());
+    var dp  = proformaNum($('#downpayment').val());
     var net = gross - dp;
-    var taxbasis, vat, pph22, total;
 
-    if (pjo && proformaNum(pjo.dpp) > 0) {
-        taxbasis = proformaNum(pjo.dpp);
-        vat = proformaNum(pjo.ppn);
-        pph22 = proformaNum($('#pph22').val());
-        total = net + vat + pph22;
-    } else {
-        taxbasis = (11 / 12) * net;
-        vat = taxbasis * 0.12;
-        pph22 = net * 0.003;
-        total = net + vat + pph22;
+    if (net < 0) {
+        net = 0;
     }
+
+    var taxbasis, vat;
+
+    if (pakaiPjo) {
+        taxbasis = pjoDpp;
+        vat      = proformaNum(pjo.ppn);
+    } else {
+        /* DPP nilai lain = 11/12 x DPP (gross) ; PPN 12% x DPP (= 11% x gross).
+           Down Payment hanya mengurangi nilai bayar (net), bukan DPP pajak. */
+        taxbasis = (11 / 12) * gross;
+        vat      = taxbasis * 0.12;
+    }
+
+    /* PPh 22 = 0,3% x DPP (gross); selalu mengikuti perubahan detail. */
+    var pph22 = gross * 0.003;
+
+    var total = net + vat + pph22;
 
     setProformaValue('#grosssales', gross);
     setProformaValue('#netsales', net);
     setProformaValue('#taxbasis', taxbasis);
     setProformaValue('#vat', vat);
-    if (!(pjo && proformaNum(pjo.dpp) > 0)) {
-        setProformaValue('#pph22', pph22);
-    }
+    setProformaValue('#pph22', pph22);
     setProformaValue('#ttlprice', total);
 }
 
@@ -2041,3 +2110,271 @@ $(function() {
     }
 });
 
+
+/* =========================================================================
+ * TAMBAH CUSTOMER CEPAT (CUSTOMERTYPE) — tombol + pada header invoice
+ * Endpoint sama dengan sales/postsales/addSalesOrder:
+ * master/data/nextCustomerCode | checkCustomerCode | quickAddCustomer
+ * ========================================================================= */
+var PF_CUSTOMER_TYPE_LABEL = {
+    CUSTOMER: 'Customer',
+    CUSTDEST: 'Customer Destination',
+    TRADER: 'Trader',
+    ENDUSER: 'End User'
+};
+
+function pfCustomerTypeLabel(type) {
+    type = proformaTrim(type).toUpperCase();
+    return PF_CUSTOMER_TYPE_LABEL[type] || 'Customer';
+}
+
+function pfQuickCustomerShowModal() {
+    var modalEl = document.getElementById('modalQuickCustomer');
+    if (!modalEl) return;
+
+    if (window.bootstrap && bootstrap.Modal) {
+        bootstrap.Modal.getOrCreateInstance(modalEl).show();
+    } else {
+        $('#modalQuickCustomer').modal('show');
+    }
+}
+
+function pfQuickCustomerHideModal() {
+    var modalEl = document.getElementById('modalQuickCustomer');
+    if (!modalEl) return;
+
+    if (window.bootstrap && bootstrap.Modal) {
+        bootstrap.Modal.getOrCreateInstance(modalEl).hide();
+    } else {
+        $('#modalQuickCustomer').modal('hide');
+    }
+}
+
+function pfQuickCustomerSetCodeInfo(exists, message) {
+    var $info = $('#pfqc_kdcustomer_info');
+    var $btn = $('#btnSaveQuickCustomer');
+    var hasMessage = proformaTrim(message) !== '';
+
+    $info.removeClass('text-success text-danger');
+
+    if (!hasMessage) {
+        $info.text('');
+    } else {
+        $info.text(message).addClass(exists ? 'text-danger' : 'text-success');
+    }
+
+    $btn.prop('disabled', !!exists);
+}
+
+function pfQuickCustomerLoadCode() {
+    var type = proformaTrim($('#pfqc_customertype').val()).toUpperCase() || 'CUSTOMER';
+
+    $('#pfqc_kdcustomer').val('');
+    pfQuickCustomerSetCodeInfo(false, '');
+
+    $.ajax({
+        url: HOST_URL + 'master/data/nextCustomerCode',
+        type: 'POST',
+        dataType: 'json',
+        data: { customertype: type },
+        success: function(res) {
+            if (res && res.status && proformaTrim($('#pfqc_kdcustomer').val()) === '') {
+                $('#pfqc_kdcustomer').val(res.kdcustomer || '');
+                pfQuickCustomerCheckCode();
+            }
+        },
+        error: function(xhr) {
+            console.error('nextCustomerCode', xhr.responseText);
+        }
+    });
+}
+
+var pfQuickCustomerCodeTimer = null;
+
+function pfQuickCustomerCheckCode() {
+    var code = proformaTrim($('#pfqc_kdcustomer').val()).toUpperCase();
+    $('#pfqc_kdcustomer').val(code);
+
+    if (code === '') {
+        pfQuickCustomerSetCodeInfo(false, '');
+        return;
+    }
+
+    $.ajax({
+        url: HOST_URL + 'master/data/checkCustomerCode',
+        type: 'POST',
+        dataType: 'json',
+        data: {
+            kdcustomer: code,
+            customertype: $('#pfqc_customertype').val()
+        },
+        success: function(res) {
+            if (!res || !res.status) return;
+
+            var current = proformaTrim($('#pfqc_kdcustomer').val()).toUpperCase();
+            if (current !== proformaTrim(res.kdcustomer).toUpperCase()) return;
+
+            if (res.exists) {
+                pfQuickCustomerSetCodeInfo(true, 'Kode customer ' + code + ' sudah ada / sudah digunakan');
+            } else {
+                pfQuickCustomerSetCodeInfo(false, 'Kode customer ' + code + ' tersedia');
+
+            }
+        },
+        error: function(xhr) {
+            console.error('checkCustomerCode', xhr.responseText);
+        }
+    });
+}
+
+$(document).on('input', '#pfqc_kdcustomer', function() {
+    var $el = $(this);
+    var code = String($el.val() || '');
+
+    if (code.length > 8) {
+        $el.val(code.substring(0, 8));
+    }
+
+    pfQuickCustomerSetCodeInfo(false, '');
+    clearTimeout(pfQuickCustomerCodeTimer);
+    pfQuickCustomerCodeTimer = setTimeout(pfQuickCustomerCheckCode, 400);
+});
+
+$(document).on('blur', '#pfqc_kdcustomer', function() {
+    clearTimeout(pfQuickCustomerCodeTimer);
+    pfQuickCustomerCheckCode();
+});
+
+$(document).on('click', '.pf-btn-add-customer', function() {
+    var $btn = $(this);
+    var type = proformaTrim($btn.data('customertype')).toUpperCase() || 'CUSTOMER';
+
+    $('#pfqc_customertype').val(type);
+    $('#pfqc_target').val($btn.data('target') || '');
+    $('#pfqc_customertype_text').val(type + ' - ' + pfCustomerTypeLabel(type));
+    $('#modalQuickCustomerLabel').text('Tambah ' + pfCustomerTypeLabel(type));
+
+    $('#pfqc_nmcustomer').val('');
+    $('#pfqc_alamat_kantor').val('');
+    $('#pfqc_phone').val('');
+    $('#pfqc_email').val('');
+    $('#pfqc_npwp').val('');
+    $('#pfqc_jthtempo').val('');
+
+    pfQuickCustomerLoadCode();
+    pfQuickCustomerShowModal();
+
+    setTimeout(function() { $('#pfqc_nmcustomer').trigger('focus'); }, 300);
+});
+
+function pfQuickCustomerSelect(target, item) {
+    var $target = $(target);
+    if (!$target.length) return;
+
+    var type = proformaTrim(item.customertype || $('#pfqc_customertype').val()).toUpperCase() || 'CUSTOMER';
+    var kdcustomer = proformaTrim(item.kdcustomer);
+    var nmcustomer = proformaTrim(item.nmcustomer);
+
+    if (type === 'CUSTOMER') {
+        var option = new Option(nmcustomer, kdcustomer, true, true);
+        $(option).data('customer-data', item);
+        $target.append(option).trigger('change');
+
+        $('#address').val(proformaTrim(item.alamat_kantor));
+        $('#phone').val(proformaTrim(item.phone));
+        $('#fax').val(proformaTrim(item.fax));
+        $('#up').val(proformaTrim(item.cp));
+
+        $target.trigger({
+            type: 'select2:select',
+            params: { data: item }
+        });
+    } else {
+        if ($target.find('option').filter(function() {
+            return String($(this).val()) === nmcustomer;
+        }).length === 0) {
+            $target.append(new Option(nmcustomer, nmcustomer, true, true));
+        }
+
+        $target.val(nmcustomer).trigger('change');
+
+        var addrMap = {
+            CUSTDEST: '#customerdestination_addr',
+            TRADER: '#trader_addr',
+            ENDUSER: '#enduser_addr'
+        };
+
+        if (addrMap[type] && $(addrMap[type]).length) {
+            $(addrMap[type]).val(proformaTrim(item.alamat_kantor).toUpperCase());
+        }
+
+        $target.trigger({
+            type: 'select2:select',
+            params: { data: { text: nmcustomer, alamat: proformaTrim(item.alamat_kantor), kdcustomer: kdcustomer } }
+        });
+    }
+}
+
+$(document).on('click', '#btnSaveQuickCustomer', function() {
+    var $btn = $(this);
+    var type = proformaTrim($('#pfqc_customertype').val()).toUpperCase() || 'CUSTOMER';
+    var target = $('#pfqc_target').val();
+    var nmcustomer = proformaTrim($('#pfqc_nmcustomer').val());
+    var kdcustomer = proformaTrim($('#pfqc_kdcustomer').val()).toUpperCase();
+
+    if (nmcustomer === '') {
+        Swal.fire('Warning', 'Nama customer wajib diisi', 'warning');
+        $('#pfqc_nmcustomer').trigger('focus');
+        return;
+    }
+
+    $btn.prop('disabled', true);
+
+    $.ajax({
+        url: HOST_URL + 'master/data/quickAddCustomer',
+        type: 'POST',
+        dataType: 'json',
+        data: {
+            customertype: type,
+            kdcustomer: kdcustomer,
+            nmcustomer: nmcustomer,
+            alamat_kantor: $('#pfqc_alamat_kantor').val(),
+            phone: $('#pfqc_phone').val(),
+            email: $('#pfqc_email').val(),
+            npwp: $('#pfqc_npwp').val(),
+            jthtempo: (typeof convertToDbNumber === 'function')
+                ? convertToDbNumber($('#pfqc_jthtempo').val())
+                : $('#pfqc_jthtempo').val()
+        },
+        success: function(res) {
+            if (!res || !res.status) {
+                var msg = (res && res.messages) ? res.messages : 'Data customer gagal disimpan';
+
+                if (/sudah\s+(ada|digunakan)/i.test(msg)) {
+                    pfQuickCustomerSetCodeInfo(true, 'Kode customer ' + kdcustomer + ' sudah ada / sudah digunakan');
+                }
+
+                Swal.fire('Gagal', msg, 'error');
+                return;
+            }
+
+            pfQuickCustomerSelect(target, res.items || {});
+            pfQuickCustomerHideModal();
+
+            Swal.fire({
+                icon: 'success',
+                title: 'Berhasil',
+                text: res.messages || 'Customer berhasil ditambahkan',
+                timer: 1600,
+                showConfirmButton: false
+            });
+        },
+        error: function(xhr) {
+            console.error('quickAddCustomer', xhr.responseText);
+            Swal.fire('Error', 'Gagal menghubungi server (' + xhr.status + ')', 'error');
+        },
+        complete: function() {
+            $btn.prop('disabled', false);
+        }
+    });
+});

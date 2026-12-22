@@ -42,6 +42,7 @@ function tableCustomer(){
                 "data": function(data) {
                     data.tglrange = $('#tglrange').val();
                     data.status_filter = $('#status_filter').val(); //A,P,S,ALL
+                    data.customertype = $('#customertype_filter').val();
                     // data.idgroup = $('#idgroup').val();
                 },
                 "dataFilter": function(data) {
@@ -108,10 +109,15 @@ function documentReadable(){
             if (isDetail) {
                 // disable semua input, textarea, select, dan checkbox/radio
                 $('input, textarea, select').prop('disabled', true);
+            } else {
+                // pastikan tipe customer tetap bisa dipilih saat input / edit
+                $('[name="customertype"]').prop('disabled', false);
             }
 
             // Isi semua field dengan trim
             $('[name="kdcustomer"]').val($.trim(dt.kdcustomer));
+            $('[name="customertype"]').val($.trim(dt.customertype)).trigger('change');
+            $('#btnBackCustomer').attr('href', HOST_URL + 'master/data/customer?customertype=' + encodeURIComponent($.trim(dt.customertype)));
             $('[name="nmcustomer"]').val($.trim(dt.nmcustomer).toUpperCase());
             // Prefill lokasi kantor
             $.ajax({
@@ -532,6 +538,7 @@ function saveInputCustomer() {
             
             var fields = {
                 "Kode Customer": $('[name="kdcustomer"]').val(),
+                "Tipe Customer": $('[name="customertype"]').val(),
                 "Nama Customer": $('[name="nmcustomer"]').val(),
                 // "Alamat": $('[name="alamat"]').val(),
                 // "Kota": $('[name="idkota"]').val(),
@@ -581,6 +588,7 @@ function saveInputCustomer() {
 
                     kdcustomer: $('[name="kdcustomer"]').val(),
                     nmcustomer: $('[name="nmcustomer"]').val(),
+                    customertype: $('[name="customertype"]').val(),
 
                     alamat_kantor: $('[name="alamat_kantor"]').val(),
                     kodepos_kantor: $('[name="kodepos_kantor"]').val(),
@@ -670,7 +678,7 @@ function saveInputCustomer() {
                             confirmButtonText: `Ok`,
                             icon: 'success',
                         }).then(() => {
-                            window.location.replace(HOST_URL + 'master/data/customer');
+                            window.location.replace(HOST_URL + 'master/data/customer?customertype=' + encodeURIComponent($('[name="customertype"]').val()));
                         });
                     } else {
                         Swal.fire({

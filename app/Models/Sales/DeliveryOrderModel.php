@@ -88,7 +88,24 @@ class DeliveryOrderModel
                 ->get()
                 ->getRowArray();
         }
-        return $row ?: null;
+
+        if (!$row) {
+            return null;
+        }
+
+        /* Informasi tambahan dari header SO (read-only di form DO). */
+        $docnoso = trim((string) ($row['docnoso'] ?? ''));
+        if ($docnoso !== '') {
+            $soInfo = $this->getSOInfo($docnoso);
+
+            if ($soInfo) {
+                foreach (['pocust', 'ordernumber', 'customerdestination', 'trader', 'enduser'] as $key) {
+                    $row[$key] = (string) ($soInfo[$key] ?? '');
+                }
+            }
+        }
+
+        return $row;
     }
 
     public function getDetail(string $docno, string $source = 'sc_tmp'): array
@@ -97,12 +114,24 @@ class DeliveryOrderModel
         if ($docno === '') {
             return [];
         }
-        return $this->db->table($source . '.deliveryorder_dtl')
-            ->where('docno', $docno)
-            ->orderBy('idurut_view', 'ASC')
-            ->orderBy('idurut', 'ASC')
-            ->get()
-            ->getResultArray();
+
+        $schema = ($source === 'sc_trx') ? 'sc_trx' : 'sc_tmp';
+
+        return $this->db->query(
+            "SELECT d.*,
+                    COALESCE(sd.sizes, '')  AS sizes,
+                    COALESCE(sd.cutlhmm, 0) AS cutlhmm,
+                    COALESCE(sd.unitlh, '') AS unitlh,
+                    COALESCE(sd.qty, 0)     AS weight
+               FROM {$schema}.deliveryorder_dtl d
+               LEFT JOIN sc_trx.salesorder_dtl sd
+                 ON COALESCE(TRIM(d.uniqueidso), '') <> ''
+                AND TRIM(sd.uniqueid) = TRIM(d.uniqueidso)
+                AND (TRIM(COALESCE(d.docnoso, '')) = '' OR TRIM(sd.docno) = TRIM(d.docnoso))
+              WHERE TRIM(d.docno) = ?
+              ORDER BY d.idurut_view ASC, d.idurut ASC",
+            [$docno]
+        )->getResultArray();
     }
 
     public function maxIdurut(string $docno): int
@@ -119,11 +148,23 @@ class DeliveryOrderModel
 
     public function getRow(string $docno, int $idurut): ?array
     {
-        $row = $this->tmpDetail()
-            ->where('docno', trim($docno))
-            ->where('idurut', $idurut)
-            ->get()
-            ->getRowArray();
+        $row = $this->db->query(
+            "SELECT d.*,
+                    COALESCE(sd.sizes, '')  AS sizes,
+                    COALESCE(sd.cutlhmm, 0) AS cutlhmm,
+                    COALESCE(sd.unitlh, '') AS unitlh,
+                    COALESCE(sd.qty, 0)     AS weight
+               FROM sc_tmp.deliveryorder_dtl d
+               LEFT JOIN sc_trx.salesorder_dtl sd
+                 ON COALESCE(TRIM(d.uniqueidso), '') <> ''
+                AND TRIM(sd.uniqueid) = TRIM(d.uniqueidso)
+                AND (TRIM(COALESCE(d.docnoso, '')) = '' OR TRIM(sd.docno) = TRIM(d.docnoso))
+              WHERE TRIM(d.docno) = ?
+                AND d.idurut = ?
+              LIMIT 1",
+            [trim($docno), $idurut]
+        )->getRowArray();
+
         return $row ?: null;
     }
 
@@ -568,7 +609,12 @@ class DeliveryOrderModel
                     isopenprice,
                     trim(currcode)           AS currcode,
                     COALESCE(kurs, 1)        AS kurs,
-                    COALESCE(keterangan, '') AS keterangan
+                    COALESCE(keterangan, '') AS keterangan,
+                    COALESCE(trim(pocust), '')            AS pocust,
+                    COALESCE(trim(ordernumber), '')       AS ordernumber,
+                    COALESCE(trim(customerdestination), '') AS customerdestination,
+                    COALESCE(trim(trader), '')            AS trader,
+                    COALESCE(trim(enduser), '')           AS enduser
                FROM sc_trx.salesorder
               WHERE trim(docno) = ?",
             [$docnoso]

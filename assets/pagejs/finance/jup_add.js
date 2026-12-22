@@ -216,6 +216,7 @@ function jupAddRow(data) {
     }
 
     jupInitCoaSelect($tr, idcoa, nmcoa);
+    $tr.find('.jup-input-nmcoa').val(nmcoa);
     jupInitCabangSelect($tr, cabang);
 
     $tr.find('.jup-input-dk').val(dk);
@@ -263,12 +264,17 @@ function jupCancelRow($tr) {
 
     if (orig) {
         $tr.find('.jup-input-coa').val(orig.idcoa || '').trigger('change.select2');
-        $tr.find('.jup-input-nmcoa').val(orig.nmcoa || '');
+        jupSetCoaName($tr, orig.nmcoa || '');
         $tr.find('.jup-input-dk').val(orig.dk || '');
         $tr.find('.jup-input-cabang').val(orig.cabang || '').trigger('change.select2');
         $tr.find('.jup-input-remarks').val(orig.remarks || '');
         $tr.find('.jup-input-nilai').val(orig.nilai || '');
         $tr.removeClass('jup-row-invalid').find('.jup-invalid').removeClass('jup-invalid');
+
+        if ($.trim(String(orig.idcoa || '')) !== '' && $.trim(String(orig.nmcoa || '')) === '') {
+            jupFillCoaNameByCode($tr, orig.idcoa, '');
+        }
+
         jupRecalc();
 
         return;
@@ -379,8 +385,165 @@ function jupCoaTemplate(repo) {
         '</div>';
 }
 
+function jupCoaOptionText(kode, nama) {
+    kode = $.trim(String(kode || ''));
+    nama = $.trim(String(nama || ''));
+
+    if (kode !== '' && nama !== '') return kode + ' - ' + nama;
+    return nama || kode;
+}
+
 function jupCoaSelection(repo) {
-    return repo.nmcoa || repo.text;
+    var kode = $.trim(String(repo.idcoa || ''));
+    var nama = $.trim(String(repo.nmcoa || ''));
+
+    if (kode !== '' && nama !== '') return kode + ' - ' + nama;
+    return repo.text || nama || kode;
+}
+
+/* ------------------------------------------------------------------ */
+/* AUTOFILL NAMA PERKIRAAN DARI KODE PERKIRAAN                         */
+/* ------------------------------------------------------------------ */
+function jupSetCoaName($row, nama) {
+    if (!$row || !$row.length) return;
+    $row.find('.jup-input-nmcoa').val($.trim(String(nama || '')));
+}
+
+function jupCoaLookup(kode, exact) {
+    kode = $.trim(String(kode || '')).toUpperCase();
+
+    /* exact !== false  -> server membatasi trim(idcoa) = kode
+       exact === false  -> pencarian bebas (LIKE kode / nama) */
+    var exactMode = (exact !== false);
+
+    return $.ajax({
+        url: HOST_URL + 'api/globalmodule/list_coa',
+        type: 'POST',
+        dataType: 'json',
+        data: {
+            _search_: kode,
+            _page_: 1,
+            _draw_: true,
+            _start_: 1,
+            _perpage_: 20,
+            _paramglobal_: exactMode ? kode : '',
+            _parameterx_: '',
+            term: kode
+        }
+    });
+}
+
+/* Pilih item COA yang cocok dari hasil lookup:
+   exact id -> satu-satunya item -> tepat satu id yang diawali kode (prefix).
+   Bila prefix ambigu (lebih dari satu), tidak dipilih otomatis. */
+function jupCoaPick(items, kode) {
+    kode = $.trim(String(kode || '')).toUpperCase();
+    items = $.isArray(items) ? items : [];
+
+    var i, it, id, prefix = null, jmlPrefix = 0;
+
+    for (i = 0; i < items.length; i++) {
+        it = items[i] || {};
+        id = $.trim(String(it.idcoa || it.id || '')).toUpperCase();
+
+        if (id === kode) return it;
+        if (id !== '' && kode !== '' && id.indexOf(kode) === 0) {
+            jmlPrefix++;
+            if (prefix === null) prefix = it;
+        }
+    }
+
+    if (items.length === 1) return items[0];
+
+    return (jmlPrefix === 1) ? prefix : null;
+}
+
+/* Terapkan kode + nama COA ke baris: option select2, nilai select, nama. */
+function jupApplyCoaFound($row, kode, item) {
+    if (!$row || !$row.length || !item) return false;
+
+    var nm = $.trim(String(item.nmcoa || ''));
+    if (nm === '') return false;
+
+    var kodeFinal = $.trim(String(item.idcoa || item.id || kode || '')).toUpperCase();
+    var $sel = $row.find('.jup-input-coa');
+
+    if (kodeFinal !== '' && $sel.length) {
+        $row.data('jupCoaApplying', true);
+        try {
+            var ada = false;
+
+            $sel.find('option').each(function () {
+                if ($.trim(String($(this).val() || '')).toUpperCase() === kodeFinal) {
+                    ada = true;
+                    return false;
+                }
+            });
+
+            if (!ada) {
+                $sel.append(new Option(jupCoaOptionText(kodeFinal, nm), kodeFinal, true, true));
+            }
+
+            $sel.val(kodeFinal).trigger('change');
+        } finally {
+            $row.removeData('jupCoaApplying');
+        }
+    }
+
+    jupSetCoaName($row, nm);
+    $row.removeClass('jup-row-invalid').find('.jup-input-coa').removeClass('jup-invalid');
+    jupRecalc();
+
+    return true;
+}
+
+/* Cari nama perkiraan berdasarkan kode (dipakai bila nama belum terisi). */
+function jupFillCoaNameByCode($row, kode, namaCadangan) {
+    kode = $.trim(String(kode || '')).toUpperCase();
+    if (kode === '') return;
+
+    var nama = $.trim(String(namaCadangan || ''));
+    if (nama !== '') {
+        jupSetCoaName($row, nama);
+        return;
+    }
+
+    jupCoaLookup(kode, true).done(function (res) {
+        var items  = (res && res.items) ? res.items : [];
+        var ketemu = jupCoaPick(items, kode);
+
+        if (ketemu) {
+            jupApplyCoaFound($row, kode, ketemu);
+            return;
+        }
+
+        /* Fallback: kode mungkin tersimpan beda spasi / format – cari bebas */
+        jupCoaLookup(kode, false).done(function (res2) {
+            var items2  = (res2 && res2.items) ? res2.items : [];
+            var ketemu2 = jupCoaPick(items2, kode);
+
+            if (ketemu2) {
+                jupApplyCoaFound($row, kode, ketemu2);
+            }
+        });
+    });
+}
+
+/* Autofill nama perkiraan setiap kali kode perkiraan terisi. */
+function jupAutoFillCoaName($row) {
+    if (!$row || !$row.length) return;
+
+    var kode = $.trim(String($row.find('.jup-input-coa').val() || '')).toUpperCase();
+    var nama = $.trim(String($row.find('.jup-input-nmcoa').val() || ''));
+
+    if (kode === '') {
+        jupSetCoaName($row, '');
+        return;
+    }
+
+    if (nama !== '') return; // nama sudah terisi
+
+    jupFillCoaNameByCode($row, kode, '');
 }
 
 function jupBranchTemplate(repo) {
@@ -399,7 +562,8 @@ function jupInitCoaSelect($tr, idcoa, nmcoa) {
     var $sel = $tr.find('.jup-input-coa');
 
     if (idcoa) {
-        $sel.append(new Option(nmcoa || idcoa, idcoa, true, true));
+        $sel.append(new Option(jupCoaOptionText(idcoa, nmcoa), idcoa, true, true));
+        jupSetCoaName($tr, nmcoa);
     }
 
     $sel.select2({
@@ -459,9 +623,16 @@ function jupInitCoaSelect($tr, idcoa, nmcoa) {
 
         var data = (e.params && e.params.data) || {};
         var $row = $(this).closest('tr.jup-row');
+        var kode = $.trim(String(data.idcoa || data.id || ''));
         var nama = $.trim(String(data.nmcoa || ''));
 
-        $row.find('.jup-input-nmcoa').val(nama);
+        if (nama !== '') {
+            jupSetCoaName($row, nama);
+        } else {
+            jupSetCoaName($row, '');
+            jupFillCoaNameByCode($row, kode, '');
+        }
+
         $row.removeClass('jup-row-invalid');
         $row.find('.jup-input-coa').removeClass('jup-invalid');
 
@@ -478,7 +649,64 @@ function jupInitCoaSelect($tr, idcoa, nmcoa) {
 
         jupRecalc();
         jupFocusField($row, 1);
+    }).on('select2:unselect', function () {
+        if (jupAddState.saving) return;
+
+        var $row = $(this).closest('tr.jup-row');
+
+        jupSetCoaName($row, '');
+        jupRecalc();
+    }).on('select2:open', function () {
+        var $sel = $(this);
+
+        setTimeout(function () {
+            $('.select2-container--open .select2-search__field')
+                .off('input.jupCoaTyped keyup.jupCoaTyped')
+                .on('input.jupCoaTyped keyup.jupCoaTyped', function () {
+                    $sel.closest('tr.jup-row').data('jupCoaTyped', $.trim(String($(this).val() || '')));
+                });
+        }, 30);
+    }).on('select2:closing', function () {
+        /* Simpan teks pencarian terakhir sebelum dropdown ditutup
+           (menangkap juga kode yang di-paste / diketik cepat). */
+        var $row = $(this).closest('tr.jup-row');
+        var cari = $.trim(String($('.select2-container--open .select2-search__field').val() || ''));
+
+        if (cari !== '') {
+            $row.data('jupCoaTyped', cari);
+        }
+    }).on('select2:close', function () {
+        if (jupAddState.saving) return;
+
+        var $sel = $(this);
+        var $row = $sel.closest('tr.jup-row');
+        var kode = $.trim(String($sel.val() || ''));
+        var namaSekarang = $.trim(String($row.find('.jup-input-nmcoa').val() || ''));
+
+        /* kode sudah terisi tetapi nama belum terisi */
+        if (kode !== '') {
+            if (namaSekarang === '') {
+                jupFillCoaNameByCode($row, kode, '');
+            }
+            $row.removeData('jupCoaTyped');
+
+            return;
+        }
+
+        /* pengguna mengetik kode tanpa memilih item dropdown */
+        var typed = $.trim(String($row.data('jupCoaTyped') || ''));
+        $row.removeData('jupCoaTyped');
+
+        if (typed === '' || !/^[0-9A-Za-z._\-]+$/.test(typed)) return;
+
+        /* Isi nama perkiraan (sekaligus memilih option kode) dari kode yang diketik */
+        jupFillCoaNameByCode($row, typed, '');
     });
+
+    /* Nama perkiraan kosong padahal kode sudah ada → lengkapi otomatis */
+    if (idcoa && $.trim(String(nmcoa || '')) === '') {
+        jupFillCoaNameByCode($tr, idcoa, '');
+    }
 }
 
 function jupInitCabangSelect($tr, cabang) {
@@ -1023,9 +1251,21 @@ function jupBindGridEvents() {
     });
 
     /* perubahan nilai field */
-    $body.on('change', '.jup-input-coa, .jup-input-dk, .jup-input-cabang, .jup-input-nilai', function () {
+    $body.on('change', '.jup-input-dk, .jup-input-cabang, .jup-input-nilai', function () {
         jupCommitField($(this));
         jupRecalc();
+    });
+
+    /* kode perkiraan berubah (dipilih / diset / dikosongkan) → nama otomatis mengikuti */
+    $body.on('change', '.jup-input-coa', function () {
+        var $tr = $(this).closest('tr.jup-row');
+
+        jupCommitField($(this));
+        jupRecalc();
+
+        if ($tr.data('jupCoaApplying')) return; // sedang diisi otomatis
+
+        jupAutoFillCoaName($tr);
     });
 
     $body.on('blur', '.jup-input-nilai, .jup-input-remarks', function () {
