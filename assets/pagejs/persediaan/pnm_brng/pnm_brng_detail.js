@@ -42,9 +42,20 @@
     }
 
     function formatNumber(value) {
-        return parseFloat(value || 0).toLocaleString('en-US', {
-            minimumFractionDigits: 2,
-            maximumFractionDigits: 2
+        var n = parseFloat(value || 0);
+
+        if (!isFinite(n)) {
+            n = 0;
+        }
+
+        /* 2 desimal untuk nilai normal, 4 desimal bila punya pecahan kecil
+           (mis. 0,0057 pada dokumen selisih konversi). */
+        var rapi2 = Math.abs(n - Math.round(n * 100) / 100) < 0.0000001;
+        var dec   = rapi2 ? 2 : 4;
+
+        return n.toLocaleString('en-US', {
+            minimumFractionDigits: dec,
+            maximumFractionDigits: dec
         });
     }
 

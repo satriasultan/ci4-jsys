@@ -8532,8 +8532,11 @@ $data[] = $row;
             $row[] = htmlspecialchars($cabangText, ENT_QUOTES, 'UTF-8');
             $row[] = htmlspecialchars($bagianText, ENT_QUOTES, 'UTF-8');
             $row[] = htmlspecialchars(trim((string) $lm->docref), ENT_QUOTES, 'UTF-8');
-            /* Total Penerimaan Barang: cukup 2 digit desimal */
-            $row[] = number_format((float) $lm->total, 2, '.', ',');
+            /* Total Penerimaan Barang: 2 desimal untuk nilai normal, 4 desimal
+               bila memang punya pecahan kecil (mis. 0,5348) agar tidak tampil 0. */
+            $totalNilaiList = (float) $lm->total;
+            $totalDecList   = (abs($totalNilaiList - round($totalNilaiList, 2)) < 0.0000001) ? 2 : 4;
+            $row[] = number_format($totalNilaiList, $totalDecList, '.', ',');
                         $row[] = trim((string) ($lm->inputby ?? ''));
             $row[] = !empty($lm->inputdate) ? date('d-m-Y', strtotime($lm->inputdate)) : '';
             $row[] = !empty($lm->updatedate) ? date('d-m-Y', strtotime($lm->updatedate)) : '';
@@ -11109,24 +11112,29 @@ $data[] = $row;
     private function pmkImportColumnMap(): array
     {
         return [
-            'NOBUKTI'     => 'docno',
-            'TANGGAL'     => 'tanggal',
-            'KETERANGAN'  => 'keterangan',
-            'KODEJOB'     => 'kode_job',
-            'KODEGDG'     => 'kode_gdg',
-            'KODEBAG'     => 'kode_bag',
-            'GUDANG'      => 'gudang',
-            'BAGIAN'      => 'bagian',
-            'KODEBAHAN'   => 'kode_bahan',
-            'NAMABAHAN'   => 'nama_bahan',
-            'QTYBAHAN'    => 'qty',
-            'DK'          => 'dk',
-            'SATUAN'      => 'satuan',
-            'NOBATCH'     => 'batch',
-            'EXPIREDDATE' => 'expired',
-            'PRICE'       => 'price',
-            'NILAI'       => 'nilai',
-            'GROUPBRG'    => 'group_brg',
+            'NOBUKTI'          => 'docno',
+            'TANGGAL'          => 'tanggal',
+            'KETERANGAN'       => 'keterangan',
+            // Template ekspor aplikasi lama memakai kolom "Keterangan header"
+            // (satu keterangan untuk dokumen, tanpa keterangan per baris).
+            // Dipetakan terpisah agar description header terisi tanpa memaksa
+            // description detail ikut terisi.
+            'KETERANGANHEADER' => 'keterangan_header',
+            'KODEJOB'          => 'kode_job',
+            'KODEGDG'          => 'kode_gdg',
+            'KODEBAG'          => 'kode_bag',
+            'GUDANG'           => 'gudang',
+            'BAGIAN'           => 'bagian',
+            'KODEBAHAN'        => 'kode_bahan',
+            'NAMABAHAN'        => 'nama_bahan',
+            'QTYBAHAN'         => 'qty',
+            'DK'               => 'dk',
+            'SATUAN'           => 'satuan',
+            'NOBATCH'          => 'batch',
+            'EXPIREDDATE'      => 'expired',
+            'PRICE'            => 'price',
+            'NILAI'            => 'nilai',
+            'GROUPBRG'         => 'group_brg',
         ];
     }
 
@@ -11389,6 +11397,7 @@ $data[] = $row;
                 'docno'      => strtoupper($cell('docno')),
                 'tanggal'    => $cell('tanggal'),
                 'keterangan' => $cell('keterangan'),
+                'keterangan_header' => $cell('keterangan_header'),
                 'kode_job'   => $cell('kode_job'),
                 'kode_gdg'   => $cell('kode_gdg'),
                 'kode_bag'   => $cell('kode_bag'),
@@ -11514,20 +11523,22 @@ $data[] = $row;
                 $rowErrors[] = 'DK harus ' . $dkHint . '.';
             }
 
-            $val   = round($this->pmkImportParseAmount($item['price']), 2);
-            $nilai = round($this->pmkImportParseAmount($item['nilai']), 2);
+            // Harga satuan dan nilai mengikuti presisi kolom database
+            // numeric(18,4). Pembulatan 2 desimal membuat harga sangat kecil
+            // (contoh 0,0001 pada dokumen selisih konversi) hilang menjadi 0,00.
+            $val   = round($this->pmkImportParseAmount($item['price']), 4);
+            $nilai = round($this->pmkImportParseAmount($item['nilai']), 4);
             if ($nilai <= 0 && $qty > 0 && $val > 0) {
-                $nilai = round($qty * $val, 2);
+                $nilai = round($qty * $val, 4);
             }
             if ($nilai < 0 || $val < 0) {
                 $rowErrors[] = 'NILAI dan harga satuan tidak boleh negatif.';
             } elseif ($nilai <= 0 && !$allowZeroValue) {
                 $rowErrors[] = 'NILAI wajib diisi dan harus lebih besar dari 0.';
             } elseif ($val <= 0 && $qty > 0 && $nilai > 0) {
-                // Harga satuan disimpan 2 desimal. Baris bernilai sangat kecil
-                // (contoh 0,02 untuk 245 unit) menjadi 0,00; pada Penerimaan
-                // Barang nilai 0 seperti ini tetap diterima.
-                $val = round($nilai / $qty, 2);
+                // Turunkan harga satuan dari nilai (4 desimal) bila kolom PRICE
+                // kosong / bernilai 0 pada file.
+                $val = round($nilai / $qty, 4);
             }
 
             if (!empty($rowErrors)) {
@@ -11543,14 +11554,21 @@ $data[] = $row;
                 continue;
             }
 
-            $keterangan = strtoupper($item['keterangan']);
+            // Keterangan header: kolom "Keterangan header" diutamakan, lalu
+            // fallback ke kolom "Keterangan" (template lama). Keterangan detail
+            // tetap hanya dari kolom "Keterangan" agar pola dokumen sama
+            // dengan input manual (header terisi, detail boleh kosong).
+            $keteranganHeader = strtoupper(
+                $item['keterangan_header'] !== '' ? $item['keterangan_header'] : $item['keterangan']
+            );
+            $keteranganDetail = strtoupper($item['keterangan']);
 
             if (!isset($docs[$docno])) {
                 $docs[$docno] = [
                     'docno'           => $docno,
                     'docdate'         => $docdate,
                     'cabang'          => $cabang,
-                    'keterangan'      => $keterangan,
+                    'keterangan'      => $keteranganHeader,
                     'kode_gdg'        => $item['kode_gdg'],
                     'idlocation_from' => $loc['idlocation'],
                     'idcostcenter'    => $cc['idcostcenter'],
@@ -11575,7 +11593,7 @@ $data[] = $row;
                 'qty'          => round($qty, 6),
                 'val'          => $val,
                 'valsum'       => $nilai,
-                'description'  => $keterangan,
+                'description'  => $keteranganDetail,
                 'idlocation'   => $loc['idlocation'],
                 'nmlocation'   => $loc['nmlocation'],
                 'idcostcenter' => $cc['idcostcenter'],
@@ -13096,6 +13114,7 @@ $data[] = $row;
                 $ket      = trim((string) ($row['description'] ?? ''));
                 $qty      = (float) ($row['qty'] ?? 0);
                 $val      = (float) ($row['val'] ?? 0);
+                $valsumIn = (float) ($row['valsum'] ?? 0);
 
                 $rowNo = (int) ($row['idurut_view'] ?? 0);
                 if ($rowNo <= 0) {
@@ -13148,7 +13167,14 @@ $data[] = $row;
                     $pushErr($rowNo, 'Baris ' . $line . ' : harga satuan tidak boleh negatif.');
                 }
 
-                $valsum        = round($qty * $val, 2);
+                // Nilai dari file diutamakan (presisi 4 desimal). Nilai tidak
+                // boleh dihitung ulang bulat 2 desimal karena baris bernilai
+                // kecil (0,0057) akan berubah menjadi 0 setelah harga 0,0001
+                // dibulatkan.
+                $valsum = $valsumIn > 0 ? round($valsumIn, 4) : round($qty * $val, 4);
+                if ($val <= 0 && $qty > 0 && $valsum > 0) {
+                    $val = round($valsum / $qty, 4);
+                }
                 $totalQtyDoc   += $qty;
                 $totalNilaiDoc += $valsum;
 
@@ -13189,7 +13215,7 @@ $data[] = $row;
                 'details'         => $detailValid,
                 'detail_count'    => count($detailValid),
                 'total_qty'       => round($totalQtyDoc, 2),
-                'total_nilai'     => round($totalNilaiDoc, 2),
+                'total_nilai'     => round($totalNilaiDoc, 4),
                 'exists'          => $exists,
                 'closed'          => $closed,
                 // Penerimaan barang selalu menambah stok sehingga tidak ada

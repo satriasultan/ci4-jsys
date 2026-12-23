@@ -2238,11 +2238,19 @@
         // handler apply/cancel
         $('#docdate').on('apply.daterangepicker', function(ev, picker) {
             $(this).val(picker.startDate.format('DD-MM-YYYY'));
-            // jika butuh validasi bootstrapValidator:
-            // $('#formInputTransfers').bootstrapValidator('updateStatus', 'docdate', 'NOT_VALIDATED').bootstrapValidator('validateField', 'docdate');
+
+            // Tanggal berubah: simpan ke draft (bila header sudah ada) dan
+            // segarkan info stok + kolom Stok grid memakai tanggal baru.
+            if (typeof mrHeaderChanged === 'function') { mrHeaderChanged(); }
+            if (typeof loadMrStockInfo === 'function') { loadMrStockInfo(); }
+            if (typeof mrlGridRefreshAllStock === 'function') { mrlGridRefreshAllStock(); }
         });
         $('#docdate').on('cancel.daterangepicker', function(ev, picker) {
             $(this).val('');
+
+            if (typeof mrHeaderChanged === 'function') { mrHeaderChanged(); }
+            if (typeof loadMrStockInfo === 'function') { loadMrStockInfo(); }
+            if (typeof mrlGridRefreshAllStock === 'function') { mrlGridRefreshAllStock(); }
         });
         // $('#activedate').daterangepicker({
         //     autoUpdateInput: false,

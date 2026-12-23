@@ -482,6 +482,30 @@ function tarikData(page) {
 /* =========================================================
    RENDER TABEL — PP / PO / VPO
    ========================================================= */
+/* =========================================================
+   DEEP-LINK: Posisi Barang -> Kartu Stock (tab baru)
+   Filter tanggal/cabang mengikuti halaman posisi, gudang + batch
+   mengikuti baris yang diklik.
+   ========================================================= */
+function buildKartuStockUrl(r) {
+    var qs  = new URLSearchParams();
+    var tgl = $('#lapTglRange').val() || '';
+    var cab = ((r.job_kode || $('#lapCabang').val() || '') + '').trim();
+
+    if (tgl) qs.set('tglrange', tgl);
+    if (cab) qs.set('cabang', cab);
+    if (r.idlocation) qs.set('idlocation', r.idlocation);
+    if (r.idbarang)   qs.set('idbarang', r.idbarang);
+
+    /* batch selalu dikirim (termasuk kosong) agar persis baris yang diklik */
+    qs.set('batch', (r.batch || '') + '');
+    qs.set('nmbarang', (r.nmbarang || '') + '');
+    qs.set('nmlocation', (r.nmlocation || '') + '');
+    qs.set('auto', '1');
+
+    return HOST_URL + 'report/trans/kartustock?' + qs.toString();
+}
+
 function renderPreview(rows, page, perpage, mode) {
     var bodyId = mode.bodyId;
     window._lastLRParent = null;   // ← TAMBAHKAN BARIS INI
@@ -903,10 +927,20 @@ function renderPreview(rows, page, perpage, mode) {
                 return;   // baris total tidak menambah nomor urut
             }
 
+            var ksUrl = (r.idbarang ? escapeHtml(buildKartuStockUrl(r)) : '');
+            var ksCell = function (val) {
+                if (ksUrl === '') {
+                    return escapeHtml(val);
+                }
+
+                return '<a class="pb-ks-link" href="' + ksUrl + '" target="_blank" rel="noopener" '
+                    + 'title="Buka Kartu Stock">' + escapeHtml(val) + '</a>';
+            };
+
             html += '<tr>' +
                 '<td>' + (++pbNo) + '</td>' +
-                '<td>' + escapeHtml(r.idbarang) + '</td>' +
-                '<td>' + escapeHtml(r.nmbarang) + '</td>' +
+                '<td>' + ksCell(r.idbarang) + '</td>' +
+                '<td>' + ksCell(r.nmbarang) + '</td>' +
                 '<td>' + escapeHtml(r.batch) + '</td>' +
                 '<td>' + escapeHtml(r.expdate) + '</td>' +
                 '<td>' + escapeHtml(r.idlocation) + '</td>' +

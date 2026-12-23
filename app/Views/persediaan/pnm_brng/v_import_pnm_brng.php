@@ -165,7 +165,7 @@ $jumlahError   = count($importErrors);
                                     <li>KODE GDG, KODE BAG, dan KODE BAHAN harus terdaftar pada master. Dokumen yang barisnya tidak valid akan dilewati (lihat panel "Dokumen Dilewati"), dokumen lain tetap diimpor.</li>
                                     <li>QTY BAHAN harus lebih besar dari 0.</li>
                                     <li>DK diisi <b>D</b> karena penerimaan barang menambah persediaan.</li>
-                                    <li>PRICE dan NILAI tanpa pemisah ribuan, desimal memakai titik.</li>
+                                    <li>PRICE dan NILAI tanpa pemisah ribuan, desimal memakai titik (maksimal 4 angka desimal, contoh 0.0001).</li>
                                     <li>Baris rekap/total di bagian bawah file (tanpa NO.BUKTI dan KODE BAHAN) otomatis diabaikan.</li>
                                 </ol>
                             </div>
@@ -175,7 +175,8 @@ $jumlahError   = count($importErrors);
                 <div class="border-top mt-2 pt-3">
                     <div class="small fw-semibold text-uppercase text-muted mb-2">Urutan kolom template</div>
                     <div class="d-flex flex-wrap gap-1">
-                        <?php foreach (array('NO.BUKTI', 'TANGGAL', 'KETERANGAN', 'KODE JOB', 'KODE GDG', 'KODE BAG', 'GUDANG', 'BAGIAN', 'KODE BAHAN', 'NAMA BAHAN', 'QTY BAHAN', 'DK', 'SATUAN', 'NO.BATCH', 'EXPIRED DATE', 'PRICE', 'NILAI', 'GROUP BRG') as $i => $kolom): ?>
+                        <?php // Urutan mengikuti header file template Excel (17 kolom, kiri ke kanan). ?>
+                        <?php foreach (array('NO.BUKTI', 'TANGGAL', 'KETERANGAN HEADER', 'KODE JOB', 'KODE GDG', 'KODE BAG', 'GUDANG', 'BAGIAN', 'KODE BAHAN', 'NAMA BAHAN', 'QTY BAHAN', 'DK', 'SATUAN', 'NO.BATCH', 'EXPIRED DATE', 'PRICE', 'NILAI') as $i => $kolom): ?>
                             <span class="badge bg-light text-dark border"><?= ($i + 1) . '. ' . esc($kolom) ?></span>
                         <?php endforeach; ?>
                     </div>
@@ -317,7 +318,7 @@ $jumlahError   = count($importErrors);
             <div class="col-12 col-md-4">
                 <div class="border rounded-3 p-3 h-100 bg-light">
                     <div class="text-uppercase small text-muted">Total Nilai</div>
-                    <div class="fs-6 fw-bold pnmimp-mono text-primary"><?= number_format((float) ($totalNilai ?? 0), 2, ',', '.') ?></div>
+                    <div class="fs-6 fw-bold pnmimp-mono text-primary"><?= number_format((float) ($totalNilai ?? 0), 4, ',', '.') ?></div>
                 </div>
             </div>
         </div>
@@ -395,7 +396,7 @@ $jumlahError   = count($importErrors);
                             <td class="small"><?= esc((string) ($doc['keterangan'] ?? '')) ?></td>
                             <td class="text-center"><span class="badge bg-light text-dark border"><?= $jmlBaris ?></span></td>
                             <td class="text-end pnmimp-mono"><?= number_format((float) ($doc['total_qty'] ?? 0), 2, ',', '.') ?></td>
-                            <td class="text-end pnmimp-mono"><?= number_format((float) ($doc['total_nilai'] ?? 0), 2, ',', '.') ?></td>
+                            <td class="text-end pnmimp-mono"><?= number_format((float) ($doc['total_nilai'] ?? 0), 4, ',', '.') ?></td>
                             <td class="text-center">
                                 <span class="badge <?= $statusCls ?> rounded-pill"><i class="fa <?= $statusIco ?> me-1"></i><?= $statusTxt ?></span>
                             </td>
@@ -459,8 +460,8 @@ $jumlahError   = count($importErrors);
                                                         <td class="small"><?= esc(trim((string) ($dtl['batch'] ?? ''))) ?></td>
                                                         <td class="text-center small"><?= esc(trim((string) ($dtl['unit'] ?? ''))) ?></td>
                                                         <td class="text-end pnmimp-mono"><?= number_format($qtyRow, 2, ',', '.') ?></td>
-                                                        <td class="text-end pnmimp-mono"><?= number_format((float) ($dtl['val'] ?? 0), 2, ',', '.') ?></td>
-                                                        <td class="text-end pnmimp-mono"><?= number_format($nilaiRow, 2, ',', '.') ?></td>
+                                                        <td class="text-end pnmimp-mono"><?= number_format((float) ($dtl['val'] ?? 0), 4, ',', '.') ?></td>
+                                                        <td class="text-end pnmimp-mono"><?= number_format($nilaiRow, 4, ',', '.') ?></td>
                                                         <td class="small"><?= esc(trim((string) ($dtl['nmcostcenter'] ?? ''))) ?></td>
                                                     </tr>
                                                 <?php endforeach; ?>
@@ -470,7 +471,7 @@ $jumlahError   = count($importErrors);
                                                     <th colspan="6" class="text-end small">Subtotal</th>
                                                     <th class="text-end pnmimp-mono fw-semibold"><?= number_format($subQty, 2, ',', '.') ?></th>
                                                     <th></th>
-                                                    <th class="text-end pnmimp-mono fw-semibold"><?= number_format($subNilai, 2, ',', '.') ?></th>
+                                                    <th class="text-end pnmimp-mono fw-semibold"><?= number_format($subNilai, 4, ',', '.') ?></th>
                                                     <th></th>
                                                 </tr>
                                             </tfoot>
@@ -485,7 +486,7 @@ $jumlahError   = count($importErrors);
                     <tr class="table-light fw-semibold">
                         <th colspan="8" class="text-end">TOTAL</th>
                         <th class="text-end pnmimp-mono"><?= number_format((float) ($totalQty ?? 0), 2, ',', '.') ?></th>
-                        <th class="text-end pnmimp-mono"><?= number_format((float) ($totalNilai ?? 0), 2, ',', '.') ?></th>
+                        <th class="text-end pnmimp-mono"><?= number_format((float) ($totalNilai ?? 0), 4, ',', '.') ?></th>
                         <th class="text-center">
                             <?php if ($canSave): ?>
                                 <span class="badge bg-success rounded-pill">SIAP FINAL</span>

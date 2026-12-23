@@ -11749,20 +11749,57 @@ class Production extends BaseController
         $db->transBegin();
 
         try {
-            /* draft baru maupun draft edit (reopen) milik user */
-            $hdr = $db->query(
-                "SELECT BTRIM(docno) AS docno,
-                        BTRIM(COALESCE(docnotmp, '')) AS docnotmp,
-                        docdate,
-                        BTRIM(COALESCE(idlocation, '')) AS idlocation
-                   FROM sc_tmp.materialrelease_mst
-                  WHERE coalesce(inputby, '') = ?
-                    AND status = 'E'
-                  ORDER BY inputdate DESC
-                  LIMIT 1
-                  FOR UPDATE",
-                [$nama]
-            )->getRowArray();
+            /* draft baru maupun draft edit (reopen) milik user.
+               Utamakan docno yang dikirim form supaya perubahan tanggal tidak
+               masuk ke draft lain saat user punya lebih dari satu draft.
+               Fallback ke draft terakhir hanya bila docno kosong / tidak ada. */
+            $sqlHdr = "SELECT BTRIM(docno) AS docno,
+                              BTRIM(COALESCE(docnotmp, '')) AS docnotmp,
+                              docdate,
+                              BTRIM(COALESCE(idlocation, '')) AS idlocation
+                         FROM sc_tmp.materialrelease_mst
+                        WHERE coalesce(inputby, '') = ?
+                          AND status = 'E'";
+            $bindHdr = [$nama];
+
+            if ($docno !== '') {
+                $sqlHdr   .= " AND UPPER(BTRIM(docno)) = UPPER(BTRIM(?))";
+                $bindHdr[] = $docno;
+            }
+
+            $sqlHdr .= " ORDER BY inputdate DESC LIMIT 1 FOR UPDATE";
+
+            $hdr = $db->query($sqlHdr, $bindHdr)->getRowArray();
+
+            if (!$hdr && $docno !== '') {
+                // Fallback hanya aman bila user punya tepat satu draft E
+                // (mis. docno baru hasil rename belum ada di tabel).
+                // Bila ada beberapa draft, jangan menebak supaya tanggal tidak
+                // masuk ke dokumen lain.
+                $rowCnt = $db->query(
+                    "SELECT COUNT(*) AS jml
+                       FROM sc_tmp.materialrelease_mst
+                      WHERE coalesce(inputby, '') = ?
+                        AND status = 'E'",
+                    [$nama]
+                )->getRowArray();
+
+                if ((int) ($rowCnt['jml'] ?? 0) === 1) {
+                    $hdr = $db->query(
+                        "SELECT BTRIM(docno) AS docno,
+                                BTRIM(COALESCE(docnotmp, '')) AS docnotmp,
+                                docdate,
+                                BTRIM(COALESCE(idlocation, '')) AS idlocation
+                           FROM sc_tmp.materialrelease_mst
+                          WHERE coalesce(inputby, '') = ?
+                            AND status = 'E'
+                          ORDER BY inputdate DESC
+                          LIMIT 1
+                          FOR UPDATE",
+                        [$nama]
+                    )->getRowArray();
+                }
+            }
 
             if (!$hdr) {
                 throw new \RuntimeException('Draft Material Release tidak ditemukan atau sudah difinalkan.');
@@ -13552,6 +13589,52 @@ class Production extends BaseController
                 'prod_msg',
                 $this->prod_msg('warning', 'Dokumen ' . $docno . ' tidak dapat di-final karena statusnya ' . $status . '.')
             );
+        }
+
+        // =====================================
+        // SINKRONISASI TANGGAL DARI FORM FINAL
+        // =====================================
+        // Form final ikut mengirim docdate (termasuk dari halaman MR dari WOE
+        // yang tidak selalu menyimpan header saat tanggal diubah). Tanggal yang
+        // valid diterapkan ke header + detail lalu harga dihitung ulang supaya
+        // dokumen tidak terposting memakai tanggal lama.
+        $docDatePost = trim((string) $this->request->getPost('docdate'));
+
+        if ($docDatePost !== '') {
+            try {
+                $docDateSql = $this->prod_normalizeDate($docDatePost);
+                $docDateDb  = trim((string) ($draft['row']['docdate'] ?? ''));
+
+                if ($docDateSql !== null && $docDateSql !== $docDateDb) {
+                    $this->db->table('sc_tmp.materialrelease_mst')
+                        ->where('docno', $docno)
+                        ->where('inputby', $nama)
+                        ->update([
+                            'docdate'    => $docDateSql,
+                            'updateby'   => $nama,
+                            'updatedate' => date('Y-m-d H:i:s'),
+                        ]);
+
+                    $this->db->table('sc_tmp.materialrelease_dtl')
+                        ->where('docno', $docno)
+                        ->where('inputby', $nama)
+                        ->update([
+                            'docdate'    => $docDateSql,
+                            'updateby'   => $nama,
+                            'updatedate' => date('Y-m-d H:i:s'),
+                        ]);
+
+                    $this->prod_mr_refresh_harga($docno, $nama);
+
+                    // Dipakai validasi HPP di bawah (q_tmp_materialrelease_hpp_kosong).
+                    $draft['row']['docdate'] = $docDateSql;
+                }
+            } catch (\Throwable $e) {
+                return redirect()->to($url_list)->with(
+                    'prod_msg',
+                    $this->prod_msg('error', $this->prod_pesan_db($e))
+                );
+            }
         }
 
         // =====================================

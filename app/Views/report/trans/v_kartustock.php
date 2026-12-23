@@ -194,3 +194,76 @@
         });
     });
 </script>
+<script>
+    /* =========================================================
+       DEEP-LINK dari Laporan Posisi Barang per Gudang.
+       Contoh: kartustock?tglrange=01-12-2026 - 31-12-2026
+               &cabang=...&idlocation=...&idbarang=...&batch=...&auto=1
+       Tanpa auto=1, halaman berjalan normal (tidak ada perubahan).
+       ========================================================= */
+    $(function () {
+        var params = new URLSearchParams(window.location.search);
+
+        if (params.get('auto') !== '1') {
+            return;
+        }
+
+        var tglrange   = params.get('tglrange') || '';
+        var cabang     = (params.get('cabang') || '').trim();
+        var idlocation = (params.get('idlocation') || '').trim();
+        var idbarang   = (params.get('idbarang') || '').trim();
+        var batch      = params.get('batch');           // null = tanpa filter batch
+        var nmbarang   = params.get('nmbarang') || idbarang;
+        var nmlocation = params.get('nmlocation') || idlocation;
+
+        if (tglrange === '') {
+            return;
+        }
+
+        $('#lapTglRange').val(tglrange);
+
+        /* Sinkronkan date picker agar tampilan range-nya sama dengan nilai di atas */
+        var drp = $('#lapTglRange').data('daterangepicker');
+        if (drp && window.moment && tglrange.indexOf(' - ') !== -1) {
+            var pr = tglrange.split(' - ');
+            if (pr.length === 2) {
+                drp.setStartDate(moment(pr[0], 'DD-MM-YYYY'));
+                drp.setEndDate(moment(pr[1], 'DD-MM-YYYY'));
+            }
+        }
+
+        function presetSelect(selector, value, label) {
+            var $el = $(selector);
+
+            if (!$el.length || value === '') {
+                return;
+            }
+
+            $el.append(new Option(label || value, value, true, true));
+            $el.val(value).trigger('change');
+        }
+
+        presetSelect('#lapCabang', cabang, cabang);
+        presetSelect('#lapIdlocation', idlocation, nmlocation);
+        presetSelect('#lapIdbarang', idbarang, nmbarang);
+
+        /* Batch memakai filter kolom yang sudah didukung backend
+           (kartuStockFilterColumns: batch). Dikirim termasuk batch kosong. */
+        if (batch !== null) {
+            var cfBatch = { batch: [batch] };
+
+            $('#bbColFilters').val(JSON.stringify(cfBatch));
+
+            /* Sinkronkan ke state filter kolom supaya tidak hilang
+               saat user memakai filter header yang lain. */
+            if (window.ksColFilter) {
+                window.ksColFilter.filters = $.extend({}, window.ksColFilter.filters, cfBatch);
+                window.ksColFilter.refreshButtons();
+            }
+        }
+
+        setTimeout(function () {
+            tarikData();
+        }, 100);
+    });
+</script>

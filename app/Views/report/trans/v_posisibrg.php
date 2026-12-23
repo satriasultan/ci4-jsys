@@ -43,6 +43,17 @@
         padding: 6px 10px; background: #f8fafc;
         border-radius: 6px; display: inline-block;
     }
+
+    /* Kode & Nama Barang bisa diklik -> Kartu Stock (tab baru).
+       Tampilan normal tetap sama; hanya hover yang menandakan interaktif. */
+    #tblPreviewPB a.pb-ks-link {
+        color: inherit;
+        text-decoration: none;
+        cursor: pointer;
+    }
+    #tblPreviewPB a.pb-ks-link:hover {
+        text-decoration: underline;
+    }
 </style>
 
 <div class="content-header">

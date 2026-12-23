@@ -604,7 +604,7 @@ function formatBatchSelection(repo) {
 const JTS_DECIMAL_LIMIT = {
     qty: 2,
     val: 4,
-    valsum: 2   // tampilan 2 desimal; nilai yang disimpan tetap 4 desimal
+    valsum: 4   // tampilan & simpan 4 desimal (kolom valsum numeric(18,4))
 };
 
 function jtsFormatNumber(raw, maxDec) {
@@ -2409,7 +2409,7 @@ $(document).on('input change', '#qty, #val', function () {
  * Hitung Nilai (valsum) = Qty x Harga.
  * - Qty & Harga dibaca dengan convertToDbNumber() => separator ribuan ',' dan desimal '.'
  * - Nilai dihitung & dibulatkan 4 desimal (kolom valsum = numeric(18,4))
- * - TAMPILAN di input #valsum hanya 2 desimal (mis. 12,345.68)
+ * - TAMPILAN di input #valsum mengikuti pecahan asli (maks 4 desimal)
  * - Nilai yang dikirim ke server tetap 4 desimal (lihat savePnmBrg)
  */
 function hitungValsumDtl() {
@@ -2420,10 +2420,13 @@ function hitungValsumDtl() {
     // bulatkan 4 desimal untuk menghindari noise floating point
     let total = Number((qty * val).toFixed(4));
 
-    // tampilan cukup 2 desimal, penyimpanan tetap 4 desimal
+    // tampilkan pecahan asli: 0,0057 tetap 0,0057; nilai bulat tetap 2 desimal
+    var rapi2 = Math.abs(total - Math.round(total * 100) / 100) < 0.0000001;
+    var decTampil = rapi2 ? 2 : 4;
+
     $('#valsum').val(total.toLocaleString('en-US', {
-        minimumFractionDigits: 2,
-        maximumFractionDigits: 2
+        minimumFractionDigits: decTampil,
+        maximumFractionDigits: decTampil
     }));
 
     return total;

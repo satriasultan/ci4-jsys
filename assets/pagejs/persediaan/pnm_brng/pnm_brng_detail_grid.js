@@ -33,6 +33,19 @@ function pnmViewDec(v, dec) {
     });
 }
 
+/* Harga / Nilai: tampilkan pecahan apa adanya (maks 4 desimal, sesuai kolom
+   numeric(18,4)). Nilai seperti 0.0001 tidak boleh dibulatkan menjadi 0. */
+function pnmViewDecView(v) {
+    var n = pnmViewNum(v);
+    var rapi2 = Math.abs(n - Math.round(n * 100) / 100) < 0.0000001;
+    var dec = rapi2 ? 2 : 4;
+
+    return n.toLocaleString('en-US', {
+        minimumFractionDigits: dec,
+        maximumFractionDigits: dec
+    });
+}
+
 function pnmViewLoc(r) {
     var nm = $.trim(r.nmlocation || '');
     return nm !== '' ? nm : $.trim(r.idlocation || '');
@@ -98,7 +111,7 @@ function pnmViewTotals() {
     });
 
     $('#totalQty').text(pnmViewDec(qty, 2));
-    $('#totalNilai').text(pnmViewDec(val, 2));
+    $('#totalNilai').text(pnmViewDecView(val));
 }
 
 function pnmViewEmptyState() {
@@ -124,8 +137,8 @@ function pnmViewRow(r) {
         '  <td title="' + pnmViewEsc(r.batch) + '">' + pnmViewEsc(r.batch) + '</td>' +
         '  <td class="text-center">' + pnmViewEsc(r.unit) + '</td>' +
         '  <td class="text-end"><span class="pnm-readonly-number">' + pnmViewDec(r.qty, 2) + '</span></td>' +
-        '  <td class="text-end"><span class="pnm-readonly-number">' + pnmViewDec(r.val, 2) + '</span></td>' +
-        '  <td class="text-end"><span class="pnm-readonly-number">' + pnmViewDec(r.valsum, 2) + '</span></td>' +
+        '  <td class="text-end"><span class="pnm-readonly-number">' + pnmViewDecView(r.val) + '</span></td>' +
+        '  <td class="text-end"><span class="pnm-readonly-number">' + pnmViewDecView(r.valsum) + '</span></td>' +
         '  <td title="' + pnmViewEsc(desc) + '"><span class="pnm-readonly-text">' + pnmViewEsc(desc) + '</span></td>' +
         '</tr>';
 }
