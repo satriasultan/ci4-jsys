@@ -22214,10 +22214,15 @@ class Production extends BaseController
                 throw new \RuntimeException('Lokasi penerimaan dokumen tidak ditemukan.');
             }
 
+            /* Hanya baris yang benar-benar menambah stok yang perlu dicek.
+               Baris jasa/non-stock (mis. TEST PIECE dengan grouptype JASA)
+               tidak memiliki baris di stkblc, sehingga tidak boleh ikut
+               diwajibkan memiliki saldo stok. */
             $rows = $db->query(
-                "SELECT BTRIM(CAST(idbarang AS TEXT)) AS idbarang, SUM(COALESCE(qty, 0)) AS qty
-                   FROM sc_trx.penerimaanbp_dtl
+                "SELECT BTRIM(CAST(idbarang AS TEXT)) AS idbarang, SUM(COALESCE(qty_in, 0)) AS qty
+                   FROM sc_trx.stkblc
                   WHERE BTRIM(docno) = BTRIM(?)
+                    AND COALESCE(qty_in, 0) > 0
                   GROUP BY 1",
                 [$docno]
             )->getResultArray();
