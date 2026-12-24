@@ -129,7 +129,7 @@ function pmkViewRow(r) {
         '<tr>' +
         '  <td class="pmk-cell-loc" title="' + pmkViewEsc(locTitle) + '"><span class="pmk-readonly-text pmk-loc-code">' + pmkViewEsc(locCode) + '</span></td>' +
         '  <td class="pmk-cell-idbarang" title="' + pmkViewEsc(r.idbarang) + '"><span class="pmk-readonly-text pmk-idbarang">' + pmkViewEsc(r.idbarang) + '</span></td>' +
-        '  <td title="' + pmkViewEsc(r.nmbarang) + '"><span class="pmk-readonly-text">' + pmkViewEsc(r.nmbarang) + '</span></td>' +
+        '  <td title="' + pmkViewEsc(r.nmbarang) + '"><span class="pmk-readonly-text pmk-name-text">' + pmkViewEsc(r.nmbarang) + '</span></td>' +
         '  <td title="' + pmkViewEsc(r.batch) + '">' + pmkViewEsc(r.batch) + '</td>' +
         '  <td class="text-center">' + pmkViewEsc(r.unit) + '</td>' +
         '  <td class="text-end"><span class="pmk-readonly-number">' + pmkViewDec(r.qty, 2) + '</span></td>' +

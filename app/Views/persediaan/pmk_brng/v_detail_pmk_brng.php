@@ -184,10 +184,10 @@ $vLockMsg = $vClosing !== ''
                                 <tr>
                                     <th class="pmk-sortable" data-key="idlocation" style="min-width:110px;">Gudang</th>
                                     <th class="pmk-sortable" data-key="idbarang" style="min-width:150px;">ID Barang</th>
-                                    <th class="pmk-sortable" data-key="nmbarang" style="min-width:180px;">Nama Barang</th>
+                                    <th class="pmk-sortable" data-key="nmbarang" style="min-width:340px;">Nama Barang</th>
                                     <th class="pmk-sortable" data-key="batch" style="min-width:150px;">Batch / Spec</th>
                                     <th class="pmk-sortable" data-key="unit" style="min-width:90px;">Satuan</th>
-                                    <th class="pmk-sortable text-end" data-key="qty" style="min-width:100px;">Qty</th>
+                                    <th class="pmk-sortable text-end" data-key="qty" style="min-width:85px;">Qty</th>
                                     <th class="pmk-sortable text-end pmk-col-money" data-key="val" style="min-width:120px;">Harga</th>
                                     <th class="pmk-sortable text-end pmk-col-money" data-key="valsum" style="min-width:140px;">Nilai</th>
                                     <th class="pmk-sortable text-end pmk-col-stock" data-key="qtystock" style="min-width:120px;">Stok Tersedia</th>

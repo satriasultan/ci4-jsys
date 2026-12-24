@@ -2400,6 +2400,37 @@ function lpbGridCheckedRowIds() {
         .get();
 }
 
+/* Pertahankan baris yang dicentang setelah grid dimuat ulang (tombol ▲ / ▼).
+   Grid dirender ulang oleh lpbGridApply(), sehingga checkbox baru selalu
+   dalam keadaan tidak tercentang. Helper ini mencentang kembali baris yang
+   sebelumnya dipilih user sampai user menuncentangnya sendiri. */
+function lpbGridRestoreChecked(ids) {
+    if (!ids || !ids.length) {
+        return;
+    }
+
+    var keep = {};
+
+    $.each(ids, function (i, v) {
+        var id = $.trim(String(v || ''));
+
+        if (id !== '') {
+            keep[id] = true;
+        }
+    });
+
+    lpbGridBody().find('tr.lpb-row-saved').each(function () {
+        var $tr = $(this);
+        var id  = $.trim(String($tr.attr('data-idurut') || ''));
+
+        if (keep[id]) {
+            $tr.find('.row-check').prop('checked', true);
+        }
+    });
+
+    lpbGridTotals();
+}
+
 function lpbGridMoveDetail(direction) {
     if (!lpbGridExists()) {
         return;
@@ -2431,6 +2462,17 @@ function lpbGridMoveDetailOrder(idurut, direction) {
         return;
     }
 
+    /* Simpan baris tercentang + posisi scroll sebelum grid direload,
+       agar centang tidak hilang setiap kali user memindahkan urutan. */
+    var keepIds = lpbGridCheckedRowIds();
+
+    if ($.inArray(String(idurut), keepIds) === -1) {
+        keepIds.push(String(idurut));
+    }
+
+    var $scroll   = $('.lpb-detail-scroll');
+    var scrollTop = $scroll.length ? $scroll.scrollTop() : 0;
+
     $.ajax({
         url: HOST_URL + LPB_GRID.move,
         type: 'POST',
@@ -2459,6 +2501,12 @@ function lpbGridMoveDetailOrder(idurut, direction) {
 
             lpbGridLoadRows(function () {
                 lpbGridApply();
+                lpbGridRestoreChecked(keepIds);
+
+                if ($scroll.length) {
+                    $scroll.scrollTop(scrollTop);
+                }
+
                 lpbGridRefreshSummary();
             });
         },

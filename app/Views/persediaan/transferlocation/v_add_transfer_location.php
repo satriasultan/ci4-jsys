@@ -266,7 +266,7 @@ $tlThemeVer = is_file($tlThemeAbs) ? filemtime($tlThemeAbs) : date('YmdHis');
                                         <input type="checkbox" id="checkAll" title="Pilih semua baris (hapus massal: Ctrl+D, ubah urutan: tombol ▲ / ▼)">
                                     </th>
                                     <th class="tl-sortable tl-col-idbarang" data-key="idbarang" style="min-width:200px;">ID Barang</th>
-                                    <th class="tl-sortable tl-col-nmbarang" data-key="nmbarang" style="min-width:260px;">Nama Barang</th>
+                                    <th class="tl-sortable tl-col-nmbarang" data-key="nmbarang" style="min-width:340px;">Nama Barang</th>
                                     <th class="tl-sortable tl-col-batch" data-key="batch" style="min-width:150px;">Batch / Spec</th>
                                     <th class="tl-sortable tl-col-unit" data-key="unit" style="min-width:150px;">Satuan</th>
                                     <?php /* Kolom Konversi disembunyikan (nilai tetap dipakai untuk hitung Qty Base) */ ?>

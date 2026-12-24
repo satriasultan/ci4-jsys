@@ -1736,6 +1736,12 @@
         white-space: nowrap;
     }
 
+    /* Kolom Nama Barang: ruang lebih lebar agar nama panjang tidak langsung
+       terpotong (kolom Qty dibuat lebih ringkas di header grid). */
+    .corp-form-container #pmkGrid .pmk-name-text {
+        max-width: 320px;
+    }
+
     .corp-form-container #pmkGrid .pmk-readonly-number {
         display: block;
         text-align: right;

@@ -1711,9 +1711,9 @@
     /* Nama Barang — boleh turun baris (baris jadi lebih tinggi) supaya
        nama panjang tetap terbaca utuh, tidak dipotong ellipsis */
     .corp-form-container #tmp_transferlocationdtl .tl-col-nmbarang {
-        width: 260px !important;
-        min-width: 260px !important;
-        max-width: 260px !important;
+        width: 340px !important;
+        min-width: 340px !important;
+        max-width: 340px !important;
         white-space: normal !important;
         word-break: break-word;
         overflow-wrap: anywhere;

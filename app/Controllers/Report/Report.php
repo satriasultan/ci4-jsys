@@ -5225,8 +5225,10 @@ ORDER BY
         $firstData = 4;
         $lastData  = max(4, $rowNum - 1);
         foreach (['K', 'P', 'Q'] as $col) {
+            // Format 2-4 desimal agar harga/nilai kecil (0,0001) tidak tampil 0,00
+            // pada dokumen selisih konversi.
             $sheet->getStyle("{$col}{$firstData}:{$col}{$lastData}")
-                ->getNumberFormat()->setFormatCode('#,##0.00');
+                ->getNumberFormat()->setFormatCode('#,##0.00##');
         }
 
         $sheet->freezePane('A4');

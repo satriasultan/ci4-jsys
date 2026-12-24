@@ -11519,6 +11519,11 @@ class Production extends BaseController
 
         }
 
+        /* Flash message dari proses FINAL (gagal) supaya pesan error tampil di
+           halaman input, bukan di halaman list yang tertutup modal unfinished. */
+        $flash = session()->getFlashdata('prod_msg');
+        $data['message'] = $this->prod_msg_html($flash) . $data['message'];
+
         $param = " and trim(inputby)='$nama'";
         $data['mst'] = $this->m_production->q_tmp_materialrelease_mst($param)->getRowArray();
         $logindate = trim($this->session->get('logindate'));
@@ -12748,6 +12753,3380 @@ class Production extends BaseController
     }
 
 
+    /* =========================================================
+     * IMPORT MATERIAL RELEASE (I.R.A.8)
+     *
+     * Alur kerja (mengikuti pola Import Penerimaan Barang / Import BOM):
+     *   1. Unggah file  -> validasi baris -> staging import
+     *                      (sc_im.materialrelease_mst_imp / _dtl_imp).
+     *   2. Kroscek      -> WO / BOM / barang jadi / build for, master barang
+     *                      & satuan, stok gudang + batch + tanggal, HPP,
+     *                      duplikat nomor dokumen, dan periode tutup.
+     *   3. Simpan final -> draft sc_tmp.materialrelease_mst/_dtl (status E)
+     *                      lalu status E -> F sehingga trigger yang sudah
+     *                      ada memposting ke sc_trx.materialrelease_mst/dt
+     *                      + transaction_dt (WOISSU). Staging dibersihkan.
+     *
+     * Tidak mengubah trigger / method Material Release yang sudah ada.
+     * ========================================================= */
+
+    /** Halaman import Material Release (unggah, kroscek, simpan final). */
+    public function import_materialrelease()
+    {
+        $data['title'] = 'Import Material Release';
+        $nama = trim((string) $this->session->get('nama'));
+
+        $kodemenu     = 'I.R.A.8';
+        $versirelease = 'I.R.A.8/01';
+        $releasedate  = date('2025-04-12 00:00:00');
+
+        $versidb          = $this->fiky_version->version($kodemenu, $versirelease, $releasedate, $nama);
+        $x                = $this->fiky_menu->menus($kodemenu, $versirelease, $releasedate);
+        $data['x']        = $x['rows'];
+        $data['y']        = $x['res'];
+        $data['t']        = $x['xn'];
+        $data['kodemenu'] = $kodemenu;
+        $data['version']  = $versidb;
+        $data['nama']     = $nama;
+
+        $role              = trim((string) $this->session->get('roleid'));
+        $data['dtl_akses'] = $this->m_role->detail_user_akses($role, $kodemenu)->getRowArray();
+
+        /* ===== GUARD PERIODE TUTUP (sama seperti add_materialrelease) ===== */
+        $logindate  = $this->mrImportLoginDate();
+        $periode    = date('ym', strtotime($logindate));
+        $dtlPeriode = $this->m_production->q_cek_periode($periode)->getRowArray();
+
+        $data['periodeTutup'] = false;
+        $data['periodeInfo']  = array('periode' => trim((string) $periode), 'keterangan' => '');
+
+        if ($dtlPeriode && strtoupper(trim((string) $dtlPeriode['flagproses'])) === 'TUTUP') {
+            $data['periodeTutup'] = true;
+            $data['periodeInfo']  = array(
+                'periode'    => trim((string) ($dtlPeriode['periode'] ?? $periode)),
+                'keterangan' => trim((string) ($dtlPeriode['keterangan'] ?? '')),
+            );
+        }
+
+        if (!$this->mrImportCanInput()) {
+            return redirect()->to(base_url('production/trans/materialrelease'))
+                ->with('prod_msg', $this->prod_msg('error', 'Anda tidak memiliki hak input Material Release.'));
+        }
+
+        if ($data['periodeTutup']) {
+            return redirect()->to(base_url('production/trans/materialrelease'))
+                ->with('prod_msg', $this->prod_msg('error', 'Periode ' . $periode . ' sudah TUTUP. Tidak dapat melakukan input.'));
+        }
+
+        $stagingReady         = $this->mrImportStagingReady();
+        $data['stagingReady'] = $stagingReady;
+
+        if ($stagingReady) {
+            $staging    = $this->mrImportLoadStaging($nama);
+            $crosscheck = $this->mrImportCrosscheck($staging['headers'], $staging['details']);
+        } else {
+            $crosscheck = array('docs' => array(), 'errors' => array(), 'ok' => false);
+        }
+
+        $message = '';
+        $success = $this->session->getFlashdata('success');
+        $error   = $this->session->getFlashdata('error');
+        if (!empty($success)) $message .= "<div class='alert alert-success'>" . $success . "</div>";
+        if (!empty($error))   $message .= "<div class='alert alert-danger'>" . $error . "</div>";
+        $data['message'] = $this->prod_msg_html($this->session->getFlashdata('prod_msg')) . $message;
+
+        $flashErrors  = $this->session->getFlashdata('mr_import_errors');
+        $flashSkipped = $this->session->getFlashdata('mr_import_skipped');
+
+        $data['docs'] = $crosscheck['docs'];
+        $data['importErrors'] = is_array($flashErrors) && !empty($flashErrors)
+            ? $flashErrors
+            : $crosscheck['errors'];
+        $data['importSkipped'] = is_array($flashSkipped) ? $flashSkipped : array();
+        $data['canSave']       = ($stagingReady && $crosscheck['ok'] && !empty($crosscheck['docs']));
+
+        $totalQty    = 0;
+        $totalNilai  = 0;
+        $totalDetail = 0;
+        foreach ($crosscheck['docs'] as $doc) {
+            $totalQty    += (float) ($doc['total_qty'] ?? 0);
+            $totalNilai  += (float) ($doc['total_nilai'] ?? 0);
+            $totalDetail += count($doc['details'] ?? array());
+        }
+        $data['totalQty']     = $totalQty;
+        $data['totalNilai']   = $totalNilai;
+        $data['totalDetail']  = $totalDetail;
+        $data['templateFile']    = 'template_import_materialrelease.xlsx';
+        $data['templateColumns'] = $this->mrImportTemplateColumnsForView();
+
+        return $this->template->render('production/materialrelease/v_import_materialrelease', $data);
+    }
+
+    /**
+     * Unduh template import Material Release (XLSX).
+     * File statis : assets/files/template_import_jaccounting/
+     *               template_import_materialrelease.xlsx
+     * Bila file statis belum ada, XLSX dibuat langsung oleh aplikasi.
+     */
+    public function templateImportMaterialRelease()
+    {
+        $fileName = 'template_import_materialrelease.xlsx';
+        $path     = FCPATH . 'assets/files/template_import_jaccounting/' . $fileName;
+
+        if (is_file($path)) {
+            return $this->response->download($path, null, true)->setFileName($fileName);
+        }
+
+        try {
+            if (!class_exists('\\PhpOffice\\PhpSpreadsheet\\Spreadsheet')) {
+                throw new \RuntimeException('Library PhpSpreadsheet tidak tersedia.');
+            }
+
+            return $this->mrImportDownloadTemplateXlsx($fileName);
+        } catch (\Throwable $e) {
+            log_message('error', 'templateImportMaterialRelease gagal membuat XLSX: {pesan}', array('pesan' => $e->getMessage()));
+
+            $csvName = 'template_import_materialrelease.csv';
+            $csvPath = FCPATH . 'assets/files/template_import_jaccounting/' . $csvName;
+
+            if (is_file($csvPath)) {
+                return $this->response->download($csvPath, null, true)->setFileName($csvName);
+            }
+
+            return $this->response
+                ->setHeader('Content-Type', 'text/csv; charset=UTF-8')
+                ->setHeader('Content-Disposition', 'attachment; filename=' . chr(34) . $csvName . chr(34))
+                ->setBody($this->mrImportTemplateCsv());
+        }
+    }
+
+    /**
+     * Kontrak kolom template import Material Release.
+     * wajib=true -> header merah, wajib=false -> header hijau.
+     */
+    private function mrImportTemplateSpec(): array
+    {
+        return array(
+            'NO.BUKTI' => array(
+                'wajib'  => false,
+                'format' => 'text',
+                'width'  => 20,
+                'tip'    => 'Boleh kosong; nomor dokumen dibuat otomatis.',
+            ),
+            'TANGGAL' => array(
+                'wajib'  => false,
+                'format' => 'date',
+                'width'  => 14,
+                'tip'    => 'DD/MM/YYYY. Boleh kosong, memakai tanggal login.',
+            ),
+            'NO.WOE' => array(
+                'wajib'  => false,
+                'format' => 'text',
+                'width'  => 20,
+                'tip'    => 'Opsional. Bila diisi harus WOE FINAL dan cocok dengan NO.WO / NO.BOM.',
+            ),
+            'NO.WO' => array(
+                'wajib'  => true,
+                'format' => 'text',
+                'width'  => 20,
+                'tip'    => 'Wajib. WO harus berstatus FINAL (F).',
+            ),
+            'NO.BOM' => array(
+                'wajib'  => true,
+                'format' => 'text',
+                'width'  => 20,
+                'tip'    => 'Wajib. BOM harus terdaftar pada WO dan berstatus FINAL.',
+            ),
+            'BARANG JADI' => array(
+                'wajib'  => true,
+                'format' => 'text',
+                'width'  => 20,
+                'tip'    => 'Wajib. Kode barang jadi sesuai BOM/WOE.',
+            ),
+            'NAMA BARANG JADI' => array(
+                'wajib'  => false,
+                'format' => 'text',
+                'width'  => 26,
+                'tip'    => 'Opsional. Bila diisi harus cocok dengan master barang.',
+            ),
+            'BUILD FOR' => array(
+                'wajib'  => true,
+                'format' => 'number',
+                'width'  => 12,
+                'tip'    => 'Wajib. Harus sama dengan BUILD FOR pada WOE/BOM.',
+            ),
+            'KODE GDG' => array(
+                'wajib'  => true,
+                'format' => 'text',
+                'width'  => 12,
+                'tip'    => 'Wajib. Gudang harus terdaftar dan cabangnya sesuai WO/WOE.',
+            ),
+            'BAGIAN' => array(
+                'wajib'  => true,
+                'format' => 'text',
+                'width'  => 12,
+                'tip'    => 'Wajib, boleh kosong bila WOE sudah memiliki bagian.',
+            ),
+            'NO. BATCH HEADER' => array(
+                'wajib'  => false,
+                'format' => 'text',
+                'width'  => 20,
+                'tip'    => 'Opsional.',
+            ),
+            'KETERANGAN HEADER' => array(
+                'wajib'  => false,
+                'format' => 'text',
+                'width'  => 26,
+                'tip'    => 'Opsional.',
+            ),
+            'KODE BAHAN' => array(
+                'wajib'  => true,
+                'format' => 'text',
+                'width'  => 20,
+                'tip'    => 'Wajib untuk baris MATERIAL.',
+            ),
+            'NAMA BAHAN' => array(
+                'wajib'  => false,
+                'format' => 'text',
+                'width'  => 28,
+                'tip'    => 'Opsional untuk MATERIAL; wajib untuk COST/WIP tanpa KODE BAHAN.',
+            ),
+            'JENIS' => array(
+                'wajib'  => false,
+                'format' => 'text',
+                'width'  => 12,
+                'tip'    => 'MATERIAL / COST / WIP. Default MATERIAL.',
+            ),
+            'QTY' => array(
+                'wajib'  => true,
+                'format' => 'number',
+                'width'  => 12,
+                'tip'    => 'Wajib, harus lebih besar dari 0.',
+            ),
+            'SATUAN' => array(
+                'wajib'  => false,
+                'format' => 'text',
+                'width'  => 10,
+                'tip'    => 'Opsional. Bila diisi harus satuan milik barang.',
+            ),
+            'NO. BATCH' => array(
+                'wajib'  => false,
+                'format' => 'text',
+                'width'  => 18,
+                'tip'    => 'Opsional. Bila diisi harus memiliki saldo pada gudang dan tanggal dokumen.',
+            ),
+            'KETERANGAN' => array(
+                'wajib'  => false,
+                'format' => 'text',
+                'width'  => 28,
+                'tip'    => 'Opsional.',
+            ),
+        );
+    }
+
+
+    /** Ringkasan kolom template untuk badge di halaman import. */
+    private function mrImportTemplateColumnsForView(): array
+    {
+        $out = array();
+        foreach ($this->mrImportTemplateSpec() as $label => $spec) {
+            $out[] = array(
+                'label' => $label,
+                'wajib' => !empty($spec['wajib']),
+            );
+        }
+
+        return $out;
+    }
+
+    /** Bangun workbook template XLSX (header berwarna + sheet petunjuk). */
+    private function mrImportBuildTemplateXlsx()
+    {
+        $spec        = $this->mrImportTemplateSpec();
+        $spreadsheet = new \PhpOffice\PhpSpreadsheet\Spreadsheet();
+        $sheet       = $spreadsheet->getActiveSheet();
+        $sheet->setTitle('Template MR');
+
+        $lastDataRow = 1000;
+        $colIndex    = 1;
+        $textColumns = array();
+        $numColumns  = array();
+        $dateColumns = array();
+        $jenisColumn = '';
+        $qtyColumn   = '';
+
+        foreach ($spec as $label => $meta) {
+            $letter = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex($colIndex);
+            $sheet->setCellValueExplicit($letter . '1', $label, \PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_STRING);
+            $sheet->getColumnDimension($letter)->setWidth((float) ($meta['width'] ?? 18));
+
+            $isWajib = !empty($meta['wajib']);
+            $sheet->getStyle($letter . '1')->getFill()
+                ->setFillType(\PhpOffice\PhpSpreadsheet\Style\Fill::FILL_SOLID)
+                ->getStartColor()->setARGB($isWajib ? 'FFC00000' : 'FF00B050');
+
+            $format = (string) ($meta['format'] ?? 'text');
+            if ($format === 'date') {
+                $dateColumns[] = $letter;
+            } elseif ($format === 'number') {
+                $numColumns[] = $letter;
+            } else {
+                $textColumns[] = $letter;
+            }
+
+            if ($label === 'JENIS') {
+                $jenisColumn = $letter;
+            }
+            if ($label === 'QTY') {
+                $qtyColumn = $letter;
+            }
+
+            $colIndex++;
+        }
+
+        $lastColumn  = $sheet->getHighestColumn();
+        $headerRange = 'A1:' . $lastColumn . '1';
+
+        $sheet->getStyle($headerRange)->getFont()
+            ->setBold(true)
+            ->getColor()->setARGB('FFFFFFFF');
+        $sheet->getStyle($headerRange)->getAlignment()
+            ->setHorizontal(\PhpOffice\PhpSpreadsheet\Style\Alignment::HORIZONTAL_CENTER)
+            ->setVertical(\PhpOffice\PhpSpreadsheet\Style\Alignment::VERTICAL_CENTER)
+            ->setWrapText(true);
+        $sheet->getStyle($headerRange)->getBorders()->getAllBorders()
+            ->setBorderStyle(\PhpOffice\PhpSpreadsheet\Style\Border::BORDER_THIN)
+            ->getColor()->setARGB('FFB7B7B7');
+        $sheet->getRowDimension(1)->setRowHeight(34);
+
+        foreach ($textColumns as $letter) {
+            $sheet->getStyle($letter . '2:' . $letter . $lastDataRow)
+                ->getNumberFormat()->setFormatCode('@');
+            $sheet->getStyle($letter . '2:' . $letter . $lastDataRow)
+                ->getAlignment()->setHorizontal(\PhpOffice\PhpSpreadsheet\Style\Alignment::HORIZONTAL_LEFT);
+        }
+        foreach ($dateColumns as $letter) {
+            $sheet->getStyle($letter . '2:' . $letter . $lastDataRow)
+                ->getNumberFormat()->setFormatCode('DD/MM/YYYY');
+        }
+        foreach ($numColumns as $letter) {
+            $sheet->getStyle($letter . '2:' . $letter . $lastDataRow)
+                ->getNumberFormat()->setFormatCode('#,##0.####');
+        }
+
+        $sheet->freezePane('A2');
+        $sheet->setAutoFilter($headerRange);
+
+
+        if ($jenisColumn !== '') {
+            $jenisDv = new \PhpOffice\PhpSpreadsheet\Cell\DataValidation();
+            $jenisDv->setType(\PhpOffice\PhpSpreadsheet\Cell\DataValidation::TYPE_LIST);
+            $jenisDv->setErrorStyle(\PhpOffice\PhpSpreadsheet\Cell\DataValidation::STYLE_STOP);
+            $jenisDv->setAllowBlank(true);
+            $jenisDv->setShowErrorMessage(true);
+            $jenisDv->setShowDropDown(true);
+            $jenisDv->setErrorTitle('JENIS tidak valid');
+            $jenisDv->setError('Gunakan MATERIAL, COST, atau WIP.');
+            $jenisDv->setFormula1(chr(34) . 'MATERIAL,COST,WIP' . chr(34));
+            $sheet->setDataValidation($jenisColumn . '2:' . $jenisColumn . $lastDataRow, $jenisDv);
+        }
+
+        if ($qtyColumn !== '') {
+            $qtyDv = new \PhpOffice\PhpSpreadsheet\Cell\DataValidation();
+            $qtyDv->setType(\PhpOffice\PhpSpreadsheet\Cell\DataValidation::TYPE_DECIMAL);
+            $qtyDv->setErrorStyle(\PhpOffice\PhpSpreadsheet\Cell\DataValidation::STYLE_STOP);
+            $qtyDv->setOperator(\PhpOffice\PhpSpreadsheet\Cell\DataValidation::OPERATOR_GREATERTHAN);
+            $qtyDv->setAllowBlank(true);
+            $qtyDv->setShowErrorMessage(true);
+            $qtyDv->setErrorTitle('QTY tidak valid');
+            $qtyDv->setError('QTY harus lebih besar dari 0.');
+            $qtyDv->setFormula1('0');
+            $sheet->setDataValidation($qtyColumn . '2:' . $qtyColumn . $lastDataRow, $qtyDv);
+        }
+
+        $this->mrImportTemplateGuideSheet($spreadsheet, $spec);
+        $spreadsheet->setActiveSheetIndex(0);
+
+        return $spreadsheet;
+    }
+
+    /** Sheet petunjuk: legenda merah/hijau dan penjelasan tiap kolom. */
+    private function mrImportTemplateGuideSheet($spreadsheet, array $spec): void
+    {
+        $help = $spreadsheet->createSheet();
+        $help->setTitle('Petunjuk');
+
+        $help->mergeCells('A1:C1');
+        $help->setCellValue('A1', 'PETUNJUK IMPORT MATERIAL RELEASE');
+        $help->getStyle('A1')->getFont()->setBold(true)->setSize(14)->getColor()->setARGB('FFFFFFFF');
+        $help->getStyle('A1')->getFill()
+            ->setFillType(\PhpOffice\PhpSpreadsheet\Style\Fill::FILL_SOLID)
+            ->getStartColor()->setARGB('FF1F4E78');
+        $help->getStyle('A1')->getAlignment()
+            ->setHorizontal(\PhpOffice\PhpSpreadsheet\Style\Alignment::HORIZONTAL_CENTER)
+            ->setVertical(\PhpOffice\PhpSpreadsheet\Style\Alignment::VERTICAL_CENTER);
+        $help->getRowDimension(1)->setRowHeight(28);
+
+        $help->setCellValue('A3', 'MERAH = WAJIB');
+        $help->getStyle('A3')->getFont()->setBold(true)->getColor()->setARGB('FFFFFFFF');
+        $help->getStyle('A3')->getFill()
+            ->setFillType(\PhpOffice\PhpSpreadsheet\Style\Fill::FILL_SOLID)
+            ->getStartColor()->setARGB('FFC00000');
+        $help->getStyle('A3')->getAlignment()->setHorizontal(\PhpOffice\PhpSpreadsheet\Style\Alignment::HORIZONTAL_CENTER);
+
+        $help->mergeCells('B3:C3');
+        $help->setCellValue('B3', 'HIJAU = OPSIONAL / BOLEH KOSONG');
+        $help->getStyle('B3')->getFont()->setBold(true)->getColor()->setARGB('FFFFFFFF');
+        $help->getStyle('B3')->getFill()
+            ->setFillType(\PhpOffice\PhpSpreadsheet\Style\Fill::FILL_SOLID)
+            ->getStartColor()->setARGB('FF00B050');
+        $help->getStyle('B3')->getAlignment()->setHorizontal(\PhpOffice\PhpSpreadsheet\Style\Alignment::HORIZONTAL_CENTER);
+
+        $help->fromArray(array('Kolom', 'Status', 'Keterangan'), null, 'A5');
+        $help->getStyle('A5:C5')->getFont()->setBold(true);
+        $help->getStyle('A5:C5')->getFill()
+            ->setFillType(\PhpOffice\PhpSpreadsheet\Style\Fill::FILL_SOLID)
+            ->getStartColor()->setARGB('FFE2E8F0');
+
+        $row = 6;
+        foreach ($spec as $label => $meta) {
+            $isWajib = !empty($meta['wajib']);
+            $help->setCellValue('A' . $row, $label);
+            $help->setCellValue('B' . $row, $isWajib ? 'WAJIB' : 'OPSIONAL');
+            $help->setCellValue('C' . $row, (string) ($meta['tip'] ?? ''));
+            $help->getStyle('B' . $row)->getFont()->setBold(true)->getColor()->setARGB('FFFFFFFF');
+            $help->getStyle('B' . $row)->getFill()
+                ->setFillType(\PhpOffice\PhpSpreadsheet\Style\Fill::FILL_SOLID)
+                ->getStartColor()->setARGB($isWajib ? 'FFC00000' : 'FF00B050');
+            $help->getStyle('B' . $row)->getAlignment()->setHorizontal(\PhpOffice\PhpSpreadsheet\Style\Alignment::HORIZONTAL_CENTER);
+            $help->getStyle('C' . $row)->getAlignment()->setWrapText(true);
+            $row++;
+        }
+
+        $row++;
+        $help->mergeCells('A' . $row . ':C' . $row);
+        $help->setCellValue('A' . $row, 'CATATAN PENTING');
+        $help->getStyle('A' . $row)->getFont()->setBold(true);
+        $row++;
+
+        $notes = array(
+            'Satu baris Excel = satu baris detail Material Release.',
+            'Jangan mengubah nama header pada sheet Template MR.',
+            'NO.BUKTI boleh kosong; nomor dibuat otomatis.',
+            'TANGGAL boleh kosong; memakai tanggal login.',
+            'NO.WO / NO.BOM / BARANG JADI / BUILD FOR harus sesuai WO/BOM FINAL.',
+            'KODE BAHAN wajib untuk MATERIAL; NAMA BAHAN wajib untuk COST/WIP tanpa kode.',
+            'QTY harus lebih besar dari 0.',
+            'Periode TUTUP tidak dapat diimport.',
+        );
+        foreach ($notes as $i => $note) {
+            $help->mergeCells('A' . $row . ':C' . $row);
+            $help->setCellValue('A' . $row, ($i + 1) . '. ' . $note);
+            $help->getStyle('A' . $row)->getAlignment()->setWrapText(true);
+            $help->getRowDimension($row)->setRowHeight(30);
+            $row++;
+        }
+
+        $help->getColumnDimension('A')->setWidth(24);
+        $help->getColumnDimension('B')->setWidth(14);
+        $help->getColumnDimension('C')->setWidth(80);
+        $help->freezePane('A6');
+
+        $ex = $spreadsheet->createSheet();
+        $ex->setTitle('Contoh MR');
+        $ex->mergeCells('A1:S1');
+        $ex->setCellValue('A1', 'CONTOH PENGISIAN - JANGAN DIUPLOAD SEBAGAI DATA');
+        $ex->getStyle('A1')->getFont()->setBold(true)->getColor()->setARGB('FFFFFFFF');
+        $ex->getStyle('A1')->getFill()->setFillType(\PhpOffice\PhpSpreadsheet\Style\Fill::FILL_SOLID)->getStartColor()->setARGB('FF1F4E78');
+        $ex->fromArray(array_keys($this->mrImportTemplateSpec()), null, 'A3');
+        $ex->fromArray(array('PMR/2612/PA0001', date('d/m/Y'), 'WOE/2612/PA0229', 'WO/2612/PA0229', 'BOM/2612/PT0001', 'BLA-AAA-160B3L1', 'BILLET WIP SUP9-LVS160_MASS PRO', '24163', '16401', '10505', 'BATCH-MR-CONTOH', 'CONTOH HEADER MATERIAL', '01040100000008', 'SCRAP', 'MATERIAL', '100', 'KG', '', 'CONTOH BOM ITEM - HAPUS SEBELUM UPLOAD'), null, 'A4');
+        $ex->fromArray(array('PMR/2612/PA0001', date('d/m/Y'), 'WOE/2612/PA0229', 'WO/2612/PA0229', 'BOM/2612/PT0001', 'BLA-AAA-160B3L1', 'BILLET WIP SUP9-LVS160_MASS PRO', '24163', '16401', '10505', 'BATCH-MR-CONTOH', 'CONTOH HEADER COST', '', 'BIAYA LISTRIK PRODUKSI', 'COST', '1', 'LOT', '', 'CONTOH BARIS COST - HAPUS SEBELUM UPLOAD'), null, 'A5');
+        $ex->getStyle('A3:S3')->getFont()->setBold(true)->getColor()->setARGB('FF1F2937');
+        $ex->getStyle('A3:S3')->getFill()->setFillType(\PhpOffice\PhpSpreadsheet\Style\Fill::FILL_SOLID)->getStartColor()->setARGB('FFD9E1F2');
+        $ex->getStyle('A4:S5')->getFont()->setItalic(true);
+        foreach (range('A', 'S') as $c) { $ex->getColumnDimension($c)->setWidth(18); }
+        $ex->freezePane('A4');
+
+    }
+
+
+    /** Kirim file XLSX template ke browser. */
+    private function mrImportDownloadTemplateXlsx(string $fileName)
+    {
+        $spreadsheet = $this->mrImportBuildTemplateXlsx();
+
+        $tempFile = tempnam(sys_get_temp_dir(), 'template_mr_');
+        if ($tempFile === false) {
+            $spreadsheet->disconnectWorksheets();
+            throw new \RuntimeException('Tidak dapat membuat file template.');
+        }
+
+        try {
+            $writer = new \PhpOffice\PhpSpreadsheet\Writer\Xlsx($spreadsheet);
+            $writer->save($tempFile);
+
+            $content = file_get_contents($tempFile);
+            if ($content === false) {
+                throw new \RuntimeException('File template gagal dibaca.');
+            }
+        } finally {
+            @unlink($tempFile);
+            $spreadsheet->disconnectWorksheets();
+        }
+
+        return $this->response
+            ->setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+            ->setHeader('Content-Disposition', 'attachment; filename=' . chr(34) . $fileName . chr(34))
+            ->setBody($content);
+    }
+
+    /** Isi template CSV (dipakai bila file statis dan XLSX tidak tersedia). */
+    private function mrImportTemplateCsv(): string
+    {
+        $kolom = array(
+            'NO.BUKTI', 'TANGGAL', 'NO.WOE', 'NO.WO', 'NO.BOM', 'BARANG JADI',
+            'NAMA BARANG JADI', 'BUILD FOR', 'KODE GDG', 'BAGIAN',
+            'NO. BATCH HEADER', 'KETERANGAN HEADER', 'KODE BAHAN', 'NAMA BAHAN',
+            'JENIS', 'QTY', 'SATUAN', 'NO. BATCH', 'KETERANGAN',
+        );
+
+        $baris = array(
+            array('PMR/2612/PA0001', date('d/m/Y'), 'WOE/2612/PA0229', 'WO/2612/PA0229', 'BOM/2612/PT0001',
+                'BLA-AAA-160B3L1', 'BLA-AAA-160B3L1', '24163', '16401', '10505',
+                'BATCH-MR-CONTOH', 'IMPORT MATERIAL RELEASE CONTOH', '01040100000008', 'SCRAP',
+                'MATERIAL', '100', 'KG', '', 'CONTOH BARIS 1 - HAPUS SEBELUM PAKAI'),
+            array('PMR/2612/PA0001', date('d/m/Y'), 'WOE/2612/PA0229', 'WO/2612/PA0229', 'BOM/2612/PT0001',
+                'BLA-AAA-160B3L1', 'BLA-AAA-160B3L1', '24163', '16401', '10505',
+                'BATCH-MR-CONTOH', 'IMPORT MATERIAL RELEASE CONTOH', '', 'BIAYA LISTRIK PRODUKSI',
+                'COST', '1', 'LOT', '', 'CONTOH BARIS COST - HAPUS SEBELUM PAKAI'),
+        );
+
+        $fh = fopen('php://temp', 'r+');
+        fputcsv($fh, $kolom, ',');
+        foreach ($baris as $row) {
+            fputcsv($fh, $row, ',');
+        }
+        rewind($fh);
+        $csv = (string) stream_get_contents($fh);
+        fclose($fh);
+
+        return $csv;
+    }
+
+
+
+    /**
+     * Unggah file import Material Release: baca file, validasi baris, lalu
+     * tulis ke staging import (header + detail). Belum menyentuh transaksi
+     * Material Release.
+     */
+    public function prosesImportMaterialRelease()
+    {
+        set_time_limit(300);
+
+        $nama     = trim((string) $this->session->get('nama'));
+        $redirect = base_url('production/trans/import_materialrelease');
+
+        if ($nama === '') {
+            return redirect()->to($redirect)->with('error', 'Sesi pengguna tidak dikenali. Silakan login ulang.');
+        }
+        if (!$this->mrImportCanInput()) {
+            return redirect()->to($redirect)->with('error', 'Anda tidak memiliki hak input Material Release.');
+        }
+        if (!$this->mrImportStagingReady()) {
+            return redirect()->to($redirect)
+                ->with('error', 'Tabel staging import belum tersedia. Jalankan script sql materialrelease_patch_import01.sql terlebih dahulu.');
+        }
+
+        /* ===== GUARD PERIODE TUTUP ===== */
+        $periode    = date('ym', strtotime($this->mrImportLoginDate()));
+        $dtlPeriode = $this->m_production->q_cek_periode($periode)->getRowArray();
+        if ($dtlPeriode && strtoupper(trim((string) $dtlPeriode['flagproses'])) === 'TUTUP') {
+            return redirect()->to($redirect)
+                ->with('error', 'Periode ' . $periode . ' sudah TUTUP. Tidak dapat melakukan import.');
+        }
+
+        $file = $this->request->getFile('file_import');
+        if (!$file || !$file->isValid()) {
+            return redirect()->to($redirect)->with('error', 'File tidak valid atau tidak ditemukan.');
+        }
+
+        $ext = strtolower($file->getExtension());
+        if (!in_array($ext, array('xlsx', 'xls', 'csv'), true)) {
+            return redirect()->to($redirect)->with('error', 'Format file harus XLSX, XLS, atau CSV.');
+        }
+        if ($file->getSize() > 10 * 1024 * 1024) {
+            return redirect()->to($redirect)->with('error', 'Ukuran file maksimal 10 MB.');
+        }
+
+        $uploadPath = WRITEPATH . 'uploads/import_materialrelease/';
+        if (!is_dir($uploadPath) && !mkdir($uploadPath, 0775, true) && !is_dir($uploadPath)) {
+            return redirect()->to($redirect)->with('error', 'Folder upload tidak dapat dibuat.');
+        }
+
+        $safeUser = preg_replace('/[^A-Za-z0-9_-]/', '_', $nama !== '' ? $nama : 'user');
+        $newName  = 'mr_' . $safeUser . '_' . date('YmdHis') . '_' . bin2hex(random_bytes(3)) . '.' . $ext;
+
+        try {
+            $file->move($uploadPath, $newName);
+        } catch (\Throwable $e) {
+            log_message('error', 'prosesImportMaterialRelease gagal memindahkan file: {pesan}', array('pesan' => $e->getMessage()));
+
+            return redirect()->to($redirect)->with('error', 'File gagal diunggah: ' . $e->getMessage());
+        }
+
+        $path = $uploadPath . $newName;
+
+        try {
+            $rows   = $this->mrImportReadRows($path, $ext);
+            $parsed = $this->mrImportParseRows($rows, $nama);
+        } catch (\Throwable $e) {
+            @unlink($path);
+            log_message('error', 'prosesImportMaterialRelease gagal membaca file: {pesan}', array('pesan' => $e->getMessage()));
+
+            return redirect()->to($redirect)->with('error', 'File gagal dibaca: ' . $this->mrImportSafeError($e));
+        }
+        @unlink($path);
+
+        if (!empty($parsed['errors'])) {
+            return redirect()->to($redirect)
+                ->with('error', 'Upload dibatalkan: ' . count($parsed['errors']) . ' baris belum valid. Perbaiki file lalu unggah ulang.')
+                ->with('mr_import_errors', $parsed['errors']);
+        }
+
+        $skipped = is_array($parsed['skipped'] ?? null) ? $parsed['skipped'] : array();
+
+        if (empty($parsed['docs'])) {
+            $alasan = array();
+            foreach (array_slice($skipped, 0, 3) as $skip) {
+                $pesanSkip = trim((string) ($skip['message'] ?? ''));
+                if ($pesanSkip === '') {
+                    continue;
+                }
+                $docnoSkip = trim((string) ($skip['docno'] ?? ''));
+                $alasan[]  = ($docnoSkip !== '' ? $docnoSkip . ': ' : '') . $pesanSkip;
+            }
+
+            $detail = '';
+            if (!empty($alasan)) {
+                $detail = ' Alasan: ' . implode(' | ', $alasan) . (count($skipped) > 3 ? ' | ...' : '');
+            }
+
+            return redirect()->to($redirect)
+                ->with('error', 'Tidak ada dokumen valid pada file. Seluruh ' . count($skipped) . ' dokumen dilewati, lihat panel "Dokumen Dilewati".' . $detail)
+                ->with('mr_import_skipped', $skipped);
+        }
+
+
+        try {
+            $docs = $this->mrImportAssignNumbers($parsed['docs']);
+        } catch (\Throwable $e) {
+            log_message('error', 'prosesImportMaterialRelease gagal membuat nomor dokumen: {pesan}', array('pesan' => $e->getMessage()));
+
+            return redirect()->to($redirect)->with('error', 'Nomor dokumen gagal dibuat: ' . $this->mrImportSafeError($e));
+        }
+
+        if (empty($docs)) {
+            return redirect()->to($redirect)->with('error', 'Tidak ada dokumen valid yang dapat diimport.');
+        }
+
+        $docnos = array_keys($docs);
+        $now    = date('Y-m-d H:i:s');
+        $db     = $this->db;
+
+        $db->transBegin();
+
+        try {
+            // Staging dibersihkan lebih dulu agar sisa unggahan sebelumnya
+            // tidak tercampur pada halaman kroscek.
+            $this->mrImportPurgeAllStaging();
+            $this->mrImportWriteStaging($docs, $nama, $now);
+
+            if ($db->transStatus() === false) {
+                throw new \RuntimeException('Data staging gagal disimpan.');
+            }
+
+            $in        = implode(',', array_fill(0, count($docnos), '?'));
+            $stagedDtl = (int) ($db->query(
+                "SELECT COUNT(*) AS jml FROM sc_im.materialrelease_dtl_imp WHERE BTRIM(docno) IN ($in)",
+                $docnos
+            )->getRowArray()['jml'] ?? 0);
+
+            $jmlDtlFile = 0;
+            foreach ($docs as $doc) {
+                $jmlDtlFile += count($doc['details']);
+            }
+            if ($stagedDtl !== $jmlDtlFile) {
+                throw new \RuntimeException('Jumlah detail staging (' . $stagedDtl . ') tidak sama dengan file (' . $jmlDtlFile . ').');
+            }
+
+            $stagedDoc = (int) ($db->query(
+                "SELECT COUNT(*) AS jml FROM sc_im.materialrelease_mst_imp WHERE BTRIM(docno) IN ($in)",
+                $docnos
+            )->getRowArray()['jml'] ?? 0);
+            if ($stagedDoc !== count($docnos)) {
+                throw new \RuntimeException('Jumlah dokumen staging (' . $stagedDoc . ') tidak sama dengan file (' . count($docnos) . ').');
+            }
+
+            $db->transCommit();
+        } catch (\Throwable $e) {
+            $db->transRollback();
+            log_message('error', 'prosesImportMaterialRelease gagal menyimpan staging: {pesan}', array('pesan' => $e->getMessage()));
+
+            return redirect()->to($redirect)->with('error', 'Data staging gagal disimpan: ' . $this->mrImportSafeError($e));
+        }
+
+        $this->mrImportSetBatch(array('docs' => $docnos, 'pemohon' => $nama));
+
+        $pesan = 'Upload berhasil: ' . count($docnos) . ' dokumen masuk staging. Periksa hasil kroscek sebelum simpan final.';
+        if (!empty($skipped)) {
+            $pesan .= ' ' . count($skipped) . ' dokumen dilewati karena data belum valid (lihat panel "Dokumen Dilewati").';
+        }
+
+        return redirect()->to($redirect)
+            ->with('success', $pesan)
+            ->with('mr_import_skipped', $skipped);
+    }
+
+    /**
+     * Batalkan import: hapus seluruh staging milik batch terakhir
+     * (atau seluruh staging bila batch tidak tercatat).
+     */
+    public function cancelImportMaterialRelease()
+    {
+        $nama     = trim((string) $this->session->get('nama'));
+        $redirect = base_url('production/trans/import_materialrelease');
+
+        if ($nama === '') {
+            return redirect()->to($redirect)->with('error', 'Sesi pengguna tidak dikenali. Silakan login ulang.');
+        }
+        if (!$this->mrImportCanInput()) {
+            return redirect()->to($redirect)->with('error', 'Anda tidak memiliki hak input Material Release.');
+        }
+        if (!$this->mrImportStagingReady()) {
+            return redirect()->to($redirect)->with('error', 'Tabel staging import belum tersedia.');
+        }
+
+        $batch  = $this->mrImportBatch();
+        $docnos = isset($batch['docs']) && is_array($batch['docs']) ? $batch['docs'] : array();
+
+        try {
+            if (empty($docnos)) {
+                $this->mrImportPurgeAllStaging();
+                $jumlah = 0;
+            } else {
+                $this->mrImportDeleteStaging($docnos);
+                $jumlah = count($docnos);
+            }
+        } catch (\Throwable $e) {
+            log_message('error', 'cancelImportMaterialRelease gagal: {pesan}', array('pesan' => $e->getMessage()));
+
+            return redirect()->to($redirect)->with('error', 'Gagal membersihkan staging: ' . $this->mrImportSafeError($e));
+        }
+
+        $this->mrImportSetBatch(array());
+
+        return redirect()->to($redirect)->with(
+            'success',
+            'Staging import Material Release dibersihkan' . ($jumlah > 0 ? ' (' . $jumlah . ' dokumen)' : '') . '.'
+        );
+    }
+
+
+    /* ===== HELPER DASAR IMPORT MATERIAL RELEASE ===== */
+
+    /** Hak akses input menu Material Release (I.R.A.8). */
+    private function mrImportAccess(): array
+    {
+        $role = trim((string) $this->session->get('roleid'));
+        $row  = $this->m_role->detail_user_akses($role, 'I.R.A.8')->getRowArray();
+
+        return is_array($row) ? $row : array();
+    }
+
+    private function mrImportCanInput(): bool
+    {
+        $akses = $this->mrImportAccess();
+
+        return isset($akses['a_input']) && trim((string) $akses['a_input']) === 't';
+    }
+
+    /** Tanggal login (dd-mm-yyyy); fallback tanggal hari ini. */
+    private function mrImportLoginDate(): string
+    {
+        $logindate = trim((string) $this->session->get('logindate'));
+
+        if ($logindate !== '' && strtotime($logindate) !== false) {
+            return date('d-m-Y', strtotime($logindate));
+        }
+
+        return date('d-m-Y');
+    }
+
+    /** Batch upload terakhir (nomor dokumen staging) disimpan di session. */
+    private function mrImportBatch(): array
+    {
+        $batch = $this->session->get('mr_import_batch');
+
+        return is_array($batch) ? $batch : array();
+    }
+
+    private function mrImportSetBatch(array $batch): void
+    {
+        if (empty($batch)) {
+            $this->session->remove('mr_import_batch');
+
+            return;
+        }
+
+        $this->session->set('mr_import_batch', $batch);
+    }
+
+    /** Cek ketersediaan tabel staging import Material Release. */
+    private function mrImportStagingReady(): bool
+    {
+        static $ready = null;
+
+        if ($ready !== null) {
+            return $ready;
+        }
+
+        try {
+            $row = $this->db->query(
+                "SELECT COUNT(*) AS jml
+                   FROM information_schema.tables
+                  WHERE table_schema = 'sc_im'
+                    AND table_name IN ('materialrelease_mst_imp', 'materialrelease_dtl_imp')"
+            )->getRowArray();
+
+            $ready = ((int) ($row['jml'] ?? 0) === 2);
+        } catch (\Throwable $e) {
+            log_message('error', 'mrImportStagingReady gagal: {pesan}', array('pesan' => $e->getMessage()));
+            $ready = false;
+        }
+
+        return $ready;
+    }
+
+
+    /** Baca file import (xlsx / xls / csv) menjadi array baris tanpa kunci kolom. */
+    private function mrImportReadRows(string $path, string $ext): array
+    {
+        if ($ext === 'csv') {
+            $rows   = array();
+            $handle = fopen($path, 'r');
+            if ($handle === false) {
+                return array();
+            }
+
+            $first     = fgets($handle);
+            $delimiter = (strpos((string) $first, ';') !== false && strpos((string) $first, ',') === false) ? ';' : ',';
+            rewind($handle);
+
+            while (($data = fgetcsv($handle, 0, $delimiter)) !== false) {
+                if (isset($data[0]) && is_string($data[0])) {
+                    $data[0] = preg_replace('/^\xEF\xBB\xBF/', '', $data[0]);
+                }
+                $rows[] = $data;
+            }
+            fclose($handle);
+
+            return $rows;
+        }
+
+        if (!class_exists('\PhpOffice\PhpSpreadsheet\IOFactory')) {
+            throw new \RuntimeException('Library PhpSpreadsheet tidak tersedia untuk membaca file Excel.');
+        }
+
+        $spreadsheet = \PhpOffice\PhpSpreadsheet\IOFactory::load($path);
+        $fallback    = array();
+
+        foreach ($spreadsheet->getAllSheets() as $index => $sheet) {
+            $rows = $sheet->toArray(null, true, true, false);
+            if ($index === 0) {
+                $fallback = $rows;
+            }
+
+            foreach (array_slice($rows, 0, 10) as $row) {
+                $judul = array();
+                foreach ((array) $row as $cell) {
+                    $judul[] = $this->mrImportNormHeader($cell);
+                }
+                if (in_array('NOBUKTI', $judul, true) && in_array('KODEBAHAN', $judul, true)) {
+                    return $rows;
+                }
+            }
+        }
+
+        return $fallback;
+    }
+
+    /** Normalisasi judul kolom: huruf besar tanpa spasi/tanda baca. */
+    private function mrImportNormHeader($value): string
+    {
+        return preg_replace('/[^A-Z0-9]/', '', strtoupper(trim((string) $value)));
+    }
+
+    /** Kontrak kolom template import Material Release. */
+    private function mrImportColumnMap(): array
+    {
+        return array(
+            'NOBUKTI'              => 'docno',
+            'NOMORBUKTI'           => 'docno',
+            'TANGGAL'              => 'tanggal',
+            'TGL'                  => 'tanggal',
+            'TANGGALDOKUMEN'       => 'tanggal',
+            'NOWOE'                => 'woeno',
+            'NOMORWOE'             => 'woeno',
+            'WOE'                  => 'woeno',
+            'NOWORKORDEREXECUTION' => 'woeno',
+            'NOWO'                 => 'wono',
+            'NOMORWO'              => 'wono',
+            'WO'                   => 'wono',
+            'WORKORDER'            => 'wono',
+            'NOWORKORDER'          => 'wono',
+            'NOBOM'                => 'bomno',
+            'NOMORBOM'             => 'bomno',
+            'BOM'                  => 'bomno',
+            'BARANGJADI'           => 'idbarang_jadi',
+            'KODEBARANGJADI'       => 'idbarang_jadi',
+            'IDBARANGJADI'         => 'idbarang_jadi',
+            'NAMABARANGJADI'       => 'nmbarang_jadi',
+            'BUILDFOR'             => 'buildfor',
+            'BUILDQTYFOR'          => 'buildfor',
+            'KODEGDG'              => 'kode_gdg',
+            'GUDANG'               => 'kode_gdg',
+            'KODEGUDANG'           => 'kode_gdg',
+            'BAGIAN'               => 'bagian',
+            'UNTUKBAGIAN'          => 'bagian',
+            'NOBATCHHEADER'        => 'batchno',
+            'BATCHHEADER'          => 'batchno',
+            'NOBATCHREFF'          => 'batchno',
+            'BATCHREFF'            => 'batchno',
+            'KETERANGANHEADER'     => 'keterangan_header',
+            'KODEBAHAN'            => 'idbarang',
+            'IDBARANG'             => 'idbarang',
+            'NAMABAHAN'            => 'nmbarang',
+            'JENIS'                => 'jenis',
+            'TYPE'                 => 'jenis',
+            'TIPE'                 => 'jenis',
+            'QTY'                  => 'qty',
+            'QUANTITY'             => 'qty',
+            'SATUAN'               => 'unit',
+            'NOBATCH'              => 'batch',
+            'NOMORBATCH'           => 'batch',
+            'BATCH'                => 'batch',
+            'KETERANGAN'           => 'keterangan',
+        );
+    }
+
+
+    /** Parser angka (desimal titik; koma ribuan dibuang bila perlu). */
+    private function mrImportParseAmount($value): float
+    {
+        if (is_int($value) || is_float($value)) {
+            return (float) $value;
+        }
+
+        $v = trim((string) $value);
+        if ($v === '') {
+            return 0.0;
+        }
+
+        $negative = (strpos($v, '(') !== false && strpos($v, ')') !== false) || strpos($v, '-') === 0;
+        $v = str_replace(array("\xc2\xa0", ' ', '(', ')'), '', $v);
+        $v = preg_replace('/[^0-9,.\-]/', '', $v);
+
+        if ($v === '' || $v === '-' || $v === '.' || $v === ',') {
+            return 0.0;
+        }
+
+        $commas = substr_count($v, ',');
+        $dots   = substr_count($v, '.');
+
+        if ($commas > 0 && $dots > 0) {
+            if (strrpos($v, ',') > strrpos($v, '.')) {
+                $v = str_replace(',', '.', str_replace('.', '', $v));
+            } else {
+                $v = str_replace(',', '', $v);
+            }
+        } elseif ($commas > 0) {
+            if ($commas > 1) {
+                $v = str_replace(',', '', $v);
+            } else {
+                list($left, $right) = explode(',', $v);
+                $v = strlen($right) === 3 ? $left . $right : $left . '.' . $right;
+            }
+        } elseif ($dots > 1) {
+            $v = str_replace('.', '', $v);
+        }
+
+        $v      = preg_replace('/[^0-9.\-]/', '', $v);
+        $number = is_numeric($v) ? (float) $v : 0.0;
+
+        return $negative ? -$number : $number;
+    }
+
+    /** Tanggal import ke format tampilan aplikasi (dd-mm-yyyy). */
+    private function mrImportParseDate(string $value): ?string
+    {
+        $value = trim($value);
+        if ($value === '') {
+            return null;
+        }
+
+        if (is_numeric($value) && (float) $value > 0 && (float) $value < 100000
+            && class_exists('\PhpOffice\PhpSpreadsheet\Shared\Date')) {
+            try {
+                return \PhpOffice\PhpSpreadsheet\Shared\Date::excelToDateTimeObject((float) $value)->format('d-m-Y');
+            } catch (\Throwable $e) {
+                return null;
+            }
+        }
+
+        if (preg_match('/^(\d{1,2})[-\/.](\d{1,2})[-\/.](\d{4})$/', $value, $m)) {
+            return checkdate((int) $m[2], (int) $m[1], (int) $m[3])
+                ? sprintf('%02d-%02d-%04d', (int) $m[1], (int) $m[2], (int) $m[3])
+                : null;
+        }
+
+        if (preg_match('/^(\d{4})[-\/.](\d{1,2})[-\/.](\d{1,2})$/', $value, $m)) {
+            return checkdate((int) $m[2], (int) $m[3], (int) $m[1])
+                ? sprintf('%02d-%02d-%04d', (int) $m[3], (int) $m[2], (int) $m[1])
+                : null;
+        }
+
+        return null;
+    }
+
+    /** Tanggal staging (dd-mm-yyyy) -> Y-m-d untuk kolom date. */
+    private function mrImportDbDate($value, string $fallback = ''): string
+    {
+        $value = trim((string) $value);
+        $date  = $value !== '' ? $this->mrImportParseDate($value) : null;
+
+        if ($date === null) {
+            if ($fallback !== '') {
+                return $fallback;
+            }
+
+            return date('Y-m-d');
+        }
+
+        $dt = \DateTime::createFromFormat('!d-m-Y', $date);
+
+        return $dt instanceof \DateTime ? $dt->format('Y-m-d') : date('Y-m-d');
+    }
+
+    /** Batch disimpan dalam huruf besar mengikuti grid input aplikasi. */
+    private function mrImportNormalizeBatch(string $batch): string
+    {
+        $batch = preg_replace('/\s+/', ' ', trim($batch));
+
+        return strtoupper((string) $batch);
+    }
+
+    /** Kunci pencocokan nama (huruf besar tanpa spasi/tanda baca). */
+    private function mrImportNameKey(string $value): string
+    {
+        return preg_replace('/[^A-Z0-9]/', '', strtoupper(trim($value)));
+    }
+
+    private function mrImportJenisValid(string $jenis): bool
+    {
+        return in_array(strtoupper(trim($jenis)), array('MATERIAL', 'COST', 'WIP'), true);
+    }
+
+    private function mrImportFieldLabel(string $field): string
+    {
+        $map = array(
+            'docdate'       => 'TANGGAL',
+            'woeno'         => 'NO.WOE',
+            'wono'          => 'NO.WO',
+            'bomno'         => 'NO.BOM',
+            'idbarang_jadi' => 'BARANG JADI',
+            'kode_gdg'      => 'KODE GDG',
+            'bagian'        => 'BAGIAN',
+            'batchno'       => 'NO. BATCH HEADER',
+        );
+
+        return $map[$field] ?? strtoupper($field);
+    }
+
+
+    /**
+     * Baca baris file import menjadi dokumen Material Release.
+     * Satu NO.BUKTI = satu dokumen (satu WO). Bila NO.BUKTI dikosongkan,
+     * baris digabung berdasarkan NO.WO + TANGGAL + KODE GDG dan nomor
+     * dokumen dibuat otomatis.
+     */
+    private function mrImportParseRows(array $rows, string $nama): array
+    {
+        $errors    = array();
+        $docIssues = array();
+
+        if (empty($rows)) {
+            return array(
+                'docs'    => array(),
+                'errors'  => array(array('row' => 0, 'docno' => '', 'message' => 'File kosong, tidak ada baris yang dapat dibaca.')),
+                'skipped' => array(),
+            );
+        }
+
+        $columnMap   = $this->mrImportColumnMap();
+        $headerIndex = null;
+        $headerCells = array();
+
+        foreach (array_slice($rows, 0, 10, true) as $idx => $row) {
+            $cells = array_map(array($this, 'mrImportNormHeader'), (array) $row);
+            if (in_array('NOBUKTI', $cells, true) && in_array('KODEBAHAN', $cells, true)) {
+                $headerIndex = $idx;
+                $headerCells = $cells;
+                break;
+            }
+        }
+
+        if ($headerIndex === null) {
+            return array(
+                'docs'    => array(),
+                'errors'  => array(array(
+                    'row'     => 1,
+                    'docno'   => '',
+                    'message' => 'Baris judul template (NO.BUKTI dan KODE BAHAN) tidak ditemukan. Gunakan template import Material Release.',
+                )),
+                'skipped' => array(),
+            );
+        }
+
+        $index = array();
+        foreach ($headerCells as $i => $label) {
+            if (isset($columnMap[$label]) && !isset($index[$columnMap[$label]])) {
+                $index[$columnMap[$label]] = $i;
+            }
+        }
+
+        $wajib   = array('docno' => 'NO.BUKTI', 'idbarang' => 'KODE BAHAN', 'qty' => 'QTY');
+        $missing = array();
+        foreach ($wajib as $key => $label) {
+            if (!array_key_exists($key, $index)) {
+                $missing[] = $label;
+            }
+        }
+        if (!empty($missing)) {
+            return array(
+                'docs'    => array(),
+                'errors'  => array(array(
+                    'row'     => $headerIndex + 1,
+                    'docno'   => '',
+                    'message' => 'Kolom template belum lengkap: ' . implode(', ', $missing) . '.',
+                )),
+                'skipped' => array(),
+            );
+        }
+
+        $logindate = $this->mrImportLoginDate();
+        $docs      = array();
+
+
+        foreach (array_slice($rows, $headerIndex + 1) as $offset => $row) {
+            $row      = (array) $row;
+            $excelRow = $headerIndex + 2 + $offset;
+
+            $isEmpty = true;
+            foreach ($index as $col) {
+                if (trim((string) ($row[$col] ?? '')) !== '') {
+                    $isEmpty = false;
+                    break;
+                }
+            }
+            if ($isEmpty) {
+                continue;
+            }
+
+            $cell = static function (string $key) use ($row, $index) {
+                return isset($index[$key]) ? trim((string) ($row[$index[$key]] ?? '')) : '';
+            };
+
+            $docnoRaw  = strtoupper($cell('docno'));
+            $kodeBahan = $cell('idbarang');
+            $qtyRaw    = $cell('qty');
+
+            // Baris rekap/total (tanpa NO.BUKTI dan KODE BAHAN) diabaikan.
+            if ($docnoRaw === '' && $kodeBahan === '') {
+                continue;
+            }
+
+            $wono    = strtoupper($cell('wono'));
+            $kodeGdg = strtoupper($cell('kode_gdg'));
+
+            $tanggalRaw = $cell('tanggal');
+            $tanggal    = $tanggalRaw === '' ? $logindate : ($this->mrImportParseDate($tanggalRaw) ?? '');
+
+            $jenis = strtoupper($cell('jenis'));
+            if ($jenis === '') {
+                $jenis = 'MATERIAL';
+            }
+            $qty = $this->mrImportParseAmount($qtyRaw);
+
+            if ($docnoRaw === '') {
+                if ($wono === '' || $kodeGdg === '') {
+                    $errors[] = array(
+                        'row'     => $excelRow,
+                        'docno'   => '',
+                        'message' => 'NO.BUKTI kosong: isi NO.WO dan KODE GDG agar nomor dokumen dapat dibuat otomatis.',
+                    );
+                    continue;
+                }
+                $docKey = 'AUTO|' . $wono . '|' . $tanggal . '|' . $kodeGdg;
+            } else {
+                $docKey = 'DOC|' . $docnoRaw;
+            }
+
+            $headerBag = array(
+                'docno'             => $docnoRaw,
+                'docdate'           => $tanggal,
+                'woeno'             => strtoupper($cell('woeno')),
+                'wono'              => $wono,
+                'bomno'             => strtoupper($cell('bomno')),
+                'idbarang_jadi'     => strtoupper($cell('idbarang_jadi')),
+                'nmbarang_jadi'     => strtoupper($cell('nmbarang_jadi')),
+                'buildfor'          => $this->mrImportParseAmount($cell('buildfor')),
+                'kode_gdg'          => $kodeGdg,
+                'bagian'            => strtoupper($cell('bagian')),
+                'batchno'           => strtoupper($cell('batchno')),
+                'keterangan_header' => strtoupper($cell('keterangan_header')),
+            );
+
+            $rowIssues = array();
+            if ($tanggal === '') {
+                $rowIssues[] = 'TANGGAL tidak valid, gunakan format DD/MM/YYYY dan tanggal harus ada pada kalender.';
+            }
+            if ($kodeBahan === '' && $jenis === 'MATERIAL') {
+                $rowIssues[] = 'KODE BAHAN wajib diisi untuk baris MATERIAL.';
+            }
+            if ($qtyRaw === '') {
+                $rowIssues[] = 'QTY wajib diisi.';
+            } elseif ($qty <= 0) {
+                $rowIssues[] = 'QTY harus lebih besar dari 0.';
+            }
+            if (!$this->mrImportJenisValid($jenis)) {
+                $rowIssues[] = 'JENIS "' . $jenis . '" tidak dikenal (MATERIAL / COST / WIP).';
+            }
+
+            if (!isset($docs[$docKey])) {
+                $docs[$docKey] = array_merge($headerBag, array(
+                    'auto'       => ($docnoRaw === ''),
+                    'source_row' => $excelRow,
+                    'details'    => array(),
+                ));
+            } else {
+                foreach (array('docdate', 'woeno', 'wono', 'bomno', 'idbarang_jadi', 'kode_gdg', 'bagian', 'batchno') as $f) {
+                    if ((string) $docs[$docKey][$f] !== (string) $headerBag[$f]) {
+                        $rowIssues[] = 'Isian ' . $this->mrImportFieldLabel($f) . ' berbeda dengan baris sebelumnya untuk dokumen yang sama.';
+                        break;
+                    }
+                }
+                if (abs((float) $docs[$docKey]['buildfor'] - (float) $headerBag['buildfor']) > 0.005) {
+                    $rowIssues[] = 'BUILD FOR berbeda dengan baris sebelumnya untuk dokumen yang sama.';
+                }
+
+                if ($docs[$docKey]['nmbarang_jadi'] === '' && $headerBag['nmbarang_jadi'] !== '') {
+                    $docs[$docKey]['nmbarang_jadi'] = $headerBag['nmbarang_jadi'];
+                }
+                if ($docs[$docKey]['keterangan_header'] === '' && $headerBag['keterangan_header'] !== '') {
+                    $docs[$docKey]['keterangan_header'] = $headerBag['keterangan_header'];
+                }
+                if ($docs[$docKey]['bagian'] === '' && $headerBag['bagian'] !== '') {
+                    $docs[$docKey]['bagian'] = $headerBag['bagian'];
+                }
+            }
+
+            $docnoForMsg = $docnoRaw !== '' ? $docnoRaw : '(otomatis ' . $wono . ')';
+
+            if (!empty($rowIssues)) {
+                foreach ($rowIssues as $msg) {
+                    $docIssues[$docKey][] = array('row' => $excelRow, 'message' => $msg, 'docno' => $docnoForMsg);
+                }
+                continue;
+            }
+
+            $docs[$docKey]['details'][] = array(
+                'row'            => $excelRow,
+                'doctype_detail' => $jenis,
+                'idbarang'       => strtoupper($kodeBahan),
+                'nmbarang'       => strtoupper($cell('nmbarang')),
+                'unit'           => strtoupper($cell('unit')),
+                'qty'            => round($qty, 6),
+                'batch'          => $this->mrImportNormalizeBatch($cell('batch')),
+                'description'    => strtoupper($cell('keterangan')),
+            );
+        }
+
+
+        if (empty($docs) && empty($errors)) {
+            $errors[] = array('row' => $headerIndex + 2, 'docno' => '', 'message' => 'Tidak ada baris data pada file.');
+        }
+
+        // Dokumen yang salah satu barisnya tidak lolos validasi struktural
+        // dilewati seluruhnya agar tidak masuk staging dalam keadaan tidak
+        // lengkap. Alasan ditampilkan pada panel "Dokumen Dilewati".
+        $skipped = array();
+        foreach ($docIssues as $docKey => $issues) {
+            unset($docs[$docKey]);
+
+            $alasan = array();
+            foreach ($issues as $issue) {
+                $alasan[$issue['message']] = ($alasan[$issue['message']] ?? 0) + 1;
+            }
+
+            $teks = array();
+            foreach ($alasan as $pesan => $jml) {
+                $teks[] = $jml > 1 ? $pesan . ' (' . $jml . ' baris)' : $pesan;
+            }
+
+            $skipped[] = array(
+                'docno'   => $issues[0]['docno'] ?? '',
+                'row'     => $issues[0]['row'] ?? '',
+                'rows'    => count($issues),
+                'message' => implode(' | ', $teks),
+            );
+        }
+
+        usort($skipped, static function ($a, $b) {
+            return ((int) ($a['row'] ?: 0)) <=> ((int) ($b['row'] ?: 0));
+        });
+
+        return array('docs' => $docs, 'errors' => $errors, 'skipped' => $skipped);
+    }
+
+    /**
+     * Lengkapi nomor dokumen: NO.BUKTI kosong -> dibuat otomatis mengikuti
+     * pola form input Material Release (prefix/ym/suffix + nomor urut).
+     */
+    private function mrImportAssignNumbers(array $docs): array
+    {
+        $prefix = 'PMR';
+
+        try {
+            $konf = $this->db->table('sc_mst.konfigurasi_umum')->select('materialrelease')->get()->getRowArray();
+            if (!empty($konf['materialrelease'])) {
+                $prefix = trim((string) $konf['materialrelease']);
+            }
+        } catch (\Throwable $e) {
+            $prefix = 'PMR';
+        }
+        if ($prefix === '') {
+            $prefix = 'PMR';
+        }
+
+        $logindate = $this->mrImportLoginDate();
+        $out       = array();
+        $used      = array();
+
+        foreach ($docs as $key => $doc) {
+            $docno = trim((string) ($doc['docno'] ?? ''));
+
+            if ($docno === '') {
+                $tanggal = trim((string) ($doc['docdate'] ?? ''));
+                $ym      = date('ym', strtotime($tanggal !== '' ? $tanggal : $logindate));
+                $cabang  = $this->mrImportResolveCabang($doc);
+                $docno   = $this->mrImportNextDocno($prefix, $ym, $cabang, $used);
+            }
+
+            $docno = strtoupper($docno);
+
+            if (isset($out[$docno])) {
+                // Dua dokumen berbeda menghasilkan nomor sama: beri nomor baru.
+                $ym    = date('ym', strtotime($doc['docdate'] !== '' ? $doc['docdate'] : $logindate));
+                $docno = $this->mrImportNextDocno($prefix, $ym, $this->mrImportResolveCabang($doc), $used);
+            }
+
+            $used[$docno]       = true;
+            $doc['docno']       = $docno;
+            $out[$docno]        = $doc;
+        }
+
+        return $out;
+    }
+
+    /** Cabang WO/WOE untuk membentuk suffix nomor dokumen. */
+    private function mrImportResolveCabang(array $doc): string
+    {
+        $cabang = '';
+
+        try {
+            $woeno = trim((string) ($doc['woeno'] ?? ''));
+            $wono  = trim((string) ($doc['wono'] ?? ''));
+            $bomno = trim((string) ($doc['bomno'] ?? ''));
+
+            if ($woeno !== '') {
+                $row = $this->db->query(
+                    "SELECT BTRIM(COALESCE(cabang, '')) AS cabang FROM sc_trx.woe WHERE BTRIM(docno) = ? LIMIT 1",
+                    array($woeno)
+                )->getRowArray();
+                if (!empty($row['cabang'])) {
+                    $cabang = trim((string) $row['cabang']);
+                }
+            }
+
+            if ($cabang === '' && $wono !== '' && $bomno !== '') {
+                $row = $this->db->query(
+                    "SELECT BTRIM(COALESCE(cabang, '')) AS cabang
+                       FROM sc_trx.workingorder_bom_mst
+                      WHERE BTRIM(COALESCE(docref, '')) = ? AND BTRIM(docno) = ?
+                      ORDER BY docdate DESC LIMIT 1",
+                    array($wono, $bomno)
+                )->getRowArray();
+                if (!empty($row['cabang'])) {
+                    $cabang = trim((string) $row['cabang']);
+                }
+            }
+
+            if ($cabang === '' && $wono !== '') {
+                $row = $this->db->query(
+                    "SELECT BTRIM(COALESCE(cabang, '')) AS cabang FROM sc_trx.workingorder_mst WHERE BTRIM(docno) = ? LIMIT 1",
+                    array($wono)
+                )->getRowArray();
+                if (!empty($row['cabang'])) {
+                    $cabang = trim((string) $row['cabang']);
+                }
+            }
+        } catch (\Throwable $e) {
+            log_message('error', 'mrImportResolveCabang gagal: {pesan}', array('pesan' => $e->getMessage()));
+        }
+
+        return $cabang;
+    }
+
+
+    /** Suffix nomor dokumen berdasarkan cabang (PT / PA / PB). */
+    private function mrImportSuffixCabang(string $cabang): string
+    {
+        $cabang = trim($cabang);
+        if ($cabang === '') {
+            return '';
+        }
+
+        $nmbranch = '';
+
+        try {
+            $row = $this->db->query(
+                "SELECT BTRIM(COALESCE(nmbranch, '')) AS nmbranch FROM sc_mst.branchjob WHERE BTRIM(idbranch) = ? LIMIT 1",
+                array($cabang)
+            )->getRowArray();
+            if (!empty($row['nmbranch'])) {
+                $nmbranch = trim((string) $row['nmbranch']);
+            }
+        } catch (\Throwable $e) {
+            $nmbranch = '';
+        }
+
+        $key = strtoupper(preg_replace('/[^A-Z0-9]/', '', $nmbranch));
+        $map = array(
+            'PTJATIMTAMANSTEELMFG' => 'PT',
+            'PT'                   => 'PT',
+            'PLANTI'               => 'PA',
+            'PLANT1'               => 'PA',
+            'PLANTII'              => 'PB',
+            'PLANT2'               => 'PB',
+        );
+
+        return $map[$key] ?? '';
+    }
+
+    /** Apakah nomor dokumen sudah dipakai (transaksi / draft / staging). */
+    private function mrImportDocnoExists(string $docno): bool
+    {
+        $docno = trim($docno);
+        if ($docno === '') {
+            return true;
+        }
+
+        try {
+            $row = $this->db->query(
+                "SELECT 1 AS ada
+                   FROM (
+                        SELECT docno FROM sc_trx.materialrelease_mst WHERE BTRIM(docno) = ?
+                        UNION ALL
+                        SELECT docno FROM sc_tmp.materialrelease_mst WHERE BTRIM(docno) = ?
+                        UNION ALL
+                        SELECT docno FROM sc_im.materialrelease_mst_imp WHERE BTRIM(docno) = ?
+                   ) x LIMIT 1",
+                array($docno, $docno, $docno)
+            )->getRowArray();
+
+            return !empty($row);
+        } catch (\Throwable $e) {
+            // Tabel staging mungkin belum ada: cukup cek transaksi.
+            try {
+                $row = $this->db->query(
+                    "SELECT 1 AS ada FROM sc_trx.materialrelease_mst WHERE BTRIM(docno) = ? LIMIT 1",
+                    array($docno)
+                )->getRowArray();
+
+                return !empty($row);
+            } catch (\Throwable $e2) {
+                return false;
+            }
+        }
+    }
+
+    /** Nomor dokumen berikutnya untuk prefix / bulan / suffix tertentu. */
+    private function mrImportNextDocno(string $prefix, string $ym, string $cabang, array $used): string
+    {
+        $suffix = $this->mrImportSuffixCabang($cabang);
+        $like   = $prefix . '/' . $ym . '/' . $suffix;
+
+        $next = 1;
+
+        try {
+            $row = $this->db->query(
+                "SELECT BTRIM(docno) AS docno
+                   FROM sc_trx.materialrelease_mst
+                  WHERE BTRIM(docno) LIKE ?
+                  ORDER BY BTRIM(docno) DESC
+                  LIMIT 1",
+                array($like . '%')
+            )->getRowArray();
+
+            if (!empty($row['docno']) && preg_match('/(\d+)$/', trim((string) $row['docno']), $m)) {
+                $next = ((int) $m[1]) + 1;
+            }
+        } catch (\Throwable $e) {
+            $next = 1;
+        }
+
+        $candidate = $like . str_pad((string) $next, 4, '0', STR_PAD_LEFT);
+
+        while (isset($used[$candidate]) || $this->mrImportDocnoExists($candidate)) {
+            $next++;
+            $candidate = $like . str_pad((string) $next, 4, '0', STR_PAD_LEFT);
+        }
+
+        return $candidate;
+    }
+
+
+    /* ===== HELPER STAGING IMPORT MATERIAL RELEASE ===== */
+
+    /** Tulis hasil parsing ke staging import (header + detail). */
+    private function mrImportWriteStaging(array $docs, string $nama, string $now): void
+    {
+        $db = $this->db;
+
+        $headerRows = array();
+        $detailRows = array();
+
+        foreach ($docs as $doc) {
+            $headerRows[] = array(
+                'docno'         => $doc['docno'],
+                'doctype'       => 'materialrelease',
+                'cabang'        => (string) ($doc['cabang'] ?? ''),
+                'pemohon'       => strtoupper($nama),
+                'docdate'       => (string) ($doc['docdate'] ?? ''),
+                'idlocation'    => (string) ($doc['kode_gdg'] ?? ($doc['idlocation'] ?? '')),
+                'nmlocation'    => (string) ($doc['nmlocation'] ?? ''),
+                'woeno'         => (string) ($doc['woeno'] ?? ''),
+                'wono'          => (string) ($doc['wono'] ?? ''),
+                'bomno'         => (string) ($doc['bomno'] ?? ''),
+                'idbarang_jadi' => (string) ($doc['idbarang_jadi'] ?? ''),
+                'nmbarang_jadi' => (string) ($doc['nmbarang_jadi'] ?? ''),
+                'buildfor'      => (float) ($doc['buildfor'] ?? 0),
+                'buildunit'     => (string) ($doc['buildunit'] ?? ''),
+                'batchno'       => (string) ($doc['batchno'] ?? ''),
+                'bagian'        => (string) ($doc['bagian'] ?? ''),
+                'keterangan'    => (string) ($doc['keterangan_header'] ?? ''),
+                'status'        => 'E',
+                'total_item'    => count($doc['details']),
+                'source_row'    => (int) ($doc['source_row'] ?? 0),
+                'inputby'       => $nama,
+                'inputdate'     => $now,
+                'updateby'      => $nama,
+                'updatedate'    => $now,
+            );
+
+            $line = 0;
+            foreach ($doc['details'] as $dtl) {
+                $line++;
+                $detailRows[] = array(
+                    'docno'          => $doc['docno'],
+                    'idurut_view'    => $line,
+                    'source_row'     => (int) ($dtl['row'] ?? 0),
+                    'idbarang'       => (string) ($dtl['idbarang'] ?? ''),
+                    'nmbarang'       => (string) ($dtl['nmbarang'] ?? ''),
+                    'unit'           => (string) ($dtl['unit'] ?? ''),
+                    'qty'            => (float) ($dtl['qty'] ?? 0),
+                    'spec'           => (string) ($dtl['batch'] ?? ''),
+                    'description'    => (string) ($dtl['description'] ?? ''),
+                    'issub'          => 'F',
+                    'doctype_detail' => (string) ($dtl['doctype_detail'] ?? 'MATERIAL'),
+                    'idbarang_bom'   => (string) ($dtl['idbarang'] ?? ''),
+                    'status'         => 'E',
+                    'harga'          => 0,
+                    'inputby'        => $nama,
+                    'inputdate'      => $now,
+                    'iduniq'         => hash('sha256', 'MRIMPORT|' . $doc['docno'] . '|' . $line . '|' . $nama . '|' . $now),
+                );
+            }
+        }
+
+        foreach (array_chunk($headerRows, 100) as $chunk) {
+            $db->table('sc_im.materialrelease_mst_imp')->insertBatch($chunk);
+        }
+
+        foreach (array_chunk($detailRows, 200) as $chunk) {
+            $db->table('sc_im.materialrelease_dtl_imp')->insertBatch($chunk);
+        }
+    }
+
+    /** Bersihkan seluruh staging import Material Release. */
+    private function mrImportPurgeAllStaging(): void
+    {
+        $this->db->query('DELETE FROM sc_im.materialrelease_dtl_imp');
+        $this->db->query('DELETE FROM sc_im.materialrelease_mst_imp');
+    }
+
+    /** Hapus staging (detail lalu header) untuk daftar nomor dokumen. */
+    private function mrImportDeleteStaging(array $docnos): void
+    {
+        $docnos = array_values(array_unique(array_filter(
+            array_map(static function ($d) { return trim((string) $d); }, $docnos),
+            static function ($d) { return $d !== ''; }
+        )));
+
+        if (empty($docnos)) {
+            return;
+        }
+
+        $in = implode(',', array_fill(0, count($docnos), '?'));
+
+        $this->db->query("DELETE FROM sc_im.materialrelease_dtl_imp WHERE BTRIM(docno) IN ($in)", $docnos);
+        $this->db->query("DELETE FROM sc_im.materialrelease_mst_imp WHERE BTRIM(docno) IN ($in)", $docnos);
+    }
+
+
+    /** Ambil data staging import milik batch terakhir (header + detail). */
+    private function mrImportLoadStaging(string $nama): array
+    {
+        $batch  = $this->mrImportBatch();
+        $docnos = isset($batch['docs']) && is_array($batch['docs'])
+            ? array_values(array_filter(array_map(static function ($d) { return trim((string) $d); }, $batch['docs'])))
+            : array();
+
+        if (empty($docnos)) {
+            return array('headers' => array(), 'details' => array());
+        }
+
+        $in = implode(',', array_fill(0, count($docnos), '?'));
+
+        $headers = $this->db->query(
+            "SELECT BTRIM(docno)                    AS docno,
+                    BTRIM(COALESCE(doctype, ''))   AS doctype,
+                    BTRIM(COALESCE(cabang, ''))    AS cabang,
+                    BTRIM(COALESCE(pemohon, ''))   AS pemohon,
+                    BTRIM(COALESCE(docdate, ''))   AS docdate,
+                    BTRIM(COALESCE(idlocation, '')) AS idlocation,
+                    BTRIM(COALESCE(nmlocation, '')) AS nmlocation,
+                    BTRIM(COALESCE(woeno, ''))     AS woeno,
+                    BTRIM(COALESCE(wono, ''))      AS wono,
+                    BTRIM(COALESCE(bomno, ''))     AS bomno,
+                    BTRIM(COALESCE(idbarang_jadi, '')) AS idbarang_jadi,
+                    COALESCE(nmbarang_jadi, '')    AS nmbarang_jadi,
+                    COALESCE(buildfor, 0)          AS buildfor,
+                    BTRIM(COALESCE(buildunit, '')) AS buildunit,
+                    BTRIM(COALESCE(batchno, ''))   AS batchno,
+                    BTRIM(COALESCE(bagian, ''))    AS bagian,
+                    COALESCE(keterangan, '')       AS keterangan,
+                    BTRIM(COALESCE(status, ''))    AS status,
+                    COALESCE(total_item, 0)        AS total_item,
+                    COALESCE(source_row, 0)        AS source_row
+               FROM sc_im.materialrelease_mst_imp
+              WHERE BTRIM(docno) IN ($in)
+                AND COALESCE(inputby, '') = ?
+              ORDER BY docno",
+            array_merge($docnos, array($nama))
+        )->getResultArray();
+
+        $details = $this->db->query(
+            "SELECT BTRIM(docno)                    AS docno,
+                    COALESCE(idurut_view, 0)       AS idurut_view,
+                    COALESCE(source_row, 0)        AS source_row,
+                    BTRIM(COALESCE(idbarang, ''))  AS idbarang,
+                    COALESCE(nmbarang, '')         AS nmbarang,
+                    BTRIM(COALESCE(unit, ''))      AS unit,
+                    BTRIM(COALESCE(doctype_detail, 'MATERIAL')) AS doctype_detail,
+                    COALESCE(qty, 0)               AS qty,
+                    BTRIM(COALESCE(spec, ''))      AS spec,
+                    COALESCE(description, '')      AS description,
+                    COALESCE(harga, 0)             AS harga,
+                    BTRIM(COALESCE(iduniq, ''))    AS iduniq
+               FROM sc_im.materialrelease_dtl_imp
+              WHERE BTRIM(docno) IN ($in)
+                AND COALESCE(inputby, '') = ?
+              ORDER BY docno, COALESCE(idurut_view, 0), id",
+            array_merge($docnos, array($nama))
+        )->getResultArray();
+
+        return array('headers' => $headers, 'details' => $details);
+    }
+
+    /** Nomor dokumen yang sudah ada pada transaksi Material Release final. */
+    private function mrImportExistingDocnos(array $docnos): array
+    {
+        $docnos = array_values(array_unique(array_filter(
+            array_map(static function ($d) { return trim((string) $d); }, $docnos),
+            static function ($d) { return $d !== ''; }
+        )));
+
+        if (empty($docnos)) {
+            return array();
+        }
+
+        $in   = implode(',', array_fill(0, count($docnos), '?'));
+        $bind = array_merge($docnos, $docnos);
+
+        $rows = $this->db->query(
+            "SELECT DISTINCT BTRIM(docno) AS docno FROM (
+                 SELECT docno FROM sc_trx.materialrelease_mst WHERE BTRIM(docno) IN ($in)
+                 UNION
+                 SELECT docno FROM sc_trx.materialrelease_dtl WHERE BTRIM(docno) IN ($in)
+             ) x",
+            $bind
+        )->getResultArray();
+
+        $out = array();
+        foreach ($rows as $row) {
+            $docno = trim((string) ($row['docno'] ?? ''));
+            if ($docno !== '') {
+                $out[] = $docno;
+            }
+        }
+
+        return $out;
+    }
+
+
+    /* ===== HELPER MASTER IMPORT MATERIAL RELEASE ===== */
+
+    private function mrImportCodes(array $values): array
+    {
+        return array_values(array_unique(array_filter(array_map(static function ($v) {
+            return trim((string) $v);
+        }, $values), static function ($v) {
+            return $v !== '';
+        })));
+    }
+
+    /** Master gudang: idlocation => [idlocation, nmlocation, idbranchjob]. */
+    private function mrImportLoadLocations(array $codes): array
+    {
+        $codes = $this->mrImportCodes($codes);
+        if (empty($codes)) {
+            return array();
+        }
+
+        $in   = implode(',', array_fill(0, count($codes), '?'));
+        $rows = $this->db->query(
+            "SELECT BTRIM(idlocation)                AS idlocation,
+                    BTRIM(COALESCE(nmlocation, ''))  AS nmlocation,
+                    BTRIM(COALESCE(idbranchjob, '')) AS idbranchjob
+               FROM sc_mst.mlocation
+              WHERE BTRIM(idlocation) IN ($in)",
+            $codes
+        )->getResultArray();
+
+        $map = array();
+        foreach ($rows as $row) {
+            $id = trim((string) $row['idlocation']);
+            if ($id !== '') {
+                $map[$id] = array(
+                    'idlocation'  => $id,
+                    'nmlocation'  => trim((string) $row['nmlocation']),
+                    'idbranchjob' => trim((string) $row['idbranchjob']),
+                );
+            }
+        }
+
+        return $map;
+    }
+
+    /** Master cabang: idbranch => nmbranch. */
+    private function mrImportLoadBranches(array $codes): array
+    {
+        $codes = $this->mrImportCodes($codes);
+        if (empty($codes)) {
+            return array();
+        }
+
+        $in   = implode(',', array_fill(0, count($codes), '?'));
+        $rows = $this->db->query(
+            "SELECT BTRIM(idbranch)               AS idbranch,
+                    BTRIM(COALESCE(nmbranch, '')) AS nmbranch
+               FROM sc_mst.branchjob
+              WHERE BTRIM(idbranch) IN ($in)",
+            $codes
+        )->getResultArray();
+
+        $map = array();
+        foreach ($rows as $row) {
+            $id = trim((string) $row['idbranch']);
+            if ($id !== '') {
+                $map[$id] = trim((string) $row['nmbranch']);
+            }
+        }
+
+        return $map;
+    }
+
+    /**
+     * Seluruh cabang: idbranch => nmbranch.
+     * Dipakai kroscek Material Release karena cabang dokumen diturunkan dari
+     * WO / WOE (bukan dari isian file), sehingga tidak bisa di-preload per kode.
+     */
+    private function mrImportLoadAllBranches(): array
+    {
+        $rows = $this->db->query(
+            "SELECT BTRIM(idbranch)               AS idbranch,
+                    BTRIM(COALESCE(nmbranch, '')) AS nmbranch
+               FROM sc_mst.branchjob"
+        )->getResultArray();
+
+        $map = array();
+        foreach ($rows as $row) {
+            $id = trim((string) $row['idbranch']);
+            if ($id !== '') {
+                $map[$id] = trim((string) $row['nmbranch']);
+            }
+        }
+
+        return $map;
+    }
+
+    /** Master barang: idbarang => [nmbarang, unit, ppersediaan]. */
+    private function mrImportLoadItems(array $codes): array
+    {
+        $codes = $this->mrImportCodes($codes);
+        if (empty($codes)) {
+            return array();
+        }
+
+        $in   = implode(',', array_fill(0, count($codes), '?'));
+        $rows = $this->db->query(
+            "SELECT BTRIM(idbarang)                 AS idbarang,
+                    BTRIM(COALESCE(nmbarang, ''))    AS nmbarang,
+                    BTRIM(COALESCE(unit, ''))        AS unit,
+                    BTRIM(COALESCE(ppersediaan, '')) AS ppersediaan
+               FROM sc_mst.mbarang
+              WHERE BTRIM(idbarang) IN ($in)",
+            $codes
+        )->getResultArray();
+
+        $map = array();
+        foreach ($rows as $row) {
+            $id = trim((string) $row['idbarang']);
+            if ($id !== '') {
+                $map[$id] = array(
+                    'idbarang'    => $id,
+                    'nmbarang'    => trim((string) $row['nmbarang']),
+                    'unit'        => trim((string) $row['unit']),
+                    'ppersediaan' => trim((string) $row['ppersediaan']),
+                );
+            }
+        }
+
+        return $map;
+    }
+
+    /**
+     * Satuan yang terdaftar per barang (sc_mst.mbarang_unit).
+     * Hasil: item => [units => [UNIT => true], default => UNIT].
+     */
+    private function mrImportLoadItemUnits(array $codes): array
+    {
+        $codes = $this->mrImportCodes($codes);
+        if (empty($codes)) {
+            return array();
+        }
+
+        $map = array();
+
+        try {
+            $in   = implode(',', array_fill(0, count($codes), '?'));
+            $rows = $this->db->query(
+                "SELECT BTRIM(idbarang)              AS idbarang,
+                        BTRIM(idunit)                AS idunit,
+                        BTRIM(COALESCE(cdefault, '')) AS cdefault
+                   FROM sc_mst.mbarang_unit
+                  WHERE BTRIM(idbarang) IN ($in)",
+                $codes
+            )->getResultArray();
+
+            foreach ($rows as $row) {
+                $id   = trim((string) $row['idbarang']);
+                $unit = strtoupper(trim((string) $row['idunit']));
+                if ($id === '' || $unit === '') {
+                    continue;
+                }
+
+                if (!isset($map[$id])) {
+                    $map[$id] = array('units' => array(), 'default' => '');
+                }
+
+                $map[$id]['units'][$unit] = true;
+                if (strtoupper(trim((string) $row['cdefault'])) === 'YES' && $map[$id]['default'] === '') {
+                    $map[$id]['default'] = $unit;
+                }
+            }
+        } catch (\Throwable $e) {
+            log_message('error', 'mrImportLoadItemUnits gagal: {pesan}', array('pesan' => $e->getMessage()));
+        }
+
+        return $map;
+    }
+
+    /** Status & cabang WO: wono => [status, cabang]. */
+    private function mrImportLoadWoInfo(array $wonos): array
+    {
+        $wonos = $this->mrImportCodes($wonos);
+        if (empty($wonos)) {
+            return array();
+        }
+
+        $in   = implode(',', array_fill(0, count($wonos), '?'));
+        $rows = $this->db->query(
+            "SELECT BTRIM(docno)                 AS docno,
+                    BTRIM(COALESCE(status, ''))  AS status,
+                    BTRIM(COALESCE(cabang, ''))  AS cabang
+               FROM sc_trx.workingorder_mst
+              WHERE BTRIM(docno) IN ($in)",
+            $wonos
+        )->getResultArray();
+
+        $map = array();
+        foreach ($rows as $row) {
+            $id = trim((string) $row['docno']);
+            if ($id !== '') {
+                $map[$id] = array(
+                    'status' => strtoupper(trim((string) $row['status'])),
+                    'cabang' => trim((string) $row['cabang']),
+                );
+            }
+        }
+
+        return $map;
+    }
+
+    /**
+     * BOM WO: key "wono|bomno" => [idbarang_jadi, buildfor, buildunit,
+     * cabang, status].
+     */
+    private function mrImportLoadBomMst(array $wonos): array
+    {
+        $wonos = $this->mrImportCodes($wonos);
+        if (empty($wonos)) {
+            return array();
+        }
+
+        $in   = implode(',', array_fill(0, count($wonos), '?'));
+        $rows = $this->db->query(
+            "SELECT BTRIM(COALESCE(docref, ''))    AS docref,
+                    BTRIM(docno)                   AS docno,
+                    BTRIM(COALESCE(idbarang_jadi, '')) AS idbarang_jadi,
+                    COALESCE(buildfor, 0)          AS buildfor,
+                    BTRIM(COALESCE(buildunit, '')) AS buildunit,
+                    BTRIM(COALESCE(cabang, ''))    AS cabang,
+                    BTRIM(COALESCE(status, ''))    AS status
+               FROM sc_trx.workingorder_bom_mst
+              WHERE BTRIM(COALESCE(docref, '')) IN ($in)",
+            $wonos
+        )->getResultArray();
+
+        $map = array();
+        foreach ($rows as $row) {
+            $wono = trim((string) $row['docref']);
+            $bom  = trim((string) $row['docno']);
+            if ($wono === '' || $bom === '') {
+                continue;
+            }
+            $map[$wono . '|' . $bom] = array(
+                'idbarang_jadi' => trim((string) $row['idbarang_jadi']),
+                'buildfor'      => (float) $row['buildfor'],
+                'buildunit'     => trim((string) $row['buildunit']),
+                'cabang'        => trim((string) $row['cabang']),
+                'status'        => strtoupper(trim((string) $row['status'])),
+            );
+        }
+
+        return $map;
+    }
+
+    /** QTY BOM material per WO: wono => [idbarang => qty]. */
+    private function mrImportLoadBomDtl(array $wonos): array
+    {
+        $wonos = $this->mrImportCodes($wonos);
+        if (empty($wonos)) {
+            return array();
+        }
+
+        $in   = implode(',', array_fill(0, count($wonos), '?'));
+        $rows = $this->db->query(
+            "SELECT BTRIM(docref)              AS docref,
+                    BTRIM(idbarang)            AS idbarang,
+                    COALESCE(SUM(qty), 0)      AS qty
+               FROM sc_trx.workingorder_bom_dtl
+              WHERE BTRIM(docref) IN ($in)
+                AND UPPER(BTRIM(COALESCE(doctype_detail, 'MATERIAL'))) = 'MATERIAL'
+              GROUP BY 1, 2",
+            $wonos
+        )->getResultArray();
+
+        $map = array();
+        foreach ($rows as $row) {
+            $wono = trim((string) $row['docref']);
+            $idb  = trim((string) $row['idbarang']);
+            if ($wono === '' || $idb === '') {
+                continue;
+            }
+            if (!isset($map[$wono])) {
+                $map[$wono] = array();
+            }
+            $map[$wono][$idb] = (float) $row['qty'];
+        }
+
+        return $map;
+    }
+
+
+
+    /** WOE: docno => [status, wono, bomno, idbarang_jadi, buildfor, bagian, cabang]. */
+    private function mrImportLoadWoe(array $docnos): array
+    {
+        $docnos = $this->mrImportCodes($docnos);
+        if (empty($docnos)) {
+            return array();
+        }
+
+        $in   = implode(',', array_fill(0, count($docnos), '?'));
+        $rows = $this->db->query(
+            "SELECT BTRIM(docno)                     AS docno,
+                    BTRIM(COALESCE(status, ''))      AS status,
+                    BTRIM(COALESCE(wono, ''))        AS wono,
+                    BTRIM(COALESCE(bomno, ''))       AS bomno,
+                    BTRIM(COALESCE(idbarang_jadi, '')) AS idbarang_jadi,
+                    COALESCE(buildfor, 0)            AS buildfor,
+                    BTRIM(COALESCE(bagian, ''))      AS bagian,
+                    BTRIM(COALESCE(cabang, ''))      AS cabang
+               FROM sc_trx.woe
+              WHERE BTRIM(docno) IN ($in)",
+            $docnos
+        )->getResultArray();
+
+        $map = array();
+        foreach ($rows as $row) {
+            $id = trim((string) $row['docno']);
+            if ($id !== '') {
+                $map[$id] = array(
+                    'status'        => strtoupper(trim((string) $row['status'])),
+                    'wono'          => trim((string) $row['wono']),
+                    'bomno'         => trim((string) $row['bomno']),
+                    'idbarang_jadi' => trim((string) $row['idbarang_jadi']),
+                    'buildfor'      => (float) $row['buildfor'],
+                    'bagian'        => trim((string) $row['bagian']),
+                    'cabang'        => trim((string) $row['cabang']),
+                );
+            }
+        }
+
+        return $map;
+    }
+
+    /**
+     * Qty material yang sudah dirilis (MR final non-cancel) per WO:
+     * wono => [idbarang => qty].
+     */
+    private function mrImportReleasedQty(array $wonos): array
+    {
+        $wonos = $this->mrImportCodes($wonos);
+        if (empty($wonos)) {
+            return array();
+        }
+
+        $in   = implode(',', array_fill(0, count($wonos), '?'));
+        $rows = $this->db->query(
+            "SELECT BTRIM(h.wono)              AS wono,
+                    BTRIM(d.idbarang)          AS idbarang,
+                    COALESCE(SUM(d.qty), 0)    AS qty
+               FROM sc_trx.materialrelease_dtl d
+               JOIN sc_trx.materialrelease_mst h
+                 ON BTRIM(h.docno) = BTRIM(d.docno)
+              WHERE BTRIM(COALESCE(h.wono, '')) IN ($in)
+                AND UPPER(BTRIM(COALESCE(h.status, ''))) NOT IN ('C', 'D')
+                AND UPPER(BTRIM(COALESCE(d.doctype_detail, 'MATERIAL'))) = 'MATERIAL'
+              GROUP BY 1, 2",
+            $wonos
+        )->getResultArray();
+
+        $map = array();
+        foreach ($rows as $row) {
+            $wono = trim((string) $row['wono']);
+            $idb  = trim((string) $row['idbarang']);
+            if ($wono === '' || $idb === '') {
+                continue;
+            }
+            if (!isset($map[$wono])) {
+                $map[$wono] = array();
+            }
+            $map[$wono][$idb] = (float) $row['qty'];
+        }
+
+        return $map;
+    }
+
+
+    /**
+     * Booking qty pada draft Material Release aktif (status E/I) per
+     * gudang + barang + batch, plus daftar docnotmp (draft edit) supaya
+     * pergerakan dokumen lama tidak dihitung dobel.
+     */
+    private function mrImportDraftBookings(array $locations): array
+    {
+        $locations = $this->mrImportCodes($locations);
+        if (empty($locations)) {
+            return array('rows' => array(), 'edit' => array());
+        }
+
+        $in   = implode(',', array_fill(0, count($locations), '?'));
+        $rows = $this->db->query(
+            "SELECT BTRIM(h.idlocation)                   AS idlocation,
+                    BTRIM(d.idbarang)                     AS idbarang,
+                    UPPER(BTRIM(COALESCE(d.spec, '')))    AS batch,
+                    COALESCE(SUM(d.qty), 0)               AS qty,
+                    h.docdate                             AS docdate,
+                    BTRIM(COALESCE(h.docnotmp, ''))       AS docnotmp
+               FROM sc_tmp.materialrelease_dtl d
+               JOIN sc_tmp.materialrelease_mst h
+                 ON BTRIM(h.docno) = BTRIM(d.docno)
+              WHERE UPPER(BTRIM(COALESCE(h.status, ''))) IN ('E', 'I')
+                AND BTRIM(COALESCE(h.idlocation, '')) IN ($in)
+              GROUP BY 1, 2, 3, h.docdate, 6",
+            $locations
+        )->getResultArray();
+
+        $list = array();
+        $edit = array();
+
+        foreach ($rows as $row) {
+            $loc   = trim((string) $row['idlocation']);
+            $item  = trim((string) $row['idbarang']);
+            $batch = strtoupper(trim((string) $row['batch']));
+            $qty   = (float) $row['qty'];
+            $date  = $this->mrImportDbDate((string) ($row['docdate'] ?? ''));
+            $dtnp  = trim((string) $row['docnotmp']);
+
+            if ($dtnp !== '') {
+                $edit[$dtnp] = true;
+            }
+
+            if ($loc === '' || $item === '' || $qty == 0.0) {
+                continue;
+            }
+
+            $list[] = array(
+                'idlocation' => $loc,
+                'idbarang'   => $item,
+                'batch'      => $batch,
+                'qty'        => $qty,
+                'date'       => $date,
+            );
+        }
+
+        return array('rows' => $list, 'edit' => $edit);
+    }
+
+    /**
+     * Saldo stok gudang per barang + batch s/d tanggal dokumen.
+     * Hasil: [loc|Y-m-d][item|BATCH] = qty.
+     */
+    private function mrImportStockMap(array $pairs, array $editDocnos): array
+    {
+        $cache = array();
+
+        foreach ($pairs as $pair) {
+            $loc  = trim((string) ($pair['loc'] ?? ''));
+            $date = trim((string) ($pair['date'] ?? ''));
+
+            if ($loc === '' || $date === '') {
+                continue;
+            }
+
+            $key = $loc . '|' . $date;
+            if (isset($cache[$key])) {
+                continue;
+            }
+
+            $params   = array($loc, $date);
+            $whereDoc = '';
+
+            if (!empty($editDocnos)) {
+                $edits    = array_values($editDocnos);
+                $in       = implode(',', array_fill(0, count($edits), '?'));
+                $whereDoc = " AND BTRIM(COALESCE(docno, '')) NOT IN ($in)";
+                $params   = array_merge($params, $edits);
+            }
+
+            $rows = $this->db->query(
+                "SELECT BTRIM(idbarang)                    AS idbarang,
+                        UPPER(BTRIM(COALESCE(batch, '')))  AS batch,
+                        COALESCE(SUM(COALESCE(qty_in, 0) - COALESCE(qty_out, 0)), 0) AS stock
+                   FROM sc_trx.stkblc
+                  WHERE BTRIM(idlocation) = ?
+                    AND COALESCE(grouptype, 'STOCK') = 'STOCK'
+                    AND docdate <= ?$whereDoc
+                  GROUP BY 1, 2",
+                $params
+            )->getResultArray();
+
+            $map = array();
+            foreach ($rows as $row) {
+                $idb   = trim((string) $row['idbarang']);
+                $batch = strtoupper(trim((string) $row['batch']));
+                if ($idb === '') {
+                    continue;
+                }
+                $map[$idb . '|' . $batch] = (float) $row['stock'];
+            }
+
+            $cache[$key] = $map;
+        }
+
+        return $cache;
+    }
+
+
+    /**
+     * Kroscek staging Material Release terhadap transaksi final:
+     * WO / BOM / barang jadi / build for, master gudang / bagian / barang /
+     * satuan, duplikat nomor dokumen, periode tutup, stok gudang + batch +
+     * tanggal, dan ketersediaan HPP.
+     */
+    private function mrImportCrosscheck(array $headers, array $details): array
+    {
+        if (empty($headers)) {
+            return array('docs' => array(), 'errors' => array(), 'ok' => false);
+        }
+
+        $errors = array();
+
+        $detailsByDoc = array();
+        $docnos       = array();
+        $locations    = array();
+        $items        = array();
+        $wonos        = array();
+        $bomnos       = array();
+        $woenos       = array();
+        $cabangs      = array();
+
+        foreach ($headers as $header) {
+            $docno = trim((string) ($header['docno'] ?? ''));
+            if ($docno === '') {
+                continue;
+            }
+            $docnos[$docno] = $docno;
+
+            $wono = trim((string) ($header['wono'] ?? ''));
+            if ($wono !== '') $wonos[$wono] = $wono;
+
+            $bomno = trim((string) ($header['bomno'] ?? ''));
+            if ($bomno !== '') $bomnos[$bomno] = $bomno;
+
+            $woeno = trim((string) ($header['woeno'] ?? ''));
+            if ($woeno !== '') $woenos[$woeno] = $woeno;
+
+            $cabang = trim((string) ($header['cabang'] ?? ''));
+            if ($cabang !== '') $cabangs[$cabang] = $cabang;
+
+            $loc = trim((string) ($header['idlocation'] ?? ''));
+            if ($loc !== '') $locations[$loc] = $loc;
+
+            $bgJadi = trim((string) ($header['idbarang_jadi'] ?? ''));
+            if ($bgJadi !== '') $items[$bgJadi] = $bgJadi;
+        }
+
+        foreach ($details as $detail) {
+            $docno = trim((string) ($detail['docno'] ?? ''));
+            if ($docno === '') {
+                continue;
+            }
+            $detailsByDoc[$docno][] = $detail;
+
+            $idb = trim((string) ($detail['idbarang'] ?? ''));
+            if ($idb !== '') $items[$idb] = $idb;
+        }
+
+        $locMap      = $this->mrImportLoadLocations(array_values($locations));
+        $branchMap   = $this->mrImportLoadAllBranches();
+        $itemMap     = $this->mrImportLoadItems(array_values($items));
+        $unitMap     = $this->mrImportLoadItemUnits(array_values($items));
+        $woMap       = $this->mrImportLoadWoInfo(array_values($wonos));
+        $bomMap      = $this->mrImportLoadBomMst(array_values($wonos));
+        $bomDtl      = $this->mrImportLoadBomDtl(array_values($wonos));
+        $woeMap      = $this->mrImportLoadWoe(array_values($woenos));
+        $releasedMap = $this->mrImportReleasedQty(array_values($wonos));
+        $bookings    = $this->mrImportDraftBookings(array_values($locations));
+        $existMap    = array_fill_keys($this->mrImportExistingDocnos(array_values($docnos)), true);
+
+        $konfProduksi = '';
+        try {
+            $konf = $this->db->table('sc_mst.konfigurasi_umum')->select('pproduksi')->get()->getRowArray();
+            $konfProduksi = trim((string) ($konf['pproduksi'] ?? ''));
+        } catch (\Throwable $e) {
+            $konfProduksi = '';
+        }
+
+        $journalOk = false;
+        try {
+            $rowJ = $this->db->query(
+                "SELECT 1 AS ada FROM sc_mst.journal_type WHERE BTRIM(journal_type) = 'WOISSU' LIMIT 1"
+            )->getRowArray();
+            $journalOk = !empty($rowJ);
+        } catch (\Throwable $e) {
+            $journalOk = false;
+        }
+
+        $closedCache = array();
+        $hppCache    = array();
+        $docs        = array();
+        $demand      = array();
+        $demandDocs  = array();
+        $demandItem     = array();
+        $demandItemDocs = array();
+
+
+        $logindate = $this->mrImportLoginDate();
+
+        foreach ($headers as $header) {
+            $docno = trim((string) ($header['docno'] ?? ''));
+            if ($docno === '') {
+                continue;
+            }
+
+            $baris     = $detailsByDoc[$docno] ?? array();
+            $docErrors = 0;
+
+            $pushErr = function ($rowNo, string $message) use (&$errors, $docno, &$docErrors) {
+                $errors[] = array(
+                    'row'     => ($rowNo === 0 || $rowNo === null) ? '' : $rowNo,
+                    'docno'   => $docno,
+                    'message' => $message,
+                );
+                $docErrors++;
+            };
+
+            if (empty($baris)) {
+                $pushErr(0, 'Dokumen tidak memiliki baris detail pada staging.');
+            }
+
+            $docdate  = trim((string) ($header['docdate'] ?? ''));
+            $wono     = trim((string) ($header['wono'] ?? ''));
+            $woeno    = trim((string) ($header['woeno'] ?? ''));
+            $bomno    = trim((string) ($header['bomno'] ?? ''));
+            $bgJadi   = trim((string) ($header['idbarang_jadi'] ?? ''));
+            $buildfor = (float) ($header['buildfor'] ?? 0);
+            $loc      = trim((string) ($header['idlocation'] ?? ''));
+            $bagian   = trim((string) ($header['bagian'] ?? ''));
+
+            /* ===== Nomor & tanggal dokumen ===== */
+            if (strlen($docno) > 30) {
+                $pushErr(0, 'NO.BUKTI maksimal 30 karakter.');
+            }
+            if (!preg_match('/\d$/', $docno)) {
+                $pushErr(0, 'NO.BUKTI harus diakhiri angka (mis. PMR/2612/PA0001) agar dapat diposting.');
+            }
+
+            $periode = '';
+            if ($docdate === '') {
+                $pushErr(0, 'Tanggal dokumen kosong. Format tanggal yang benar: dd-mm-yyyy.');
+            } else {
+                $tanggal = $this->mrImportParseDate($docdate);
+                if ($tanggal === null) {
+                    $pushErr(0, 'Tanggal dokumen "' . $docdate . '" tidak valid. Gunakan format dd-mm-yyyy.');
+                } else {
+                    $periode = date('ym', strtotime($tanggal));
+                }
+            }
+
+            $closed = false;
+            if ($periode !== '') {
+                if (!array_key_exists($periode, $closedCache)) {
+                    $rowPeriode = $this->m_production->q_cek_periode($periode)->getRowArray();
+                    $closedCache[$periode] = !empty($rowPeriode)
+                        && strtoupper(trim((string) ($rowPeriode['flagproses'] ?? ''))) === 'TUTUP';
+                }
+                $closed = $closedCache[$periode];
+                if ($closed) {
+                    $pushErr(0, 'Periode ' . $periode . ' sudah ditutup sehingga dokumen tidak dapat diproses.');
+                }
+            }
+
+            $exists = isset($existMap[$docno]);
+            if ($exists) {
+                $pushErr(0, 'Nomor dokumen sudah ada pada transaksi Material Release.');
+            }
+
+
+            /* ===== WO / BOM / Barang Jadi / Build For ===== */
+            $woe = ($woeno !== '' && isset($woeMap[$woeno])) ? $woeMap[$woeno] : null;
+            $wo  = ($wono !== '' && isset($woMap[$wono])) ? $woMap[$wono] : null;
+            $bom = ($wono !== '' && $bomno !== '') ? ($bomMap[$wono . '|' . $bomno] ?? null) : null;
+
+            $cabang = '';
+
+            if ($wono === '') {
+                $pushErr(0, 'NO.WO wajib diisi.');
+            } elseif ($wo === null) {
+                $pushErr(0, 'NO.WO ' . $wono . ' tidak ditemukan pada transaksi WO.');
+            } else {
+                if ($wo['status'] === 'A') {
+                    $pushErr(0, 'WO ' . $wono . ' sudah COMPLETED, tidak dapat ditarik lagi.');
+                } elseif ($wo['status'] !== 'F') {
+                    $pushErr(0, 'WO ' . $wono . ' berstatus ' . ($wo['status'] !== '' ? $wo['status'] : '-') . '. Hanya WO status FINAL (F) yang dapat ditarik.');
+                }
+                $cabang = $wo['cabang'];
+            }
+
+            if ($bomno === '') {
+                $pushErr(0, 'NO.BOM wajib diisi.');
+            } elseif ($wono !== '' && $wo !== null && $bom === null) {
+                $pushErr(0, 'NO.BOM ' . $bomno . ' tidak sesuai dengan NO.WO ' . $wono . '.');
+            } elseif ($bom !== null) {
+                if ($bom['status'] !== '' && $bom['status'] !== 'F') {
+                    $pushErr(0, 'BOM ' . $bomno . ' berstatus ' . $bom['status'] . '. Hanya BOM FINAL (F) yang dapat dipakai.');
+                }
+                if ($cabang === '') {
+                    $cabang = $bom['cabang'];
+                }
+            }
+
+            if ($woeno !== '') {
+                if ($woe === null) {
+                    $pushErr(0, 'NO.WOE ' . $woeno . ' tidak ditemukan.');
+                } else {
+                    if ($woe['status'] !== 'F') {
+                        $pushErr(0, 'WOE ' . $woeno . ' berstatus ' . ($woe['status'] !== '' ? $woe['status'] : '-') . '. Hanya WOE FINAL (F) yang dapat dipakai.');
+                    }
+                    if ($woe['wono'] !== '' && $wono !== '' && $woe['wono'] !== $wono) {
+                        $pushErr(0, 'NO.WO ' . $wono . ' tidak sesuai dengan WOE ' . $woeno . ' (' . $woe['wono'] . ').');
+                    }
+                    if ($woe['bomno'] !== '' && $bomno !== '' && $woe['bomno'] !== $bomno) {
+                        $pushErr(0, 'NO.BOM ' . $bomno . ' tidak sesuai dengan WOE ' . $woeno . ' (' . $woe['bomno'] . ').');
+                    }
+                    if ($woe['idbarang_jadi'] !== '' && $bgJadi !== '' && $woe['idbarang_jadi'] !== $bgJadi) {
+                        $pushErr(0, 'BARANG JADI tidak sesuai dengan WOE ' . $woeno . ' (' . $woe['idbarang_jadi'] . ').');
+                    }
+                    if ($woe['buildfor'] > 0 && abs($woe['buildfor'] - $buildfor) > 0.005) {
+                        $pushErr(0, 'BUILD FOR tidak sesuai dengan WOE ' . $woeno . ' (' . number_format($woe['buildfor'], 2, '.', ',') . ').');
+                    }
+                    if ($cabang === '') {
+                        $cabang = $woe['cabang'];
+                    }
+                    if ($bagian === '' && $woe['bagian'] !== '') {
+                        $bagian = $woe['bagian'];
+                    }
+                }
+            }
+
+            if ($bom !== null) {
+                if ($bgJadi !== '' && $bom['idbarang_jadi'] !== '' && $bom['idbarang_jadi'] !== $bgJadi) {
+                    $pushErr(0, 'BARANG JADI ' . $bgJadi . ' tidak sesuai dengan BOM ' . $bomno . ' (' . $bom['idbarang_jadi'] . ').');
+                }
+                if ($bom['buildfor'] > 0 && abs($bom['buildfor'] - $buildfor) > 0.005) {
+                    $pushErr(0, 'BUILD FOR tidak sesuai dengan BOM ' . $bomno . ' (' . number_format($bom['buildfor'], 2, '.', ',') . ').');
+                }
+            }
+
+            if ($bgJadi === '') {
+                $pushErr(0, 'BARANG JADI wajib diisi.');
+            } elseif (!isset($itemMap[$bgJadi])) {
+                $pushErr(0, 'BARANG JADI ' . $bgJadi . ' tidak ditemukan pada master barang.');
+            }
+
+            $nmJadi = trim((string) ($header['nmbarang_jadi'] ?? ''));
+            if ($bgJadi !== '' && isset($itemMap[$bgJadi]) && $nmJadi !== '') {
+                // Nama boleh dikosongkan; bila diisi harus nama master (atau kode
+                // barang jadi itu sendiri, karena template sering diisi kode).
+                if ($this->mrImportNameKey($nmJadi) !== $this->mrImportNameKey($bgJadi)
+                    && $this->mrImportNameKey($nmJadi) !== $this->mrImportNameKey($itemMap[$bgJadi]['nmbarang'])) {
+                    $pushErr(0, 'NAMA BARANG JADI "' . $nmJadi . '" tidak sesuai dengan master barang ' . $bgJadi . ' (' . $itemMap[$bgJadi]['nmbarang'] . ').');
+                }
+            }
+
+            if ($cabang === '' && $woe !== null) {
+                $cabang = $woe['cabang'];
+            }
+            if ($cabang === '') {
+                $pushErr(0, 'Cabang WO tidak diketahui. Periksa NO.WO / NO.WOE.');
+            } elseif (!isset($branchMap[$cabang])) {
+                $pushErr(0, 'Kode cabang "' . $cabang . '" tidak terdaftar pada master cabang.');
+            }
+
+            /* ===== Gudang & bagian header ===== */
+            if ($loc === '') {
+                $pushErr(0, 'KODE GDG wajib diisi.');
+            } elseif (!isset($locMap[$loc])) {
+                $pushErr(0, 'Gudang "' . $loc . '" tidak terdaftar pada master lokasi.');
+            } elseif ($cabang !== '' && $locMap[$loc]['idbranchjob'] !== ''
+                && $locMap[$loc]['idbranchjob'] !== $cabang) {
+                $pushErr(0, 'Gudang ' . $loc . ' bukan milik cabang ' . $cabang . ' (cabang gudang: ' . $locMap[$loc]['idbranchjob'] . ').');
+            }
+
+            if ($bagian === '') {
+                $pushErr(0, 'BAGIAN (untuk bagian) wajib diisi atau tersedia pada WOE.');
+            }
+
+
+            /* ===== Detail barang ===== */
+            $detailValid   = array();
+            $totalQtyDoc   = 0.0;
+            $totalNilaiDoc = 0.0;
+            $docItemQty    = array();
+            $line          = 0;
+
+            foreach ($baris as $row) {
+                $line++;
+
+                $idbarang = trim((string) ($row['idbarang'] ?? ''));
+                $nmbarang = trim((string) ($row['nmbarang'] ?? ''));
+                $unit     = strtoupper(trim((string) ($row['unit'] ?? '')));
+                $jenis    = strtoupper(trim((string) ($row['doctype_detail'] ?? 'MATERIAL')));
+                if ($jenis === '') {
+                    $jenis = 'MATERIAL';
+                }
+                $batch = strtoupper(trim((string) ($row['spec'] ?? '')));
+                $ket   = trim((string) ($row['description'] ?? ''));
+                $qty   = (float) ($row['qty'] ?? 0);
+
+                $rowNo = (int) ($row['source_row'] ?? 0);
+                if ($rowNo <= 0) {
+                    $rowNo = (int) ($row['idurut_view'] ?? 0);
+                }
+                if ($rowNo <= 0) {
+                    $rowNo = $line;
+                }
+
+                if (!$this->mrImportJenisValid($jenis)) {
+                    $pushErr($rowNo, 'Baris ' . $line . ' : JENIS "' . $jenis . '" tidak dikenal (MATERIAL / COST / WIP).');
+                    continue;
+                }
+
+                if ($qty <= 0) {
+                    $pushErr($rowNo, 'Baris ' . $line . ' : QTY harus lebih besar dari 0.');
+                }
+
+                $item = $idbarang !== '' ? ($itemMap[$idbarang] ?? null) : null;
+
+                if ($idbarang !== '' && $item === null) {
+                    $pushErr($rowNo, 'Baris ' . $line . ' : KODE BAHAN ' . $idbarang . ' tidak terdaftar pada master barang.');
+                    continue;
+                }
+
+                if ($idbarang === '' && $jenis === 'MATERIAL') {
+                    $pushErr($rowNo, 'Baris ' . $line . ' : KODE BAHAN wajib diisi untuk baris MATERIAL.');
+                    continue;
+                }
+
+                if ($idbarang === '' && $nmbarang === '') {
+                    $pushErr($rowNo, 'Baris ' . $line . ' : NAMA BAHAN wajib diisi untuk baris COST / WIP tanpa KODE BAHAN.');
+                    continue;
+                }
+
+                /* Nama barang harus cocok dengan master (tidak boleh beda).
+                   Nilai yang sama dengan kode barang dianggap valid. */
+                if ($item !== null && $nmbarang !== ''
+                    && $this->mrImportNameKey($nmbarang) !== $this->mrImportNameKey($idbarang)
+                    && $this->mrImportNameKey($nmbarang) !== $this->mrImportNameKey($item['nmbarang'])) {
+                    $pushErr($rowNo, 'Baris ' . $line . ' : NAMA BAHAN "' . $nmbarang . '" tidak sesuai dengan master barang ' . $idbarang . ' (' . $item['nmbarang'] . ').');
+                    continue;
+                }
+
+
+                /* Satuan harus milik barang tsb. */
+                $unitDefault = '';
+                if ($item !== null) {
+                    if (isset($unitMap[$idbarang])) {
+                        $unitDefault = strtoupper(trim((string) ($unitMap[$idbarang]['default'] ?? '')));
+                        if ($unitDefault === '') {
+                            $unitKeys    = array_keys($unitMap[$idbarang]['units'] ?? array());
+                            $unitDefault = $unitKeys ? (string) $unitKeys[0] : '';
+                        }
+                    }
+                    if ($unitDefault === '') {
+                        $unitDefault = strtoupper(trim((string) $item['unit']));
+                    }
+
+                    if ($unit === '') {
+                        $unit = $unitDefault;
+                    } elseif (isset($unitMap[$idbarang]) && !empty($unitMap[$idbarang]['units'])
+                        && !isset($unitMap[$idbarang]['units'][$unit])) {
+                        $pushErr($rowNo, 'Baris ' . $line . ' : SATUAN "' . $unit . '" tidak terdaftar untuk barang ' . $idbarang . '.');
+                        continue;
+                    } elseif (!isset($unitMap[$idbarang]) && $unitDefault !== '' && $unit !== $unitDefault) {
+                        $pushErr($rowNo, 'Baris ' . $line . ' : SATUAN "' . $unit . '" tidak sesuai dengan satuan barang ' . $idbarang . ' (' . $unitDefault . ').');
+                        continue;
+                    }
+                }
+
+                if ($jenis === 'MATERIAL') {
+                    if ($item === null) {
+                        continue;
+                    }
+
+                    if ($item['ppersediaan'] === '') {
+                        $pushErr($rowNo, 'Baris ' . $line . ' : COA persediaan barang ' . $idbarang . ' belum diisi.');
+                        continue;
+                    }
+
+                    if ($wono === '' || empty($bomDtl[$wono][$idbarang])) {
+                        $pushErr($rowNo, 'Baris ' . $line . ' : barang ' . $idbarang . ' tidak terdapat pada BOM ' . $bomno . ' (WO ' . $wono . ').');
+                        continue;
+                    }
+
+                    if ($loc === '' || $periode === '') {
+                        continue;
+                    }
+
+                    $tanggalDb = $this->mrImportDbDate($docdate);
+                    $dKey      = $loc . '|' . $tanggalDb . '|' . $idbarang . '|' . $batch;
+                    $iKey      = $loc . '|' . $tanggalDb . '|' . $idbarang;
+
+                    if (!isset($demand[$dKey])) {
+                        $demand[$dKey] = 0.0;
+                    }
+                    $demand[$dKey] += $qty;
+
+                    if (!isset($demandDocs[$dKey])) {
+                        $demandDocs[$dKey] = array();
+                    }
+                    $demandDocs[$dKey][$docno] = true;
+
+                    if (!isset($demandItem[$iKey])) {
+                        $demandItem[$iKey] = 0.0;
+                        $demandItemDocs[$iKey] = array();
+                    }
+                    $demandItem[$iKey] += $qty;
+                    $demandItemDocs[$iKey][$docno] = true;
+
+                    if (!isset($docItemQty[$idbarang])) {
+                        $docItemQty[$idbarang] = 0.0;
+                    }
+                    $docItemQty[$idbarang] += $qty;
+                }
+
+                $totalQtyDoc += $qty;
+
+                $detailValid[] = array(
+                    'idbarang'       => $idbarang,
+                    'nmbarang'       => $item !== null ? $item['nmbarang'] : $nmbarang,
+                    'doctype_detail' => $jenis,
+                    'unit'           => $unit,
+                    'batch'          => $batch,
+                    'qty'            => round($qty, 4),
+                    'harga'          => 0.0,
+                    'nilai'          => 0.0,
+                    'stock'          => null,
+                    'description'    => $ket,
+                    'source_row'     => $rowNo,
+                    'idcoa'          => $item !== null ? $item['ppersediaan'] : '',
+                );
+            }
+
+            /* ===== Batas QTY BOM per WO (akumulatif) ===== */
+            $released = $releasedMap[$wono] ?? array();
+
+            foreach ($docItemQty as $idb => $qtyDoc) {
+                $qtyBom = (float) ($bomDtl[$wono][$idb] ?? 0);
+
+                if ($qtyBom <= 0) {
+                    continue;
+                }
+
+                $sudah = (float) ($released[$idb] ?? 0);
+
+                if (($sudah + $qtyDoc) > ($qtyBom + 0.0001)) {
+                    $pushErr(0, 'QTY bahan ' . $idb . ' (' . number_format($qtyDoc, 4, ',', '.')
+                        . ') melebihi sisa BOM WO ' . $wono . ' (BOM ' . number_format($qtyBom, 4, ',', '.')
+                        . ', sudah dirilis ' . number_format($sudah, 4, ',', '.') . ').');
+                }
+            }
+
+
+            $docs[$docno] = array(
+                'docno'         => $docno,
+                'docdate'       => $docdate,
+                'cabang'        => $cabang,
+                'nmbranch'      => $branchMap[$cabang] ?? '',
+                'woeno'         => $woeno,
+                'wono'          => $wono,
+                'bomno'         => $bomno,
+                'idbarang_jadi' => $bgJadi,
+                'nmbarang_jadi' => $itemMap[$bgJadi]['nmbarang'] ?? $nmJadi,
+                'buildfor'      => $buildfor,
+                'buildunit'     => $bom['buildunit'] ?? '',
+                'idlocation'    => $loc,
+                'nmlocation'    => $locMap[$loc]['nmlocation'] ?? '',
+                'bagian'        => $bagian,
+                'batchno'       => trim((string) ($header['batchno'] ?? '')),
+                'keterangan'    => trim((string) ($header['keterangan'] ?? '')),
+                'details'       => $detailValid,
+                'detail_count'  => count($detailValid),
+                'total_qty'     => round($totalQtyDoc, 4),
+                'total_nilai'   => 0.0,
+                'exists'        => $exists,
+                'closed'        => $closed,
+                'stock_ok'      => true,
+                'hpp_ok'        => true,
+                'doc_errors'    => $docErrors,
+            );
+        }
+
+        /* ===== Stok gudang + barang + batch + tanggal =====
+           Mengikuti validasi grid input Material Release:
+           - stok per batch dipakai bila batch benar-benar ada pada buku besar;
+           - bila batch kosong / tidak terdaftar, dipakai total stok barang
+             pada gudang + tanggal dokumen (termasuk pemeriksaan total). */
+        $stockPairs = array();
+        foreach ($demandItem as $iKey => $qtyNeed) {
+            $parts        = array_pad(explode('|', $iKey), 3, '');
+            $stockPairs[] = array('loc' => $parts[0], 'date' => $parts[1]);
+        }
+
+        $stockMap = $this->mrImportStockMap($stockPairs, array_keys($bookings['edit']));
+
+        /* Total stok per barang (semua batch) untuk setiap lokasi + tanggal. */
+        $itemTotals = array();
+        foreach ($stockMap as $ldKey => $map) {
+            $tot = array();
+            foreach ($map as $ibKey => $qty) {
+                $parts = explode('|', $ibKey);
+                $it    = $parts[0];
+                $tot[$it] = ($tot[$it] ?? 0) + (float) $qty;
+            }
+            $itemTotals[$ldKey] = $tot;
+        }
+
+        $bookRows = array();
+        $bookItem = array();
+        foreach ($bookings['rows'] as $b) {
+            $bk = $b['idlocation'] . '|' . $b['idbarang'] . '|' . $b['batch'];
+            if (!isset($bookRows[$bk])) {
+                $bookRows[$bk] = array();
+            }
+            $bookRows[$bk][] = array('date' => $b['date'], 'qty' => (float) $b['qty']);
+
+            $ik = $b['idlocation'] . '|' . $b['idbarang'];
+            if (!isset($bookItem[$ik])) {
+                $bookItem[$ik] = array();
+            }
+            $bookItem[$ik][] = array('date' => $b['date'], 'qty' => (float) $b['qty']);
+        }
+
+        /* ---- Pemeriksaan total stok per barang ---- */
+        $itemInfo = array();
+        foreach ($demandItem as $iKey => $qtyNeed) {
+            $parts = array_pad(explode('|', $iKey), 3, '');
+            $dLoc  = $parts[0];
+            $dDate = $parts[1];
+            $dItem = $parts[2];
+
+            $stock  = (float) ($itemTotals[$dLoc . '|' . $dDate][$dItem] ?? 0);
+            $booked = 0.0;
+
+            foreach (($bookItem[$dLoc . '|' . $dItem] ?? array()) as $b) {
+                if ($b['date'] <= $dDate) {
+                    $booked += (float) $b['qty'];
+                }
+            }
+
+            $itemInfo[$iKey] = array(
+                'stock'     => $stock,
+                'booked'    => $booked,
+                'available' => $stock - $booked,
+                'need'      => $qtyNeed,
+            );
+        }
+
+        foreach ($itemInfo as $iKey => $info) {
+            if ($info['need'] > $info['available'] + 0.000001) {
+                $parts = array_pad(explode('|', $iKey), 3, '');
+
+                $errors[] = array(
+                    'row'     => '',
+                    'docno'   => '',
+                    'message' => 'Stok tidak mencukupi untuk barang ' . $parts[2]
+                        . ' gudang ' . $parts[0]
+                        . ' tanggal ' . date('d-m-Y', strtotime($parts[1]))
+                        . ': kebutuhan ' . number_format($info['need'], 4, ',', '.')
+                        . ' / tersedia ' . number_format($info['available'], 4, ',', '.') . ' (semua batch).',
+                );
+
+                foreach (array_keys($demandItemDocs[$iKey] ?? array()) as $affected) {
+                    if (isset($docs[$affected])) {
+                        $docs[$affected]['stock_ok'] = false;
+                    }
+                }
+            }
+        }
+
+        /* ---- Pemeriksaan stok per batch (bila batch ada di buku besar) ---- */
+        $stockInfo = array();
+        foreach ($demand as $dKey => $qtyNeed) {
+            $parts  = array_pad(explode('|', $dKey), 4, '');
+            $dLoc   = $parts[0];
+            $dDate  = $parts[1];
+            $dItem  = $parts[2];
+            $dBatch = $parts[3];
+
+            if ($dBatch === '') {
+                continue;
+            }
+
+            if (!isset($stockMap[$dLoc . '|' . $dDate][$dItem . '|' . $dBatch])) {
+                $errors[] = array(
+                    'row'     => '',
+                    'docno'   => '',
+                    'message' => 'NO. BATCH ' . $dBatch . ' tidak memiliki saldo stok barang ' . $dItem
+                        . ' pada gudang ' . $dLoc
+                        . ' tanggal ' . date('d-m-Y', strtotime($dDate))
+                        . '. Periksa kembali NO. BATCH / gudang / tanggal dokumen.',
+                );
+
+                foreach (array_keys($demandDocs[$dKey] ?? array()) as $affected) {
+                    if (isset($docs[$affected])) {
+                        $docs[$affected]['stock_ok'] = false;
+                    }
+                }
+                continue;
+            }
+
+            $stock  = (float) $stockMap[$dLoc . '|' . $dDate][$dItem . '|' . $dBatch];
+            $booked = 0.0;
+
+            $bk = $dLoc . '|' . $dItem . '|' . $dBatch;
+            foreach (($bookRows[$bk] ?? array()) as $b) {
+                if ($b['date'] <= $dDate) {
+                    $booked += (float) $b['qty'];
+                }
+            }
+
+            $stockInfo[$dKey] = array(
+                'stock'     => $stock,
+                'booked'    => $booked,
+                'available' => $stock - $booked,
+                'need'      => $qtyNeed,
+            );
+        }
+
+        foreach ($stockInfo as $dKey => $info) {
+            if ($info['need'] > $info['available'] + 0.000001) {
+                $parts  = array_pad(explode('|', $dKey), 4, '');
+                $dLoc   = $parts[0];
+                $dDate  = $parts[1];
+                $dItem  = $parts[2];
+                $dBatch = $parts[3];
+
+                $errors[] = array(
+                    'row'     => '',
+                    'docno'   => '',
+                    'message' => 'Stok tidak mencukupi untuk barang ' . $dItem
+                        . ' gudang ' . $dLoc
+                        . ' batch ' . $dBatch
+                        . ' tanggal ' . date('d-m-Y', strtotime($dDate))
+                        . ': kebutuhan ' . number_format($info['need'], 4, ',', '.')
+                        . ' / tersedia ' . number_format($info['available'], 4, ',', '.') . '.',
+                );
+
+                foreach (array_keys($demandDocs[$dKey] ?? array()) as $affected) {
+                    if (isset($docs[$affected])) {
+                        $docs[$affected]['stock_ok'] = false;
+                    }
+                }
+            }
+        }
+
+        foreach ($docs as $dn => $doc) {
+            $tglDb = $this->mrImportDbDate($doc['docdate']);
+
+            foreach ($doc['details'] as $i => $dtl) {
+                if (strtoupper((string) $dtl['doctype_detail']) !== 'MATERIAL') {
+                    continue;
+                }
+
+                $iKey = $doc['idlocation'] . '|' . $tglDb . '|' . $dtl['idbarang'];
+                $av   = isset($itemInfo[$iKey]) ? (float) $itemInfo[$iKey]['available'] : 0.0;
+
+                $bKey = $doc['idlocation'] . '|' . $tglDb . '|' . $dtl['idbarang'] . '|' . $dtl['batch'];
+                if ($dtl['batch'] !== '') {
+                    // Batch diisi: tampilkan saldo batch tsb (0 bila tidak ada).
+                    $av = isset($stockInfo[$bKey]) ? (float) $stockInfo[$bKey]['available'] : 0.0;
+                }
+
+                $docs[$dn]['details'][$i]['stock'] = $av;
+            }
+        }
+
+
+        /* ===== Prasyarat posting jurnal ===== */
+        if ($konfProduksi === '') {
+            $errors[] = array(
+                'row'     => '',
+                'docno'   => '',
+                'message' => 'Akun BDP produksi (konfigurasi_umum.pproduksi) belum diisi. Material Release tidak dapat diposting.',
+            );
+        }
+        if (!$journalOk) {
+            $errors[] = array(
+                'row'     => '',
+                'docno'   => '',
+                'message' => 'JOURNAL TYPE WOISSU belum terdaftar pada master journal type. Jalankan script simulasi balance terlebih dahulu.',
+            );
+        }
+
+        /* ===== HPP (dipakai trigger posting sebagai snapshot harga) ===== */
+        $today = date('Y-m-d');
+
+        foreach ($docs as $dn => $doc) {
+            if ((int) $doc['doc_errors'] > 0 || empty($doc['stock_ok'])) {
+                continue;
+            }
+
+            $tglDb = $this->mrImportDbDate($doc['docdate']);
+            $locD  = $doc['idlocation'];
+            $total = 0.0;
+
+            foreach ($doc['details'] as $i => $dtl) {
+                if (strtoupper((string) $dtl['doctype_detail']) !== 'MATERIAL') {
+                    continue;
+                }
+
+                $cacheKey = $dtl['idbarang'] . '|' . $dtl['batch'] . '|' . $dtl['unit'] . '|' . $tglDb . '|' . $locD;
+
+                if (!array_key_exists($cacheKey, $hppCache)) {
+                    $harga = 0.0;
+
+                    try {
+                        $harga = (float) $this->m_production->q_mr_hpp_price(
+                            $dtl['idbarang'],
+                            $dtl['batch'],
+                            $dtl['unit'],
+                            $tglDb,
+                            $locD
+                        );
+
+                        if ($harga <= 0) {
+                            $harga = (float) $this->m_production->q_mr_hpp_price(
+                                $dtl['idbarang'],
+                                $dtl['batch'],
+                                $dtl['unit'],
+                                $today,
+                                $locD
+                            );
+                        }
+                    } catch (\Throwable $e) {
+                        $harga = 0.0;
+                    }
+
+                    $hppCache[$cacheKey] = $harga;
+                }
+
+                $harga = (float) $hppCache[$cacheKey];
+
+                if ($harga <= 0) {
+                    $errors[] = array(
+                        'row'     => (int) $dtl['source_row'],
+                        'docno'   => $dn,
+                        'message' => 'HPP barang ' . $dtl['idbarang']
+                            . ' gudang ' . $locD
+                            . ' batch ' . $dtl['batch']
+                            . ' belum tersedia pada tanggal dokumen maupun sampai ' . date('d-m-Y') . '.',
+                    );
+                    $docs[$dn]['hpp_ok'] = false;
+                    continue;
+                }
+
+                $nilai = round((float) $dtl['qty'] * $harga, 2);
+                $total += $nilai;
+
+                $docs[$dn]['details'][$i]['harga'] = $harga;
+                $docs[$dn]['details'][$i]['nilai'] = $nilai;
+            }
+
+            $docs[$dn]['total_nilai'] = round($total, 4);
+        }
+
+        $out = array();
+        foreach ($docs as $doc) {
+            unset($doc['doc_errors']);
+            $out[] = $doc;
+        }
+
+        return array('docs' => $out, 'errors' => $errors, 'ok' => empty($errors));
+    }
+
+
+    /**
+     * Simpan final: kroscek ulang staging, tulis draft Material Release
+     * (status E), posting melalui perubahan status E -> F (trigger database),
+     * verifikasi hasil transaksi, lalu bersihkan staging import.
+     */
+    public function simpanFinalImportMaterialRelease()
+    {
+        set_time_limit(300);
+
+        $nama     = trim((string) $this->session->get('nama'));
+        $redirect = base_url('production/trans/import_materialrelease');
+
+        if ($nama === '') {
+            return redirect()->to($redirect)->with('error', 'Sesi pengguna tidak dikenali. Silakan login ulang.');
+        }
+        if (!$this->mrImportCanInput()) {
+            return redirect()->to($redirect)->with('error', 'Anda tidak memiliki hak input Material Release.');
+        }
+        if (!$this->mrImportStagingReady()) {
+            return redirect()->to($redirect)->with('error', 'Tabel staging import belum tersedia.');
+        }
+
+        $periode    = date('ym', strtotime($this->mrImportLoginDate()));
+        $dtlPeriode = $this->m_production->q_cek_periode($periode)->getRowArray();
+        if ($dtlPeriode && strtoupper(trim((string) $dtlPeriode['flagproses'])) === 'TUTUP') {
+            return redirect()->to($redirect)
+                ->with('error', 'Periode ' . $periode . ' sudah TUTUP. Simpan final dibatalkan.');
+        }
+
+        $staging = $this->mrImportLoadStaging($nama);
+        if (empty($staging['headers'])) {
+            return redirect()->to($redirect)
+                ->with('error', 'Tidak ada data import yang siap disimpan. Silakan unggah file terlebih dahulu.');
+        }
+
+        $crosscheck = $this->mrImportCrosscheck($staging['headers'], $staging['details']);
+        if (!$crosscheck['ok']) {
+            return redirect()->to($redirect)
+                ->with('error', 'Simpan final dibatalkan karena masih ada temuan pada hasil kroscek.')
+                ->with('mr_import_errors', $crosscheck['errors']);
+        }
+
+        $docs = $crosscheck['docs'];
+        if (empty($docs)) {
+            return redirect()->to($redirect)->with('error', 'Tidak ada dokumen valid yang dapat disimpan.');
+        }
+
+        /* ===== Satu draft per user (jangan menabrak alur input manual) ===== */
+        $draft = $this->db->query(
+            "SELECT BTRIM(docno) AS docno
+               FROM sc_tmp.materialrelease_mst
+              WHERE COALESCE(inputby, '') = ?
+              ORDER BY inputdate DESC
+              LIMIT 1",
+            array($nama)
+        )->getRowArray();
+
+        if (!empty($draft['docno'])) {
+            return redirect()->to($redirect)->with(
+                'error',
+                'Masih ada draft Material Release ' . trim((string) $draft['docno'])
+                . ' milik Anda. Selesaikan atau batalkan draft tersebut sebelum simpan final import.'
+            );
+        }
+
+        $db  = $this->db;
+        $now = date('Y-m-d H:i:s');
+
+        $db->transBegin();
+
+        $hasil = array();
+
+
+        try {
+            $docnos = array_map(static function ($d) {
+                return trim((string) $d['docno']);
+            }, $docs);
+
+            $duplikat = $this->mrImportExistingDocnos($docnos);
+            if (!empty($duplikat)) {
+                throw new \RuntimeException('Nomor dokumen berikut sudah ada pada transaksi Material Release: ' . implode(', ', $duplikat) . '.');
+            }
+
+            foreach ($docs as $doc) {
+                $docno = trim((string) $doc['docno']);
+
+                if (!preg_match('/\d$/', $docno)) {
+                    throw new \RuntimeException('Nomor dokumen ' . $docno . ' harus diakhiri angka agar dapat diposting.');
+                }
+
+                $db->query('SELECT pg_advisory_xact_lock(hashtext(?))', array($docno));
+
+                /* Bersihkan sisa draft sebelumnya untuk nomor yang sama. */
+                $db->table('sc_tmp.materialrelease_dtl')
+                    ->where('BTRIM(docno) = ' . $db->escape($docno), null, false)
+                    ->where('inputby', $nama)
+                    ->delete();
+                $db->table('sc_tmp.materialrelease_mst')
+                    ->where('BTRIM(docno) = ' . $db->escape($docno), null, false)
+                    ->where('inputby', $nama)
+                    ->delete();
+
+                $this->mrImportInsertDraft($doc, $nama, $now);
+
+                $jmlMaterial = 0;
+                foreach ($doc['details'] as $dtl) {
+                    if (strtoupper((string) $dtl['doctype_detail']) === 'MATERIAL') {
+                        $jmlMaterial++;
+                    }
+                }
+
+                // E -> F memicu trigger existing: copy ke sc_trx, transaction_dt
+                // (WOISSU OUT), stkblc & jurnal, lalu draft sc_tmp dibersihkan.
+                $db->table('sc_tmp.materialrelease_mst')
+                    ->where('docno', $docno)
+                    ->where('inputby', $nama)
+                    ->where('status', 'E')
+                    ->update(array(
+                        'status'     => 'F',
+                        'updateby'   => $nama,
+                        'updatedate' => $now,
+                    ));
+
+                if ($db->transStatus() === false) {
+                    $err    = $db->error();
+                    $detail = trim((string) ($err['message'] ?? ''));
+
+                    throw new \RuntimeException(
+                        'Penyimpanan final dokumen ' . $docno . ' gagal pada database.'
+                        . ($detail !== '' ? ' ' . $detail : '')
+                    );
+                }
+
+                $final = $this->mrImportVerifyPosted($docno, $nama, $now, $jmlMaterial, count($doc['details']));
+
+                $hasil[] = array(
+                    'asal'   => $docno,
+                    'final'  => $final,
+                    'item'   => count($doc['details']),
+                );
+            }
+
+            // Staging dibersihkan setelah seluruh dokumen sukses.
+            $this->mrImportDeleteStaging($docnos);
+
+            if ($db->transStatus() === false) {
+                throw new \RuntimeException('Penyimpanan final gagal.');
+            }
+
+            $db->transCommit();
+        } catch (\Throwable $e) {
+            $db->transRollback();
+            log_message('error', 'simpanFinalImportMaterialRelease gagal: {pesan}', array('pesan' => $e->getMessage()));
+
+            return redirect()->to($redirect)->with('error', 'Simpan final dibatalkan: ' . $this->mrImportSafeError($e));
+        }
+
+        $this->mrImportSetBatch(array());
+
+        foreach ($hasil as $rowImport) {
+            $finalDocno = trim((string) $rowImport['final']);
+
+            $this->productionLogWrite($finalDocno, 'I', 'I.R.A.8', array_merge(
+                $this->productionLogSnapshot('I.R.A.8', $finalDocno, array(
+                    'event'         => 'IMPORT_FINAL',
+                    'menu_import'   => 'IMPORT MATERIAL RELEASE',
+                    'docno_asal'    => trim((string) $rowImport['asal']),
+                    'jumlah_import' => (int) ($rowImport['item'] ?? 0),
+                )),
+                array('status' => 'F', 'event' => 'IMPORT_FINAL')
+            ));
+        }
+
+        $pesan = array();
+        foreach ($hasil as $row) {
+            $pesan[] = $row['asal'] . ' -> ' . $row['final'] . ' (' . $row['item'] . ' baris)';
+        }
+
+        return redirect()->to($redirect)->with(
+            'success',
+            'Simpan final berhasil: ' . count($hasil) . ' dokumen Material Release telah diposting. ' . implode('; ', $pesan) . '.'
+        );
+    }
+
+
+    /**
+     * Tulis satu dokumen staging menjadi draft Material Release (status E)
+     * pada sc_tmp.materialrelease_mst / _dtl.
+     */
+    private function mrImportInsertDraft(array $doc, string $nama, string $now): int
+    {
+        $db      = $this->db;
+        $docno   = trim((string) $doc['docno']);
+        $docdate = $this->mrImportDbDate($doc['docdate']);
+
+        $db->table('sc_tmp.materialrelease_mst')->insert(array(
+            'docno'         => $docno,
+            'doctype'       => 'materialrelease',
+            'cabang'        => (string) ($doc['cabang'] ?? ''),
+            'pemohon'       => strtoupper($nama),
+            'docdate'       => $docdate,
+            'idlocation'    => (string) ($doc['idlocation'] ?? ''),
+            'nmlocation'    => (string) ($doc['nmlocation'] ?? ''),
+            'woeno'         => (string) ($doc['woeno'] ?? ''),
+            'wono'          => (string) ($doc['wono'] ?? ''),
+            'bomno'         => (string) ($doc['bomno'] ?? ''),
+            'desc_bom'      => '',
+            'idbarang_jadi' => (string) ($doc['idbarang_jadi'] ?? ''),
+            'nmbarang_jadi' => (string) ($doc['nmbarang_jadi'] ?? ''),
+            'buildfor'      => (float) ($doc['buildfor'] ?? 0),
+            'buildunit'     => (string) ($doc['buildunit'] ?? ''),
+            'batchno'       => (string) ($doc['batchno'] ?? ''),
+            'bagian'        => (string) ($doc['bagian'] ?? ''),
+            'docref'        => (string) ($doc['woeno'] ?? ''),
+            'status'        => 'E',
+            'keterangan'    => (string) ($doc['keterangan'] ?? ''),
+            'inputby'       => $nama,
+            'inputdate'     => $now,
+        ));
+
+        if ($db->transStatus() === false) {
+            throw new \RuntimeException('Draft header ' . $docno . ' gagal disimpan.');
+        }
+
+        $hdr = $db->table('sc_tmp.materialrelease_mst')
+            ->select('idurut')
+            ->where('BTRIM(docno) = ' . $db->escape($docno), null, false)
+            ->where('inputby', $nama)
+            ->where('status', 'E')
+            ->orderBy('idurut', 'DESC')
+            ->get()
+            ->getRowArray();
+
+        $idurut = (int) ($hdr['idurut'] ?? 0);
+
+        if ($idurut <= 0) {
+            throw new \RuntimeException('Draft header ' . $docno . ' tidak terbentuk.');
+        }
+
+        $line = 0;
+        $rows = array();
+
+        foreach ($doc['details'] as $dtl) {
+            $line++;
+            $jenis = strtoupper((string) ($dtl['doctype_detail'] ?? 'MATERIAL'));
+
+            $rows[] = array(
+                'docno'          => $docno,
+                'doctype'        => 'materialrelease',
+                'doctype_detail' => $jenis,
+                'cabang'         => (string) ($doc['cabang'] ?? ''),
+                'docref'         => (string) ($doc['woeno'] ?? ''),
+                'pemohon'        => strtoupper($nama),
+                'docdate'        => $docdate,
+                'idbarang'       => (string) ($dtl['idbarang'] ?? ''),
+                'nmbarang'       => (string) ($dtl['nmbarang'] ?? ''),
+                'idbarang_bom'   => $jenis === 'MATERIAL' ? (string) ($dtl['idbarang'] ?? '') : '',
+                'description'    => (string) ($dtl['description'] ?? ''),
+                'qty'            => (float) ($dtl['qty'] ?? 0),
+                'unit'           => (string) ($dtl['unit'] ?? ''),
+                'spec'           => (string) ($dtl['batch'] ?? ''),
+                'issub'          => 'F',
+                'harga'          => (float) ($dtl['harga'] ?? 0),
+                'status'         => 'E',
+                'inputby'        => $nama,
+                'inputdate'      => $now,
+                'uniqueid'       => hash('sha256', 'MRIMPORT|' . $docno . '|' . $line . '|' . $nama . '|' . $now),
+            );
+        }
+
+        foreach (array_chunk($rows, 100) as $chunk) {
+            $db->table('sc_tmp.materialrelease_dtl')->insertBatch($chunk);
+        }
+
+        if ($db->transStatus() === false) {
+            throw new \RuntimeException('Draft detail ' . $docno . ' gagal disimpan.');
+        }
+
+        return $idurut;
+    }
+
+
+    /**
+     * Verifikasi hasil posting satu dokumen (header, detail, transaksi
+     * persediaan). Nomor final dapat berbeda bila trigger memberi nomor baru.
+     */
+    private function mrImportVerifyPosted(string $asal, string $nama, string $now, int $jmlMaterial, int $jmlDetail): string
+    {
+        $db = $this->db;
+
+        $row = $db->query(
+            "SELECT BTRIM(docno) AS docno FROM sc_trx.materialrelease_mst WHERE BTRIM(docno) = ? LIMIT 1",
+            array($asal)
+        )->getRowArray();
+
+        if (empty($row['docno'])) {
+            $row = $db->query(
+                "SELECT BTRIM(docno) AS docno
+                   FROM sc_trx.materialrelease_mst
+                  WHERE BTRIM(inputby) = ? AND inputdate = ?
+                  ORDER BY inputdate DESC
+                  LIMIT 1",
+                array($nama, $now)
+            )->getRowArray();
+        }
+
+        if (empty($row['docno'])) {
+            throw new \RuntimeException('Dokumen ' . $asal . ' tidak terbentuk pada transaksi Material Release.');
+        }
+
+        $final = trim((string) $row['docno']);
+
+        $rowSimpan = $db->query(
+            "SELECT COUNT(*) AS jml FROM sc_trx.materialrelease_dtl WHERE BTRIM(docno) = ?",
+            array($final)
+        )->getRowArray();
+
+        if ((int) ($rowSimpan['jml'] ?? 0) !== $jmlDetail) {
+            throw new \RuntimeException('Jumlah baris dokumen ' . $final . ' pada transaksi tidak sesuai (seharusnya ' . $jmlDetail . ' baris).');
+        }
+
+        $rowTrx = $db->query(
+            "SELECT COUNT(*) AS jml
+               FROM sc_trx.transaction_dt
+              WHERE BTRIM(docno) = ?
+                AND BTRIM(COALESCE(journal_type, '')) = 'WOISSU'",
+            array($final)
+        )->getRowArray();
+
+        if ((int) ($rowTrx['jml'] ?? 0) !== $jmlMaterial) {
+            throw new \RuntimeException('Transaksi persediaan dokumen ' . $final . ' tidak terbentuk lengkap (seharusnya ' . $jmlMaterial . ' baris MATERIAL).');
+        }
+
+        return $final;
+    }
+
+    /** Pesan error yang aman ditampilkan (tanpa nama tabel/skema database). */
+    private function mrImportSafeError(\Throwable $e): string
+    {
+        $msg = trim($e->getMessage());
+
+        if ($msg === '') {
+            return 'Terjadi kesalahan pada proses import. Silakan hubungi administrator.';
+        }
+
+        if (stripos($msg, 'duplicate key') !== false || stripos($msg, 'unique constraint') !== false) {
+            return 'Nomor dokumen sudah dipakai pada data staging atau transaksi. Periksa kembali NO.BUKTI.';
+        }
+
+        $msg = preg_replace('/\bsc_(im|tmp|trx|mst|log)\.[a-z0-9_]+/i', 'data terkait', $msg);
+        $msg = preg_replace('/\bsc_(im|tmp|trx|mst|log)\b/i', 'data terkait', $msg);
+
+        return $msg;
+    }
+
     //MATERIAL
     function list_tmp_materialrelease_dtl(){
         $docno = trim($this->request->getPost('docno')); // ambil dari POST
@@ -13560,6 +16939,19 @@ class Production extends BaseController
         $nama = trim($this->session->get('nama'));
         $url_list = base_url('/production/trans/materialrelease');
 
+        /* Halaman form asal submit (add / add_from_woe / reopen). Kalau FINAL gagal,
+           user dikembalikan ke form (draft masih ada) supaya pesan error terlihat.
+           Redirect ke halaman list membuat pesan tertutup modal "Entry not finished". */
+        $ref      = trim((string) $this->request->getServer('HTTP_REFERER'));
+        $url_form = base_url('/production/trans/add_materialrelease');
+
+        if ($ref !== ''
+            && strpos($ref, base_url('production/trans/')) === 0
+            && (stripos($ref, 'add_materialrelease') !== false
+                || stripos($ref, 'update_materialrelease') !== false)) {
+            $url_form = $ref;
+        }
+
         // docno dari form (opsional). Docno authoritative tetap diambil dari draft di DB.
         $docno = strtoupper(trim($this->request->getPost('docno')));
 
@@ -13630,7 +17022,7 @@ class Production extends BaseController
                     $draft['row']['docdate'] = $docDateSql;
                 }
             } catch (\Throwable $e) {
-                return redirect()->to($url_list)->with(
+                return redirect()->to($url_form)->with(
                     'prod_msg',
                     $this->prod_msg('error', $this->prod_pesan_db($e))
                 );
@@ -13643,7 +17035,7 @@ class Production extends BaseController
         $pesanWo = $this->prod_cek_wo_lock($draft['row']['wono']);
 
         if ($pesanWo !== '') {
-            return redirect()->to($url_list)->with('prod_msg', $this->prod_msg('error', $pesanWo));
+            return redirect()->to($url_form)->with('prod_msg', $this->prod_msg('error', $pesanWo));
         }
 
         // =====================================
@@ -13652,16 +17044,32 @@ class Production extends BaseController
         $stat = $this->m_production->q_tmp_materialrelease_dtl_stat($docno, $nama)->getRowArray();
 
         if (!$stat || (int) $stat['jml'] <= 0) {
-            return redirect()->to($url_list)->with(
+            return redirect()->to($url_form)->with(
                 'prod_msg',
                 $this->prod_msg('error', 'Detail Material Release masih kosong. Tidak dapat di-final.')
             );
         }
 
         if ((int) $stat['qtyinvalid'] > 0) {
-            return redirect()->to($url_list)->with(
+            return redirect()->to($url_form)->with(
                 'prod_msg',
                 $this->prod_msg('error', 'Masih ada ' . $stat['qtyinvalid'] . ' baris detail dengan QTY 0 / tidak valid.')
+            );
+        }
+
+        /* =====================================
+           SEGARKAN HPP SELURUH DETAIL SEBELUM VALIDASI FINAL
+           =====================================
+           Memakai policy q_mr_hpp_price() yang sudah aman (avg cost per gudang
+           sebagai sumber utama). Tanpa ini, baris detail yang tersimpan dengan
+           harga 0 (mis. draft lama / hasil tarik WO saat HPP belum ada) bisa
+           lolos validasi lalu gagal saat posting. */
+        try {
+            $this->prod_mr_refresh_harga($docno, $nama);
+        } catch (\Throwable $e) {
+            return redirect()->to($url_form)->with(
+                'prod_msg',
+                $this->prod_msg('error', 'Gagal menyegarkan HPP detail: ' . $this->prod_pesan_db($e))
             );
         }
 
@@ -13690,8 +17098,11 @@ class Production extends BaseController
                 foreach ($hppKosongHariIni as $hk) {
                     $idb = trim((string) ($hk['idbarang'] ?? ''));
                     $nmb = trim((string) ($hk['nmbarang'] ?? ''));
+                    $loc = trim((string) ($hk['idlocation'] ?? ''));
 
-                    $daftar[] = ($idb !== '' ? $idb : '-') . ($nmb !== '' ? ' (' . $nmb . ')' : '');
+                    $daftar[] = ($idb !== '' ? $idb : '-')
+                        . ($nmb !== '' ? ' (' . $nmb . ')' : '')
+                        . ($loc !== '' ? ' @gudang ' . $loc : '');
                 }
 
                 $daftar = array_values(array_unique($daftar));
@@ -13702,11 +17113,12 @@ class Production extends BaseController
                     $daftar[] = 'dan ' . ($jml - 10) . ' item lainnya';
                 }
 
-                return redirect()->to($url_list)->with(
+                return redirect()->to($url_form)->with(
                     'prod_msg',
                     $this->prod_msg('error',
-                        'Tidak dapat di-final: HPP untuk item berikut belum tersedia pada tanggal dokumen maupun sampai '
-                        . date('d-m-Y') . ' : ' . implode(', ', $daftar)
+                        'Tidak dapat di-final: HPP untuk item berikut belum tersedia pada tanggal dokumen'
+                        . ($docdateHdr !== '' ? ' (' . date('d-m-Y', strtotime($docdateHdr)) . ')' : '')
+                        . ' maupun sampai ' . date('d-m-Y') . ' : ' . implode(', ', $daftar)
                         . '. Input dulu penerimaan/saldo awal untuk item tersebut, atau pilih gudang lain.')
                 );
             }
@@ -13801,7 +17213,7 @@ class Production extends BaseController
             if ($errDb !== '') {
                 $this->db->transRollback();
 
-                return redirect()->to($url_list)->with(
+                return redirect()->to($url_form)->with(
                     'prod_msg',
                     $this->prod_msg('error', 'Proses gagal : ' . $errDb)
                 );
@@ -13834,7 +17246,7 @@ class Production extends BaseController
                 if ((int) ($bad['jml'] ?? 0) > 0) {
                     $this->db->transRollback();
 
-                    return redirect()->to($url_list)->with(
+                    return redirect()->to($url_form)->with(
                         'prod_msg',
                         $this->prod_msg('error',
                             'Tidak dapat di-final: harga (HPP) baris material masih 0 / negatif setelah posting. '
@@ -13847,14 +17259,14 @@ class Production extends BaseController
         } catch (\Throwable $e) {
             $this->db->transRollback();
 
-            return redirect()->to($url_list)->with(
+            return redirect()->to($url_form)->with(
                 'prod_msg',
                 $this->prod_msg('error', $this->prod_pesan_db($e))
             );
         }
 
         if ($this->db->transStatus() === false) {
-            return redirect()->to($url_list)->with(
+            return redirect()->to($url_form)->with(
                 'prod_msg',
                 $this->prod_msg('error', 'Final Material Release gagal diproses.')
             );
@@ -14051,6 +17463,10 @@ class Production extends BaseController
     {
         $nama = trim(session()->get('nama'));
         $logindate = trim($this->session->get('logindate'));
+
+        /* Dipakai blok penanganan error di bawah (sebelumnya variabel ini belum
+           didefinisikan sehingga pesan gagal reopen memicu "Undefined variable". */
+        $url_list = base_url('production/trans/materialrelease');
 
         /* ====== GUARD PERIODE TUTUP ====== */
         $periode = date('ym', strtotime($logindate));

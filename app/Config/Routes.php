@@ -1982,6 +1982,13 @@ $routes->group('/production/trans', ["namespace" => "App\Controllers\Production"
     $routes->add('add_materialrelease_from_woe', 'Production::add_materialrelease_from_woe');
     $routes->post('update_tmp_materialrelease_header', 'Production::update_tmp_materialrelease_header');
     $routes->get('check_tmp_materialrelease_draft', 'Production::check_tmp_materialrelease_draft');
+
+    /* IMPORT MATERIAL RELEASE (sc_im.materialrelease_mst_imp / _dtl_imp) */
+    $routes->get('import_materialrelease', 'Production::import_materialrelease');
+    $routes->get('templateImportMaterialRelease', 'Production::templateImportMaterialRelease');
+    $routes->post('prosesImportMaterialRelease', 'Production::prosesImportMaterialRelease');
+    $routes->post('simpanFinalImportMaterialRelease', 'Production::simpanFinalImportMaterialRelease');
+    $routes->post('cancelImportMaterialRelease', 'Production::cancelImportMaterialRelease');
     $routes->get('showing_tmp_materialrelease_mst(:any)', 'Production::showing_tmp_materialrelease_mst$1');
     $routes->get('showing_trx_materialrelease_mst(:any)', 'Production::showing_trx_materialrelease_mst$1');
     $routes->add('getNextSuffix_materialrelease_mst', 'Production::getNextSuffix_materialrelease_mst');
@@ -2029,6 +2036,13 @@ $routes->group('/production/trans', ["namespace" => "App\Controllers\Production"
     $routes->add('final_input_penerimaanbp', 'Production::final_input_penerimaanbp');
     $routes->add("delete_penerimaanbp_detail", "Production::delete_penerimaanbp_detail");
     $routes->post('delete_document_penerimaanbp', 'Production::delete_document_penerimaanbp');
+    /* Import Penerimaan Barang Produksi (staging sc_im) */
+    $routes->get('import_penerimaanbp', 'PenerimaanBpImport::index');
+    $routes->get('templateImportPenerimaanBp', 'PenerimaanBpImport::template');
+    $routes->post('prosesImportPenerimaanBp', 'PenerimaanBpImport::upload');
+    $routes->post('simpanFinalImportPenerimaanBp', 'PenerimaanBpImport::finalize');
+    $routes->post('cancelImportPenerimaanBp', 'PenerimaanBpImport::cancel');
+
 
     /* BUILD OF MATERIAL */
     $routes->add('update_penerimaanbp_(:any)', 'Production::update_penerimaanbp_$1');

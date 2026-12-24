@@ -3474,36 +3474,56 @@ left outer join sc_mst.trxtype z on trim(coalesce(z.jenistrx,''))='I.R.A.1' and 
     }
 
     /**
-     * Harga (HPP) Material Release sesuai policy yang disepakati:
-     *   1) average per tanggal dari sc_trx.stkblc (fn_avgcost_stkblc; transfer
-     *      antar lokasi dikecualikan sehingga tidak tercemar transfer nilai 0)
-     *   2) fallback stkblc_avgcost pada barang + batch + gudang yang sama
-     *   3) fallback agregat stkblc_avgcost pada barang + batch
-     * Mengembalikan 0 bila ketiganya tidak tersedia.
+     * Harga (HPP) Material Release — SESUAI ATURAN BISNIS:
+     * baris detail hanya bisa disimpan bila stok pada GUDANG + BATCH + TANGGAL
+     * dokumen mencukupi, sehingga HPP pasti ada. Karena itu HPP diambil dari
+     * GUDANG ITU SENDIRI (bukan gudang lain) dan dihitung NET dari stkblc:
+     *
+     *     (Σ nilai IN - Σ nilai OUT) / (Σ qty IN - Σ qty OUT)
+     *
+     * Urutan:
+     *   1) HPP net per gudang s/d tanggal dokumen
+     *   2) avg cost tersimpan pada GUDANG yang sama (stkblc_avgcost), > 0
+     *   3) 0  -> tidak ada HPP (final ditolak)
+     *
+     * CATATAN: fn_avgcost_stkblc TIDAK dipakai. Fungsi itu membagi total nilai
+     * IN (gross) dengan qty bersih sehingga hasilnya bisa negatif / menggelembung
+     * (mis. -13.820,33 pada item yang stok & avg cost-nya normal).
      *
      * $docdate format Y-m-d (null / '' -> CURRENT_DATE).
      */
     public function q_mr_hpp_price($idbarang, $spec, $unit, $docdate, $idlocation)
     {
         $sql = "SELECT COALESCE(
-                    NULLIF(sc_trx.fn_avgcost_stkblc(
-                        BTRIM(?), BTRIM(COALESCE(?, '')), BTRIM(COALESCE(?, '')),
-                        COALESCE(?::date, CURRENT_DATE)
-                    ), 0),
+                    /* 1) HPP net per gudang s/d tanggal dokumen */
+                    (SELECT CASE
+                                WHEN SUM(CASE WHEN BTRIM(s.type_in_out) = 'IN'
+                                              THEN s.qty_in ELSE -s.qty_out END) > 0
+                                THEN NULLIF(GREATEST(
+                                       SUM(CASE WHEN BTRIM(s.type_in_out) = 'IN'
+                                                THEN COALESCE(NULLIF(s.totalcost, 0), s.qty_in * COALESCE(s.unitcost, 0), 0)
+                                                ELSE -COALESCE(NULLIF(s.totalcost, 0), s.qty_out * COALESCE(s.unitcost, 0), 0) END)
+                                       / SUM(CASE WHEN BTRIM(s.type_in_out) = 'IN'
+                                                  THEN s.qty_in ELSE -s.qty_out END), 0), 0)
+                            END
+                       FROM sc_trx.stkblc s
+                      WHERE UPPER(BTRIM(COALESCE(s.idbarang::text, ''))) = UPPER(BTRIM(COALESCE(?, '')))
+                        AND UPPER(BTRIM(COALESCE(s.batch::text, ''))) = UPPER(BTRIM(COALESCE(?, '')))
+                        AND UPPER(BTRIM(COALESCE(NULLIF(BTRIM(s.idunit::text), ''), s.unit::text, ''))) = UPPER(BTRIM(COALESCE(?, '')))
+                        AND UPPER(BTRIM(COALESCE(s.idlocation::text, ''))) = UPPER(BTRIM(COALESCE(?, '')))
+                        AND UPPER(BTRIM(COALESCE(s.type_in_out::text, ''))) IN ('IN', 'OUT')
+                        AND UPPER(BTRIM(COALESCE(s.journal_type::text, ''))) NOT IN ('TRFWHS', 'BINMOV', 'BRNTRF')
+                        AND UPPER(BTRIM(COALESCE(s.status::text, ''))) = 'F'
+                        AND s.docdate <= COALESCE(?::date, CURRENT_DATE)),
+                    /* 2) avg cost tersimpan pada gudang yang sama */
                     (SELECT NULLIF(ac.avg_cost, 0)
                        FROM sc_trx.stkblc_avgcost ac
-                      WHERE BTRIM(ac.idbarang) = BTRIM(?)
-                        AND BTRIM(COALESCE(ac.batch, '')) = BTRIM(COALESCE(?, ''))
-                        AND BTRIM(ac.idlocation) = BTRIM(COALESCE(?, ''))
-                        AND COALESCE(ac.avg_cost, 0) <> 0
+                      WHERE UPPER(BTRIM(COALESCE(ac.idbarang, ''))) = UPPER(BTRIM(COALESCE(?, '')))
+                        AND UPPER(BTRIM(COALESCE(ac.batch::text, ''))) = UPPER(BTRIM(COALESCE(?, '')))
+                        AND UPPER(BTRIM(COALESCE(ac.idlocation, ''))) = UPPER(BTRIM(COALESCE(?, '')))
+                        AND COALESCE(ac.avg_cost, 0) > 0
                       ORDER BY ac.updated_at DESC NULLS LAST
                       LIMIT 1),
-                    (SELECT CASE WHEN COALESCE(SUM(ac.qty), 0) <> 0
-                                 THEN SUM(ac.total_value) / SUM(ac.qty)
-                                 ELSE MAX(NULLIF(ac.avg_cost, 0)) END
-                       FROM sc_trx.stkblc_avgcost ac
-                      WHERE BTRIM(ac.idbarang) = BTRIM(?)
-                        AND BTRIM(COALESCE(ac.batch, '')) = BTRIM(COALESCE(?, ''))),
                     0
                 ) AS harga";
 
@@ -3511,12 +3531,11 @@ left outer join sc_mst.trxtype z on trim(coalesce(z.jenistrx,''))='I.R.A.1' and 
             (string) $idbarang,
             (string) $spec,
             (string) $unit,
+            (string) $idlocation,
             ($docdate === null || trim((string) $docdate) === '') ? date('Y-m-d') : $docdate,
             (string) $idbarang,
             (string) $spec,
             (string) $idlocation,
-            (string) $idbarang,
-            (string) $spec,
         ])->getRowArray();
 
         return (float) ($row['harga'] ?? 0);
@@ -3544,26 +3563,39 @@ left outer join sc_mst.trxtype z on trim(coalesce(z.jenistrx,''))='I.R.A.1' and 
                       AND coalesce(d.inputby, '') = ?
                       AND UPPER(BTRIM(COALESCE(d.doctype_detail, 'MATERIAL'))) = 'MATERIAL'
                       AND COALESCE(
-                            NULLIF(sc_trx.fn_avgcost_stkblc(
-                                d.idbarang::text,
-                                btrim(coalesce(d.spec, ''))::text,
-                                btrim(coalesce(d.unit, ''))::text,
-                                coalesce(nullif(?::text, '')::date, d.docdate, h.docdate, CURRENT_DATE)
-                            ), 0),
+                            /* HPP per GUDANG (tidak fallback ke gudang lain):
+                               (nilai IN - nilai OUT) / (qty IN - qty OUT) s/d tanggal
+                               dokumen. Baris detail hanya bisa disimpan bila stok pada
+                               gudang + batch + tanggal ini mencukupi, jadi HPP-nya pasti
+                               ada. fn_avgcost_stkblc TIDAK dipakai karena membagi nilai
+                               IN gross dengan qty net -> bisa negatif / menggelembung. */
+                            (SELECT CASE
+                                        WHEN SUM(CASE WHEN BTRIM(s.type_in_out) = 'IN'
+                                                      THEN s.qty_in ELSE -s.qty_out END) > 0
+                                        THEN NULLIF(GREATEST(
+                                               SUM(CASE WHEN BTRIM(s.type_in_out) = 'IN'
+                                                        THEN COALESCE(NULLIF(s.totalcost, 0), s.qty_in * COALESCE(s.unitcost, 0), 0)
+                                                        ELSE -COALESCE(NULLIF(s.totalcost, 0), s.qty_out * COALESCE(s.unitcost, 0), 0) END)
+                                               / SUM(CASE WHEN BTRIM(s.type_in_out) = 'IN'
+                                                          THEN s.qty_in ELSE -s.qty_out END), 0), 0)
+                                    END
+                               FROM sc_trx.stkblc s
+                              WHERE UPPER(BTRIM(COALESCE(s.idbarang::text, ''))) = UPPER(BTRIM(COALESCE(d.idbarang::text, '')))
+                                AND UPPER(BTRIM(COALESCE(s.batch::text, ''))) = UPPER(BTRIM(COALESCE(d.spec::text, '')))
+                                AND UPPER(BTRIM(COALESCE(NULLIF(BTRIM(s.idunit::text), ''), s.unit::text, ''))) = UPPER(BTRIM(COALESCE(d.unit::text, '')))
+                                AND UPPER(BTRIM(COALESCE(s.idlocation::text, ''))) = UPPER(BTRIM(COALESCE(h.idlocation::text, '')))
+                                AND UPPER(BTRIM(COALESCE(s.type_in_out::text, ''))) IN ('IN', 'OUT')
+                                AND UPPER(BTRIM(COALESCE(s.journal_type::text, ''))) NOT IN ('TRFWHS', 'BINMOV', 'BRNTRF')
+                                AND UPPER(BTRIM(COALESCE(s.status::text, ''))) = 'F'
+                                AND s.docdate <= COALESCE(NULLIF(?::text, '')::date, d.docdate, h.docdate, CURRENT_DATE)),
                             (SELECT NULLIF(ac.avg_cost, 0)
                                FROM sc_trx.stkblc_avgcost ac
-                              WHERE BTRIM(ac.idbarang) = BTRIM(d.idbarang)
-                                AND BTRIM(COALESCE(ac.batch, '')) = BTRIM(COALESCE(d.spec, ''))
-                                AND BTRIM(ac.idlocation) = BTRIM(COALESCE(h.idlocation, ''))
-                                AND COALESCE(ac.avg_cost, 0) <> 0
+                              WHERE UPPER(BTRIM(COALESCE(ac.idbarang, ''))) = UPPER(BTRIM(COALESCE(d.idbarang::text, '')))
+                                AND UPPER(BTRIM(COALESCE(ac.batch::text, ''))) = UPPER(BTRIM(COALESCE(d.spec::text, '')))
+                                AND UPPER(BTRIM(COALESCE(ac.idlocation, ''))) = UPPER(BTRIM(COALESCE(h.idlocation::text, '')))
+                                AND COALESCE(ac.avg_cost, 0) > 0
                               ORDER BY ac.updated_at DESC NULLS LAST
                               LIMIT 1),
-                            (SELECT CASE WHEN COALESCE(SUM(ac.qty), 0) <> 0
-                                         THEN SUM(ac.total_value) / SUM(ac.qty)
-                                         ELSE MAX(NULLIF(ac.avg_cost, 0)) END
-                               FROM sc_trx.stkblc_avgcost ac
-                              WHERE BTRIM(ac.idbarang) = BTRIM(d.idbarang)
-                                AND BTRIM(COALESCE(ac.batch, '')) = BTRIM(COALESCE(d.spec, ''))),
                             0
                           ) <= 0
                     ORDER BY d.idurut";
@@ -3865,7 +3897,10 @@ left outer join sc_mst.trxtype z on trim(coalesce(z.jenistrx,''))='I.R.A.1' and 
         SELECT
             id, jurnal_id, idcoa, nmcoa, debet, kredit,
             ref_docno, ref_doctype, docno, doctype, trxdate, nmpemohon,
-            0 AS urutan
+            0 AS urutan,
+
+            /* 0 = baris DEBET, 1 = baris KREDIT (debet selalu di atas) */
+            CASE WHEN COALESCE(debet, 0) <> 0 THEN 0 ELSE 1 END AS prioritas_baris
         FROM data_jurnal
 
         UNION ALL
@@ -3874,10 +3909,10 @@ left outer join sc_mst.trxtype z on trim(coalesce(z.jenistrx,''))='I.R.A.1' and 
             NULL::BIGINT, NULL::BIGINT, NULL::VARCHAR, 'TOTAL'::VARCHAR,
             COALESCE(SUM(debet), 0), COALESCE(SUM(kredit), 0),
             NULL::VARCHAR, NULL::VARCHAR, NULL::VARCHAR, NULL::VARCHAR, NULL::DATE,
-            NULL::VARCHAR, 1 AS urutan
+            NULL::VARCHAR, 1 AS urutan, 2 AS prioritas_baris
         FROM data_jurnal
 
-        ORDER BY urutan, trxdate DESC NULLS LAST, jurnal_id, id
+        ORDER BY urutan, prioritas_baris, trxdate DESC NULLS LAST, jurnal_id, id
         ");
     }
 

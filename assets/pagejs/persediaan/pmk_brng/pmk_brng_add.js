@@ -395,7 +395,7 @@ function pmkAddSavedRow(row) {
         + '  <td class="pmk-cell-idbarang" title="' + pmkAddEsc(row.idbarang) + '">'
         + '      <span class="pmk-readonly-text pmk-idbarang">' + pmkAddEsc(row.idbarang) + '</span></td>'
         + '  <td title="' + pmkAddEsc(row.nmbarang) + '">'
-        + '      <span class="pmk-readonly-text">' + pmkAddEsc(row.nmbarang) + '</span></td>'
+        + '      <span class="pmk-readonly-text pmk-name-text">' + pmkAddEsc(row.nmbarang) + '</span></td>'
         + '  <td>' + pmkAddEsc(row.batch) + '</td>'
         + '  <td class="text-center">' + pmkAddEsc(row.unit) + '</td>'
         + '  <td class="text-end"><span class="pmk-readonly-number">' + pmkAddDec(row.qty, 2) + '</span></td>'

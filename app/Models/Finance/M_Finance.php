@@ -1349,7 +1349,10 @@ class M_Finance extends Model
             kdsupplier,
             nmsupplier,
 
-            0 AS urutan
+            0 AS urutan,
+
+            /* 0 = baris DEBET, 1 = baris KREDIT (debet selalu di atas) */
+            CASE WHEN COALESCE(debet, 0) <> 0 THEN 0 ELSE 1 END AS prioritas_baris
 
         FROM data_jurnal
 
@@ -1382,13 +1385,16 @@ class M_Finance extends Model
             NULL::VARCHAR,
             NULL::VARCHAR,
 
-            1 AS urutan
+            1 AS urutan,
+
+            2 AS prioritas_baris
 
         FROM data_jurnal
 
 
         ORDER BY
             urutan,
+            prioritas_baris,
             trxdate DESC NULLS LAST,
             jurnal_id,
             id
@@ -1466,7 +1472,10 @@ class M_Finance extends Model
             kdcustomer,
             nmcustomer,
 
-            0 AS urutan
+            0 AS urutan,
+
+            /* 0 = baris DEBET, 1 = baris KREDIT (debet selalu di atas) */
+            CASE WHEN COALESCE(debet, 0) <> 0 THEN 0 ELSE 1 END AS prioritas_baris
 
         FROM data_jurnal
 
@@ -1499,13 +1508,16 @@ class M_Finance extends Model
             NULL::VARCHAR,
             NULL::VARCHAR,
 
-            1 AS urutan
+            1 AS urutan,
+
+            2 AS prioritas_baris
 
         FROM data_jurnal
 
 
         ORDER BY
             urutan,
+            prioritas_baris,
             trxdate DESC NULLS LAST,
             jurnal_id,
             id
@@ -1585,7 +1597,10 @@ class M_Finance extends Model
             trxdate,
             keterangan,
 
-            0 AS urutan
+            0 AS urutan,
+
+            /* 0 = baris DEBET, 1 = baris KREDIT (debet selalu di atas) */
+            CASE WHEN COALESCE(debet, 0) <> 0 THEN 0 ELSE 1 END AS prioritas_baris
 
         FROM data_jurnal
 
@@ -1617,13 +1632,16 @@ class M_Finance extends Model
 
             NULL::VARCHAR,
 
-            1 AS urutan
+            1 AS urutan,
+
+            2 AS prioritas_baris
 
         FROM data_jurnal
 
 
         ORDER BY
             urutan,
+            prioritas_baris,
             trxdate DESC NULLS LAST,
             jurnal_id,
             id

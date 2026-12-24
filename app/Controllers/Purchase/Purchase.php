@@ -7924,7 +7924,7 @@ class Purchase extends BaseController
                         'unit'          => $row->unit,
                         'qty'           => $sisaQty,
                         'harga'         => $row->harga, // Default 0 untuk new insert
-                        'nilai'         => $row->nilai, // Default 0 untuk new insert
+                        'nilai'         => $this->voidpoNormalizeDppFromPo($row), // DPP net (hindari PPN dobel)
                         'nilaipajak'    => $row->nilaipajak,
                         'nilaikonversi' => $row->nilaikonversi,
                         'currcode'         => $row->currcode,
@@ -8000,6 +8000,25 @@ class Purchase extends BaseController
             'message' => $message
         ]);
     }
+    /**
+     * Normalisasi DPP detail PO untuk Void PO.
+     * Data lama/import dapat menyimpan nilai gross (DPP + PPN),
+     * sehingga PPN akan dobel bila nilai disalin apa adanya.
+     */
+    private function voidpoNormalizeDppFromPo($row): float
+    {
+        $nilai = (float) ($row->nilai ?? 0);
+        $pajak = (float) ($row->nilaipajak ?? 0);
+        $konv  = (float) ($row->nilaikonversi ?? 0);
+
+        if ($pajak > 0 && $konv > 0
+            && abs($nilai - ($konv + $pajak)) <= 0.01) {
+            return $nilai - $pajak;
+        }
+
+        return $nilai;
+    }
+
 
 
     public function updateStatusVoidPO()

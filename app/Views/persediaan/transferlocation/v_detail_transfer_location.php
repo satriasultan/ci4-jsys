@@ -196,7 +196,7 @@ $tlViewGridJsVer = is_file($tlViewGridJsAbs) ? filemtime($tlViewGridJsAbs) : dat
                                 <thead>
                                 <tr>
                                     <th class="tl-sortable tl-col-idbarang" data-key="idbarang">ID Barang</th>
-                                    <th class="tl-sortable" data-key="nmbarang" style="min-width:200px;">Nama Barang</th>
+                                    <th class="tl-sortable" data-key="nmbarang" style="min-width:340px;">Nama Barang</th>
                                     <th class="tl-sortable" data-key="batch" style="min-width:150px;">Batch / Spec</th>
                                     <th class="tl-sortable" data-key="unit" style="min-width:95px;">Satuan</th>
                                     <?php /* Kolom Konversi disembunyikan — disamakan dengan halaman input (nilai tetap tampil pada Qty Base) */ ?>
